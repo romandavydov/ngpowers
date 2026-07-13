@@ -1,0 +1,8 @@
+{
+  "taskId": "104",
+  "timestamp": "2026-06-10T23:20:15Z",
+  "sender": "qa",
+  "recipient": "backend",
+  "action": "report_defects",
+  "payload": {}
+}

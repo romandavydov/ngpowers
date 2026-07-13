@@ -1,0 +1,14 @@
+{
+  "vulnerabilities": [
+    {
+      "id": "SEC-001",
+      "severity": "high",
+      "tool": "gosec",
+      "file": "services/auth-svc/internal/app/login.go",
+      "line": 89,
+      "vulnerableCode": "query := fmt.Sprintf(\"SELECT * FROM users WHERE username='%s'\", input)",
+      "description": "SQL Injection vulnerability due to string formatting instead of parameterized query.",
+      "remediation": "Use parameterized queries: db.Query(\"SELECT * FROM users WHERE username=$1\", input)"
+    }
+  ]
+}

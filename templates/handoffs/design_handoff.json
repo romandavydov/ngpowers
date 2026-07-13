@@ -1,0 +1,18 @@
+{
+  "layoutDescription": "Standard catalog detail page with responsive grid and rounded cards.",
+  "designTokens": {
+    "colors": {
+      "background": "#F8F7F4",
+      "surface": "#FFFFFF",
+      "primary": "#121113",
+      "accent": "#C3A370"
+    },
+    "geometry": {
+      "borderRadius": "16px",
+      "cardRadius": "12px"
+    }
+  },
+  "visualMockups": [
+    "docs/assets/mockups/detail_page_dark.png"
+  ]
+}

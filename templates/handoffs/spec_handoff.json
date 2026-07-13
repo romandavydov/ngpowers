@@ -1,0 +1,11 @@
+{
+  "specsPath": ".ngpowers/templates/service_spec.md",
+  "prdPath": "prd.md",
+  "invariants": [
+    "An auction's bid cannot be lower than the current highest bid + auction step."
+  ],
+  "acceptanceCriteria": [
+    "User must be able to place a bid on an active auction.",
+    "Bids placing below the minimum increment must fail."
+  ]
+}

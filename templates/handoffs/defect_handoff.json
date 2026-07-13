@@ -1,0 +1,13 @@
+{
+  "defects": [
+    {
+      "id": "DEF-001",
+      "file": "services/catalog-svc/internal/domain/auction.go",
+      "line": 45,
+      "description": "Auction state transition fails when trying to activate a drafted auction.",
+      "stepsToReproduce": "Create auction with draft status, trigger Publish method.",
+      "actualResult": "Returns state transition error 'transition not allowed'.",
+      "expectedResult": "Auction status is updated to active."
+    }
+  ]
+}

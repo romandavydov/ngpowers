@@ -1,0 +1,67 @@
+{
+  "name": "ngpowers",
+  "version": "1.0.0",
+  "description": "Мультиагентный SDLC-фреймворк нового поколения для ИИ-ассистентов разработчика",
+  "publisher": "custom",
+  "engines": {
+    "gigacode": "^1.0.0"
+  },
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "ngpowers-triage",
+        "command": "python",
+        "args": [
+          "${extensionPath}/scripts/mcp_server.py"
+        ]
+      }
+    ],
+    "slashCommands": [
+      {
+        "name": "ngpowers-purpose",
+        "description": "[Phase 0] Сформулировать бизнес-цели и концепт фичи (без кода)",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-business-alignment/SKILL.md\n\nПроанализируй задачу и сформируй purpose.md: {{input}}"
+      },
+      {
+        "name": "ngpowers-design",
+        "description": "[Phase 1] Спроектировать техническую архитектуру, API-контракты и prd.md",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-prd-generator/SKILL.md\nsystem_prompt_file:skills/ngpowers-api-specs-builder/SKILL.md\nsystem_prompt_file:skills/ngpowers-architecture-resilience-audit/SKILL.md\n\nНа основе purpose.md спроектируй техническое решение и сформируй prd.md: {{input}}"
+      },
+      {
+        "name": "ngpowers-plan",
+        "description": "[Phase 2] Составить пошаговый технический план и чек-лист task.md",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-db-migration-verifier/SKILL.md\nsystem_prompt_file:skills/ngpowers-git/SKILL.md\nsystem_prompt_file:skills/ngpowers-worktrees/SKILL.md\nsystem_prompt_file:workflows/git.md\n\nПроанализируй кодовую базу и составь чек-лист задач в task.md: {{input}}"
+      },
+      {
+        "name": "ngpowers-coder",
+        "description": "[Phase 3] Реализовать задачи из чек-листа task.md",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-go/SKILL.md\nsystem_prompt_file:skills/ngpowers-frontend/SKILL.md\nsystem_prompt_file:skills/ngpowers-sql/SKILL.md\nsystem_prompt_file:skills/ngpowers-git/SKILL.md\nsystem_prompt_file:skills/ngpowers-go-optimization/SKILL.md\nsystem_prompt_file:skills/ngpowers-bundle-optimizer/SKILL.md\nsystem_prompt_file:skills/ngpowers-pgo-performance/SKILL.md\nsystem_prompt_file:skills/ngpowers-worktrees/SKILL.md\n\nВыполни задачи из task.md в соответствии с планом: {{input}}"
+      },
+      {
+        "name": "ngpowers-verify",
+        "description": "[Phase 4] Прогнать тесты, линтеры и аудит безопасности",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-webapp-testing/SKILL.md\nsystem_prompt_file:skills/ngpowers-go-security-scanner/SKILL.md\nsystem_prompt_file:skills/ngpowers-js-security-scanner/SKILL.md\nsystem_prompt_file:skills/ngpowers-ui-ux-brandbook-testing/SKILL.md\nsystem_prompt_file:skills/ngpowers-playwright-e2e/SKILL.md\nsystem_prompt_file:skills/ngpowers-changelog-generator/SKILL.md\nsystem_prompt_file:skills/ngpowers-git/SKILL.md\n\nПроведи верификацию написанного кода и сформируй отчет: {{input}}"
+      },
+      {
+        "name": "ngpowers-reverse-sdd",
+        "description": "Сделать обратное документирование на основе Git Diff или задачи Jira",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-artifact-reverse-generator/SKILL.md\n\nСгенерируй спецификации и чек-листы на основе изменений: {{input}}"
+      },
+      {
+        "name": "ngpowers-grill-me",
+        "description": "Запустить интерактивный опрос для уточнения требований и архитектурных решений",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-grill-me/SKILL.md\n\nЗадай мне уточняющие вопросы по задаче: {{input}}"
+      },
+      {
+        "name": "ngpowers-bootstrap",
+        "description": "Инициализировать NGPowers в проекте (сканирование, опрос, генерация service_spec.md и хуков)",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-project-bootstrapper/SKILL.md\nsystem_prompt_file:skills/ngpowers-grill-me/SKILL.md\n\nИнициализируй проект и проведи опрос для создания спецификаций: {{input}}"
+      },
+      {
+        "name": "ngpowers-skill-creator",
+        "description": "Создать новый кастомный навык (Skill) для NGPowers",
+        "promptTemplate": "system_prompt_file:skills/ngpowers-skill-creator/SKILL.md\n\nСоздай новый навык на основе требований: {{input}}"
+      }
+    ]
+  }
+}

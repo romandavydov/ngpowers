@@ -1,0 +1,6 @@
+{
+  "migrationsPath": "services/catalog-svc/db/migrations/0002_add_bids.sql",
+  "status": "approved",
+  "lintersSummary": "Atlas lint passed with zero schema warnings.",
+  "recommendations": "Add index on (auction_id, created_at) to speed up bidding feed sorting."
+}
