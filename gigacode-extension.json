@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "Мультиагентный SDLC-фреймворк нового поколения для ИИ-ассистентов разработчика",
   "publisher": "custom",
+  "compatibleWith": "gigacode",
+  "pluginPath": ".",
   "engines": {
     "gigacode": "^1.0.0"
   },
