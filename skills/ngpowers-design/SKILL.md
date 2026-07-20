@@ -10,12 +10,18 @@ description: >
 ## Процесс
 
 1. Проанализируй `purpose.md` (если есть) или запрос пользователя
-2. Сформируй `prd.md` с:
+2. **Получи `artifact_dir`** из `state.db`:
+   ```
+   python3 <project_root>/.ngpowers/scripts/state_db.py      --db <project_root>/.ngpowers/state.db      get-artifact-dir --task <feature_id>
+   ```
+   — вернёт путь вроде `docs/active/CIA-5433_get_policy_members/`
+   — Если `artifact_dir` не найден — запроси `feature_id` у пользователя или вычисли по git-ветке
+3. Сформируй `prd.md` с:
    - Техническая архитектура
    - API-контракты (OpenAPI/Protobuf)
    - Модели данных
    - Описание resilience-паттернов (Circuit Breaker, Retries, Deadlines)
-3. Сохрани в `.ngpowers/prd.md`
+4. **Сохрани как `<project_root>/<artifact_dir>/prd.md`**
 
 ## Ресурсы
 

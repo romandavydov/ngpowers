@@ -94,7 +94,14 @@ class StateDB:
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
         );""")
-        
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS task_artifacts (
+            task_id TEXT PRIMARY KEY,
+            artifact_dir TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
         self.conn.commit()
         self.close()
 
@@ -211,6 +218,29 @@ class StateDB:
             "timestamp": r[5]
         } for r in rows]
 
+    def set_artifact_dir(self, task_id, artifact_dir):
+        """Save artifact directory for a task."""
+        self.run_query(
+            "INSERT INTO task_artifacts (task_id, artifact_dir) VALUES (?, ?) " 
+            "ON CONFLICT(task_id) DO UPDATE SET artifact_dir = excluded.artifact_dir;",
+            (task_id, artifact_dir),
+            commit=True
+        )
+        return {"status": "success", "message": f"Artifact dir for {task_id}: {artifact_dir}"}
+
+    def get_artifact_dir(self, task_id):
+        """Get artifact directory for a task."""
+        row = self.run_query(
+            "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
+            (task_id,),
+            fetch_all=False
+        )
+        if row:
+            return {"status": "success", "artifact_dir": row[0]}
+        return {"status": "error", "message": f"No artifact dir for {task_id}"}
+
+
+
 def main():
     parser = argparse.ArgumentParser(description="Local State Manager")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
@@ -261,6 +291,13 @@ def main():
 
     p_gethand = subparsers.add_parser("get-handoffs")
     p_gethand.add_argument("--task", required=True)
+
+    p_artdir = subparsers.add_parser("set-artifact-dir")
+    p_artdir.add_argument("--task", required=True)
+    p_artdir.add_argument("--dir", required=True)
+
+    p_getartdir = subparsers.add_parser("get-artifact-dir")
+    p_getartdir.add_argument("--task", required=True)
     
     args = parser.parse_args()
     resolved_db = resolve_db_path(args.db)
@@ -292,6 +329,10 @@ def main():
             res = db.get_vulnerabilities(args.task, args.status)
         elif args.command == "get-handoffs":
             res = db.get_handoffs(args.task)
+        elif args.command == "set-artifact-dir":
+            res = db.set_artifact_dir(args.task, args.dir)
+        elif args.command == "get-artifact-dir":
+            res = db.get_artifact_dir(args.task)
             
         print(json.dumps(res, indent=2, ensure_ascii=False))
     except Exception as e:

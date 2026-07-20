@@ -14,7 +14,7 @@ def install_hook_in_dir(git_dir, folder_name):
 
     # Git hook executes the global validator directly
     hook_content = f"""#!/bin/sh
-# NGPowers Git Pre-Commit Hook Gate
+# NGPowers / Cardmate Git Pre-Commit Hook Gate
 python3 "{gate_script_path}" || python "{gate_script_path}"
 """
 

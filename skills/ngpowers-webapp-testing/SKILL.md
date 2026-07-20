@@ -116,7 +116,7 @@ with sync_playwright() as p:
    $env:PLAYWRIGHT_WORKERS=4
    python .ngpowers/skills/webapp-testing/scripts/triage_qa.py playwright
    ```
-   Убедитесь, что ваши тесты генерируют изолированные данные (с префиксом воркера, например `user_w${workerIndex}_${uuid}@example.com`) для исключения блокировок базы данных.
+   Убедитесь, что ваши тесты генерируют изолированные данные (с префиксом воркера, например `user_w${workerIndex}_${uuid}@cardmate.local`) для исключения блокировок базы данных.
 
 * **Проверка линтеров**: Тестирование должно всегда запускать и проверять прохождение всех линтеров проекта (`golangci-lint` через `triage_go.py lint` для Go, `npm run lint` через `triage_frontend.py lint` для Next.js).
 * **Запрет на удаление/пропуск тестов**: Убедитесь, что существующие тесты не были удалены, закомментированы или помечены как пропущенные (`t.Skip()`, `describe.skip`, `it.skip`) в процессе ваших изменений.
