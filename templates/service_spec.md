@@ -28,12 +28,12 @@
 ---
 
 ## 🧭 2. Топология кодовой базы и навигация
-* **Архитектурный стиль:** [Clean Architecture / MVC / DDD / Hexagonal]
-* **Карта навигации:**
-    - [Точка входа](file:///cmd/app/main.go) — Инициализация сервиса и сборка зависимостей (DI).
-    - [Бизнес-логика](file:///internal/domain/) — Чистая бизнес-логика, сущности и проверка инвариантов.
-    - [Адаптер базы данных](file:///internal/repository/) — Запросы к БД, репозитории и адаптеры хранения.
-    - [API Транспорты](file:///internal/transport/) — Обработчики REST/gRPC/NATS и маппинг роутов.
+* **Архитектурный стиль:** [Clean Architecture / MVC / DDD / Hexagonal / Layered]
+* **Карта навигации (Ground Truth pointers):**
+    - **Точка входа:** [Go: `cmd/app/main.go`](file:///cmd/app/main.go) / [Node.js: `src/server.ts`](file:///src/server.ts) / [Python: `app/main.py`](file:///app/main.py) — Инициализация сервиса и сборка зависимостей.
+    - **Бизнес-логика:** [Go: `internal/domain/`](file:///internal/domain/) / [TS: `src/services/`](file:///src/services/) / [Py: `app/services/`](file:///app/services/) — Доменная логика и проверка инвариантов.
+    - **Адаптер базы данных:** [Go: `internal/repository/`](file:///internal/repository/) / [TS: `src/db/`](file:///src/db/) / [Py: `app/repositories/`](file:///app/repositories/) — Запросы к БД и репозитории.
+    - **API Транспорты:** [Go: `internal/transport/`](file:///internal/transport/) / [TS: `src/routes/`](file:///src/routes/) / [Py: `app/api/`](file:///app/api/) — Обработчики REST/gRPC/NATS и маппинг роутов.
 
 ---
 
