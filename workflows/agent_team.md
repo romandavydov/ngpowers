@@ -27,13 +27,13 @@ description: Регламент совместной работы мультиа
   * *Навыки*: [go](file:///.ngpowers/skills/ngpowers-go/), [sql](file:///.ngpowers/skills/ngpowers-sql/), [go-optimization](file:///.ngpowers/skills/ngpowers-go-optimization/).
 * **Фронтенд-разработчик (`agent-frontend-dev`)**:
   * *Роль*: Написание интерфейса Next.js / React. Стилизация, Zustand-стейт, интеграция API.
-  * *Навыки*: [frontend](file:///.ngpowers/skills/ngpowers-frontend/), [theme-factory](file:///.ngpowers/skills/theme-factory/), [bundle-optimizer](file:///.ngpowers/skills/ngpowers-bundle-optimizer/).
+  * *Навыки*: [frontend](file:///.ngpowers/skills/ngpowers-frontend/), [bundle-optimizer](file:///.ngpowers/skills/ngpowers-bundle-optimizer/), [ui-ux-brandbook-testing](file:///.ngpowers/skills/ngpowers-ui-ux-brandbook-testing/).
 * **Инженер по тестированию (`agent-qa`)**:
   * *Роль*: Написание тестов, запуск E2E Playwright, аудит соответствия кода требованиям.
   * *Навыки*: [webapp-testing](file:///.ngpowers/skills/ngpowers-webapp-testing/), [playwright-e2e](file:///.ngpowers/skills/ngpowers-playwright-e2e/), [ui-ux-brandbook-testing](file:///.ngpowers/skills/ngpowers-ui-ux-brandbook-testing/).
 * **Инженер по безопасности (`agent-security`)**:
   * *Роль*: Аудит безопасности и анализ угроз. Запуск SAST, проверка зависимостей.
-  * *Навыки*: [security-ciso](file:///.ngpowers/skills/security-ciso/), [go-security-scanner](file:///.ngpowers/skills/ngpowers-go-security-scanner/), [js-security-scanner](file:///.ngpowers/skills/ngpowers-js-security-scanner/).
+  * *Навыки*: [security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/), [go-security-scanner](file:///.ngpowers/skills/ngpowers-go-security-scanner/), [js-security-scanner](file:///.ngpowers/skills/ngpowers-js-security-scanner/).
 
 #### 1.2.2. Пул узкопрофильных специалистов (5 агентов по требованию)
 * **Архитектор систем (`agent-architect`)**:
@@ -43,9 +43,9 @@ description: Регламент совместной работы мультиа
 * **DevOps-инженер (`agent-devops`)**:
   * *Навыки*: [git](file:///.ngpowers/skills/ngpowers-git/), [changelog-generator](file:///.ngpowers/skills/ngpowers-changelog-generator/).
 * **SRE-специалист (`agent-sre`)**:
-  * *Навыки*: [sre-monitoring-alerts](file:///.ngpowers/skills/sre-monitoring-alerts/).
+  * *Навыки*: [architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/).
 * **UI/UX Дизайнер (`agent-ui-ux-designer`)**:
-  * *Навыки*: [ui-ux-design-2026](file:///.ngpowers/skills/ui-ux-design-2026/).
+  * *Навыки*: [ui-ux-brandbook-testing](file:///.ngpowers/skills/ngpowers-ui-ux-brandbook-testing/).
 
 ### 1.3. Правила экономии токенов и контекста
 * **Минимальный контекст**: Никогда не передавайте всю историю задач или архивы субагентам. Передавайте только конкретные редактируемые файлы и файл живой спецификации (`service_spec.md`).
@@ -56,7 +56,7 @@ description: Регламент совместной работы мультиа
 Для снижения потребления токенов описаниями схем инструментов и предотвращения ошибок выбора утилит Оркестратор обязан ограничивать набор доступных инструментов при запуске субагентов:
 * **Analyst**: Разрешены `prd-generator`, `business-alignment`, `api-specs-builder`, `read_file`. Запрещены компиляторы, утилиты тестирования и БД.
 * **Backend Dev**: Разрешены `go`, `sql`, `write_file`, `read_file`, `run_command` (только для линтинга/компиляции Go). Запрещены утилиты фронтенда, Playwright и сканеры безопасности.
-* **Frontend Dev**: Разрешены `frontend`, `theme-factory`, `bundle-optimizer`, `write_file`, `read_file`. Запрещены Go, миграции и сканеры безопасности.
+* **Frontend Dev**: Разрешены `frontend`, `bundle-optimizer`, `ui-ux-brandbook-testing`, `write_file`, `read_file`. Запрещены Go, миграции и сканеры безопасности.
 * **QA**: Разрешены `webapp-testing`, `playwright-e2e`, `ui-ux-brandbook-testing`, `read_file`. Запрещены любые инструменты изменения исходного кода.
 * **Security**: Разрешены `security-ciso`, `go-security-scanner`, `js-security-scanner`, `read_file`. Запрещены компиляторы и изменение файлов кода.
 
@@ -86,7 +86,7 @@ description: Регламент совместной работы мультиа
 * **Фаза 1: Проектирование (PRD)**: Аналитик составляет `prd.md`. Архитектор, DBA и Безопасник согласуют разделы (модели угроз, схемы БД, контракты API).
 * **Phase 2: План изменений (Task)**: Разработчик составляет чек-лист в `task.md`.
 * **Phase 3: Локальная разработка**: Разработчик пишет код в изолированном воркспейсе Git Worktree.
-* **Phase 4: Тестирование и Слияние (Verify & Merge)**: QA запускает автотесты, Безопасник — SAST-сканеры. Генерируется отчет `walkthrough.md`. При успешном прохождении гейта разработчик вносит изменения в `service_spec.md` и архивирует чек-листы. DevOps проводит слияние фича-ветки в ветку разработки.
+* **Phase 4: Тестирование и Слияние (Verify & Merge)**: QA запускает автотесты, Безопасник — SAST-сканеры и `ngpowers-security-ciso`. Запускается комплексный аудит изменений `ngpowers-code-review`. Генерируется отчет `walkthrough.md`. При успешном прохождении гейта разработчик вносит изменения в `service_spec.md` и архивирует чек-листы. DevOps проводит слияние фича-ветки в ветку разработки.
 
 ### 3.2. Упрощенный путь (Малые задачи S и хотфиксы)
 * **Фазы 0 и 1 пропускаются**: Документы `purpose.md` и `prd.md` не создаются.
