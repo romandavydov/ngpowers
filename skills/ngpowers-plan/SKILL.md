@@ -11,8 +11,8 @@ description: >
 
 1. Проанализируй `purpose.md` и `prd.md` (если есть) по `artifact_dir`
 2. **Получи `artifact_dir`** из `state.db` (аналогично ngpowers-design):
-   ```
-   python3 <project_root>/.ngpowers/scripts/state_db.py      --db <project_root>/.ngpowers/state.db      get-artifact-dir --task <feature_id>
+   ```bash
+   python3 scripts/state_db.py get-artifact-dir --task <feature_id>
    ```
 3. Исследуй существующую кодовую базу
 4. Составь `task.md` с:

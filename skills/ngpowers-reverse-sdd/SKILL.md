@@ -18,8 +18,8 @@ description: >
    - `docs/active/<feature_id>_<short_description>/`
    - `short_description` — сгенерируй из Git Diff или задачи
 5. **Сохрани `artifact_dir` в `state.db`**:
-   ```
-   python3 <project_root>/.ngpowers/scripts/state_db.py      --db <project_root>/.ngpowers/state.db      set-artifact-dir --task <feature_id> --dir <artifact_dir>
+   ```bash
+   python3 scripts/state_db.py set-artifact-dir --task <feature_id> --dir <artifact_dir>
    ```
 6. Сгенерируй спецификации и чек-листы:
    - `purpose.md` — бизнес-цели

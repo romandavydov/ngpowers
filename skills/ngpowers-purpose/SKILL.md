@@ -25,8 +25,8 @@ description: >
    - Собери путь: `docs/active/<feature_id>_<short_description>/`
    - Относительно корня проекта
 3. **Сохрани `artifact_dir` в `state.db`**:
-   ```
-   python3 <project_root>/.ngpowers/scripts/state_db.py      --db <project_root>/.ngpowers/state.db      set-artifact-dir --task <feature_id> --dir <artifact_dir>
+   ```bash
+   python3 scripts/state_db.py set-artifact-dir --task <feature_id> --dir <artifact_dir>
    ```
 4. Сформируй `purpose.md` (содержимое — по формату ниже)
 5. **Сохрани как `<project_root>/<artifact_dir>/purpose.md`** — создай директорию, если её нет

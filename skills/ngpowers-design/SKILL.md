@@ -11,15 +11,23 @@ description: >
 
 1. Проанализируй `purpose.md` (если есть) или запрос пользователя
 2. **Получи `artifact_dir`** из `state.db`:
-   ```
-   python3 <project_root>/.ngpowers/scripts/state_db.py      --db <project_root>/.ngpowers/state.db      get-artifact-dir --task <feature_id>
+   ```bash
+   python3 scripts/state_db.py get-artifact-dir --task <feature_id>
    ```
    — вернёт путь вроде `docs/active/CIA-5433_get_policy_members/`
    — Если `artifact_dir` не найден — запроси `feature_id` у пользователя или вычисли по git-ветке
 3. Сформируй `prd.md` с:
-   - Техническая архитектура
+   - **Диаграмма архитектуры Mermaid C4 (Container Diagram):** Визуализация взаимодействия компонентов, клиентов, БД и внешних систем.
+     ```mermaid
+     graph TD
+         Client[Web Client / Mobile] -->|REST / HTTP| API[API Gateway]
+         API -->|gRPC| Svc[Catalog Service]
+         Svc -->|SQL| DB[(PostgreSQL)]
+         Svc -->|Events| Queue[NATS JetStream]
+     ```
+   - Техническая архитектура и границы сервисов
    - API-контракты (OpenAPI/Protobuf)
-   - Модели данных
+   - Модели данных и схемы БД
    - Описание resilience-паттернов (Circuit Breaker, Retries, Deadlines)
 4. **Сохрани как `<project_root>/<artifact_dir>/prd.md`**
 
