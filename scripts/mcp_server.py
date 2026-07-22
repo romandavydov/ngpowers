@@ -13,12 +13,37 @@ except ImportError:
 # Initialize FastMCP Server
 mcp = FastMCP("ngpowers-triage")
 
-project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+script_dir = os.path.dirname(os.path.abspath(__file__))
+ngpowers_root = os.path.abspath(os.path.join(script_dir, ".."))
+
+def resolve_script_path(rel_path):
+    normalized = os.path.normpath(rel_path)
+    parts = normalized.split(os.sep)
+    
+    # Strip leading .ngpowers or .agents if present for fallback lookup
+    if parts and parts[0] in (".ngpowers", ".agents"):
+        stripped_rel = os.path.join(*parts[1:])
+    else:
+        stripped_rel = normalized
+
+    candidates = [
+        os.path.abspath(os.path.join(ngpowers_root, normalized)),
+        os.path.abspath(os.path.join(ngpowers_root, stripped_rel)),
+        os.path.abspath(os.path.join(os.getcwd(), normalized)),
+        os.path.abspath(os.path.join(os.getcwd(), ".ngpowers", stripped_rel)),
+        os.path.abspath(os.path.join(os.getcwd(), ".agents", stripped_rel)),
+    ]
+    
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+            
+    return candidates[0]
 
 def run_script(script_path, args=[]):
-    full_path = os.path.join(project_root, script_path)
+    full_path = resolve_script_path(script_path)
     if not os.path.exists(full_path):
-        return f"Error: Script not found at {script_path}"
+        return f"Error: Script not found at {script_path} (resolved: {full_path})"
     
     cmd = [sys.executable, full_path] + args
     res = subprocess.run(cmd, capture_output=True, text=True)
