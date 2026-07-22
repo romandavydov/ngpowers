@@ -12,10 +12,27 @@ def install_hook_in_dir(git_dir, folder_name):
     script_dir = os.path.dirname(os.path.abspath(__file__))
     gate_script_path = os.path.abspath(os.path.join(script_dir, "pre_commit_gate.py")).replace("\\", "/")
 
-    # Git hook executes the global validator directly
+    # Git hook executes the global validator with dynamic Python detection
     hook_content = f"""#!/bin/sh
-# NGPowers / Cardmate Git Pre-Commit Hook Gate
-python3 "{gate_script_path}" || python "{gate_script_path}"
+# NGPowers Git Pre-Commit Hook Gate
+
+# Detect Python executable dynamically (virtualenv, uv, poetry, or system fallback)
+if [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/bin/python" ]; then
+    PYTHON_EXEC="$VIRTUAL_ENV/bin/python"
+elif [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/Scripts/python.exe" ]; then
+    PYTHON_EXEC="$VIRTUAL_ENV/Scripts/python.exe"
+elif command -v python3 >/dev/null 2>&1; then
+    PYTHON_EXEC="python3"
+elif command -v python >/dev/null 2>&1; then
+    PYTHON_EXEC="python"
+elif command -v py >/dev/null 2>&1; then
+    PYTHON_EXEC="py"
+else
+    echo "[NGPowers Gate] ERROR: Python executable not found on PATH." >&2
+    exit 1
+fi
+
+"$PYTHON_EXEC" "{gate_script_path}" "$@"
 """
 
     try:
