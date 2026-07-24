@@ -64,13 +64,16 @@ NGPowers внедряет концепцию **PSDD (Pragmatic & Pointer-based S
    Все фазовые переходы, отметки чек-листов, баги QA и CISO-уязвимости фиксируются в SQLite `.ngpowers/state.db`. При сбое агент возобновляет работу строго с момента остановки.
 6. **Двухуровневый экспорт аналитики SDLC:**
    Поддержка фокусного отчёта по конкретной фиче `sdlc_report_<task_id>.html` для CI/CD и PR, а также полного дашборда `sdlc_dashboard.html` с Drill-Down UI Explorer и поиском.
+   Поддержка фокусного отчёта по конкретной фиче `sdlc_report_<task_id>.html` для CI/CD и PR, а также полного дашборда `sdlc_dashboard.html` with Drill-Down UI Explorer и поиском.
 7. **Zero-Downtime Migration Engine (`triage_db.py`):**
    Автоматический статический анализ миграций `.sql` на блокирующие DDL-операции и принудительное исполнение паттерна Expand-and-Contract.
 8. **Визуализация архитектуры Mermaid C4 Diagrams:**
    Автоматическое построение стандартизированных диаграмм контейнеров и сервисов на Mermaid.js в `prd.md`.
 9. **Портативное автозаполнение PR/MR:**
    Подробный отчёт Code Review, Changelog и результаты QA записываются прямо в тело финального коммита Фазы 4, что автоматически отображается в любом Git UI (GitLab, GitHub, Bitbucket, GitVerse).
-10. **Универсальное обнаружение проектов (`.ngpowers/config.json`):**
+10. **Изоляция и адаптация под ИИ-среды (`ngpowers-agent-installer`):**
+   Автоматическая установка конфигурации NGPowers в любой проект без отладочного мусора (`.ngpowers/`, `scratch/`, `.git/`). Инсталлятор создает чистые симлинки навыков и автоматически сопоставляет главные правила `GIGACODE.md` с требованиями целевой среды (`GEMINI.md` для Antigravity, `CLAUDE.md` для Claude Code, `.cursorrules` для Cursor, `cascade.md` для Windsurf).
+11. **Универсальное обнаружение проектов (`.ngpowers/config.json`):**
     Автоматическая адаптация под Monorepo, VSCode Workspace, Single-repo и командный `CODESTYLE.md`.
 
 ---

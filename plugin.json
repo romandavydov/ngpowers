@@ -5,6 +5,7 @@
   "author": "custom",
   "license": "MIT",
   "skills": [
+    "skills/ngpowers-agent-installer",
     "skills/ngpowers-api-specs-builder",
     "skills/ngpowers-architecture-resilience-audit",
     "skills/ngpowers-artifact-reverse-generator",
