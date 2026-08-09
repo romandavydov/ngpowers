@@ -55,7 +55,7 @@ graph TD
 
 ## ⚖️ Сравнение методологий
 
-| Возможность / Параметр | Классический SDD / OpenSpec | Парадигма Superpowers | **NGPowers (Pragmatic PSDD)** |
+| Возможность / Параметр | Традиционный SDD (Heavy Specs) | Парадигма Superpowers | **NGPowers (Pragmatic PSDD)** |
 | :--- | :---: | :---: | :---: |
 | **Подход к спецификациям** | Тяжелые дублирующие тексты | Без проектирования («vibe coding») | **PSDD (Pragmatic Pointer-based Specs)** с кликабельными поинтерами (`file:///`) |
 | **Расход токенов на контекст** | Очень высокий (дрейф спек) | Высокий (загрузка истории чата) | **Минимальный** (Волновые срезы + AST-сжатие + Memory Bank) |
@@ -108,13 +108,17 @@ NGPowers поставляется с единым сервером **FastMCP** (
 ## 📁 Идеальная чистота структуры папок
 
 Кодовая база NGPowers организована по принципам **Clean Architecture**:
-* **Корневой каталог `/scripts`:** Содержит **ровно 5 ключевых ядер системы**:
+* **Корневой каталог `/scripts`:** Содержит ключевые утилиты ядра системы:
   * [mcp_server.py](file:///scripts/mcp_server.py) — Единый FastMCP сервер.
-  * [load_config.py](file:///scripts/load_config.py) — Загрузчик `.ngpowers/config.yml`.
-  * [state_db.py](file:///scripts/state_db.py) — SQLite база состояния задач.
+  * [load_config.py](file:///scripts/load_config.py) — Загрузчик конфигурации `.ngpowers/config.yml`.
+  * [state_db.py](file:///scripts/state_db.py) — SQLite база состояния задач и предохранителей (Circuit Breaker).
   * [manage_worktree.py](file:///scripts/manage_worktree.py) — Диспетчер Git Worktree и авто-мерджа.
-  * [pre_commit_gate.py](file:///scripts/pre_commit_gate.py) — Пре-коммит хук Git.
-* **Каталог `skills/`:** Содержит **35 автономных навыков**, каждый из которых хранит свои узкопрофильные утилиты внутри собственной папки `skills/<skill_name>/scripts/`.
+  * [pre_commit_gate.py](file:///scripts/pre_commit_gate.py) — Контекстный пре-коммит хук Git.
+  * [setup_hooks.py](file:///scripts/setup_hooks.py) — Рекурсивный установщик Git-хуков.
+  * [archive_task.py](file:///scripts/archive_task.py) — Архиватор завершенных задач.
+  * [install_agent_env.py](file:///scripts/install_agent_env.py) — Менеджер установки и обновления фреймворка под любую IDE.
+* **Каталог `rules/`:** Содержит локализованный протокол обогащения правил ([RULES.md](file:///rules/ngpowers/RULES.md) и [ngpowers.mdc](file:///rules/ngpowers.mdc)).
+* **Каталог `skills/`:** Содержит **35 автономных навыков**, каждый из которых хранит свои узкопрофильные скрипты внутри собственной папки `skills/<skill_name>/scripts/`.
 
 ---
 
