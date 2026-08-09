@@ -1,4 +1,22 @@
 #!/usr/bin/env python3
+import os
+import sys
+
+# Dynamic project root & root scripts path resolution
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+_curr = _script_dir
+_project_root = None
+while _curr != os.path.dirname(_curr):
+    if os.path.exists(os.path.join(_curr, '.git')):
+        _project_root = _curr
+        break
+    _curr = os.path.dirname(_curr)
+if not _project_root:
+    _project_root = os.path.abspath(os.path.join(_script_dir, '..', '..', '..'))
+
+_root_scripts = os.path.join(_project_root, 'scripts')
+if os.path.exists(_root_scripts) and _root_scripts not in sys.path:
+    sys.path.insert(0, _root_scripts)
 import sys
 import subprocess
 import json

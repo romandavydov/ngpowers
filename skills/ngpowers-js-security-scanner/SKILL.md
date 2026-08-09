@@ -15,9 +15,11 @@ description: Проверяет зависимости JavaScript/TypeScript (np
   ```bash
   npm audit --json
   ```
-* **Устранение уязвимостей**:
-  * Определяйте пакеты с критическим (critical) или высоким (high) уровнями угроз.
-  * Обновляйте уязвимые пакеты с помощью команд `npm update` или `npm install [package]@latest` с учетом совместимости семантического версионирования.
+* **Регистрация уязвимостей в `state.db`:**
+  - При обнаружении критических/высоких уязвимостей в зависимостях или XSS занесите их в SQLite для блокировки гейта:
+    ```bash
+    python3 scripts/state_db.py add-vulnerability --task <feature_id> --severity high --file <file_path> --line <line_num> --desc "<vulnerability_desc>"
+    ```
 
 ---
 

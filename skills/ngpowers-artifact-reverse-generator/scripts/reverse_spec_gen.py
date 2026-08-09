@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""
+reverse_spec_gen.py - Reverse engineering spec generator for brownfield codebases.
+Scans source files (Go, Python, TS/JS) and generates baseline PSDD service specs with file:/// Ground Truth links.
+"""
+
+import os
+import sys
+import re
+import json
+import argparse
+
+def get_project_root():
+    curr = os.path.abspath(os.path.dirname(__file__))
+    while curr != os.path.dirname(curr):
+        if os.path.exists(os.path.join(curr, ".git")):
+            return curr
+        curr = os.path.dirname(curr)
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+def scan_codebase_symbols(target_dir):
+    symbols = {
+        "routes": [],
+        "classes_structs": [],
+        "functions": [],
+        "files_scanned": 0
+    }
+
+    if not os.path.exists(target_dir):
+        return symbols
+
+    for root, dirs, files in os.walk(target_dir):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".ngpowers", ".agents", "__pycache__", "vendor")]
+        for file in files:
+            ext = os.path.splitext(file)[1].lower()
+            if ext not in (".go", ".py", ".ts", ".js", ".sql"):
+                continue
+
+            full_path = os.path.join(root, file)
+            rel_path = os.path.relpath(full_path, get_project_root()).replace("\\", "/")
+            symbols["files_scanned"] += 1
+
+            try:
+                with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
+                    content = f.read()
+
+                # Extract routes (e.g. @app.get('/...'), router.GET('/...'), http.HandleFunc('/...'))
+                route_matches = re.findall(r'(?:GET|POST|PUT|DELETE|PATCH|app\.(?:get|post|put|delete))\s*\(?\s*[\'"]([^\'"]+)[\'"]', content, re.IGNORECASE)
+                for r in route_matches:
+                    symbols["routes"].append({"route": r, "file": rel_path})
+
+                # Extract classes / structs
+                class_matches = re.findall(r'(?:type\s+([A-Z]\w*)\s+struct|class\s+([A-Z]\w*))', content)
+                for m in class_matches:
+                    name = m[0] or m[1]
+                    if name:
+                        symbols["classes_structs"].append({"name": name, "file": rel_path})
+
+                # Extract top-level functions / methods
+                func_matches = re.findall(r'(?:func\s+(?:\([^)]+\)\s+)?([A-Z]\w*)|def\s+([a_z]\w*)|function\s+([a_zA-Z]\w*))', content)
+                for m in func_matches:
+                    name = m[0] or m[1] or m[2]
+                    if name and not name.startswith("_"):
+                        symbols["functions"].append({"name": name, "file": rel_path})
+
+            except Exception as e:
+                print(f"Warning scanning {full_path}: {e}", file=sys.stderr)
+
+    return symbols
+
+def generate_baseline_spec(target_dir, spec_type="service"):
+    project_root = get_project_root()
+    abs_target = os.path.abspath(target_dir) if os.path.isabs(target_dir) else os.path.join(project_root, target_dir)
+    rel_target = os.path.relpath(abs_target, project_root).replace("\\", "/")
+
+    symbols = scan_codebase_symbols(abs_target)
+
+    lines = []
+    lines.append(f"# Живая Спецификация Сервиса: [{rel_target}]")
+    lines.append("")
+    lines.append("> [!NOTE]")
+    lines.append(f"> Данная спецификация была автоматически сгенерирована Reverse Spec Generator на основе кода в `{rel_target}`.")
+    lines.append("> Все описания опираются на поинтерные ссылки (Ground Truth). Не дублируйте сырой код сюда.")
+    lines.append("")
+    lines.append("## 1. Обзор модуля")
+    lines.append(f"* **Сканируемый каталог:** `[{rel_target}](file:///{rel_target})`")
+    lines.append(f"* **Обработано файлов:** {symbols['files_scanned']}")
+    lines.append("")
+
+    lines.append("## 2. Обнаруженные эндпоинты / Маршруты API")
+    if symbols["routes"]:
+        for r in symbols["routes"]:
+            lines.append(f"* `ROUTE` `{r['route']}` -> defined in `[{r['file']}](file:///{r['file']})`")
+    else:
+        lines.append("* Явных API-маршрутов в сканируемом каталоге не обнаружено.")
+    lines.append("")
+
+    lines.append("## 3. Ключевые структуры данных и классы")
+    if symbols["classes_structs"]:
+        for c in symbols["classes_structs"]:
+            lines.append(f"* `struct/class` `{c['name']}` -> `[{c['file']}](file:///{c['file']})`")
+    else:
+        lines.append("* Публичных структур или классов не обнаружено.")
+    lines.append("")
+
+    lines.append("## 4. Публичные функции и сервисные методы")
+    if symbols["functions"]:
+        for f in symbols["functions"][:25]: # limit to top 25
+            lines.append(f"* `fn` `{f['name']}` -> `[{f['file']}](file:///{f['file']})`")
+        if len(symbols["functions"]) > 25:
+            lines.append(f"* ... и еще {len(symbols['functions']) - 25} функций.")
+    else:
+        lines.append("* Публичных функций не обнаружено.")
+    lines.append("")
+
+    lines.append("## 5. Дельта-история изменений (Delta Log)")
+    lines.append("- **[INITIAL_IMPORT]** Первичная реверсивная выжимка спецификации из репозитория.")
+
+    output_filename = "service_spec.md" if spec_type == "service" else "frontend_spec.md"
+    output_path = os.path.join(abs_target, output_filename)
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+    return {
+        "status": "success",
+        "output_path": output_path,
+        "files_scanned": symbols["files_scanned"],
+        "routes_count": len(symbols["routes"]),
+        "structs_count": len(symbols["classes_structs"]),
+        "functions_count": len(symbols["functions"])
+    }
+
+def main():
+    parser = argparse.ArgumentParser(description="Reverse engineering spec generator for brownfield codebases.")
+    parser.add_argument("--dir", default=".", help="Target directory to scan (default: current directory)")
+    parser.add_argument("--type", choices=["service", "frontend"], default="service", help="Spec type to generate")
+    parser.add_argument("--json", action="store_true", help="Output result as JSON")
+    args = parser.parse_args()
+
+    res = generate_baseline_spec(args.dir, args.type)
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(f"[OK] Generated baseline {args.type}_spec.md at: {res['output_path']}")
+        print(f"     Scanned {res['files_scanned']} files | Found {res['routes_count']} routes | {res['structs_count']} structs | {res['functions_count']} functions.")
+
+if __name__ == "__main__":
+    main()

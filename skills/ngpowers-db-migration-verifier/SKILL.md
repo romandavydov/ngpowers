@@ -20,9 +20,11 @@ description: Валидирует файлы миграций баз данны�
   python3 scripts/triage_db.py .
   ```
 * **Статический анализ Atlas**: Конвейер использует Atlas CLI (`atlas migrate lint`) для подтверждения обратной совместимости DDL и исключения блокировок:
-  ```bash
-  atlas migrate lint --dir "file://db/migrations" --dev-url "docker://postgres/15/dev" --git-base "origin/master"
-  ```
+* **Регистрация дефектов в `state.db`:**
+  - При обнаружении опасных блокирующих DDL или отсутствии индексов внешних ключей занесите их в SQLite для блокировки гейта:
+    ```bash
+    python3 scripts/state_db.py add-defect --task <feature_id> --file <file_path> --line <line_num> --desc "<blocking_ddl_error>"
+    ```
 
 ---
 

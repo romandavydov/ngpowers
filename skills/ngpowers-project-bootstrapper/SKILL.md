@@ -1,11 +1,11 @@
 ---
 name: ngpowers-project-bootstrapper
-description: Инициализирует NGPowers на новом проекте, микросервисе или монорепозитории. Сканирует структуру, выявляет CodeStyle, генерирует config.json, service_spec.md и Git-хуки.
+description: Инициализирует NGPowers на новом проекте, микросервисе или монорепозитории. Сканирует структуру, выявляет CodeStyle, генерирует config.yml, service_spec.md и Git-хуки.
 ---
 
 # Инициализатор проектов и сервисов (Project & Service Bootstrapper)
 
-Этот навык позволяет ИИ-агенту быстро онбордиться в любой незадокументированный проект (одиночный бэкенд/фронтенд, библиотеку, монорепозиторий или воркспейс VSCode), сформировать манифест `.ngpowers/config.json`, живые спецификации компонентов (`<service_path>/service_spec.md`), визуальную диаграмму архитектуры, мастер-индекс воркспейса и настроить гейты качества.
+Этот навык позволяет ИИ-агенту быстро онбордиться в любой незадокументированный проект (одиночный бэкенд/фронтенд, библиотеку, монорепозиторий или воркспейс VSCode), сформировать манифест `.ngpowers/config.yml`, живые спецификации компонентов (`<service_path>/service_spec.md`), визуальную диаграмму архитектуры, мастер-индекс воркспейса и настроить гейты качества.
 
 ---
 
@@ -45,27 +45,47 @@ description: Инициализирует NGPowers на новом проект�
 
 ### Шаг 3: Мультиагентное формирование спецификаций компонентов (Fan-Out Protocol)
 
-1. **Запуск субагентов по протоколу Fan-Out (Параллельный аудит с лимитом N=5):**
-   * Для каждого подтвержденного компонента (сервиса) родительский агент запускает отдельного субагента через `invoke_subagent`.
-   * **Лимит параллельности (Concurrency Limit = 5):** Запускайте субагентов одновременно группами (батчами) **максимум по 5 субагентов за раз**. Дожидайтесь завершения работы текущего батча перед запуском следующей группы.
-   * Каждому субагенту передается задача провести глубокий код-аудит **строго внутри `<service_path>`** (например, `cmd/api-server`, `cmd/worker` или `services/auth-svc`).
+1. **Запуск субагентов по протоколу Fan-Out (Настоящий параллельный вызов инструмента N=5):**
+   * Для каждого подтвержденного компонента родительский агент запускает отдельного субагента.
+   * **СИНТАКСИС ПАРАЛЛЕЛЬНОГО ВЫЗОВА (CRITICAL):** Запускайте до 5 субагентов одновременно **в рамках ЕДИНОГО инструментального вызова `invoke_subagent`**, передавая массив объектов в параметр `Subagents: [...]`:
+     ```json
+     invoke_subagent({
+       "Subagents": [
+         {"TypeName": "self", "Role": "Auth Service Auditor", "Prompt": "Проведи аудит services/auth-svc..."},
+         {"TypeName": "self", "Role": "Catalog Service Auditor", "Prompt": "Проведи аудит services/catalog-svc..."}
+       ]
+     })
+     ```
+   * Не вызывайте `invoke_subagent` по одному последовательно! Группируйте компоненты батчами до 5 штук на один инструментальный вызов.
 
-2. **Правила субагента (Subagent Directives):**
-   * **Zero-Guessing (Запрет додумывания):** Инфраструктура и зависимости фиксируются **ТОЛЬКО** при наличии импортов/конфигов в коде.
-   * **Zero Hallucinated Links (100% валидация ссылок):** Каждая markdown-ссылка `file:///...` должна вести на реальный найденный при сканировании файл.
-   * **Zero-Touch детекция команд:** Субагент анализирует `package.json` (`scripts`), `Makefile`, `go.mod`, `Cargo.toml`, `pyproject.toml` и выявляет точные команды `build_cmd`, `lint_cmd`, `test_cmd`.
-   * **Сохранение спецификации:** Файл сохраняется по пути `<service_path>/service_spec.md` (для фронтенда по шаблону `templates/frontend_spec.md`, для бэкенда/библиотек — `templates/service_spec.md`).
+2. **Матрица выбора шаблона спецификации (Template Decision Matrix):**
+   * **`templates/workspace_master_spec.md`**: Используется **только** для глобального корневого мастер-индекса монорепозитория (`<PROJECT_ROOT>/service_spec.md`).
+   * **`templates/frontend_spec.md`**: Используется для веб/мобильных интерфейсов (`package.json` с `react`, `next`, `vue`, `vite`, `angular`, `svelte`, `react-native`, `tailwind` или структуры `src/app`, `src/pages`, `src/widgets`, `src/features`).
+   * **`templates/service_spec.md`**: Используется для бэкенд микросервисов, API, CLI-утилит, фоновых воркеров, библиотек и SDK (`go.mod`, `Cargo.toml`, `pyproject.toml`, `cmd/`, `services/`, `internal/`).
 
-3. **Расширенный JSON-контракт возврата субагента:**
+3. **Правила глубокого аудита субагента (Subagent Directives):**
+   * **Протокол глубокого рекурсивного обхода (Deep Recursive Scan Protocol):** 
+     - Субагент обязан выполнить рекурсивный обход всех поддиректорий и подпакетов внутри `<service_path>`.
+     - В Секции 2 спецификации `service_spec.md` заносятся **ВСЕ функциональные подпакеты** (например, `internal/repository/postgres/`, `internal/usecase/auth/`, `pkg/auth/jwt/`, `src/features/auth/ui/`) и ключевые файлы реализации (`main.go`, Use Cases, Repositories, Handlers, Widgets) с кликабельными markdown-ссылками (`file:///...`) и фактологическим описанием их роли в 1 строку.
+     - Тестовые файлы (`*_test.go`), сгенерированный код (`*.pb.go`), моки и служебные DTO в спецификацию не заносятся.
+   * **Протокол обязательного чтения внешних пакетов workspace (Read-Before-Describe Protocol):**
+     - Если компонент импортирует общий пакет воркспейса вне своей папки (например, `pkg/auth`, `internal/common`), субагенту **КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО** додумывать его устройство.
+     - Субагент **ОБЯЗАН** зайти в директорию этого общего пакета на диске, открыть реальные файлы и зафиксировать точные факты (например, mTLS vs JWT, PostgreSQL vs Redis).
+   * **Zero Hallucinated Links (100% валидация ссылок):** Каждая markdown-ссылка `file:///...` должна вести на существующий на диске файл.
+   * **Zero-Touch детекция команд:** Субагент выявляет точные команды `build_cmd`, `lint_cmd`, `test_cmd` из файлов сборки.
+   * **Сохранение спецификации:** Файл сохраняется строго по пути `<service_path>/service_spec.md`.
+
+4. **Расширенный JSON-контракт возврата субагента:**
    ```json
    {
      "name": "Auth Service",
      "path": "services/auth-svc",
      "type": "backend",
+     "template_used": "templates/service_spec.md",
      "language": "go",
-     "description": "Регистрация, аутентификация, JWT токены, 2FA и управление сессиями.",
+     "description": "Регистрация, аутентификация, mTLS токены, 2FA и управление сессиями.",
      "tech_stack": ["Go 1.22", "PostgreSQL", "NATS JetStream KV", "S3"],
-     "dependencies": ["nats-kv", "postgres", "s3", "gamification-svc"],
+     "dependencies": ["nats-kv", "postgres", "s3", "pkg/auth"],
      "build_cmd": "go build ./...",
      "lint_cmd": "golangci-lint run",
      "test_cmd": "go test ./...",
@@ -83,15 +103,15 @@ description: Инициализирует NGPowers на новом проект�
    * Родительский агент формирует глобальный `service_spec.md` в корне на базе `templates/workspace_master_spec.md`.
    * Автоматически строит Mermaid-диаграмму межсервисных связей и хранилищ на основе полученных полей `dependencies`.
    * Составляет древовидную карту компонентов со ссылками на `<service_path>/service_spec.md`.
-3. **Генерация манифеста `.ngpowers/config.json`:**
-   * Формирует `.ngpowers/config.json`, внося точные `buildCmd`, `lintCmd`, `testCmd` для каждого компонента.
+3. **Генерация манифеста `.ngpowers/config.yml`:**
+   * Формирует `.ngpowers/config.yml`, внося топологию хранения документации (`documentation.root_dir`, `active_dir`, `epics_dir`, `archive_dir`, `mode`, `repo_url`) и точные `buildCmd`, `lintCmd`, `testCmd` для каждого компонента.
 4. **Валидация ссылок:** Проверяет отсутствие битых ссылок во всех созданных `.md` файлах.
 
 ---
 
 ### Шаг 5: Настройка хуков и Итоговый Отчет (Executive Summary Report)
 
-1. **Правила и хуки:** Скопировать `GIGACODE.md` в корень и выполнить `python3 scripts/setup_hooks.py`.
+1. **Правила и хуки:** Выполнить неразрушающее обогащение документа правил проекта (`rules/ngpowers/RULES.md`) и выполнить `python3 scripts/setup_hooks.py`.
 2. **Итоговый отчёт в чате (Compact Tree Summary):** Выдать визуально компактный отчет с интерактивным древом компонентов, начинающимся с мастер-индекса:
 
 ```markdown
@@ -113,7 +133,7 @@ description: Инициализирует NGPowers на новом проект�
 ---
 
 ### ⚙️ Конфигурация и гейты качества
-- 📄 **Манифест:** [.ngpowers/config.json](file:///.ngpowers/config.json)
-- 📜 **Кодекс правил:** [GIGACODE.md](file:///GIGACODE.md)
+- 📄 **Манифест:** [.ngpowers/config.yml](file:///.ngpowers/config.yml)
+- 📜 **Кодекс правил:** [NGPowers Rules](file:///rules/ngpowers/RULES.md)
 - 🛡️ **Git-хуки:** Pre-commit хук активирован
 ```

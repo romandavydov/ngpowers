@@ -4,9 +4,12 @@
 > Это референтная живая спецификация (Referential Living Specification) для PSDD (Specification-Driven Development).
 > Единый источник правды о высокоуровневой архитектуре сервиса, точной топологии пакетов/файлов и бизнес-инвариантах.
 > 
-> **ПРАВИЛА КОМПАКТНОСТИ И GROUND TRUTH:**
+> **ПРИМЕНИМОСТЬ ШАБЛОНА:** Используется для бэкенд-микросервисов, API, CLI-утилит, фоновых воркеров, библиотек и SDK (`go.mod`, `Cargo.toml`, `pyproject.toml`, `cmd/`, `services/`, `internal/`).
+> 
+> **ПРАВИЛА ГЛУБОКОГО ОБХОДА И GROUND TRUTH:**
 > 1. **Не копируйте** сюда сырые схемы SQL DDL, Protobuf-определения или длинные Go/TS-структуры. Используйте markdown-ссылки на исходные файлы в репозитории (`file:///...`).
-> 2. **Правило гранулярности:** Описывайте **все функциональные пакеты (директории)** и **ключевые архитектурные файлы** (`main.go`, `config.go`, доменные `usecase`, `repository`, `handlers`). НЕ включайте в спецификацию тестовые файлы (`*_test.go`), сгенерированный код (`*.pb.go`), моки и мелкие DTO.
+> 2. **Правило глубокой рекурсивной гранулярности:** Описывайте **все подпакеты (директории)** и **все ключевые реализационные файлы** (`main.go`, `config.go`, доменные Use Cases, Repositories, Handlers). Проходите по всем вложенным подкаталогам (`internal/repository/postgres/`, `internal/usecase/auth/`, `pkg/auth/jwt/`). НЕ включайте тестовые файлы (`*_test.go`), сгенерированный код (`*.pb.go`), моки и мелкие DTO.
+> 3. **Запрет додумывания (Read-Before-Describe):** При упоминании общих пакетов workspace (`pkg/*`, `internal/common/*`) ОБЯЗАТЕЛЬНО откройте и прочитайте реальный код целевого пакета на диске. НЕ выдумывайте неверные алгоритмы или протоколы.
 
 ---
 
@@ -23,17 +26,22 @@
 ## 🧭 2. Топология кодовой базы, пакеты и ключевые файлы
 * **Архитектурный стиль:** [Clean Architecture / Hexagonal / Layered / DDD]
 
-### 📂 Структура пакетов и ключевых модулей
+### 📂 Полная структура пакетов, подпакетов и ключевых модулей
 
 * **[cmd/app/main.go](file:///cmd/app/main.go)** — Точка входа приложения. Инициализация конфигурации, подключения к БД/NATS и запуск серверов.
 * **[internal/config/config.go](file:///internal/config/config.go)** — Загрузка конфигурации из переменных окружения.
 * **[internal/domain/](file:///internal/domain/)** — Доменная модель, структуры сущностей и ошибки домена.
 * **[internal/usecase/](file:///internal/usecase/)** — Бизнес-логика и сценарии использования (Use Cases).
-    - **[auth_usecase.go](file:///internal/usecase/auth_usecase.go)** — Логика аутентификации, генерация токенов и сброс паролей.
+    - **[internal/usecase/auth/](file:///internal/usecase/auth/)** — Подпакет сценариев авторизации и аутентификации.
+        - **[auth_usecase.go](file:///internal/usecase/auth/auth_usecase.go)** — Генерация токенов, сброс паролей и сессии.
 * **[internal/repository/](file:///internal/repository/)** — Доступ к данным и адаптеры хранения.
-    - **[postgres_repo.go](file:///internal/repository/postgres_repo.go)** — Реализация запросов к PostgreSQL.
+    - **[internal/repository/postgres/](file:///internal/repository/postgres/)** — Адаптер доступа к PostgreSQL.
+        - **[postgres_repo.go](file:///internal/repository/postgres/postgres_repo.go)** — Запросы к таблицам пользователей и транзакций.
 * **[internal/handlers/](file:///internal/handlers/)** — Транспортный слой и контроллеры API.
-    - **[routes.go](file:///internal/handlers/routes.go)** — Маршрутизатор HTTP REST.
+    - **[internal/handlers/http/](file:///internal/handlers/http/)** — HTTP REST контроллеры.
+        - **[routes.go](file:///internal/handlers/http/routes.go)** — Регистрация маршрутов REST API.
+* **[pkg/auth/](file:///pkg/auth/)** — Переиспользуемый пакет авторизации воркспейса.
+    - **[tls_config.go](file:///pkg/auth/tls_config.go)** — Настройки mTLS-шифрования межсервисного взаимодействия.
 
 ---
 

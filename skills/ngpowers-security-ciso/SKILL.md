@@ -87,3 +87,22 @@ description: Стратегический аудит безопасности (C
 - **[ ] PASSED (Соответствует стандартам безопасности NGPowers)**
 - **[ ] BLOCKED (Обнаружены критические уязвимости, требующие исправления)**
 ```
+
+---
+
+## 5. Автоматизированный сканер OWASP Top 10 + PCI-DSS
+
+Перед завершением Фазы 4 (Verify) или выполнением авто-мерджа запускайте автоматический сканер безопасности:
+
+```bash
+python skills/ngpowers-security-ciso/scripts/security_owasp_scan.py
+```
+
+### 🔍 Категории автоматических проверок:
+* **A01: Broken Access Control:** Детекция `InsecureSkipVerify: true`, обходов auth-проверок, permissive CORS `*`.
+* **A02: Cryptographic Failures & PCI-DSS:** Детекция утечек банковских карт (Visa/Mastercard PAN/CVV), закрытых ключей RSA/SSH, AWS/JWT секретов и слабых хэшей (MD5/SHA1).
+* **A03: Injection:** Детекция SQLi (`fmt.Sprintf`), Command Injection (`exec(shell=True)`), XSS (`dangerouslySetInnerHTML`), dynamic code execution (`eval`).
+* **A05: Security Misconfiguration:** Детекция включенного Debug-режима и дефолтных паролей (`admin:admin`).
+* **A08: Integrity Failures:** Insecure Deserialization (`pickle.loads`, `yaml.unsafe_load`).
+* **A09: Logging Failures:** Утечки паролей, секретов и карт в логи stdout.
+* **A10: SSRF:** Утечки некотролируемых пользователем URL в outbound HTTP-клиенты.

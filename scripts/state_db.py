@@ -412,6 +412,38 @@ class StateDB:
             return {"status": "success", "artifact_dir": row[0]}
         return {"status": "error", "message": f"No artifact dir for {task_id}"}
 
+    def get_next_task_id(self):
+        """Calculate the next free TASK-<N> identifier scanning SQLite DB and docs/active/ filesystem."""
+        import re
+        max_num = 0
+        
+        # 1. Scan DB tasks and task_artifacts
+        rows_db = self.run_query("SELECT task_id FROM tasks UNION SELECT task_id FROM task_artifacts;")
+        for r in rows_db:
+            if r[0]:
+                match = re.search(r'TASK[-_](\d+)', r[0], re.IGNORECASE)
+                if match:
+                    max_num = max(max_num, int(match.group(1)))
+                    
+        # 2. Scan active tasks filesystem dynamically
+        db_dir = os.path.dirname(self.db_path)
+        project_root = os.path.abspath(os.path.join(db_dir, ".."))
+        try:
+            from load_config import get_docs_path
+            active_docs_dir = get_docs_path("active", project_root)
+        except Exception:
+            active_docs_dir = os.path.join(project_root, "docs", "active")
+        
+        if os.path.exists(active_docs_dir):
+            for folder in os.listdir(active_docs_dir):
+                match = re.search(r'TASK[-_](\d+)', folder, re.IGNORECASE)
+                if match:
+                    max_num = max(max_num, int(match.group(1)))
+                    
+        next_num = max_num + 1
+        next_id = f"TASK-{next_num}"
+        return {"status": "success", "next_task_id": next_id, "next_number": next_num}
+
     def get_analytics_stats(self):
         """Calculate SDLC performance, CISO security and defect analytics from SQLite database."""
         total_tasks = self.run_query("SELECT COUNT(*) FROM tasks;", fetch_all=False)[0]
@@ -873,7 +905,7 @@ def main():
     
     p_init = subparsers.add_parser("init-task")
     p_init.add_argument("--task", required=True)
-    p_init.add_argument("--branch", default="master")
+    p_init.add_argument("--branch", default=None)
     
     p_phase = subparsers.add_parser("update-phase")
     p_phase.add_argument("--task", required=True)
@@ -922,6 +954,8 @@ def main():
 
     p_getartdir = subparsers.add_parser("get-artifact-dir")
     p_getartdir.add_argument("--task", required=True)
+
+    p_nexttask = subparsers.add_parser("get-next-task-id")
     
     p_report = subparsers.add_parser("report")
     p_report.add_argument("--task", required=True)
@@ -944,7 +978,14 @@ def main():
     
     try:
         if args.command == "init-task":
-            res = db.init_task(args.task, args.branch)
+            branch = args.branch
+            if not branch:
+                try:
+                    from load_config import get_target_branch
+                    branch = get_target_branch()
+                except Exception:
+                    branch = "main"
+            res = db.init_task(args.task, branch)
         elif args.command == "update-phase":
             res = db.update_phase(args.task, args.phase)
         elif args.command == "write-handoff":
@@ -974,6 +1015,8 @@ def main():
             res = db.set_artifact_dir(args.task, args.dir)
         elif args.command == "get-artifact-dir":
             res = db.get_artifact_dir(args.task)
+        elif args.command == "get-next-task-id":
+            res = db.get_next_task_id()
         elif args.command == "report":
             res = db.get_feature_report(args.task)
         elif args.command == "export-feature-report":

@@ -1,41 +1,62 @@
 ---
 name: ngpowers-verify
 description: >
-  [Phase 4] Прогнать тесты, линтеры и аудит безопасности.
+  [Phase 4] Прогнать тесты, линтеры, аудит безопасности и экспорт отчетов.
   Активировать при запросах: «проверь», «verify», «test», «lint», «security audit».
 ---
 
-Скилл для верификации кода.
+# Скилл итоговой верификации кода и QA (Phase 4: Verify)
 
-## Процесс
+Этот навык выполняет комплексное тестирование, CISO-аудит безопасности, формирование `walkthrough.md`, экспорт HTML-отчёта SDLC и автоматическую архивацию задачи.
 
-1. **Получи `artifact_dir`** из `state.db`:
-   ```bash
-   python3 scripts/state_db.py get-artifact-dir --task <feature_id>
-   ```
-2. Запусти тесты (`make test`, `npm test` или аналоги)
-3. Запусти линтер (`make lint`, `npm run lint` или аналоги)
-4. Проверь безопасность:
-   - Вызови стратегический аудит `ngpowers-security-ciso`
-   - Go: `gosec` или `ngpowers-go-security-scanner`
-   - JS: `npm audit` или `ngpowers-js-security-scanner`
-5. Проведи комплексное ревью изменений через **`ngpowers-code-review`** (Best Practices, CISO, Resilience, QA)
-6. Проверь UI/UX соответствие (`ngpowers-ui-ux-brandbook-testing`)
-7. **Сформируй `walkthrough.md`** — отчёт о результатах проверки на основе результатов `ngpowers-code-review` и тестов
-8. **Если все проверки пройдены — заархивируй**:
-   - Вычисли дату: `<год>/<квартал>` (например, `2026/Q3`)
-   - `mv <project_root>/<artifact_dir> <project_root>/docs/archive/<год>/<квартал>/<feature_id>_<short_description>/`
-   - Обнови `artifact_dir` в `state.db`:
+---
+
+## 1. Процесс верификации (Phase 4 Pipeline)
+
+1. **Проверка предфаз (Prerequisites Check):**
+   - Получи `artifact_dir` из базы данных состояний:
      ```bash
-     python3 scripts/state_db.py set-artifact-dir --task <feature_id> --dir docs/archive/<год>/<квартал>/...
+     python3 scripts/state_db.py get-artifact-dir --task <feature_id>
      ```
-   - `git add . && git commit` с сообщением о завершении задачи
+   - Убедись в наличии артефактов `purpose.md` (Фаза 0), `prd.md` (Фаза 1), `task.md` (Фаза 2) и реализации кода (Фаза 3).
 
-## E2E
+2. **Регистрация перехода Фазы 4 в `state.db`:**
+   ```bash
+   python3 scripts/state_db.py update-phase --task <feature_id> --phase 4
+   ```
 
-- Используй `ngpowers-playwright-e2e` для Playwright-тестов
-- Используй `ngpowers-webapp-testing` для веб-тестирования
+3. **Комплексное тестирование и аудит:**
+   - **TDD Контроль покрытия:** Запусти проверку покрытия тестами `python3 scripts/enforce_test_coverage.py` (*MCP: `ngpowers_enforce_test_coverage`*). Если <80%, допиши тесты.
+   - **OWASP Сканирование безопасности:** Запусти сканер секретов и OWASP уязвимостей `python3 scripts/security_owasp_scan.py` (*MCP: `ngpowers_security_owasp_scan`*).
+   - **Детекция архитектурного дрейфа:** Проверь актуальность спецификаций `python3 scripts/detect_spec_drift.py` (*MCP: `ngpowers_detect_spec_drift`*).
+   - **Петля авто-исправления:** При ошибках сборки запусти `python3 scripts/self_heal_loop.py --cmd "<test_cmd>"` (*MCP: `ngpowers_self_heal_loop`*).
+   - **UI/UX & E2E Тесты:** Выполни E2E-тесты в браузере через [ngpowers-playwright-e2e](file://../ngpowers-playwright-e2e/SKILL.md) и [ngpowers-ui-ux-brandbook-testing](file://../ngpowers-ui-ux-brandbook-testing/SKILL.md).
 
-## Changelog
+4. **Формирование артефакта `walkthrough.md`:**
+   - Сформируй отчёт о результатах проверки `<project_root>/<artifact_dir>/walkthrough.md` на основе результатов тестов и ревью.
 
-- Используй `ngpowers-changelog-generator` для генерации чейнджлога
+5. **Проверка качества и экспорт отчетов (Quality Gate):**
+   - Выполни скрипт-валидатор Гейта Качества:
+     ```bash
+     python3 scripts/validate_verify.py --task <feature_id>
+     ```
+   - Убедись, что вердикт гейта равен **PASSED**.
+
+6. **Автоматическая архивация фичи:**
+   - Перенеси артефакты задачи в архив с автоматической обновой SQLite `state.db`:
+     ```bash
+     python3 scripts/archive_task.py --task <feature_id>
+     ```
+   - Выполни финальный коммит изменений с указанием версии в чейнджлоге (`ngpowers-changelog-generator`).
+
+---
+
+## 2. Инструменты верификации
+
+- `python3 scripts/enforce_test_coverage.py` — контроль покрытия тестами.
+- `python3 scripts/security_owasp_scan.py` — сканер OWASP уязвимостей и утечек секретов.
+- `python3 scripts/detect_spec_drift.py` — контроль архитектурного дрейфа.
+- `python3 scripts/self_heal_loop.py` — авто-исправление упавших тестов.
+- `ngpowers-playwright-e2e` — для E2E веб-тестирования в браузерах.
+- `ngpowers-changelog-generator` — для генерации итогового чейнджлога перед коммитом.
+- `python3 scripts/state_db.py export-feature-report --task <feature_id>` — экспорт HTML-отчёта SDLC.

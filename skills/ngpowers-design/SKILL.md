@@ -5,19 +5,32 @@ description: >
   Активировать при запросах: «спроектируй», «design», «архитектура», «API spec».
 ---
 
-Скилл для проектирования технической архитектуры.
+Скилл для проектирования технической архитектуры, моделей данных, FSM и API-контрактов.
 
-## Процесс
+## Процесс работы (Phase 1 Pipeline)
 
-1. Проанализируй `purpose.md` (если есть) или запрос пользователя
-2. **Получи `artifact_dir`** из `state.db`:
+1. **Проверка зависимости Фазы 0 (Prerequisite Check):**
+   - Получи `artifact_dir` из базы данных состояний:
+     ```bash
+     python3 scripts/state_db.py get-artifact-dir --task <feature_id>
+     ```
+   - Проверь наличие и полноту `purpose.md` в `<project_root>/<artifact_dir>/purpose.md`.
+   - Если `purpose.md` отсутствует — запусти навык [ngpowers-purpose](file://../ngpowers-purpose/SKILL.md) для выполнения Фазы 0.
+
+2. **Регистрация перехода Фазы 1 в `state.db`:**
    ```bash
-   python3 scripts/state_db.py get-artifact-dir --task <feature_id>
+   python3 scripts/state_db.py update-phase --task <feature_id> --phase 1
    ```
-   — вернёт путь вроде `docs/active/CIA-5433_get_policy_members/`
-   — Если `artifact_dir` не найден — запроси `feature_id` у пользователя или вычисли по git-ветке
-3. Сформируй `prd.md` с:
-   - **Диаграмма архитектуры Mermaid C4 (Container Diagram):** Визуализация взаимодействия компонентов, клиентов, БД и внешних систем.
+
+3. **Интеграция CISO и Аудит Архитектуры:**
+   - Для построения модели угроз безопасности ориентируйся на принципы из [ngpowers-security-ciso](file://../ngpowers-security-ciso/SKILL.md).
+   - Для проектирования отказоустойчивости (Circuit Breaker, Retries, Rate Limiting) опирайся на [ngpowers-architecture-resilience-audit](file://../ngpowers-architecture-resilience-audit/SKILL.md).
+
+4. **Формирование `prd.md` (Принцип Zero Spec Drift):**
+   - Используй шаблон [templates/prd.md](file://../../templates/prd.md).
+   - **СТРОГИЙ ЗАПРЕТ:** Не копируй в PRD дубликаты исходного кода, DDL или Protobuf-схем.
+   - Обязательно указывай **Ground Truth Markdown-ссылки** вида `[Файл](file:///path/to/file)` на реально существующие файлы кодовой базы.
+   - Сформируй валидную визуальную диаграмму топологии **Mermaid C4 (Container Diagram)**:
      ```mermaid
      graph TD
          Client[Web Client / Mobile] -->|REST / HTTP| API[API Gateway]
@@ -25,13 +38,19 @@ description: >
          Svc -->|SQL| DB[(PostgreSQL)]
          Svc -->|Events| Queue[NATS JetStream]
      ```
-   - Техническая архитектура и границы сервисов
-   - API-контракты (OpenAPI/Protobuf)
-   - Модели данных и схемы БД
-   - Описание resilience-паттернов (Circuit Breaker, Retries, Deadlines)
-4. **Сохрани как `<project_root>/<artifact_dir>/prd.md`**
+   - Пропиши схемы API, таблицы/индексы БД, Конечный автомат (FSM), Модель угроз и QA-инварианты.
+   - Сохрани документ как `<project_root>/<artifact_dir>/prd.md`.
+
+5. **Проверка качества (Quality Gate):**
+   - Выполни скрипт-валидатор для подтверждения корректности PRD-документа и всех Ground Truth ссылок:
+     ```bash
+     python3 scripts/validate_prd.py --file <artifact_dir>/prd.md
+     ```
+   - Если валидатор вернул ошибку или нашел битые ссылки, исправь замечания до завершения фазы.
+
+---
 
 ## Ресурсы
 
-- Используй conventions из `service_spec.md` проекта
-- Опирайся на существующую кодовую базу
+- Шаблон: [templates/prd.md](file://../../templates/prd.md)
+- Используй conventions из `service_spec.md` и существующую кодовую базу как единственные источники правды (Ground Truth).

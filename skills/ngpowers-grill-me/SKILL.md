@@ -35,5 +35,5 @@ description: >
 ## 3. Фиксация результатов
 
 По итогам опроса:
-* Правила проекта сохраняются в `.ngpowers/config.json` и `CODESTYLE.md`.
-* Бизнес-требования фиксируются в `docs/active/<feature_id>_<short_desc>/purpose.md`.
+* Правила проекта сохраняются в `.ngpowers/config.yml` и `CODESTYLE.md`.
+* Бизнес-требования фиксируются в `<active_dir>/<feature_id>_<short_desc>/purpose.md` (путь из `.ngpowers/config.yml`).

@@ -1,0 +1,52 @@
+# NGPowers Project Configuration Manifest
+# Defines project topology, build/lint/test commands, quality gates, and workflow rules.
+
+version: "1.0"
+
+# Documentation & Knowledge Storage topology
+documentation:
+  root_dir: "docs"            # Options: docs | .ngpowers/docs | documentation | custom
+  active_dir: "docs/active"   # Active task specs
+  epics_dir: "docs/epics"     # Master epic decompositions
+  archive_dir: "docs/archive" # Completed task archive
+  mode: "local"               # Options: local (main repo) | separate_repo (submodule/separate git)
+  repo_url: ""                # Repository URL if mode is separate_repo
+
+
+# Basic project metadata
+project:
+  name: "NGPowers"
+  type: "monorepo" # Options: monorepo | microservice | library | webapp
+  primary_language: "go" # Options: go | typescript | python | sql
+
+
+# Component definitions and their respective validation commands
+components:
+  core:
+    path: "."
+    language: "go"
+    build_cmd: "go build ./..."
+    lint_cmd: "golangci-lint run"
+    test_cmd: "go test -v ./..."
+    spec: "service_spec.md"
+
+# Git workflow conventions
+git:
+  tracker_prefix: "TASK"
+  branch_template: "{tracker_id}_{description}"
+  commit_template: "{tracker_id}: {description}"
+
+# Worktree configuration (Strict isolation mandatory for code implementation)
+worktrees:
+  mandatory: true
+  workspace_dir: ".ngpowers/workspaces"
+
+# Quality gate circuit breaker limits
+circuit_breaker:
+  max_file_edits_without_check: 5
+  max_triage_errors: 5
+
+# Local service port allocations (for parallel worktree execution)
+ports:
+  base_port: 8080
+  step: 10

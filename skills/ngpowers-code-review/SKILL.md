@@ -13,8 +13,11 @@ description: >
 
 ## 1. Процесс проведения ревью
 
-1. **Получение изменений (Diff Source):**
-   * Получите список измененных файлов и сам diff (через `git diff`, `git diff main...HEAD` или прочтите указанные пользователем файлы).
+1. **Автоматический запуск ревью (1-Click Automation):**
+   - Для автоматического аудита `git diff` и записи найдов в `state.db` выполните:
+     ```bash
+     python3 scripts/run_code_review.py --diff-target main...HEAD --task <feature_id>
+     ```
 2. **Проведение аудита по 4 ключевым направлениям:**
    * **А. Качество кода и лучшие практики (Code Quality & Best Practices):**
      * Соблюдение SOLID, KISS, DRY.

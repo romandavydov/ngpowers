@@ -1,0 +1,18 @@
+#!/bin/sh
+# NGPowers Git Post-Merge Hook (State Hydration)
+
+if [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/bin/python" ]; then
+    PYTHON_EXEC="$VIRTUAL_ENV/bin/python"
+elif [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/Scripts/python.exe" ]; then
+    PYTHON_EXEC="$VIRTUAL_ENV/Scripts/python.exe"
+elif command -v python3 >/dev/null 2>&1; then
+    PYTHON_EXEC="python3"
+elif command -v python >/dev/null 2>&1; then
+    PYTHON_EXEC="python"
+elif command -v py >/dev/null 2>&1; then
+    PYTHON_EXEC="py"
+else
+    exit 0
+fi
+
+"$PYTHON_EXEC" "scripts/hydrate_state.py" "$@" >/dev/null 2>&1 &

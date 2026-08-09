@@ -17,27 +17,32 @@ description: >
 
 | Среда ИИ | Папка назначения | Главный файл правил |
 | :--- | :--- | :--- |
-| **Google Antigravity / Gemini 2.0** (`antigravity`) | `.agents/` | `GEMINI.md` (линкуется на `GIGACODE.md`) |
-| **Claude Code** (`claude`) | `.claude/` | `CLAUDE.md` (линкуется на `GIGACODE.md`) |
-| **Windsurf / Cascade** (`windsurf`) | `.windsurf/` | `cascade.md` (линкуется на `GIGACODE.md`) |
-| **Cursor** (`cursor`) | `.cursor/` | `.cursorrules` (линкуется на `GIGACODE.md`) |
-| **OpenCode / Codex** (`opencode`) | `.opencode/` | `AGENTS.md` (линкуется на `GIGACODE.md`) |
+| **GigaCode** (`gigacode`) | `.gigacode/` | `GIGACODE.md` (обогащается ссылкой на `rules/ngpowers/RULES.md`) |
+| **Qwen** (`qwen`) | `.qwen/` | `QWEN.md` (обогащается ссылкой на `rules/ngpowers/RULES.md`) |
+| **Google Antigravity / Gemini 2.0** (`antigravity`) | `.agents/` | `GEMINI.md` (обогащается ссылкой на `rules/ngpowers/RULES.md`) |
+| **Claude Code** (`claude`) | `.claude/` | `CLAUDE.md` (обогащается ссылкой на `rules/ngpowers/RULES.md`) |
+| **Windsurf / Cascade** (`windsurf`) | `.windsurf/` | `cascade.md` (обогащается ссылкой на `rules/ngpowers/RULES.md`) |
+| **Cursor** (`cursor`) | `.cursor/` | `.cursor/rules/ngpowers.mdc` (авто-правило NGPowers) |
+| **OpenCode / Codex** (`opencode`) | `.opencode/` | `AGENTS.md` (обогащается ссылкой на `rules/ngpowers/RULES.md`) |
 
 ---
 
-## 🚀 Процесс выполнения
+## 🚀 Процесс управления жизненным циклом (Install, Update, Uninstall)
 
-1. Спроси пользователя (или определи по контексту), какую среду ИИ он использует (`antigravity`, `claude`, `windsurf`, `cursor`, `opencode`), а также целевую директорию проекта.
-2. Выполни скрипт инсталлятора через Python:
+1. **Автоматическая установка (1-Click Multi-IDE Install):**
+   * Детектирует установленные IDE в целевом проекте (Cursor, GigaCode, Windsurf, Claude Code, VS Code, Qwen) и настраивает под них правила, симлинки и `mcp.json`:
+     ```bash
+     python3 scripts/install_agent_env.py install --dir <path_to_project>
+     ```
 
-```bash
-python3 D:/workspace/davydov/NGPowers/scripts/install_agent_env.py --env <antigravity|claude|windsurf|cursor|opencode> --target-dir <путь_к_проекту>
-```
+2. **Бесшовное обновление (Seamless Update):**
+   * Обновляет версии скиллов, правил и FastMCP-инструментов, **не затрагивая пользовательский `.ngpowers/config.yml`**:
+     ```bash
+     python3 scripts/install_agent_env.py update --dir <path_to_project>
+     ```
 
-3. Убедись, что созданы точечные симлинки/junctions на:
-   - `skills/`
-   - `workflows/`
-   - `templates/`
-   - `scripts/`
-   - `plugin.json`
-   - Главный файл правил (`GEMINI.md` / `CLAUDE.md` / `.cursorrules` / и т.д.)
+3. **Чистое удаление (Clean Uninstall):**
+   * Аккуратно вычищает установленные хуки, MCP-конфиги и симлинки IDE, не повреждая файлы исходного кода:
+     ```bash
+     python3 scripts/install_agent_env.py uninstall --dir <path_to_project>
+     ```

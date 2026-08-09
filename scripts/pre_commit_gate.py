@@ -118,9 +118,10 @@ def main():
     # 1. Database-backed validation (Defects & Vulnerabilities)
     if os.path.exists(db_path):
         try:
-            # Get current Git branch
+            from load_config import get_target_branch
+            target_branch = get_target_branch(project_root)
             branch_res = subprocess.run("git rev-parse --abbrev-ref HEAD", shell=True, capture_output=True, text=True, cwd=project_root)
-            branch_name = branch_res.stdout.strip() if branch_res.returncode == 0 else "master"
+            branch_name = branch_res.stdout.strip() if branch_res.returncode == 0 else target_branch
             
             conn = sqlite3.connect(db_path)
             cursor = conn.cursor()
