@@ -12,7 +12,7 @@ while _curr != os.path.dirname(_curr):
         break
     _curr = os.path.dirname(_curr)
 if not _project_root:
-    _project_root = os.path.abspath(os.path.join(_script_dir, '..', '..', '..'))
+    _project_root = os.path.abspath(os.path.join(_script_dir, '..', '..', '..', '..'))
 
 _root_scripts = os.path.join(_project_root, 'scripts')
 if os.path.exists(_root_scripts) and _root_scripts not in sys.path:
@@ -53,6 +53,22 @@ def archive_task(task_id, project_root, resolved_db):
             "message": f"Task {task_id} is already archived at: {current_rel_dir}",
             "archived_dir": current_rel_dir
         }
+
+    # Run Pre-Archival Safety Gate for the branch associated with this task
+    try:
+        cursor = db.conn.cursor()
+        row = cursor.execute("SELECT branch_name FROM tasks WHERE task_id = ?;", (task_id,)).fetchone()
+        if row and row[0]:
+            branch_name = row[0]
+            from manage_worktree import verify_pre_archival_gate
+            gate_ok, gate_msg = verify_pre_archival_gate(branch_name, repo_dir=project_root)
+            if not gate_ok:
+                return {
+                    "status": "error",
+                    "message": f"Pre-Archival Safety Gate failed for branch '{branch_name}': {gate_msg}"
+                }
+    except Exception as e:
+        print(f"Warning: Pre-Archival Gate check error during archival: {e}", file=sys.stderr)
 
     if not os.path.exists(current_abs_dir):
         return {

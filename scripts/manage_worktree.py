@@ -201,8 +201,87 @@ def setup_worktree(branch_name, repo_dir=None):
     print(f"To start working, change directory to: {workspace_dir}")
     return True
 
-def remove_worktree(branch_name, repo_dir=None):
+def verify_pre_archival_gate(branch_name, force=False, repo_dir=None):
+    """
+    Pre-Archival Safety Gate:
+    1. Checks for uncommitted changes in the worktree workspace (Dirty Check).
+    2. Resolves target_branch dynamically from config.yml via load_config.py.
+    3. Ensures local merge into target_branch (or attempts merge).
+    4. If remote 'origin' is configured, pushes target_branch to origin.
+    Returns (True, msg) if gate passed or merged successfully, (False, error_msg) if blocked.
+    """
     project_root = get_project_root(repo_dir)
+    workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
+
+    # 1. Uncommitted changes check (Dirty Check)
+    check_dir = workspace_dir if os.path.exists(workspace_dir) else project_root
+    success, stdout, _ = run_cmd("git status --porcelain", cwd=check_dir)
+    if success and stdout.strip():
+        dirty_lines = stdout.strip().splitlines()
+        print(f"[ERROR] Pre-Archival Gate Failed: Worktree for branch '{branch_name}' has uncommitted changes:", file=sys.stderr)
+        for line in dirty_lines[:10]:
+            print(f"   {line}", file=sys.stderr)
+        if len(dirty_lines) > 10:
+            print(f"   ... and {len(dirty_lines) - 10} more files", file=sys.stderr)
+        if not force:
+            print("Please commit or stash your changes in the worktree before archiving/removing.", file=sys.stderr)
+            return False, "Uncommitted changes in worktree"
+        else:
+            print("Warning: Force flag set. Proceeding despite uncommitted changes.", file=sys.stderr)
+
+    # 2. Determine target_branch dynamically from config.yml
+    target_branch = "main"
+    try:
+        from load_config import get_target_branch
+        target_branch = get_target_branch(project_root)
+    except Exception:
+        pass
+
+    # 3. Check if branch_name exists in Git
+    branch_exists, _, _ = run_cmd(f"git rev-parse --verify --quiet refs/heads/{branch_name}", cwd=project_root)
+    if not branch_exists:
+        print(f"Branch '{branch_name}' does not exist in local Git repository. Skipping merge check.")
+        return True, "Branch does not exist"
+
+    # 4. Check if branch_name is ancestor of target_branch (merged)
+    is_ancestor, _, _ = run_cmd(f"git merge-base --is-ancestor refs/heads/{branch_name} refs/heads/{target_branch}", cwd=project_root)
+    if not is_ancestor:
+        print(f"Branch '{branch_name}' is not yet merged into target branch '{target_branch}'. Merging locally now...")
+        merge_cmd = f"git checkout {target_branch} && git merge {branch_name} --no-ff -m \"Merge branch '{branch_name}' into {target_branch}\""
+        merged_ok, stdout, stderr = run_cmd(merge_cmd, cwd=project_root)
+        if not merged_ok:
+            print(f"[ERROR] Pre-Archival Gate Failed: Cannot automatically merge branch '{branch_name}' into '{target_branch}': {stderr}", file=sys.stderr)
+            if not force:
+                return False, f"Merge conflict when merging '{branch_name}' into '{target_branch}'"
+        else:
+            print(f"[OK] Successfully merged '{branch_name}' into target branch '{target_branch}'.")
+
+    # 5. Remote Sync Check
+    has_remote, remote_out, _ = run_cmd("git remote", cwd=project_root)
+    if has_remote and "origin" in remote_out.split():
+        print(f"Checking remote sync with origin for target branch '{target_branch}'...")
+        push_ok, _, push_err = run_cmd(f"git push origin {target_branch}", cwd=project_root)
+        if push_ok:
+            print(f"[OK] Successfully pushed '{target_branch}' to origin.")
+        else:
+            print(f"Warning: Failed to push '{target_branch}' to origin: {push_err}", file=sys.stderr)
+            if not force:
+                print("Tip: Use --force if you want to bypass remote push requirement.", file=sys.stderr)
+                return False, "Failed to push target_branch to remote origin"
+    else:
+        print(f"[OK] Local repository: no origin remote configured. Local merge into '{target_branch}' complete.")
+
+    return True, "Gate passed"
+
+def remove_worktree(branch_name, repo_dir=None, force=False):
+    project_root = get_project_root(repo_dir)
+
+    # Run Pre-Archival Safety Gate check unless force=True
+    gate_ok, gate_msg = verify_pre_archival_gate(branch_name, force=force, repo_dir=repo_dir)
+    if not gate_ok:
+        print(f"Error: Pre-Archival Safety Gate blocked worktree removal for branch '{branch_name}': {gate_msg}", file=sys.stderr)
+        return False
+
     workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
 
     if not os.path.exists(workspace_dir):
@@ -257,7 +336,7 @@ def list_worktrees(repo_dir=None):
         print(stdout)
     return success
 
-def prune_worktrees(repo_dir=None):
+def prune_worktrees(repo_dir=None, force=False):
     """Remove worktrees whose corresponding tasks are completed or archived."""
     project_root = get_project_root(repo_dir)
     auto_prune_worktrees(project_root)
@@ -291,7 +370,7 @@ def prune_worktrees(repo_dir=None):
     for branch_name in os.listdir(workspaces_dir):
         if branch_name in completed_branches:
             print(f"Pruning completed/archived worktree for branch: {branch_name}")
-            if remove_worktree(branch_name, repo_dir):
+            if remove_worktree(branch_name, repo_dir, force=force):
                 pruned_count += 1
 
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
@@ -476,10 +555,12 @@ def main():
 
     remove_parser = subparsers.add_parser("remove", help="Remove an existing worktree workspace.", parents=[parent_parser])
     remove_parser.add_argument("branch", help="Name of the branch workspace to remove.")
+    remove_parser.add_argument("--force", action="store_true", help="Bypass Pre-Archival Safety Gate.")
 
     list_parser = subparsers.add_parser("list", help="List all active git worktrees.", parents=[parent_parser])
 
     prune_parser = subparsers.add_parser("prune", help="Prune worktrees of completed or archived tasks.", parents=[parent_parser])
+    prune_parser.add_argument("--force", action="store_true", help="Bypass Pre-Archival Safety Gate.")
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Render visual dashboard of active worktrees.", parents=[parent_parser])
     dashboard_parser.add_argument("--json", action="store_true", help="Output data as JSON.")
@@ -492,19 +573,20 @@ def main():
     args = parser.parse_args()
 
     repo_dir = getattr(args, "repo_dir", None)
+    force = getattr(args, "force", False)
 
     if args.command == "add":
         setup_worktree(args.branch, repo_dir)
     elif args.command == "spawn":
         spawn_worktree(args.branch, args.task_id, args.title, repo_dir)
     elif args.command == "merge":
-        merge_worktree(args.branch, args.force, repo_dir)
+        merge_worktree(args.branch, force, repo_dir)
     elif args.command == "remove":
-        remove_worktree(args.branch, repo_dir)
+        remove_worktree(args.branch, repo_dir, force=force)
     elif args.command == "list":
         list_worktrees(repo_dir)
     elif args.command == "prune":
-        prune_worktrees(repo_dir)
+        prune_worktrees(repo_dir, force=force)
     elif args.command == "dashboard":
         if args.watch:
             import worktree_dashboard

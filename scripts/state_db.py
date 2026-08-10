@@ -16,15 +16,32 @@ def resolve_db_path(db_arg=None):
     elif parent_dir_name.lower() in ("agents", ".agents"):
         parent_dir_name = ".agents"
     
-    # Walk up from current working directory to find the Git repository root
+    # Dynamic root resolution
     curr = os.getcwd()
-    while curr != os.path.dirname(curr):
-        if os.path.exists(os.path.join(curr, ".git")):
-            return os.path.join(curr, parent_dir_name, "state.db")
-        curr = os.path.dirname(curr)
-        
-    # Fallback to current working directory
-    return os.path.join(os.getcwd(), parent_dir_name, "state.db")
+    if os.environ.get("PROJECT_ROOT") and os.path.exists(os.environ["PROJECT_ROOT"]):
+        project_root = os.path.abspath(os.environ["PROJECT_ROOT"])
+    else:
+        project_root = None
+        # Check script-relative root
+        script_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
+        if (os.path.exists(os.path.join(script_root, ".ngpowers")) or 
+            os.path.exists(os.path.join(script_root, ".agents")) or 
+            os.path.exists(os.path.join(script_root, "service_spec.md"))):
+            project_root = script_root
+        else:
+            # Walk up from CWD
+            while curr != os.path.dirname(curr):
+                if (os.path.exists(os.path.join(curr, ".ngpowers")) or 
+                    os.path.exists(os.path.join(curr, ".agents")) or 
+                    os.path.exists(os.path.join(curr, "service_spec.md")) or 
+                    os.path.exists(os.path.join(curr, ".git"))):
+                    project_root = curr
+                    break
+                curr = os.path.dirname(curr)
+            if not project_root:
+                project_root = script_root
+
+    return os.path.join(project_root, parent_dir_name, "state.db")
 
 class StateDB:
     def __init__(self, db_path):

@@ -93,7 +93,10 @@ def check_walkthrough(walkthrough_path):
 def find_git_root():
     curr = os.getcwd()
     while curr != os.path.dirname(curr):
-        if os.path.exists(os.path.join(curr, ".git")):
+        if (os.path.exists(os.path.join(curr, ".ngpowers")) or 
+            os.path.exists(os.path.join(curr, ".agents")) or 
+            os.path.exists(os.path.join(curr, "service_spec.md")) or 
+            os.path.exists(os.path.join(curr, ".git"))):
             return curr
         curr = os.path.dirname(curr)
     return os.getcwd()

@@ -4,12 +4,29 @@ import sys
 import yaml
 
 def get_project_root():
-    curr = os.path.abspath(os.path.dirname(__file__))
+    # 1. Environment variable override
+    if os.environ.get("PROJECT_ROOT") and os.path.exists(os.environ["PROJECT_ROOT"]):
+        return os.path.abspath(os.environ["PROJECT_ROOT"])
+
+    # 2. Path relative to location of this script (.agents/scripts/../../)
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    script_based_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
+    if (os.path.exists(os.path.join(script_based_root, ".ngpowers")) or 
+        os.path.exists(os.path.join(script_based_root, ".agents")) or 
+        os.path.exists(os.path.join(script_based_root, "service_spec.md"))):
+        return script_based_root
+
+    # 3. Walk up from current working directory
+    curr = os.getcwd()
     while curr != os.path.dirname(curr):
-        if os.path.exists(os.path.join(curr, ".git")):
+        if (os.path.exists(os.path.join(curr, ".ngpowers")) or 
+            os.path.exists(os.path.join(curr, ".agents")) or 
+            os.path.exists(os.path.join(curr, "service_spec.md")) or 
+            os.path.exists(os.path.join(curr, ".git"))):
             return curr
         curr = os.path.dirname(curr)
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    return script_based_root
 
 def resolve_config_path(project_root=None):
     if not project_root:

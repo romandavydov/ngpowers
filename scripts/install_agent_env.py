@@ -23,7 +23,10 @@ _script_dir = os.path.dirname(os.path.abspath(__file__))
 _curr = _script_dir
 _project_root = None
 while _curr != os.path.dirname(_curr):
-    if os.path.exists(os.path.join(_curr, '.git')):
+    if (os.path.exists(os.path.join(_curr, '.ngpowers')) or 
+        os.path.exists(os.path.join(_curr, '.agents')) or 
+        os.path.exists(os.path.join(_curr, 'service_spec.md')) or 
+        os.path.exists(os.path.join(_curr, '.git'))):
         _project_root = _curr
         break
     _curr = os.path.dirname(_curr)

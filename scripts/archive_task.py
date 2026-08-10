@@ -6,7 +6,7 @@ from pathlib import Path
 
 # Add project root scripts to sys.path
 script_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.abspath(os.path.join(script_dir, ".."))
+project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
 if script_dir not in sys.path:
     sys.path.insert(0, script_dir)
 
@@ -22,7 +22,7 @@ def main():
     resolved_db = resolve_db_path(args.db)
 
     # Delegate to the canonical task archiver in skills/ngpowers-verify/scripts
-    skill_archiver = os.path.join(project_root, "skills", "ngpowers-verify", "scripts", "archive_task.py")
+    skill_archiver = os.path.join(project_root, ".agents", "skills", "ngpowers-verify", "scripts", "archive_task.py")
     if os.path.exists(skill_archiver):
         import importlib.util
         spec = importlib.util.spec_from_file_location("archive_task_skill", skill_archiver)
