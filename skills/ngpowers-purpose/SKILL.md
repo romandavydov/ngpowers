@@ -14,7 +14,7 @@ description: >
 - Если тикет **не указан**:
   - Выполни утилиту авто-расчета следующего свободного локального идентификатора:
     ```bash
-    python3 scripts/state_db.py get-next-task-id
+    ngpowers state get-next-task-id
     ```
   - Использовать полученное значение `TASK-<N>` (предложить пользователю для подтверждения)
 
@@ -26,25 +26,25 @@ description: >
    - Извлечь исходную проблематику из текста запроса.
    - Если указан ключ задачи в GitHub Issues, попробуй прочитать ее описание: `gh issue view <issue_id>`.
 2. **Уточняющее интервью (Grill-Me Protocol):**
-   - Если бизнес-цели, целевая аудитория или пользовательские истории недостаточно детализированы, **ОБЯЗАТЕЛЬНО активируй скилл [ngpowers-grill-me](file://../ngpowers-grill-me/SKILL.md)** для точечного опроса разработчика/продукта.
+   - Если бизнес-цели, целевая аудитория или пользовательские истории недостаточно детализированы, **ОБЯЗАТЕЛЬНО активируй скилл [ngpowers-grill-me](file:///.ngpowers/skills/ngpowers-grill-me/SKILL.md)** для точечного опроса разработчика/продукта.
 3. **Вычисление пути `artifact_dir`:**
    - Извлеки путь активных задач `<active_dir>` из `.ngpowers/config.yml` (параметр `documentation.active_dir` или `load_config.get_docs_path("active")`; по умолчанию `docs/active`).
    - Сгенерируй `short_description` — краткая суть фичи на английском (3–5 слов, `snake_case`).
    - Собери путь: `<active_dir>/<feature_id>_<short_description>/` относительно корня проекта.
 4. **Регистрация задачи в стейте `state.db`:**
    ```bash
-   python3 scripts/state_db.py set-artifact-dir --task <feature_id> --dir <artifact_dir>
-   python3 scripts/state_db.py update-phase --task <feature_id> --phase 0
+   ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>
+   ngpowers state update-phase --task <feature_id> --phase 0
    ```
 5. **Динамическое формирование `purpose.md`:**
    - Создай каталог `<project_root>/<artifact_dir>/` (если не существует).
-   - Используй структуру из [templates/purpose.md](file://../../templates/purpose.md).
+   - Используй структуру из [templates/purpose.md](file:///.ngpowers/templates/purpose.md).
    - **СТРОГИЙ ЗАПРЕТ:** Запрещено оставлять необработанные заполнители шаблона (`[роль пользователя]`, `[действие]`, `[результат]`, `[Название фичи]`). Все разделы заполняются конкретным содержанием.
    - Обязательно сформулируй раздел **5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)**.
 6. **Проверка качества (Quality Gate):**
    - Выполни скрипт-валидатор для подтверждения корректности артефакта:
      ```bash
-     python3 scripts/validate_purpose.py --file <artifact_dir>/purpose.md
+     ngpowers validate-purpose --file <artifact_dir>/purpose.md
      ```
    - Если валидатор вернул ошибку, устрани замечания до завершения фазы.
 
@@ -52,4 +52,4 @@ description: >
 
 ## Шаблон артефакта
 
-Смотри эталонный шаблон: [templates/purpose.md](file://../../templates/purpose.md).
+Смотри эталонный шаблон: [templates/purpose.md](file:///.ngpowers/templates/purpose.md).

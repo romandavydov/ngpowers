@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ngpowers"
+version = "5.0.0"
+description = "NGPowers PSDD & Multi-Agent SDLC Orchestration Framework CLI"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "PyYAML>=6.0",
+]
+
+[project.scripts]
+ngpowers = "ngpowers_cli:main"
+ngp = "ngpowers_cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "scripts"}
+py-modules = [
+    "ngpowers",
+    "ngpowers_cli",
+    "load_config",
+    "state_db",
+    "manage_worktree",
+    "install_agent_env",
+    "archive_task",
+    "diagnose_sdlc",
+    "fast_lint",
+    "pre_commit_gate",
+    "mcp_server",
+    "setup_hooks",
+    "traceability_engine",
+    "agent_telemetry",
+    "impact_analyzer",
+    "repo_skeletonizer",
+    "run_code_review",
+    "scratchpad_manager",
+    "self_heal_runner",
+    "sync_delta_spec",
+    "task_lifecycle",
+]

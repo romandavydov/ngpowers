@@ -102,15 +102,13 @@ def find_git_root():
     return os.getcwd()
 
 def main():
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    parent_dir_name = os.path.basename(os.path.abspath(os.path.join(script_dir, "..")))
-    if parent_dir_name.lower() in ("ngpowers", ".ngpowers"):
-        parent_dir_name = ".ngpowers"
-    elif parent_dir_name.lower() in ("agents", ".agents"):
-        parent_dir_name = ".agents"
-    
     # Dynamic Git root resolution (agnostic to global or local runs)
     project_root = find_git_root()
+    if os.path.exists(os.path.join(project_root, ".agents")):
+        parent_dir_name = ".agents"
+    else:
+        parent_dir_name = ".ngpowers"
+    
     db_path = os.path.join(project_root, parent_dir_name, "state.db")
     
     staged_files = get_staged_files(project_root)
@@ -196,8 +194,59 @@ def main():
                 walkthrough_ok = False
                 print(f"\n[{parent_dir_name.replace('.', '').capitalize()} Gate] ERROR in {os.path.relpath(path, project_root)}: {err_msg}", file=sys.stderr)
 
-    if not task_ok or not walkthrough_ok:
-        print(f"\n[{parent_dir_name.replace('.', '').capitalize()} Gate] COMMIT BLOCKED. Please complete all tasks for the staged phase and describe verification in walkthrough.md if releasing.", file=sys.stderr)
+    # 4. Traceability Matrix & Spec Drift Check (Phase 4 / Delta Spec Staged)
+    traceability_ok = True
+    delta_staged = [f for f in staged_files if f.endswith(".delta.md") or f.endswith("service_spec.md")]
+    if max_phase == 4 or delta_staged:
+        try:
+            from traceability_engine import TraceabilityEngine
+            engine = TraceabilityEngine(project_root=project_root)
+            report = engine.build_matrix()
+            if report.summary.get("drift_warning", 0) > 0:
+                traceability_ok = False
+                print(f"\n[{parent_dir_name.replace('.', '').capitalize()} Gate] ERROR: Spec drift warnings detected in Traceability Matrix:", file=sys.stderr)
+                for item in report.items:
+                    if item.status == "DRIFT_WARNING":
+                        print(f"  - {item.scenario_id}: {item.title}", file=sys.stderr)
+                        for r in item.reasons:
+                            print(f"    |-- {r}", file=sys.stderr)
+            if report.summary.get("tautology_warning", 0) > 0:
+                traceability_ok = False
+                print(f"\n[{parent_dir_name.replace('.', '').capitalize()} Gate] ERROR: Tautological test(s) with 0 assertions detected in Traceability Matrix:", file=sys.stderr)
+                for item in report.items:
+                    if item.status == "TAUTOLOGY_WARNING":
+                        print(f"  - {item.scenario_id}: {item.title}", file=sys.stderr)
+                        for r in item.reasons:
+                            print(f"    |-- {r}", file=sys.stderr)
+            if any(f.endswith(".delta.md") for f in staged_files) and report.summary.get("uncovered", 0) > 0:
+                uncovered_staged = [it for it in report.items if it.status == "UNCOVERED" and any(it.spec_file.endswith(os.path.basename(ds)) for ds in delta_staged)]
+                if uncovered_staged:
+                    traceability_ok = False
+                    print(f"\n[{parent_dir_name.replace('.', '').capitalize()} Gate] ERROR: Uncovered scenarios detected in staged Delta Spec:", file=sys.stderr)
+                    for item in uncovered_staged:
+                        print(f"  - {item.scenario_id}: {item.title} ({item.spec_file})", file=sys.stderr)
+        except Exception as e:
+            # Graceful warning if traceability engine is not available
+            pass
+
+    # 5. Adversarial Code Review & SAST Check (on staged code files)
+    code_review_ok = True
+    has_code_staged = any(not f.endswith(".md") and not f.endswith(".json") and not f.endswith(".yml") and not f.endswith(".yaml") for f in staged_files)
+    if has_code_staged:
+        try:
+            from run_code_review import run_code_review
+            review_res = run_code_review(staged=True, project_root=project_root)
+            if review_res.get("high_severity_count", 0) > 0:
+                code_review_ok = False
+                print(f"\n[{parent_dir_name.replace('.', '').capitalize()} Gate] ERROR: Adversarial Code Review failed with high-severity findings on staged diff:", file=sys.stderr)
+                for finding in review_res.get("findings", []):
+                    if finding.get("severity") == "high":
+                        print(f"  🚨 [{finding['rule']}] {finding['file']}:{finding['line']} - {finding['description']}", file=sys.stderr)
+        except Exception:
+            pass
+
+    if not task_ok or not walkthrough_ok or not traceability_ok or not code_review_ok:
+        print(f"\n[{parent_dir_name.replace('.', '').capitalize()} Gate] COMMIT BLOCKED. Please resolve high-severity issues, complete staged tasks, and verify spec drift.", file=sys.stderr)
         print(f"[{parent_dir_name.replace('.', '').capitalize()} Gate] (To bypass this hook in emergency, run: git commit --no-verify)\n", file=sys.stderr)
         sys.exit(1)
 

@@ -6,6 +6,29 @@ import subprocess
 import shutil
 import platform
 
+script_dir = os.path.dirname(os.path.realpath(__file__))
+if script_dir not in sys.path:
+    sys.path.insert(0, script_dir)
+
+try:
+    from load_config import bootstrap_framework_paths
+    bootstrap_framework_paths()
+except ImportError:
+    pass
+
+try:
+    from task_lifecycle import TaskLifecycleFSM
+except ImportError:
+    TaskLifecycleFSM = None
+
+try:
+    from load_config import get_docs_path, get_docs_config
+except ImportError:
+    def get_docs_path(doc_type="active", project_root=None):
+        return os.path.join(project_root or os.getcwd(), "docs", "active")
+    def get_docs_config(project_root=None):
+        return {"active_dir": "docs/active"}
+
 def run_cmd(cmd, cwd=None):
     print(f"Running: {cmd}")
     res = subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=cwd)
@@ -81,28 +104,26 @@ def create_junction(src, dest):
             return False
 
 def get_project_root(target_dir=None):
-    search_starts = []
     if target_dir:
-        search_starts.append(os.path.abspath(target_dir))
-    search_starts.append(os.getcwd())
-    search_starts.append(os.path.abspath(os.path.dirname(__file__)))
+        start = os.path.abspath(target_dir)
+    elif os.environ.get("PROJECT_ROOT") and os.path.exists(os.environ["PROJECT_ROOT"]):
+        start = os.path.abspath(os.environ["PROJECT_ROOT"])
+    else:
+        start = os.path.abspath(os.getcwd())
 
-    for start in search_starts:
-        curr = start
-        while curr and curr != os.path.dirname(curr):
-            if os.path.exists(os.path.join(curr, ".git")):
-                return curr
-            curr = os.path.dirname(curr)
+    curr = start
+    while curr and curr != os.path.dirname(curr):
+        if os.path.exists(os.path.join(curr, ".git")):
+            return curr
+        curr = os.path.dirname(curr)
 
-    return os.path.abspath(target_dir) if target_dir else os.getcwd()
+    return start
 
 def resolve_db_path(repo_dir=None):
     project_root = get_project_root(repo_dir)
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    parent_dir_name = os.path.basename(script_dir)
-    if parent_dir_name.lower() in ("ngpowers", ".ngpowers"):
+    if os.path.exists(os.path.join(project_root, ".ngpowers")):
         db_dir = ".ngpowers"
-    elif parent_dir_name.lower() in ("agents", ".agents"):
+    elif os.path.exists(os.path.join(project_root, ".agents")):
         db_dir = ".agents"
     else:
         db_dir = ".ngpowers"
@@ -112,7 +133,7 @@ def auto_prune_worktrees(project_root):
     """Run git worktree prune to clear stale metadata."""
     run_cmd("git worktree prune", cwd=project_root)
 
-def setup_worktree(branch_name, repo_dir=None):
+def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False):
     project_root = get_project_root(repo_dir)
     if not os.path.exists(os.path.join(project_root, ".git")):
         print(f"Error: Target path '{project_root}' is not a Git repository (no .git found). Pass --repo-dir <path-to-git-repo> or execute from within a Git repo.", file=sys.stderr)
@@ -142,6 +163,27 @@ def setup_worktree(branch_name, repo_dir=None):
         return False
 
     print(f"Created worktree at: {workspace_dir}")
+
+    # Sparse checkout configuration for service or sparse flags
+    if service or sparse:
+        print(f"[Sparse-Checkout] Initializing cone sparse-checkout in worktree for service='{service or 'scoped'}'...")
+        run_cmd("git sparse-checkout init --cone", cwd=workspace_dir)
+        cone_dirs = [".ngpowers", "docs", "rules", "scripts"]
+        if service:
+            try:
+                from load_config import get_component_scope
+                scope_paths = get_component_scope(service, project_root)
+                for sp in scope_paths:
+                    if sp not in cone_dirs:
+                        cone_dirs.append(sp)
+            except Exception:
+                cone_dirs.append(service)
+        dirs_str = " ".join(f'"{d}"' for d in cone_dirs)
+        sc_ok, sc_out, sc_err = run_cmd(f"git sparse-checkout set {dirs_str}", cwd=workspace_dir)
+        if sc_ok:
+            print(f"[Sparse-Checkout] Activated cones: {', '.join(cone_dirs)}")
+        else:
+            print(f"[Sparse-Checkout] Warning: {sc_err}", file=sys.stderr)
 
     # Walk through the main repository to find package.json and link node_modules
     for root, dirs, files in os.walk(project_root):
@@ -211,6 +253,9 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None):
     Returns (True, msg) if gate passed or merged successfully, (False, error_msg) if blocked.
     """
     project_root = get_project_root(repo_dir)
+    if not os.path.exists(os.path.join(project_root, ".git")):
+        return True, "Not a git repository"
+
     workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
 
     # 1. Uncommitted changes check (Dirty Check)
@@ -230,12 +275,26 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None):
             print("Warning: Force flag set. Proceeding despite uncommitted changes.", file=sys.stderr)
 
     # 2. Determine target_branch dynamically from config.yml
-    target_branch = "main"
+    target_branch = "master"
     try:
         from load_config import get_target_branch
-        target_branch = get_target_branch(project_root)
+        cfg_branch = get_target_branch(project_root)
+        if cfg_branch:
+            target_branch = cfg_branch
     except Exception:
         pass
+
+    # Auto-fallback if target_branch doesn't exist locally but master/main does
+    has_target, _, _ = run_cmd(f"git rev-parse --verify --quiet refs/heads/{target_branch}", cwd=project_root)
+    if not has_target:
+        if target_branch == "main":
+            has_master, _, _ = run_cmd("git rev-parse --verify --quiet refs/heads/master", cwd=project_root)
+            if has_master:
+                target_branch = "master"
+        elif target_branch == "master":
+            has_main, _, _ = run_cmd("git rev-parse --verify --quiet refs/heads/main", cwd=project_root)
+            if has_main:
+                target_branch = "main"
 
     # 3. Check if branch_name exists in Git
     branch_exists, _, _ = run_cmd(f"git rev-parse --verify --quiet refs/heads/{branch_name}", cwd=project_root)
@@ -312,19 +371,52 @@ def remove_worktree(branch_name, repo_dir=None, force=False):
 
     auto_prune_worktrees(project_root)
 
-    # Clean up SQLite task database records for this branch
+    # Update SQLite task database record for this branch to completed
+    task_id = None
     db_path = resolve_db_path(repo_dir)
     if os.path.exists(db_path):
         try:
-            import sqlite3
-            conn = sqlite3.connect(db_path)
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM tasks WHERE branch_name = ?;", (branch_name,))
-            conn.commit()
-            conn.close()
-            print(f"Cleaned up SQLite task database records for branch: {branch_name}")
+            from state_db import StateDB
+            db = StateDB(db_path)
+            row = db.run_query("SELECT task_id FROM tasks WHERE branch_name = ?;", (branch_name,), fetch_all=False)
+            if row and row[0]:
+                task_id = row[0]
+                db.update_task_state(task_id, phase=4, status="completed")
+            else:
+                db.run_query(
+                    "UPDATE tasks SET status = 'completed', current_phase = 4, updated_at = CURRENT_TIMESTAMP WHERE branch_name = ?;",
+                    (branch_name,),
+                    commit=True
+                )
         except Exception as e:
-            print(f"Warning: Failed to clean up database records: {e}", file=sys.stderr)
+            print(f"Warning DB update error: {e}", file=sys.stderr)
+
+    # Archive decisions and transition task lifecycle if active task folder exists
+    if TaskLifecycleFSM:
+        active_rel = "docs/active"
+        try:
+            from load_config import get_docs_path
+            active_rel = get_docs_path("active", project_root)
+        except Exception:
+            pass
+        candidates = []
+        if task_id:
+            candidates.append(task_id)
+        candidates.extend([branch_name, branch_name.split("/")[-1]])
+        for t_cand in candidates:
+            task_dir = os.path.join(project_root, active_rel, t_cand)
+            if os.path.isdir(task_dir):
+                try:
+                    fsm = TaskLifecycleFSM(project_root=project_root)
+                    fsm.archive_adrs(t_cand)
+                    try:
+                        fsm.transition(t_cand, "CONSOLIDATED", note=f"Worktree for {branch_name} merged and archived")
+                    except Exception:
+                        pass
+                    print(f"[Task Lifecycle] Archived decisions and consolidated task '{t_cand}'.")
+                except Exception as e:
+                    print(f"[Task Lifecycle] Notice: {e}", file=sys.stderr)
+                break
 
     return True
 
@@ -376,10 +468,10 @@ def prune_worktrees(repo_dir=None, force=False):
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
     return True
 
-def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None):
+def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False):
     """Programmatically setup a worktree workspace and initialize task state in SQLite."""
-    print(f"Spawning isolated worktree workspace for branch: {branch_name}...")
-    success = setup_worktree(branch_name, repo_dir)
+    print(f"Spawning isolated worktree workspace for branch: {branch_name} (service='{service or 'all'}')...")
+    success = setup_worktree(branch_name, repo_dir, service=service, sparse=sparse)
     if not success:
         return False
 
@@ -394,30 +486,74 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None):
     if not title:
         title = f"Parallel Task for {branch_name}"
 
+    active_rel = "docs/active"
+    try:
+        from load_config import get_docs_path
+        active_rel = get_docs_config(project_root).get("active_dir", "docs/active").replace("\\", "/").rstrip("/")
+    except Exception:
+        pass
+
     try:
         from state_db import StateDB
         db = StateDB(db_path)
-        cursor = db.conn.cursor()
-        
-        # Check if title column exists in tasks table before inserting
-        cursor.execute("PRAGMA table_info(tasks);")
-        cols = [r[1] for r in cursor.fetchall()]
-        
-        if "title" in cols:
-            cursor.execute(
-                "INSERT OR REPLACE INTO tasks (task_id, branch_name, current_phase, status, title) VALUES (?, ?, 0, 'active', ?);",
-                (task_id, branch_name, title)
-            )
+        existing_row = db.run_query(
+            "SELECT current_phase, status FROM tasks WHERE task_id = ?;",
+            (task_id,),
+            fetch_all=False
+        )
+        existing_phase = existing_row[0] if existing_row and existing_row[0] is not None else 0
+        target_phase = max(existing_phase, 3) if existing_row and existing_phase >= 1 else existing_phase
+
+        cols_rows = db.run_query("PRAGMA table_info(tasks);")
+        cols = [r[1] for r in (cols_rows or [])]
+        if existing_row:
+            if "title" in cols and title:
+                db.run_query(
+                    "UPDATE tasks SET branch_name = ?, current_phase = ?, status = 'active', title = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
+                    (branch_name, target_phase, title, task_id),
+                    commit=True
+                )
+            else:
+                db.run_query(
+                    "UPDATE tasks SET branch_name = ?, current_phase = ?, status = 'active', updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
+                    (branch_name, target_phase, task_id),
+                    commit=True
+                )
         else:
-            cursor.execute(
-                "INSERT OR REPLACE INTO tasks (task_id, branch_name, current_phase, status) VALUES (?, ?, 0, 'active');",
-                (task_id, branch_name)
-            )
-        db.conn.commit()
-        db.close()
-        print(f"Initialized task {task_id} ('{title}') in SQLite state DB.")
+            if "title" in cols:
+                db.run_query(
+                    "INSERT INTO tasks (task_id, branch_name, current_phase, status, title) VALUES (?, ?, 0, 'active', ?);",
+                    (task_id, branch_name, title),
+                    commit=True
+                )
+            else:
+                db.run_query(
+                    "INSERT INTO tasks (task_id, branch_name, current_phase, status) VALUES (?, ?, 0, 'active');",
+                    (task_id, branch_name),
+                    commit=True
+                )
+        db.set_artifact_dir(task_id, f"{active_rel}/{task_id}")
+        print(f"Initialized task {task_id} ('{title}') in SQLite state DB (phase={target_phase}).")
     except Exception as e:
         print(f"Warning: Failed to initialize state DB record: {e}", file=sys.stderr)
+
+    # Initialize or preserve deterministic TaskLifecycleFSM
+    if TaskLifecycleFSM:
+        try:
+            fsm = TaskLifecycleFSM(project_root=project_root)
+            fsm_state = fsm.init_task(task_id, title=title, preserve_existing=True)
+            curr_fsm = fsm_state.get("current_state", "DISCOVERY")
+            if curr_fsm == "SPEC_DRAFTED":
+                fsm_state = fsm.transition(
+                    task_id,
+                    "DEV_TESTING",
+                    actor="worktree_manager",
+                    note=f"Worktree spawned for branch {branch_name}"
+                )
+                curr_fsm = fsm_state.get("current_state", "DEV_TESTING")
+            print(f"[Task Lifecycle] Task {task_id} FSM state: {curr_fsm}.")
+        except Exception as e:
+            print(f"Warning: Failed to initialize TaskLifecycleFSM: {e}", file=sys.stderr)
 
     # Write self-contained task manifest .ngpowers_task.json inside worktree root
     manifest_path = os.path.join(workspace_dir, ".ngpowers_task.json")
@@ -520,6 +656,31 @@ def merge_worktree(branch_name, force=False, repo_dir=None):
         return False
     print(f"[OK] Successfully merged '{branch_name}' into '{target_branch}'.")
 
+    # 3.1. Automatically sync Delta Specs into Living Baseline Spec if present
+    try:
+        from sync_delta_spec import DeltaSpecSyncer
+        active_rel = "docs/active"
+        try:
+            from load_config import get_docs_path
+            active_rel = get_docs_path("active", project_root)
+        except Exception:
+            pass
+        syncer = DeltaSpecSyncer(project_root=project_root)
+        delta_candidates = []
+        if task_id:
+            active_dir = os.path.join(project_root, active_rel, task_id)
+            if os.path.isdir(active_dir):
+                for root, _, files in os.walk(active_dir):
+                    for f in files:
+                        if f.endswith(".delta.md"):
+                            delta_candidates.append(os.path.join(root, f))
+        for d_path in delta_candidates:
+            if os.path.isfile(d_path):
+                sync_res = syncer.sync_scenarios(d_path)
+                print(f"[OK] Delta Spec '{os.path.basename(d_path)}' synced into baseline: {sync_res.get('added_count')} added, {sync_res.get('modified_count')} modified.")
+    except Exception as e:
+        print(f"Warning: Delta spec sync error: {e}", file=sys.stderr)
+
     # 4. Archive task if task_id exists
     if task_id:
         try:
@@ -543,11 +704,15 @@ def main():
 
     add_parser = subparsers.add_parser("add", help="Add a new isolated worktree workspace.", parents=[parent_parser])
     add_parser.add_argument("branch", help="Name of the branch to create/checkout.")
+    add_parser.add_argument("--service", help="Target component or service to isolate using sparse-checkout.")
+    add_parser.add_argument("--sparse", action="store_true", help="Enable git sparse-checkout.")
 
     spawn_parser = subparsers.add_parser("spawn", help="Spawn an isolated worktree and initialize SDLC task state.", parents=[parent_parser])
     spawn_parser.add_argument("branch", help="Name of the branch to create/checkout.")
     spawn_parser.add_argument("--task-id", help="Optional task ID.")
     spawn_parser.add_argument("--title", help="Optional task title.")
+    spawn_parser.add_argument("--service", help="Target component or service to isolate using sparse-checkout.")
+    spawn_parser.add_argument("--sparse", action="store_true", help="Enable git sparse-checkout.")
 
     merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge -> Archive -> Teardown.", parents=[parent_parser])
     merge_parser.add_argument("branch", help="Name of the branch workspace to merge.")
@@ -574,11 +739,13 @@ def main():
 
     repo_dir = getattr(args, "repo_dir", None)
     force = getattr(args, "force", False)
+    service = getattr(args, "service", None)
+    sparse = getattr(args, "sparse", False)
 
     if args.command == "add":
-        setup_worktree(args.branch, repo_dir)
+        setup_worktree(args.branch, repo_dir, service=service, sparse=sparse)
     elif args.command == "spawn":
-        spawn_worktree(args.branch, args.task_id, args.title, repo_dir)
+        spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse)
     elif args.command == "merge":
         merge_worktree(args.branch, force, repo_dir)
     elif args.command == "remove":

@@ -16,7 +16,7 @@ description: >
 1. **Автоматический запуск ревью (1-Click Automation):**
    - Для автоматического аудита `git diff` и записи найдов в `state.db` выполните:
      ```bash
-     python3 scripts/run_code_review.py --diff-target main...HEAD --task <feature_id>
+     ngpowers code-review --diff-target main...HEAD --task <feature_id>
      ```
 2. **Проведение аудита по 4 ключевым направлениям:**
    * **А. Качество кода и лучшие практики (Code Quality & Best Practices):**
@@ -24,13 +24,13 @@ description: >
      * Отсутствие маскировки ошибок (проглатывания exceptions, silent try/catch, закомментированных тестов).
      * Соблюдение конвенций языка (Go: `ngpowers-go`, TS/Next.js: `ngpowers-frontend`, SQL: `ngpowers-sql`).
    * **Б. Аудит безопасности CISO (CISO Security Audit):**
-     * Вызов правил [ngpowers-security-ciso](file://../ngpowers-security-ciso/SKILL.md).
+     * Вызов правил [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md).
      * Отсутствие жестко закодированных секретов, токенов, ключей.
      * Защита от SQLi, LDAP-инъекций (LDAPi) и XSS.
      * Отсутствие флагов отключения TLS-валидации (например `InsecureSkipVerify: true`).
      * Защита PII-данных и соблюдение правил авторизации (RBAC).
    * **В. Надежность и производительность (Resilience & Performance):**
-     * Вызов правил [ngpowers-architecture-resilience-audit](file://../ngpowers-architecture-resilience-audit/SKILL.md).
+     * Вызов правил [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
      * Передача и обработка `context.Context`, наличие явных таймаутов на сетевые вызовы и БД.
      * Отсутствие потенциальных утечек памяти или ресурсов (Graceful Shutdown).
    * **Г. Покрытие тестами (QA Coverage):**

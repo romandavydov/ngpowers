@@ -18,10 +18,10 @@ description: >
 
 ```bash
 # Получить JSON-вердикт
-python3 scripts/state_db.py report --task <feature_id>
+ngpowers state report --task <feature_id>
 
 # Сгенерировать фокусный HTML-отчёт по фиче:
-python3 scripts/state_db.py export-feature-report --task <feature_id>
+ngpowers state export-feature-report --task <feature_id>
 ```
 
 * **Результат:** Сохраняется в `<project_root>/.ngpowers/reports/sdlc_report_<feature_id>.html`.
@@ -33,7 +33,7 @@ python3 scripts/state_db.py export-feature-report --task <feature_id>
 Предназначен для лидов и руководства для аудита ВСЕХ сотен задач проекта:
 
 ```bash
-python3 scripts/state_db.py export-dashboard
+ngpowers state export-dashboard
 ```
 
 * **Результат:** Сохраняется в `<project_root>/.ngpowers/reports/sdlc_dashboard.html`.

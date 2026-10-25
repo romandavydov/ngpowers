@@ -16,5 +16,5 @@ alwaysApply: true
 - **Code Cleanliness & No Legacy Cruft:** Категорически запрещено оставлять закомментированный старый код, неиспользуемые импорты и сохранять невостребованную обратную совместимость.
 - **KISS, SOLID & No God-Files:** Соблюдайте KISS и SOLID. Запрещены монолитные God-файлы: на бэкенде делите код по слоям (Domain/Service/Repo), на фронтенде выделяйте UI-компоненты, хуки и API-сервисы. При неясных требованиях вызывайте Ambiguity Resolution Gate и задавайте уточняющие вопросы.
 
-Подробные правила описаны в: [NGPowers Rules](file:///rules/ngpowers/RULES.md)
+Подробные правила описаны в: [NGPowers Rules](file:///.ngpowers/rules/ngpowers/RULES.md)
 

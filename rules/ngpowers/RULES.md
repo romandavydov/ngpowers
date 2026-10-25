@@ -72,7 +72,7 @@
    * В многорепозиторных средах любые операции с Git (commit, tag, push) должны выполняться строго внутри поддиректории соответствующего компонента, содержащей собственный каталог `.git`.
    * Корневой рабочий каталог проекта (`<PROJECT_ROOT>`) в таких случаях не является самостоятельным Git-репозиторием.
 3. **ОБЯЗАТЕЛЬНОЕ ИСПОЛЬЗОВАНИЕ GIT WORKTREES ДЛЯ КОДА:**
-   * **СТРОГОЕ ПРАВИЛО:** Любая разработка исходного кода и исправление багов ДОЛЖНЫ выполняться ИСКЛЮЧИТЕЛЬНО в изолированных рабочих областях Git Worktree (`python scripts/manage_worktree.py add <branch-name>`).
+   * **СТРОГОЕ ПРАВИЛО:** Любая разработка исходного кода и исправление багов ДОЛЖНЫ выполняться ИСКЛЮЧИТЕЛЬНО в изолированных рабочих областях Git Worktree (`ngpowers worktree spawn <branch-name>`).
    * **ЗАПРЕЩЕНО:** Редактировать файлы исходного кода напрямую в основном репозитории или ветке `master`/`main` без создания изолированного воркспейса.
 
 ---
@@ -106,11 +106,11 @@
 
 1. **Онбординг на легаси-проект (Brownfield Import):**
    * При первом входе в существующий проект без спецификаций агент ОБЯЗАН запустить скрипт реверс-сканирования:
-     `python scripts/reverse_spec_gen.py --dir <path> --type <service|frontend>`
+     `ngpowers reverse-spec --dir <path> --type <service|frontend>`
      *(или вызов MCP-инструмента `ngpowers_reverse_spec`)*.
 2. **Анализ области поражения перед рефакторингом (Impact Analysis):**
    * Перед изменением существующих типов, интерфейсов или функций агент ОБЯЗАН выполнить:
-     `python scripts/check_refactor_impact.py --symbol <SymbolName>`
+     `ngpowers check-refactor-impact --symbol <SymbolName>`
      *(или вызов MCP-инструмента `ngpowers_check_refactor_impact`)*.
    * Все найденные места вызовов должны быть внесены в секцию `[MODIFIED]` документа `prd.md`.
 3. **Контроль границы изменений (Scope Creep Guard):**
@@ -123,13 +123,13 @@
 
 1. **Волновой контекстный срез (Phase Context Slicing):**
    * Перед зачиткой документации для выполнения задач текущей фазы агент ОБЯЗАН запросить фазовый срез:
-     `python scripts/context_slice.py --task <TASK_ID> --phase <N>`
+     `ngpowers context-slice --task <TASK_ID> --phase <N>`
      *(или вызов MCP-инструмента `ngpowers_get_phase_context`)*.
    * Запрещено загружать полные архивы прошлых фаз и чужие логи.
 2. **Сжатие больших файлов кодовой базы (AST Summarization):**
    * При необходимости ознакомления с файлом кодовой базы объемом более 300 строк агент ОБЯЗАН подать его через AST-сжиматель:
-     `python scripts/compact_code_context.py --file <path>`
-     *(или вызов MCP-инструмента `ngpowers_compact_code`)*.
+     `ngpowers repo-skeletonizer <path>`
+     *(или вызов MCP-инструмента `ngpowers_code_skeleton` / `ngpowers_compact_code`)*.
 3. **Предохранитель зацикливания (Circuit Breaker):**
    * Все попытки выполнения фаз фиксируются в SQLite `state.db` через `track_token_budget.py`.
    * При превышении 5 нерешенных ошибок подряд на одной фазе задача автоматически блокируется, и агент запрашивает помощь человека.
@@ -140,15 +140,15 @@
 
 1. **Автоматический спавн изолированного воркспейса:**
    * Каждая новая задача должна стартовать с вызова:
-     `python scripts/manage_worktree.py spawn <branch> --task-id <ID> --title <Title>`
+     `ngpowers worktree spawn <branch> --task-id <ID> --title <Title>`
      *(или MCP `ngpowers_spawn_worktree`)*.
 2. **Детекция конфликтов между ворктри:**
    * Перед внесением глубоких изменений агент проверяет пересечения:
-     `python scripts/manage_worktree.py overlaps`
+     `ngpowers worktree overlaps`
      *(или MCP `ngpowers_check_worktree_conflicts`)*.
 3. **Завершающий мердж полного цикла:**
    * После успешного прохождения Фазы 4 завершение фичи выполняется строго командой:
-     `python scripts/manage_worktree.py merge <branch>`
+     `ngpowers worktree merge <branch>`
      *(или MCP `ngpowers_merge_worktree`)*.
 
 ---
@@ -157,16 +157,16 @@
 
 1. **Микро-правки и 1-строчные изменения (Fast Track Protocol):**
    * Если пользователь запрашивает правку опечатки, цвета кнопки, конфига или 1 строки кода, агент ОБЯЗАН использовать быстрый протокол:
-     `python scripts/fast_track_change.py --desc "<description>" --file <file>`
+     `ngpowers fast-track --desc "<description>" --file <file>`
      *(или вызов MCP-инструмента `ngpowers_fast_track`)*.
    * Выполнение происходит в 1 атомарный шаг без многостраничной бюрократии PRD.
 2. **Валидация API-контрактов (OpenAPI & Protobuf Contract Gate):**
    * При добавлении или изменении REST API эндпоинта или gRPC Protobuf схемы агент ОБЯЗАН запустить валидацию контрактов:
-     `python scripts/validate_api_contract.py`
+     `ngpowers validate-api-contract`
      *(или вызов MCP-инструмента `ngpowers_validate_api_contract`)*.
 3. **Срочные аварийные заплаты и Постмортем (Config-Driven Hotfix Protocol):**
    * При устранении критических сбоев агент ОБЯЗАН запустить аварийный протокол:
-     `python scripts/hotfix_gate.py --desc "<bug>" --root-cause "<cause>" --resolution "<fix>"`
+     `ngpowers hotfix --desc "<bug>" --root-cause "<cause>" --resolution "<fix>"`
      *(или вызов MCP-инструмента `ngpowers_hotfix`)*.
    * Скрипт считывает стратегию ветвления и целевую ветку из `.ngpowers/config.yml` и автоматически генерирует постмортем-отчет в `docs/archive/`.
 
@@ -176,16 +176,16 @@
 
 1. **Контроль покрытия unit-тестами (TDD Coverage Gate):**
    * На Фазе 4 перед завершением задачи агент ОБЯЗАН запустить проверку покрытия:
-     `python scripts/enforce_test_coverage.py`
+     `ngpowers enforce-coverage`
      *(или вызов MCP `ngpowers_enforce_test_coverage`)*.
    * При покрытии ниже 80% агент дописывает недостающие unit-тесты.
 2. **Сканер уязвимостей OWASP и утечек секретов (OWASP Security Scanner):**
    * Перед слитием ветки агент ОБЯЗАН запустить сканирование безопасности:
-     `python scripts/security_owasp_scan.py`
+     `ngpowers owasp-scan`
      *(или вызов MCP `ngpowers_security_owasp_scan`)*.
 3. **Автоматическая петля самоисправления (Self-Healing Loop):**
    * При падении тестов или компиляции агент задействует петлю авто-восстановления:
-     `python scripts/self_heal_loop.py --cmd "<test_command>"`
+     `ngpowers self-heal --cmd "<test_command>"`
      *(или вызов MCP `ngpowers_self_heal_loop`)*.
 
 ---

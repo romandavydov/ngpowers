@@ -10,6 +10,23 @@ import re
 import json
 import argparse
 import subprocess
+
+def _bootstrap_ngpowers():
+    for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    return bootstrap_framework_paths()
+            curr = os.path.dirname(curr)
+
+_bootstrap_ngpowers()
 from load_config import get_project_root
 
 def run_cmd(cmd, cwd=None):
@@ -19,7 +36,12 @@ def run_cmd(cmd, cwd=None):
 def run_self_heal_loop(task_id=None, test_cmd=None, max_attempts=3):
     project_root = get_project_root()
     if not test_cmd:
-        test_cmd = "python -m py_compile scripts/mcp_server.py"
+        if os.path.isfile(os.path.join(project_root, "go.mod")):
+            test_cmd = "go test ./..."
+        elif os.path.isfile(os.path.join(project_root, "package.json")):
+            test_cmd = "npm test"
+        else:
+            test_cmd = f'"{sys.executable}" -m unittest discover'
 
     print(f"[SelfHeal] Starting auto-fix loop for command: '{test_cmd}' (Max attempts: {max_attempts})...")
 

@@ -1,6 +1,11 @@
 #!/bin/sh
 # NGPowers Git Post-Checkout Hook (State Hydration)
 
+if command -v ngpowers >/dev/null 2>&1; then
+    ngpowers hydrate-state "$@" >/dev/null 2>&1 &
+    exit 0
+fi
+
 if [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/bin/python" ]; then
     PYTHON_EXEC="$VIRTUAL_ENV/bin/python"
 elif [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/Scripts/python.exe" ]; then
@@ -15,4 +20,8 @@ else
     exit 0
 fi
 
-"$PYTHON_EXEC" "scripts/hydrate_state.py" "$@" >/dev/null 2>&1 &
+if [ -f "skills/ngpowers-bootstrap/scripts/hydrate_state.py" ]; then
+    "$PYTHON_EXEC" "skills/ngpowers-bootstrap/scripts/hydrate_state.py" "$@" >/dev/null 2>&1 &
+elif [ -f ".ngpowers/skills/ngpowers-bootstrap/scripts/hydrate_state.py" ]; then
+    "$PYTHON_EXEC" ".ngpowers/skills/ngpowers-bootstrap/scripts/hydrate_state.py" "$@" >/dev/null 2>&1 &
+fi

@@ -9,12 +9,14 @@ description: Запускает gosec и проверяет изменения �
 
 ---
 
-## 1. Автоматический SAST-аудит
+## 1. Автоматический SAST и Reachability-аудит
 
 * **Вызов сканирования**: Для экономии токенов вы **должны** использовать скрипты-обертки триажа вместо вызова сырых утилит:
-  - **Сканирование кода Go**: Запустите `python .ngpowers/skills/go-security-scanner/scripts/triage_security.py gosec` вместо прямого вызова `gosec`.
-  - **Проверка зависимостей JS/NPM**: Запустите `python .ngpowers/skills/go-security-scanner/scripts/triage_security.py npm-audit` вместо `npm audit`.
-  - **Сканирование контейнеров**: Запустите `python .ngpowers/skills/go-security-scanner/scripts/triage_security.py trivy` вместо `trivy`.
+  - **Сканирование кода Go (SAST)**: Запустите `ngpowers triage-security gosec` вместо прямого вызова `gosec`.
+  - **Анализ достижимости CVE в Go (Reachability 2026)**: Запустите `ngpowers triage-security govulncheck` для проверки того, вызываются ли уязвимые функции зависимостей в реальном графе кода.
+  - **Проверка зависимостей JS/NPM**: Запустите `ngpowers triage-security npm-audit` вместо `npm audit`.
+  - **Сканирование контейнеров и секретов**: Запустите `ngpowers triage-security trivy` вместо `trivy`.
+  - **Комплексный аудит OWASP 2026 / CISO**: Запустите `ngpowers triage-security owasp-scan`.
 
 Эти скрипты запускают сканирование и выводят сжатый JSON-отчет только с топ-3 Высокими/Критическими проблемами. Если уязвимостей не обнаружено, возвращается `{"status": "success"}` с кодом выхода 0.
 * **Анализ типовых уязвимостей**:
@@ -24,7 +26,7 @@ description: Запускает gosec и проверяет изменения �
 * **Регистрация уязвимостей в `state.db`:**
   - При обнаружении уязвимостей уровня High/Critical занесите их в SQLite для отслеживания гейта:
     ```bash
-    python3 scripts/state_db.py add-vulnerability --task <feature_id> --severity high --file <file_path> --line <line_num> --desc "<vulnerability_desc>"
+    ngpowers state add-vulnerability --task <feature_id> --severity high --file <file_path> --line <line_num> --desc "<vulnerability_desc>"
     ```
 
 ---

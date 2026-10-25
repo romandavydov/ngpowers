@@ -19,11 +19,11 @@ description: Руководство по изолированной паралл
 ### 1. Спавн нового изолированного воркспейса (`spawn`)
 Для создания нового ворктри с автоматической инициализацией стейта задачи в SQLite:
 ```bash
-python scripts/manage_worktree.py spawn <branch-name> --task-id TASK-105 --title "User Auth Service"
+ngpowers worktree spawn <branch-name> --task-id TASK-105 --title "User Auth Service"
 ```
 * **Для проектов Multi-Repo / Микросервисов:** Если Git-репозиторий находится в подкаталоге (например, `services/notify-svc`), обязательно укажите путь к репозиторию через `--repo-dir`:
   ```bash
-  python scripts/manage_worktree.py spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc
+  ngpowers worktree spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc
   ```
 * **ИИ / MCP:** Вызывайте инструмент `ngpowers_spawn_worktree(branch="feat/auth", title="User Auth")`.
 * **Что происходит:** Создается ветка, ворктри в `.ngpowers/workspaces/<branch-name>` (внутри целевого репозитория сервиса), создаются Directory Junctions для `node_modules`, копируются `.env` файлы и создается первичная запись задачи в SQLite `state.db`.
@@ -31,18 +31,18 @@ python scripts/manage_worktree.py spawn <branch-name> --task-id TASK-105 --title
 ### 2. Просмотр живого дашборда воркспейсов (`dashboard`)
 Для просмотра таблицы статусов всех параллельных задач и фаз SDLC:
 ```bash
-python scripts/manage_worktree.py dashboard
+ngpowers worktree dashboard
 ```
 * **Режим реального времени (Watch Mode):**
   ```bash
-  python scripts/manage_worktree.py dashboard --watch --interval 3
+  ngpowers worktree dashboard --watch --interval 3
   ```
 * **ИИ / MCP:** Вызывайте инструмент `ngpowers_worktree_dashboard(as_json=True)`.
 
 ### 3. Детекция пересечений и конфликтов файлов (`overlaps`)
 Для ранней проверки файла на модификацию в нескольких параллельных ворктри *до выполнения merge*:
 ```bash
-python scripts/manage_worktree.py overlaps
+ngpowers worktree overlaps
 ```
 * **ИИ / MCP:** Вызывайте инструмент `ngpowers_check_worktree_conflicts()`.
 * **Результат:** Заранее предупреждает, если Агент А и Агент Б редактируют одни и те же исходники.
@@ -50,7 +50,7 @@ python scripts/manage_worktree.py overlaps
 ### 4. Бесшовное завершение и мердж (`merge`)
 Полный жизненный цикл завершения фичи одной командой:
 ```bash
-python scripts/manage_worktree.py merge <branch-name>
+ngpowers worktree merge <branch-name>
 ```
 * **ИИ / MCP:** Вызывайте инструмент `ngpowers_merge_worktree(branch="feat/auth")`.
 * **Автоматические этапы:**
@@ -63,11 +63,11 @@ python scripts/manage_worktree.py merge <branch-name>
 ### 5. Ручное удаление и очистка (`remove` / `prune`)
 * Удаление конкретной рабочей области:
   ```bash
-  python scripts/manage_worktree.py remove <branch-name>
+  ngpowers worktree remove <branch-name>
   ```
 * Авто-очистка воркспейсов завершенных/архивированных задач:
   ```bash
-  python scripts/manage_worktree.py prune
+  ngpowers worktree prune
   ```
 
 ---

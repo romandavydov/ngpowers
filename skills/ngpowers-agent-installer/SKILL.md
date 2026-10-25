@@ -32,17 +32,17 @@ description: >
 1. **Автоматическая установка (1-Click Multi-IDE Install):**
    * Детектирует установленные IDE в целевом проекте (Cursor, GigaCode, Windsurf, Claude Code, VS Code, Qwen) и настраивает под них правила, симлинки и `mcp.json`:
      ```bash
-     python3 scripts/install_agent_env.py install --dir <path_to_project>
+     ngpowers install --dir <path_to_project>
      ```
 
 2. **Бесшовное обновление (Seamless Update):**
    * Обновляет версии скиллов, правил и FastMCP-инструментов, **не затрагивая пользовательский `.ngpowers/config.yml`**:
      ```bash
-     python3 scripts/install_agent_env.py update --dir <path_to_project>
+     ngpowers update --dir <path_to_project>
      ```
 
 3. **Чистое удаление (Clean Uninstall):**
    * Аккуратно вычищает установленные хуки, MCP-конфиги и симлинки IDE, не повреждая файлы исходного кода:
      ```bash
-     python3 scripts/install_agent_env.py uninstall --dir <path_to_project>
+     ngpowers uninstall --dir <path_to_project>
      ```

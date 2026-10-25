@@ -2,21 +2,23 @@
 import os
 import sys
 
-# Dynamic project root & root scripts path resolution
-_script_dir = os.path.dirname(os.path.abspath(__file__))
-_curr = _script_dir
-_project_root = None
-while _curr != os.path.dirname(_curr):
-    if os.path.exists(os.path.join(_curr, '.git')):
-        _project_root = _curr
-        break
-    _curr = os.path.dirname(_curr)
-if not _project_root:
-    _project_root = os.path.abspath(os.path.join(_script_dir, '..', '..', '..'))
+# Dynamic framework & project root path resolution
+def _bootstrap_ngpowers():
+    for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    return bootstrap_framework_paths()
+            curr = os.path.dirname(curr)
 
-_root_scripts = os.path.join(_project_root, 'scripts')
-if os.path.exists(_root_scripts) and _root_scripts not in sys.path:
-    sys.path.insert(0, _root_scripts)
+_bootstrap_ngpowers()
 """
 Skill Packager - Creates a distributable zip file of a skill folder
 

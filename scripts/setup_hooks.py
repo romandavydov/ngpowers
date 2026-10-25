@@ -3,14 +3,16 @@ import os
 import sys
 import importlib.util
 
-# Add project root and scripts directory to sys.path
-script_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.abspath(os.path.join(script_dir, ".."))
+# Add framework root and scripts directory to sys.path
+script_dir = os.path.dirname(os.path.realpath(__file__))
 if script_dir not in sys.path:
     sys.path.insert(0, script_dir)
 
+from load_config import get_framework_root
+framework_root = get_framework_root()
+
 # Path to canonical setup_hooks implementation in ngpowers-bootstrap skill
-skill_hooks_script = os.path.join(project_root, "skills", "ngpowers-bootstrap", "scripts", "setup_hooks.py")
+skill_hooks_script = os.path.join(framework_root, "skills", "ngpowers-bootstrap", "scripts", "setup_hooks.py")
 
 if os.path.exists(skill_hooks_script):
     spec = importlib.util.spec_from_file_location("setup_hooks_skill", skill_hooks_script)

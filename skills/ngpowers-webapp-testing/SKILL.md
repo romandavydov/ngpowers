@@ -24,7 +24,7 @@ license: Complete terms in LICENSE.txt
     │       └─ Сбой/Динамика → Переходите к ветке динамического приложения (ниже)
     │
     └─ Нет (динамическое приложение) → Сервер уже запущен?
-        ├─ Нет → Запустите: python scripts/with_server.py --help
+        ├─ Нет → Запустите: ngpowers with-server --help
         │        Используйте хелпер для старта серверов + напишите простой скрипт Playwright
         │
         └─ Да → Исследование и действия:
@@ -42,12 +42,12 @@ license: Complete terms in LICENSE.txt
 
 **Один сервер:**
 ```bash
-python scripts/with_server.py --server "npm run dev" --port 5173 -- python your_automation.py
+ngpowers with-server --server "npm run dev" --port 5173 -- python your_automation.py
 ```
 
 **Несколько серверов (например, бэкенд + фронтенд):**
 ```bash
-python scripts/with_server.py \
+ngpowers with-server \
   --server "cd backend && python server.py" --port 3000 \
   --server "cd frontend && npm run dev" --port 5173 \
   -- python your_automation.py
@@ -98,8 +98,8 @@ with sync_playwright() as p:
 
 Для экономии токенов и исключения вывода сотен строк логов при сбоях тестов вы **должны** использовать скрипты-обертки триажа для запуска тестов:
 
-- **E2E-тесты Playwright**: Запустите `python .ngpowers/skills/webapp-testing/scripts/triage_qa.py playwright` вместо вызова `npx playwright test`.
-- **Интеграционные тесты Go**: Запустите `python .ngpowers/skills/webapp-testing/scripts/triage_qa.py go-test` вместо `go test`.
+- **E2E-тесты Playwright**: Запустите `ngpowers triage-qa playwright` вместо вызова `npx playwright test`.
+- **Интеграционные тесты Go**: Запустите `ngpowers triage-qa go-test` вместо `go test`.
 
 Эти скрипты запускают тесты, фильтруют успешные прогоны и при ошибках выводят сжатый JSON с топ-3 ошибками. В случае успеха возвращается `{"status": "success"}` с кодом завершения 0.
 
@@ -114,7 +114,7 @@ with sync_playwright() as p:
    Для ускорения локального прогона Playwright по умолчанию настроен на запуск **4 воркеров**. Вы можете явно задать количество потоков через переменную `PLAYWRIGHT_WORKERS`:
    ```bash
    $env:PLAYWRIGHT_WORKERS=4
-   python .ngpowers/skills/webapp-testing/scripts/triage_qa.py playwright
+   ngpowers triage-qa playwright
    ```
    Убедитесь, что ваши тесты генерируют изолированные данные (с префиксом воркера, например `user_w${workerIndex}_${uuid}@cardmate.local`) для исключения блокировок базы данных.
 

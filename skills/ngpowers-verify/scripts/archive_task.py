@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
 import os
 import sys
-
-# Dynamic project root & root scripts path resolution
-_script_dir = os.path.dirname(os.path.abspath(__file__))
-_curr = _script_dir
-_project_root = None
-while _curr != os.path.dirname(_curr):
-    if os.path.exists(os.path.join(_curr, '.git')):
-        _project_root = _curr
-        break
-    _curr = os.path.dirname(_curr)
-if not _project_root:
-    _project_root = os.path.abspath(os.path.join(_script_dir, '..', '..', '..', '..'))
-
-_root_scripts = os.path.join(_project_root, 'scripts')
-if os.path.exists(_root_scripts) and _root_scripts not in sys.path:
-    sys.path.insert(0, _root_scripts)
-import os
-import sys
 import json
 import argparse
 import shutil
 from datetime import datetime
+
+def _bootstrap_ngpowers():
+    for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    return bootstrap_framework_paths()
+            curr = os.path.dirname(curr)
+
+_bootstrap_ngpowers()
+from load_config import bootstrap_framework_paths, resolve_project_root_from_db
 from state_db import StateDB, resolve_db_path
 
 def get_current_year_quarter():
@@ -56,8 +56,7 @@ def archive_task(task_id, project_root, resolved_db):
 
     # Run Pre-Archival Safety Gate for the branch associated with this task
     try:
-        cursor = db.conn.cursor()
-        row = cursor.execute("SELECT branch_name FROM tasks WHERE task_id = ?;", (task_id,)).fetchone()
+        row = db.run_query("SELECT branch_name FROM tasks WHERE task_id = ?;", (task_id,), fetch_all=False)
         if row and row[0]:
             branch_name = row[0]
             from manage_worktree import verify_pre_archival_gate
@@ -82,25 +81,44 @@ def archive_task(task_id, project_root, resolved_db):
     archive_rel_dir = os.path.join(archive_base_rel, year, quarter, folder_name)
     archive_abs_dir = os.path.join(project_root, archive_rel_dir)
 
-    # Perform service_spec.md synchronization from prd.md before archiving
-    prd_file = os.path.join(current_abs_dir, "prd.md")
+    # Synchronize Delta SDD specs into living baseline specs before archiving
     sync_result = None
-    if os.path.exists(prd_file):
+    try:
+        from sync_delta_spec import DeltaSpecSyncer
+        syncer = DeltaSpecSyncer(project_root=project_root)
+        synced_count = 0
+        for root, _, files in os.walk(current_abs_dir):
+            for f in files:
+                if f.endswith(".delta.md"):
+                    d_path = os.path.join(root, f)
+                    syncer.sync_scenarios(d_path)
+                    synced_count += 1
+        if synced_count > 0:
+            sync_result = {"status": "success", "synced_delta_specs": synced_count}
+    except Exception as e:
+        sync_result = {"status": "warning", "message": f"Delta spec sync error: {e}"}
+
+    # Transition task lifecycle FSM to CONSOLIDATED and archive ADRs
+    try:
+        from task_lifecycle import TaskLifecycleFSM
+        fsm = TaskLifecycleFSM(project_root=project_root)
+        fsm.archive_adrs(task_id)
         try:
-            from sync_service_spec import parse_delta_specs_from_prd, sync_service_spec
-            deltas = parse_delta_specs_from_prd(prd_file)
-            sync_result = sync_service_spec(project_root, deltas)
-        except Exception as e:
-            sync_result = {"status": "warning", "message": f"Service spec sync error: {e}"}
+            fsm.transition(task_id, "CONSOLIDATED", actor="archiver", note="Task archived", force=True)
+        except Exception:
+            pass
+    except Exception:
+        pass
 
     os.makedirs(os.path.dirname(archive_abs_dir), exist_ok=True)
 
     # Safely move directory
     shutil.move(current_abs_dir, archive_abs_dir)
 
-    # Update artifact dir in state.db
+    # Update artifact dir and task status in state.db
     archive_rel_dir_posix = archive_rel_dir.replace("\\", "/")
     db.set_artifact_dir(task_id, archive_rel_dir_posix)
+    db.update_task_state(task_id, phase=4, status="completed")
 
     return {
         "status": "success",
@@ -117,7 +135,7 @@ def main():
     args = parser.parse_args()
 
     resolved_db = resolve_db_path(args.db)
-    project_root = os.path.abspath(os.path.join(os.path.dirname(resolved_db), ".."))
+    project_root = resolve_project_root_from_db(resolved_db)
 
     res = archive_task(args.task, project_root, resolved_db)
     print(json.dumps(res, indent=2, ensure_ascii=False))

@@ -6,17 +6,28 @@ Detects code modifications that outpace service_spec.md updates, preventing docu
 
 import os
 import sys
+import re
 import json
 import subprocess
 import argparse
 
-def get_project_root():
-    curr = os.path.abspath(os.path.dirname(__file__))
-    while curr != os.path.dirname(curr):
-        if os.path.exists(os.path.join(curr, ".git")):
-            return curr
-        curr = os.path.dirname(curr)
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+def _bootstrap_ngpowers():
+    for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    return bootstrap_framework_paths()
+            curr = os.path.dirname(curr)
+
+_bootstrap_ngpowers()
+from load_config import get_project_root
 
 def run_cmd(cmd, cwd=None):
     res = subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=cwd)
@@ -29,7 +40,7 @@ def find_component_specs(project_root):
     for root, dirs, files in os.walk(project_root):
         dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".next", "dist", "build", ".turbo", ".out", ".ngpowers", ".agents", "vendor", "__pycache__")]
         for file in files:
-            if file in ("service_spec.md", "frontend_spec.md"):
+            if file in ("service_spec.md", "frontend_spec.md") or file.endswith(".spec.md"):
                 spec_files.append(os.path.join(root, file))
     return spec_files
 
@@ -76,7 +87,28 @@ def check_spec_drift_for_component(spec_path, project_root):
                     if not ("test" in file_base.lower() or "mock" in file_base.lower() or "pb.go" in file_base):
                         unpointed_code_files.append(rel_code)
 
-    has_drift = len(newer_code_files) > 0 or len(unpointed_code_files) > 0
+    # 3. Ground Truth clickable link verification: detect broken file pointers in spec
+    broken_pointers = []
+    # Match markdown links: [text](file:///path) or [text](path)
+    link_matches = re.findall(r'\[([^\]]+)\]\((?:file:///)?([^\)#]+)(?:#[^\)]*)?\)', spec_content)
+    for link_text, raw_target in link_matches:
+        target = raw_target.strip()
+        if target.startswith("http://") or target.startswith("https://") or target.startswith("mailto:") or not target:
+            continue
+        # Check absolute or relative paths
+        norm_target = target.replace("\\", "/")
+        if norm_target.startswith("/"):
+            norm_target = norm_target.lstrip("/")
+
+        candidates = [
+            os.path.join(project_root, norm_target),
+            os.path.join(comp_dir, norm_target),
+            norm_target
+        ]
+        if not any(os.path.exists(c) for c in candidates):
+            broken_pointers.append(target)
+
+    has_drift = len(newer_code_files) > 0 or len(unpointed_code_files) > 0 or len(broken_pointers) > 0
     return {
         "component_dir": rel_comp_dir,
         "spec_file": rel_spec_path,
@@ -84,7 +116,9 @@ def check_spec_drift_for_component(spec_path, project_root):
         "newer_code_files_count": len(newer_code_files),
         "newer_code_files": newer_code_files,
         "unpointed_code_files_count": len(unpointed_code_files),
-        "unpointed_code_files": unpointed_code_files
+        "unpointed_code_files": unpointed_code_files,
+        "broken_pointers_count": len(broken_pointers),
+        "broken_pointers": broken_pointers
     }
 
 def detect_all_spec_drift(project_root=None):
@@ -139,7 +173,7 @@ def render_drift_report(res):
                 for uf in item["unpointed_code_files"][:5]:
                     lines.append(f"      - [{uf}](file:///{uf})")
 
-            lines.append("    Recommendation: Run 'python skills/ngpowers-artifact-reverse-generator/scripts/sync_service_spec.py' to reconcile specs.")
+            lines.append("    Recommendation: Run 'ngpowers sync-delta-spec --delta <path>' to reconcile living specs.")
             lines.append("")
 
     return "\n".join(lines)

@@ -18,6 +18,7 @@
     "skills/ngpowers-db-migration-verifier",
     "skills/ngpowers-decompose",
     "skills/ngpowers-design",
+    "skills/ngpowers-diagnostics",
     "skills/ngpowers-frontend",
     "skills/ngpowers-git",
     "skills/ngpowers-go",
@@ -37,6 +38,7 @@
     "skills/ngpowers-skill-creator",
     "skills/ngpowers-sql",
     "skills/ngpowers-ui-ux-brandbook-testing",
+    "skills/ngpowers-update",
     "skills/ngpowers-verify",
     "skills/ngpowers-webapp-testing",
     "skills/ngpowers-worktrees"

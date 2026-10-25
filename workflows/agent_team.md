@@ -60,7 +60,7 @@ description: Регламент совместной работы мультиа
 * **Analyst & Architect**: Разрешены `prd-generator`, `business-alignment`, `api-specs-builder`, `ngpowers_validate_api_contract`, `ngpowers_reverse_spec`, `ngpowers_check_refactor_impact`, `read_file`.
 * **Backend & Frontend Dev**: Разрешены `go`, `frontend`, `sql`, `ngpowers_compact_code`, `ngpowers_get_phase_context`, `ngpowers_memory_bank`, `ngpowers_fast_track`, `write_file`, `read_file`.
 * **DevOps & SRE**: Разрешены `git`, `ngpowers_hotfix`, `ngpowers_fast_track`, `ngpowers_spawn_worktree`, `ngpowers_merge_worktree`, `ngpowers_check_worktree_conflicts`.
-* **QA & Security**: Разрешены `webapp-testing`, `playwright-e2e`, `ngpowers_detect_spec_drift`, `go-security-scanner`, `read_file`.
+* **QA & Security**: Разрешены `webapp-testing`, `playwright-e2e`, `ngpowers_detect_spec_drift`, `go-security-scanner`, `triage_security`, `ngpowers_security_owasp_scan`, `ngpowers_code_review`, `read_file`.
 
 ---
 
@@ -87,13 +87,13 @@ description: Регламент совместной работы мультиа
 * **Фаза 0: Концепт и цели (Purpose)**: Системный аналитик `agent-analyst` формирует `purpose.md`. Если требования размыты, запускается опрос разработчика через `/ngpowers-grill-me` (3-8 вопросов).
 * **Фаза 1: Проектирование (PRD)**: Аналитик составляет `prd.md`. Архитектор, DBA и Безопасник согласуют разделы (модели угроз, схемы БД, контракты API).
 * **Phase 2: План изменений (Task)**: Разработчик составляет чек-лист в `task.md`.
-* **Phase 3: Локальная разработка (ОБЯЗАТЕЛЬНО В WORKTREE)**: Разработчик ОБЯЗАН создать изолированный воркспейс через `python scripts/manage_worktree.py add <branch>` и выполнять любое написание кода строго внутри него.
+* **Phase 3: Локальная разработка (ОБЯЗАТЕЛЬНО В WORKTREE)**: Разработчик ОБЯЗАН создать изолированный воркспейс через `ngpowers worktree spawn <branch>` и выполнять любое написание кода строго внутри него.
 * **Phase 4: Тестирование и Слияние (Verify & Merge)**: QA запускает автотесты, Безопасник — SAST-сканеры и `ngpowers-security-ciso`. Запускается комплексный аудит изменений `ngpowers-code-review`. Генерируется отчет `walkthrough.md`. При успешном прохождении гейта разработчик вносит изменения в `service_spec.md` и архивирует чек-листы. DevOps проводит слияние фича-ветки в ветку разработки.
 
 ### 3.2. Упрощенный путь (Малые задачи S и хотфиксы)
 * **Фазы 0 и 1 пропускаются**: Документы `purpose.md` и `prd.md` не создаются.
 * **Фаза 2 (Обязательно)**: Составляется минимальный чек-лист `task.md`.
-* **Фаза 3 (ОБЯЗАТЕЛЬНО В WORKTREE)**: Создание изолированной рабочей области (`python scripts/manage_worktree.py add <branch>`) и написание кода строго внутри воркспейса.
+* **Фаза 3 (ОБЯЗАТЕЛЬНО В WORKTREE)**: Создание изолированной рабочей области (`ngpowers worktree spawn <branch>`) и написание кода строго внутри воркспейса.
 * **Фаза 4 (Обязательно)**: Прогон линтеров, тестов, генерация `walkthrough.md` и слияние изменений в `service_spec.md`.
 
 ---
@@ -103,10 +103,10 @@ description: Регламент совместной работы мультиа
 Вся информация о фазах, багах, уязвимостях и передаче задач фиксируется в локальной транзакционной базе данных `.ngpowers/state.db` (или `.agents/state.db`). Это полностью заменяет избыточные текстовые JSON-реестры и передачу Conversation IDs в промптах.
 
 ### Взаимодействие через CLI-хелпер `state_db.py`:
-* **Инициализация**: `python .ngpowers/scripts/state_db.py init-task --task <task_id> --branch <branch_name>`
-* **Смена фазы**: `python .ngpowers/scripts/state_db.py update-phase --task <task_id> --phase <0-4>`
-* **Фиксация передачи задачи (Handoff)**: `python .ngpowers/scripts/state_db.py write-handoff --task <task_id> --from-role <role> --to-role <role> --action <action> --payload <json_string_or_file>`
-* **Регистрация дефекта**: `python .ngpowers/scripts/state_db.py add-defect --task <task_id> --file <file_path> --line <line_num> --desc <description>`
+* **Инициализация**: `ngpowers state init-task --task <task_id> --branch <branch_name>`
+* **Смена фазы**: `ngpowers state update-phase --task <task_id> --phase <0-4>`
+* **Фиксация передачи задачи (Handoff)**: `ngpowers state write-handoff --task <task_id> --from-role <role> --to-role <role> --action <action> --payload <json_string_or_file>`
+* **Регистрация дефекта**: `ngpowers state add-defect --task <task_id> --file <file_path> --line <line_num> --desc <description>`
 
 ---
 

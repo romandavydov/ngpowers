@@ -10,13 +10,29 @@ import json
 import argparse
 from datetime import datetime
 
-def get_project_root():
-    curr = os.path.abspath(os.path.dirname(__file__))
-    while curr != os.path.dirname(curr):
-        if os.path.exists(os.path.join(curr, ".git")):
-            return curr
-        curr = os.path.dirname(curr)
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+def _bootstrap_ngpowers():
+    for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    return bootstrap_framework_paths()
+            curr = os.path.dirname(curr)
+
+_bootstrap_ngpowers()
+from load_config import get_project_root, bootstrap_framework_paths
+
+try:
+    from state_db import StateDB, resolve_db_path
+except ImportError:
+    StateDB = None
+    resolve_db_path = None
 
 def get_memory_bank_dir(project_root=None):
     if not project_root:
@@ -76,7 +92,9 @@ def update_active_context(task_id, focus, target_files="", phase=0, project_root
     active_ctx = os.path.join(mb_dir, "activeContext.md")
 
     lines = []
-    lines.append("# Memory Bank: Active Context")
+    lines.append("# NGPowers Governing Framework Active")
+    lines.append("")
+    lines.append("## Memory Bank: Active Context")
     lines.append("")
     lines.append(f"* **Active Task ID:** `{task_id}`")
     lines.append(f"* **Current Phase:** Phase {phase}")
@@ -87,6 +105,18 @@ def update_active_context(task_id, focus, target_files="", phase=0, project_root
     content = "\n".join(lines)
     with open(active_ctx, "w", encoding="utf-8") as f:
         f.write(content)
+
+    if StateDB and resolve_db_path:
+        try:
+            db_p = resolve_db_path(project_root=project_root)
+            db = StateDB(db_p)
+            db.upsert_episodic_memory(
+                task_id=task_id,
+                objective=focus,
+                next_action="Review phase checklist"
+            )
+        except Exception:
+            pass
 
     return {
         "status": "success",

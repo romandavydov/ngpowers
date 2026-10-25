@@ -45,13 +45,13 @@ description: Проектирует и валидирует схемы OpenAPI �
 1. **Запуск автоматической валидации контрактов:**
    * Проверьте соответствие объявленных OpenAPI/Protobuf схем реальным роутам в коде:
      ```bash
-     python3 scripts/validate_api_contract.py
+     ngpowers validate-api-contract
      ```
      *(или MCP: `ngpowers_validate_api_contract`)*.
 2. **Генерация мок-ответов:**
    * Сгенерируйте мок-структуру ответа для эндпоинта:
      ```bash
-     python3 scripts/validate_api_contract.py --mock "/api/v1/users"
+     ngpowers validate-api-contract --mock "/api/v1/users"
      ```
 
 ---

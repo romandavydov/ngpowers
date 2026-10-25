@@ -17,13 +17,13 @@ description: Валидирует файлы миграций баз данны�
 * **Откат миграций (Down scripts)**: Для каждого файла прямой миграции (Up) должен быть создан соответствующий скрипт отката (Down), полностью восстанавливающий схему данных.
 * **Статический анализ Zero-Downtime**: Перед принятием миграций выполните статический триаж на опасные операции:
   ```bash
-  python3 scripts/triage_db.py .
+  ngpowers triage-db .
   ```
 * **Статический анализ Atlas**: Конвейер использует Atlas CLI (`atlas migrate lint`) для подтверждения обратной совместимости DDL и исключения блокировок:
 * **Регистрация дефектов в `state.db`:**
   - При обнаружении опасных блокирующих DDL или отсутствии индексов внешних ключей занесите их в SQLite для блокировки гейта:
     ```bash
-    python3 scripts/state_db.py add-defect --task <feature_id> --file <file_path> --line <line_num> --desc "<blocking_ddl_error>"
+    ngpowers state add-defect --task <feature_id> --file <file_path> --line <line_num> --desc "<blocking_ddl_error>"
     ```
 
 ---

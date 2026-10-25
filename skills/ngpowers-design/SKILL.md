@@ -12,22 +12,22 @@ description: >
 1. **Проверка зависимости Фазы 0 (Prerequisite Check):**
    - Получи `artifact_dir` из базы данных состояний:
      ```bash
-     python3 scripts/state_db.py get-artifact-dir --task <feature_id>
+     ngpowers state get-artifact-dir --task <feature_id>
      ```
    - Проверь наличие и полноту `purpose.md` в `<project_root>/<artifact_dir>/purpose.md`.
-   - Если `purpose.md` отсутствует — запусти навык [ngpowers-purpose](file://../ngpowers-purpose/SKILL.md) для выполнения Фазы 0.
+   - Если `purpose.md` отсутствует — запусти навык [ngpowers-purpose](file:///.ngpowers/skills/ngpowers-purpose/SKILL.md) для выполнения Фазы 0.
 
 2. **Регистрация перехода Фазы 1 в `state.db`:**
    ```bash
-   python3 scripts/state_db.py update-phase --task <feature_id> --phase 1
+   ngpowers state update-phase --task <feature_id> --phase 1
    ```
 
 3. **Интеграция CISO и Аудит Архитектуры:**
-   - Для построения модели угроз безопасности ориентируйся на принципы из [ngpowers-security-ciso](file://../ngpowers-security-ciso/SKILL.md).
-   - Для проектирования отказоустойчивости (Circuit Breaker, Retries, Rate Limiting) опирайся на [ngpowers-architecture-resilience-audit](file://../ngpowers-architecture-resilience-audit/SKILL.md).
+   - Для построения модели угроз безопасности ориентируйся на принципы из [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md).
+   - Для проектирования отказоустойчивости (Circuit Breaker, Retries, Rate Limiting) опирайся на [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
 
 4. **Формирование `prd.md` (Принцип Zero Spec Drift):**
-   - Используй шаблон [templates/prd.md](file://../../templates/prd.md).
+   - Используй шаблон [templates/prd.md](file:///.ngpowers/templates/prd.md).
    - **СТРОГИЙ ЗАПРЕТ:** Не копируй в PRD дубликаты исходного кода, DDL или Protobuf-схем.
    - Обязательно указывай **Ground Truth Markdown-ссылки** вида `[Файл](file:///path/to/file)` на реально существующие файлы кодовой базы.
    - Сформируй валидную визуальную диаграмму топологии **Mermaid C4 (Container Diagram)**:
@@ -44,7 +44,7 @@ description: >
 5. **Проверка качества (Quality Gate):**
    - Выполни скрипт-валидатор для подтверждения корректности PRD-документа и всех Ground Truth ссылок:
      ```bash
-     python3 scripts/validate_prd.py --file <artifact_dir>/prd.md
+     ngpowers validate-prd --file <artifact_dir>/prd.md
      ```
    - Если валидатор вернул ошибку или нашел битые ссылки, исправь замечания до завершения фазы.
 
@@ -52,5 +52,5 @@ description: >
 
 ## Ресурсы
 
-- Шаблон: [templates/prd.md](file://../../templates/prd.md)
+- Шаблон: [templates/prd.md](file:///.ngpowers/templates/prd.md)
 - Используй conventions из `service_spec.md` и существующую кодовую базу как единственные источники правды (Ground Truth).

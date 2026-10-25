@@ -18,15 +18,15 @@ description: >
 ### ШАГ 1. Регистрация и проверка предфаз (Prerequisites Check)
 1. Извлеки путь `artifact_dir` для активной задачи:
    ```bash
-   python3 .agents/scripts/state_db.py get-artifact-dir --task <feature_id>
+   ngpowers state get-artifact-dir --task <feature_id>
    ```
 2. Если путь не зарегистрирован в `state.db`, зарегистрируй его:
    ```bash
-   python3 .agents/scripts/state_db.py set-artifact-dir --task <feature_id> --dir <active_task_path>
+   ngpowers state set-artifact-dir --task <feature_id> --dir <active_task_path>
    ```
 3. Обнови текущую фазу на 4:
    ```bash
-   python3 .agents/scripts/state_db.py update-phase --task <feature_id> --phase 4
+   ngpowers state update-phase --task <feature_id> --phase 4
    ```
 4. Проверь наличие предфазных артефактов `purpose.md` (Фаза 0), `prd.md` (Фаза 1), `task.md` (Фаза 2).
 
@@ -34,8 +34,8 @@ description: >
 
 ### ШАГ 2. Комплексное тестирование и CISO-аудит безопасности
 1. **Прогон unit/integration тестов:** Запусти компиляцию и тесты во всех затронутых сервисах (`go test ./...`, `npm test` и т.д.).
-2. **TDD Контроль покрытия:** Убедись, что новые модули покрыты тестами (`enforce_test_coverage.py`).
-3. **OWASP & CISO Аудит:** Выполни проверку уязвимостей и моделей угроз STRIDE.
+2. **TDD Контроль покрытия:** Убедись, что новые модули покрыты тестами (`ngpowers enforce-coverage`).
+3. **OWASP & CISO Аудит:** Выполни проверку уязвимостей и моделей угроз STRIDE (`ngpowers owasp-scan`).
 
 ---
 
@@ -49,7 +49,7 @@ description: >
    - Для КАЖДОГО затронутого/созданного микросервиса (например, `services/market-data`, `services/screener`, `services/ui`):
      - Найти или создать файл `<service_dir>/service_spec.md`.
      - Занести в него созданные/измененные пакеты, ключевые исходные файлы (`main.go`, `handler.go`, `limiter.go`, `balancer.go`), gRPC/REST эндпоинты, DTO структуры и таблицы БД с кликабельными markdown-ссылками (`file:///...`).
-2. **Глобальный Мастер-индекс воркспейса ([`service_spec.md`](file:///d:/workspace/davydov/trading/MBT/service_spec.md)):**
+2. **Глобальный Мастер-индекс воркспейса (`<PROJECT_ROOT>/service_spec.md`):**
    - Открыть корневой `service_spec.md`.
    - Обновить **Mermaid C4 диаграмму** межсервисных связей и потоков данных.
    - Обновить **Дерево компонентов воркспейса** (добавить/проверить кликабельные ссылки на все спецификации сервисов).
@@ -70,12 +70,12 @@ description: >
 ### ШАГ 5. Валидация Гейта Качества (Quality Gate)
 > [!CRITICAL]
 > **СТРОГИЙ ЗАПРЕТ НА НЕЗАКОММИЧЕННЫЕ И НЕЗАПУШЕННЫЕ ИЗМЕНЕНИЯ:**
-> Валидация Фазы 4 **автоматически блокируется** (`scripts/validate_verify.py`), если хотя бы в одном из Git-репозиториев проекта обнаружены незакоммиченные файлы (`uncommitted changes`) или закоммиченные, но не отправленные в remote ветку изменения (`unpushed commits`).
+> Валидация Фазы 4 **автоматически блокируется** (`ngpowers validate-verify`), если хотя бы в одном из Git-репозиториев проекта обнаружены незакоммиченные файлы (`uncommitted changes`) или закоммиченные, но не отправленные в remote ветку изменения (`unpushed commits`).
 > Перед прогоном валидатора ИИ-агент или разработчик **ОБЯЗАН** закоммитить и запушить все изменения в Git.
 
 Запусти финальный скрипт валидации фазы верификации:
 ```bash
-python3 scripts/validate_verify.py <feature_id>
+ngpowers validate-verify <feature_id>
 ```
 Убедись, что получен вердикт `SUCCESS: Verification Quality Gate PASSED`.
 
@@ -89,7 +89,7 @@ python3 scripts/validate_verify.py <feature_id>
 
 1. Выполни команду авто-архивации:
    ```bash
-   python3 .agents/scripts/archive_task.py --task <feature_id>
+   ngpowers archive --task <feature_id>
    ```
 2. В итоговом ответе пользователю сообщи новый путь заархивированной папки (например, `docs/archive/2026/Q3/<feature_id>`) и подтверди успешное завершение релиза.
 
@@ -97,9 +97,9 @@ python3 scripts/validate_verify.py <feature_id>
 
 ## 🛠️ Инструменты верификации
 
-- `python3 scripts/enforce_test_coverage.py` — контроль покрытия тестами.
-- `python3 scripts/security_owasp_scan.py` — сканер OWASP уязвимостей и утечек секретов.
-- `python3 scripts/detect_spec_drift.py` — контроль архитектурного дрейфа.
-- `python3 scripts/self_heal_loop.py` — авто-исправление упавших тестов.
-- `python3 .agents/scripts/archive_task.py` — автоматический перенос артефактов в архив `docs/archive/YYYY/QX/`.
+- `ngpowers enforce-coverage` — контроль покрытия тестами.
+- `ngpowers owasp-scan` — сканер OWASP уязвимостей и утечек секретов.
+- `ngpowers detect-spec-drift` — контроль архитектурного дрейфа.
+- `ngpowers self-heal-runner <target>` — компактная диагностика и авто-исправление упавших тестов.
+- `ngpowers archive --task <feature_id>` — автоматический перенос артефактов в архив `docs/archive/YYYY/QX/`.
 - `ngpowers-changelog-generator` — генерация итогового чейнджлога перед коммитом.

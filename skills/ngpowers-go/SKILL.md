@@ -143,14 +143,14 @@ func TestUserHandler_GetUser(t *testing.T) {
 
 Для экономии токенов и защиты контекста от сотен строк системного вывода, вы **должны** запускать проверки через локальный скрипт триажа вместо вызова сырых утилит:
 
-- **Компиляция**: Запустите `python .ngpowers/skills/go/scripts/triage_go.py build` вместо `go build`.
-- **Линтер**: Запустите `python .ngpowers/skills/go/scripts/triage_go.py lint` вместо `golangci-lint run`.
-- **Тесты**: Запустите `python .ngpowers/skills/go/scripts/triage_go.py test` вместо `go test`.
+- **Компиляция**: Запустите `ngpowers triage-go build` (или `python .ngpowers/skills/ngpowers-go/scripts/triage_go.py build`) вместо `go build`.
+- **Линтер**: Запустите `ngpowers triage-go lint` (или `python .ngpowers/skills/ngpowers-go/scripts/triage_go.py lint`) вместо `golangci-lint run`.
+- **Тесты**: Запустите `ngpowers triage-go test` (или `python .ngpowers/skills/ngpowers-go/scripts/triage_go.py test`) вместо `go test`.
 
 Эти скрипты фильтруют системный вывод и при ошибках возвращают сжатый JSON с топ-3 критическими ошибками в формате `файл -> строка -> описание`. В случае успеха возвращается `{"status": "success"}` с кодом завершения 0.
 
 Параметры и флаги тестирования передаются в скрипт через разделитель `--`:
-`python .ngpowers/skills/go/scripts/triage_go.py test -- -shuffle on ./...`
+`ngpowers triage-go test -- -shuffle on ./...`
 
 **Директивы игнорирования линтера (`//nolint`):**
 - **Используйте `nolint` только в крайних случаях.** Всегда отдавайте приоритет исправлению замечаний линтера в кодовой базе (рефакторинг, переименование, исправление безопасности), а не глушению предупреждений.

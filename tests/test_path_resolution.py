@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""
+Unit tests for robust path resolution, canonical task archiving, and multi-service spec discovery.
+"""
+
+import os
+import sys
+import unittest
+import tempfile
+import shutil
+
+# Ensure scripts and skills directories are in sys.path
+_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
+if _scripts_dir not in sys.path:
+    sys.path.insert(0, _scripts_dir)
+
+_verify_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "skills", "ngpowers-verify", "scripts"))
+if _verify_dir not in sys.path:
+    sys.path.insert(0, _verify_dir)
+
+from state_db import resolve_db_path, StateDB
+from archive_task import archive_task
+from detect_spec_drift import find_component_specs
+from install_agent_env import install_ngpowers, uninstall_ngpowers, is_junction_or_symlink
+from load_config import get_framework_root, get_project_root
+import subprocess
+import json
+
+
+class TestPathResolutionAndEcosystem(unittest.TestCase):
+    def setUp(self):
+        self.temp_root = tempfile.mkdtemp(prefix="ngp_test_path_")
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_root, ignore_errors=True)
+
+    def test_resolve_db_path_explicit(self):
+        """Explicit db argument must always be respected and resolved to absolute path."""
+        custom_db = os.path.join(self.temp_root, "custom", "custom.db")
+        resolved = resolve_db_path(db_arg=custom_db)
+        self.assertEqual(resolved, os.path.abspath(custom_db))
+
+    def test_resolve_db_path_with_agents_folder(self):
+        """When .agents exists in project_root, resolve_db_path must return path in .agents/state.db."""
+        agents_dir = os.path.join(self.temp_root, ".agents")
+        os.makedirs(agents_dir, exist_ok=True)
+        resolved = resolve_db_path(project_root=self.temp_root)
+        expected = os.path.join(self.temp_root, ".agents", "state.db")
+        self.assertEqual(resolved, expected)
+
+    def test_resolve_db_path_with_ngpowers_folder(self):
+        """When .ngpowers exists in project_root, resolve_db_path must return path in .ngpowers/state.db."""
+        ngpowers_dir = os.path.join(self.temp_root, ".ngpowers")
+        os.makedirs(ngpowers_dir, exist_ok=True)
+        resolved = resolve_db_path(project_root=self.temp_root)
+        expected = os.path.join(self.temp_root, ".ngpowers", "state.db")
+        self.assertEqual(resolved, expected)
+
+    def test_resolve_db_path_arbitrary_repo_name(self):
+        """Arbitrary repo names without 'ngpowers' substring must resolve cleanly without false assumptions."""
+        random_repo = os.path.join(self.temp_root, "wrexham-arbitrary-service")
+        os.makedirs(random_repo, exist_ok=True)
+        resolved = resolve_db_path(project_root=random_repo)
+        expected = os.path.join(random_repo, ".ngpowers", "state.db")
+        self.assertEqual(resolved, expected)
+
+    def test_archive_task_execution(self):
+        """Canonical archive_task function must properly archive active task without path traversal errors."""
+        # Setup mock active task directory
+        active_task_dir = os.path.join(self.temp_root, "docs", "active", "TASK-ARCH-1")
+        os.makedirs(active_task_dir, exist_ok=True)
+        plan_file = os.path.join(active_task_dir, "plan.md")
+        with open(plan_file, "w", encoding="utf-8") as f:
+            f.write("# Archival Plan Content")
+
+        # Setup state.db
+        ngp_dir = os.path.join(self.temp_root, ".ngpowers")
+        os.makedirs(ngp_dir, exist_ok=True)
+        db_path = os.path.join(ngp_dir, "state.db")
+        db = StateDB(db_path)
+        db.init_task("TASK-ARCH-1", "feat/TASK-ARCH-1")
+        db.set_artifact_dir("TASK-ARCH-1", "docs/active/TASK-ARCH-1")
+
+        res = archive_task("TASK-ARCH-1", self.temp_root, db_path)
+        self.assertEqual(res.get("status"), "success")
+
+        # Verify old active dir is gone
+        self.assertFalse(os.path.exists(active_task_dir))
+
+        # Verify task is updated in DB
+        task_st = db.get_task_status("TASK-ARCH-1")
+        self.assertEqual(task_st.get("status"), "completed")
+        self.assertEqual(task_st.get("current_phase"), 4)
+
+    def test_detect_spec_drift_finds_all_spec_patterns(self):
+        """find_component_specs must discover service_spec.md, frontend_spec.md, and *.spec.md."""
+        services_dir = os.path.join(self.temp_root, "services", "auth")
+        os.makedirs(services_dir, exist_ok=True)
+        spec1 = os.path.join(services_dir, "auth_service.spec.md")
+        with open(spec1, "w", encoding="utf-8") as f:
+            f.write("# Auth Spec")
+
+        legacy_spec = os.path.join(self.temp_root, "service_spec.md")
+        with open(legacy_spec, "w", encoding="utf-8") as f:
+            f.write("# Baseline Spec")
+
+        specs = find_component_specs(self.temp_root)
+        spec_basenames = [os.path.basename(s) for s in specs]
+        self.assertIn("auth_service.spec.md", spec_basenames)
+        self.assertIn("service_spec.md", spec_basenames)
+
+    def test_external_project_install_junctions_and_cli_isolation(self):
+        """
+        End-to-end verification of Variant A (Editable CLI + Directory Junctions):
+        1. Installs NGPowers into an external git repo.
+        2. Verifies Directory Junctions are created (no file hardlinks) and Git hooks land in .git/hooks.
+        3. Executes scripts via `python -m ngpowers`, `.agents/skills/...`, and `.ngpowers/scripts/...` with cwd=external_repo.
+        4. Verifies state.db and config.yml are strictly isolated to external_repo and never leak to framework_root.
+        """
+        ext_repo = os.path.join(self.temp_root, "external-fintech-app")
+        os.makedirs(os.path.join(ext_repo, ".git", "hooks"), exist_ok=True)
+
+        res = install_ngpowers(ext_repo, selected_envs=["antigravity", "cursor"], install_cli=False)
+        self.assertEqual(res.get("status"), "success")
+
+        # 1. Verify Directory Junctions / Symlinks exist
+        for sub in ("skills", "workflows", "templates", "rules", "scripts"):
+            junction_path = os.path.join(ext_repo, ".agents", sub)
+            self.assertTrue(os.path.exists(junction_path), f"Missing linked dir: {junction_path}")
+            self.assertTrue(
+                is_junction_or_symlink(junction_path),
+                f"Expected Directory Junction/Symlink at {junction_path}",
+            )
+
+        # 2. Verify Git pre-commit hook installed at .git/hooks/pre-commit (not .git/.git/hooks)
+        hook_file = os.path.join(ext_repo, ".git", "hooks", "pre-commit")
+        self.assertTrue(os.path.isfile(hook_file))
+        self.assertFalse(os.path.exists(os.path.join(ext_repo, ".git", ".git")))
+
+        # 3. Execute CLI command from external_repo: init-task
+        cmd_cli = [
+            sys.executable,
+            "-m",
+            "ngpowers",
+            "state-db",
+            "init-task",
+            "--task",
+            "EXT-777",
+            "--branch",
+            "feat/EXT-777",
+        ]
+        proc_cli = subprocess.run(cmd_cli, cwd=ext_repo, capture_output=True, text=True)
+        self.assertEqual(proc_cli.returncode, 0, f"CLI failed: {proc_cli.stderr}")
+
+        # 4. Execute skill script directly via linked .agents/skills/... path from external_repo
+        linked_mem_script = os.path.join(
+            ext_repo, ".agents", "skills", "ngpowers-coder", "scripts", "memory_bank.py"
+        )
+        cmd_skill = [
+            sys.executable,
+            linked_mem_script,
+            "update",
+            "--task",
+            "EXT-777",
+            "--focus",
+            "verified_100_percent",
+            "--json",
+        ]
+        proc_skill = subprocess.run(cmd_skill, cwd=ext_repo, capture_output=True, text=True)
+        self.assertEqual(proc_skill.returncode, 0, f"Linked skill script failed: {proc_skill.stderr}")
+        self.assertTrue(os.path.isfile(os.path.join(ext_repo, ".ngpowers", "memory_bank", "activeContext.md")))
+
+        # 5. Execute core script via linked .ngpowers/scripts/state_db.py from external_repo
+        linked_core_script = os.path.join(ext_repo, ".ngpowers", "scripts", "state_db.py")
+        cmd_core = [sys.executable, linked_core_script, "get-status", "--task", "EXT-777"]
+        proc_core = subprocess.run(cmd_core, cwd=ext_repo, capture_output=True, text=True)
+        self.assertEqual(proc_core.returncode, 0, f"Linked core script failed: {proc_core.stderr}")
+        status_data = json.loads(proc_core.stdout)
+        self.assertEqual(status_data.get("task_id"), "EXT-777")
+
+        # 6. Verify state.db was created inside ext_repo/.ngpowers/state.db and NOT in framework_root
+        ext_db_path = os.path.join(ext_repo, ".ngpowers", "state.db")
+        self.assertTrue(os.path.isfile(ext_db_path))
+
+        # 7. Verify `python -m ngpowers doctor --json` in external_repo
+        proc_doc = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "doctor", "--json"],
+            cwd=ext_repo,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc_doc.returncode, 0, f"Doctor failed: {proc_doc.stderr}")
+        doc_data = json.loads(proc_doc.stdout)
+        self.assertEqual(doc_data.get("status"), "healthy")
+        self.assertEqual(
+            os.path.normcase(doc_data.get("project_root")),
+            os.path.normcase(ext_repo),
+        )
+        self.assertNotEqual(
+            os.path.normcase(doc_data.get("framework_root")),
+            os.path.normcase(doc_data.get("project_root")),
+        )
+
+        # 8. Verify clean uninstallation preserves framework files and target state.db
+        un_res = uninstall_ngpowers(ext_repo)
+        self.assertEqual(un_res.get("status"), "success")
+        self.assertTrue(os.path.isfile(ext_db_path))
+        self.assertTrue(os.path.isdir(os.path.join(get_framework_root(), "skills")))
+
+    def test_deep_nested_project_and_subfolder_execution(self):
+        """
+        Verifies that when NGPowers is installed into a project at arbitrary folder nesting depth,
+        and commands are executed from a deep sub-package inside that project (even with nested service_spec.md),
+        FRAMEWORK_ROOT and PROJECT_ROOT never conflict.
+        """
+        nested_proj = os.path.join(self.temp_root, "company", "platform", "domains", "orders-monorepo")
+        deep_subpkg = os.path.join(nested_proj, "services", "billing-svc", "internal", "handlers")
+        os.makedirs(deep_subpkg, exist_ok=True)
+        os.makedirs(os.path.join(nested_proj, ".git", "hooks"), exist_ok=True)
+
+        # Create a component service_spec.md inside services/billing-svc to ensure it does not shadow nested_proj
+        comp_spec = os.path.join(nested_proj, "services", "billing-svc", "service_spec.md")
+        with open(comp_spec, "w", encoding="utf-8") as f:
+            f.write("# Billing Component Spec\n")
+
+        res = install_ngpowers(nested_proj, selected_envs=["antigravity"], install_cli=False)
+        self.assertEqual(res.get("status"), "success")
+
+        # Verify config.yml recorded both framework_root and project_root
+        from load_config import load_config
+        cfg = load_config(nested_proj)
+        self.assertIn("paths", cfg)
+        self.assertEqual(
+            os.path.normcase(cfg["paths"]["framework_root"]),
+            os.path.normcase(get_framework_root()),
+        )
+        self.assertEqual(
+            os.path.normcase(cfg["paths"]["project_root"]),
+            os.path.normcase(nested_proj.replace("\\", "/")),
+        )
+
+        # Run a skill script while CWD is deep inside services/billing-svc/internal/handlers
+        linked_ctx_script = os.path.join(
+            nested_proj, ".agents", "skills", "ngpowers-coder", "scripts", "memory_bank.py"
+        )
+        proc = subprocess.run(
+            [sys.executable, linked_ctx_script, "update", "--task", "NEST-42", "--focus", "deep_cwd_test", "--json"],
+            cwd=deep_subpkg,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, f"Execution from deep subpackage failed: {proc.stderr}")
+
+        # Memory bank and state.db must be created in nested_proj/.ngpowers, NOT in services/billing-svc!
+        self.assertTrue(os.path.isfile(os.path.join(nested_proj, ".ngpowers", "memory_bank", "activeContext.md")))
+        self.assertFalse(os.path.exists(os.path.join(nested_proj, "services", "billing-svc", ".ngpowers")))
+
+        uninstall_ngpowers(nested_proj)
+
+
+if __name__ == "__main__":
+    unittest.main()

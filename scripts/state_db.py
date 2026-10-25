@@ -5,43 +5,39 @@ import sqlite3
 import json
 import argparse
 
-def resolve_db_path(db_arg=None):
+_script_dir = os.path.dirname(os.path.realpath(__file__))
+if _script_dir not in sys.path:
+    sys.path.insert(0, _script_dir)
+
+from load_config import get_project_root, resolve_project_root_from_db
+
+
+def resolve_db_path(db_arg=None, project_root=None):
     if db_arg:
         return os.path.abspath(db_arg)
-    
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    parent_dir_name = os.path.basename(os.path.abspath(os.path.join(script_dir, ".."))) # '.ngpowers' or '.agents'
-    if parent_dir_name.lower() in ("ngpowers", ".ngpowers"):
-        parent_dir_name = ".ngpowers"
-    elif parent_dir_name.lower() in ("agents", ".agents"):
-        parent_dir_name = ".agents"
-    
-    # Dynamic root resolution
-    curr = os.getcwd()
-    if os.environ.get("PROJECT_ROOT") and os.path.exists(os.environ["PROJECT_ROOT"]):
-        project_root = os.path.abspath(os.environ["PROJECT_ROOT"])
-    else:
-        project_root = None
-        # Check script-relative root
-        script_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
-        if (os.path.exists(os.path.join(script_root, ".ngpowers")) or 
-            os.path.exists(os.path.join(script_root, ".agents")) or 
-            os.path.exists(os.path.join(script_root, "service_spec.md"))):
-            project_root = script_root
-        else:
-            # Walk up from CWD
-            while curr != os.path.dirname(curr):
-                if (os.path.exists(os.path.join(curr, ".ngpowers")) or 
-                    os.path.exists(os.path.join(curr, ".agents")) or 
-                    os.path.exists(os.path.join(curr, "service_spec.md")) or 
-                    os.path.exists(os.path.join(curr, ".git"))):
-                    project_root = curr
-                    break
-                curr = os.path.dirname(curr)
-            if not project_root:
-                project_root = script_root
 
-    return os.path.join(project_root, parent_dir_name, "state.db")
+    if not project_root:
+        project_root = get_project_root()
+    else:
+        project_root = os.path.abspath(project_root)
+
+    # If invoked inside an isolated worktree (.ngpowers/workspaces/<branch>), resolve to main repo DB
+    norm_root = os.path.normpath(project_root)
+    ws_marker = os.sep + ".ngpowers" + os.sep + "workspaces" + os.sep
+    if ws_marker in (norm_root + os.sep):
+        main_root = norm_root.split(os.sep + ".ngpowers" + os.sep + "workspaces")[0]
+        if os.path.exists(os.path.join(main_root, ".ngpowers")) or os.path.exists(os.path.join(main_root, ".agents")):
+            project_root = main_root
+
+    # Robust namespace resolution (.ngpowers primary, .agents legacy fallback)
+    if os.path.exists(os.path.join(project_root, ".ngpowers")):
+        db_folder = ".ngpowers"
+    elif os.path.exists(os.path.join(project_root, ".agents")):
+        db_folder = ".agents"
+    else:
+        db_folder = ".ngpowers"
+
+    return os.path.join(project_root, db_folder, "state.db")
 
 class StateDB:
     def __init__(self, db_path):
@@ -50,12 +46,17 @@ class StateDB:
         self.init_db()
 
     def connect(self):
-        self.conn = sqlite3.connect(self.db_path)
+        self.conn = sqlite3.connect(self.db_path, timeout=30.0)
+        self.conn.execute("PRAGMA busy_timeout = 30000;")
         self.conn.execute("PRAGMA foreign_keys = ON;")
 
     def close(self):
         if self.conn:
-            self.conn.close()
+            try:
+                self.conn.close()
+            except Exception:
+                pass
+            self.conn = None
 
     def init_db(self):
         db_dir = os.path.dirname(self.db_path)
@@ -130,20 +131,33 @@ class StateDB:
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );""")
 
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS episodic_memory (
+            task_id TEXT PRIMARY KEY,
+            objective TEXT DEFAULT '',
+            facts TEXT DEFAULT '[]',
+            hypotheses TEXT DEFAULT '[]',
+            next_action TEXT DEFAULT '',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
+        );""")
+
         self.conn.commit()
         self.close()
 
     def run_query(self, query, params=(), commit=False, fetch_all=True):
         self.connect()
-        cursor = self.conn.cursor()
-        cursor.execute(query, params)
-        res = None
-        if commit:
-            self.conn.commit()
-        else:
-            res = cursor.fetchall() if fetch_all else cursor.fetchone()
-        self.close()
-        return res
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute(query, params)
+            res = None
+            if commit:
+                self.conn.commit()
+            else:
+                res = cursor.fetchall() if fetch_all else cursor.fetchone()
+            return res
+        finally:
+            self.close()
 
     def init_task(self, task_id, branch_name):
         query = """
@@ -183,10 +197,112 @@ class StateDB:
         self.run_query(query, (defect_id,), commit=True)
         return {"status": "success", "message": f"Defect {defect_id} resolved."}
 
+    def add_vulnerability(self, task_id, severity, file_path, line_number, description):
+        query = """
+        INSERT INTO vulnerabilities (task_id, severity, file_path, line_number, description)
+        VALUES (?, ?, ?, ?, ?);
+        """
+        self.run_query(query, (task_id, severity, file_path, line_number, description), commit=True)
+        return {"status": "success", "message": "Vulnerability added."}
+
     def mitigate_vulnerability(self, vuln_id):
         query = "UPDATE vulnerabilities SET status = 'mitigated', mitigated_at = CURRENT_TIMESTAMP WHERE id = ?;"
         self.run_query(query, (vuln_id,), commit=True)
         return {"status": "success", "message": f"Vulnerability {vuln_id} marked as mitigated."}
+
+    def upsert_episodic_memory(self, task_id, objective="", facts=None, hypotheses=None, next_action=""):
+        """Stores or updates episodic scratchpad memory in SQLite."""
+        ensure_task = """
+        INSERT INTO tasks (task_id, branch_name, updated_at)
+        VALUES (?, 'main', CURRENT_TIMESTAMP)
+        ON CONFLICT(task_id) DO NOTHING;
+        """
+        self.run_query(ensure_task, (task_id,), commit=True)
+
+        facts_json = json.dumps(facts if facts is not None else [])
+        hypo_json = json.dumps(hypotheses if hypotheses is not None else [])
+        query = """
+        INSERT INTO episodic_memory (task_id, objective, facts, hypotheses, next_action, updated_at)
+        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(task_id) DO UPDATE SET
+            objective = CASE WHEN ? != '' THEN ? ELSE episodic_memory.objective END,
+            facts = CASE WHEN ? != '[]' THEN ? ELSE episodic_memory.facts END,
+            hypotheses = CASE WHEN ? != '[]' THEN ? ELSE episodic_memory.hypotheses END,
+            next_action = CASE WHEN ? != '' THEN ? ELSE episodic_memory.next_action END,
+            updated_at = CURRENT_TIMESTAMP;
+        """
+        params = (
+            task_id, objective, facts_json, hypo_json, next_action,
+            objective, objective,
+            facts_json, facts_json,
+            hypo_json, hypo_json,
+            next_action, next_action
+        )
+        self.run_query(query, params, commit=True)
+        return {"status": "success", "message": f"Episodic memory updated for task {task_id}"}
+
+    def get_episodic_memory(self, task_id):
+        """Retrieves episodic scratchpad memory for a task."""
+        query = "SELECT objective, facts, hypotheses, next_action, updated_at FROM episodic_memory WHERE task_id = ?;"
+        row = self.run_query(query, (task_id,), commit=False, fetch_all=False)
+        if not row:
+            return {
+                "status": "not_found",
+                "task_id": task_id,
+                "objective": "",
+                "facts": [],
+                "hypotheses": [],
+                "next_action": ""
+            }
+        try:
+            facts = json.loads(row[1]) if row[1] else []
+        except Exception:
+            facts = []
+        try:
+            hypo = json.loads(row[2]) if row[2] else []
+        except Exception:
+            hypo = []
+
+        return {
+            "status": "success",
+            "task_id": task_id,
+            "objective": row[0] or "",
+            "facts": facts,
+            "hypotheses": hypo,
+            "next_action": row[3] or "",
+            "updated_at": row[4]
+        }
+
+    def get_unified_context_summary(self, task_id):
+        """Builds a compressed, single-shot context snapshot (<250 tokens) combining task state and memory."""
+        task_info = self.get_task_status(task_id)
+        mem = self.get_episodic_memory(task_id)
+        circuit = self.get_circuit_breaker_status(task_id) if hasattr(self, 'get_circuit_breaker_status') else {}
+
+        summary_lines = [
+            f"# Unified Context: {task_id}",
+            f"* **Branch:** {task_info.get('branch_name', 'N/A')}",
+            f"* **SDLC Phase:** Phase {task_info.get('current_phase', 0)} ({task_info.get('status', 'active')})",
+            f"* **Current Objective:** {mem.get('objective') or 'Execute current SDLC phase requirements.'}",
+            f"* **Next Action:** {mem.get('next_action') or 'Proceed to next phase checkpoint.'}",
+        ]
+        if mem.get("facts"):
+            summary_lines.append("\n### Verified Facts (Green):")
+            for f in mem["facts"][-3:]:
+                summary_lines.append(f"- {f}")
+        if mem.get("hypotheses"):
+            summary_lines.append("\n### Active Hypotheses:")
+            for h in mem["hypotheses"][-2:]:
+                summary_lines.append(f"- {h}")
+
+        summary_text = "\n".join(summary_lines)
+        return {
+            "status": "success",
+            "task_id": task_id,
+            "phase": task_info.get("current_phase", 0),
+            "summary": summary_text,
+            "estimated_tokens": len(summary_text) // 4
+        }
 
     def get_feature_report(self, task_id):
         """Generate focused Single-Feature Report for CI/CD and PR gating."""
@@ -419,15 +535,48 @@ class StateDB:
         return {"status": "success", "message": f"Artifact dir for {task_id}: {artifact_dir}"}
 
     def get_artifact_dir(self, task_id):
-        """Get artifact directory for a task."""
+        """Get artifact directory for a task with automatic fallback to docs/active/<task_id>."""
         row = self.run_query(
             "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
             (task_id,),
             fetch_all=False
         )
-        if row:
+        if row and row[0]:
             return {"status": "success", "artifact_dir": row[0]}
-        return {"status": "error", "message": f"No artifact dir for {task_id}"}
+
+        # Fallback to configured active docs convention
+        active_base = "docs/active"
+        try:
+            from load_config import get_docs_config
+            project_root = resolve_project_root_from_db(self.db_path)
+            active_base = get_docs_config(project_root).get("active_dir", "docs/active").replace("\\", "/").rstrip("/")
+        except Exception:
+            pass
+        fallback_dir = f"{active_base}/{task_id}"
+        # Auto-heal database record
+        try:
+            self.set_artifact_dir(task_id, fallback_dir)
+        except Exception:
+            pass
+        return {"status": "success", "artifact_dir": fallback_dir}
+
+    def update_task_state(self, task_id, phase=None, status=None):
+        """Update phase and/or status for a task."""
+        updates = []
+        params = []
+        if phase is not None:
+            updates.append("current_phase = ?")
+            params.append(phase)
+        if status is not None:
+            updates.append("status = ?")
+            params.append(status)
+        if not updates:
+            return {"status": "success", "message": "No changes requested"}
+        updates.append("updated_at = CURRENT_TIMESTAMP")
+        params.append(task_id)
+        query = f"UPDATE tasks SET {', '.join(updates)} WHERE task_id = ?;"
+        self.run_query(query, tuple(params), commit=True)
+        return {"status": "success", "message": f"Updated task {task_id} state"}
 
     def get_next_task_id(self):
         """Calculate the next free TASK-<N> identifier scanning SQLite DB and docs/active/ filesystem."""
@@ -443,8 +592,7 @@ class StateDB:
                     max_num = max(max_num, int(match.group(1)))
                     
         # 2. Scan active tasks filesystem dynamically
-        db_dir = os.path.dirname(self.db_path)
-        project_root = os.path.abspath(os.path.join(db_dir, ".."))
+        project_root = resolve_project_root_from_db(self.db_path)
         try:
             from load_config import get_docs_path
             active_docs_dir = get_docs_path("active", project_root)

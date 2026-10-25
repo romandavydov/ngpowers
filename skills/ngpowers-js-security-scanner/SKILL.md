@@ -18,7 +18,7 @@ description: Проверяет зависимости JavaScript/TypeScript (np
 * **Регистрация уязвимостей в `state.db`:**
   - При обнаружении критических/высоких уязвимостей в зависимостях или XSS занесите их в SQLite для блокировки гейта:
     ```bash
-    python3 scripts/state_db.py add-vulnerability --task <feature_id> --severity high --file <file_path> --line <line_num> --desc "<vulnerability_desc>"
+    ngpowers state add-vulnerability --task <feature_id> --severity high --file <file_path> --line <line_num> --desc "<vulnerability_desc>"
     ```
 
 ---

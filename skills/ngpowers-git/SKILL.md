@@ -50,7 +50,7 @@ description: Динамический воркфлоу Git, управление
 1. **Аварийные заплаты (Hotfix Protocol):**
    * При устранении критических сбоев запускай конфигурируемый аварийный заплат:
      ```bash
-     python3 scripts/hotfix_gate.py --desc "<bug_desc>" --root-cause "<cause>" --resolution "<fix>"
+     ngpowers hotfix --desc "<bug_desc>" --root-cause "<cause>" --resolution "<fix>"
      ```
      *(или MCP: `ngpowers_hotfix`)*.
    * Скрипт подтянет стратегию ветвления и целевую ветку из `config.yml` и сгенерирует постмортем-отчет.
@@ -58,14 +58,14 @@ description: Динамический воркфлоу Git, управление
 2. **Микро-правки (Fast Track Protocol):**
    * Для 1-строчных правок вызывай атомарный протокол:
      ```bash
-     python3 scripts/fast_track_change.py --desc "<description>" --file <file>
+     ngpowers fast-track --desc "<description>" --file <file>
      ```
 
 ---
 
 ## 4. Процесс слияния и интеграции (Интеграция веток)
 
-1. **Гейт локальной проверки**: Перед коммитом закоммиченный код проверяется пре-коммит хуком ([pre_commit_gate.py](file:///scripts/pre_commit_gate.py)).
+1. **Гейт локальной проверки**: Перед коммитом закоммиченный код проверяется пре-коммит хуком ([pre_commit_gate.py](file:///.ngpowers/scripts/pre_commit_gate.py)).
 2. **Интеграция веток по конфигурации `config.yml`:**
    * Прочитайте целевую ветку `target_branch` (например, `main`, `develop`, `master`) и стратегию ветвления из `.ngpowers/config.yml`.
    * **Режим с Pull Request / Merge Request (`tracker_based`, `github_flow`, `gitflow`):** Отправьте фича-ветку в удаленный репозиторий и создайте PR/MR в `target_branch`:

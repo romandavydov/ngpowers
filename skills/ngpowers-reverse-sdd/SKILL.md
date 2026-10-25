@@ -18,11 +18,11 @@ description: >
    - Извлеки бизнес-логику, эндпоинты, модели БД и схемы связей компонентов.
 
 2. **Определение `feature_id` и `artifact_dir`:**
-   - Если `feature_id` не передан, извлеки имя из ветки Git (`git rev-parse --abbrev-ref HEAD`) или запроси `python3 scripts/state_db.py get-next-task-id`.
+   - Если `feature_id` не передан, извлеки имя из ветки Git (`git rev-parse --abbrev-ref HEAD`) или запроси `ngpowers state get-next-task-id`.
    - Вычисли путь: `<active_dir>/<feature_id>_<short_description>/` (где `<active_dir>` извлекается из `.ngpowers/config.yml` через `load_config.get_docs_path("active")`).
    - Зарегистрируй директорию в SQLite `state.db`:
      ```bash
-     python3 scripts/state_db.py set-artifact-dir --task <feature_id> --dir <artifact_dir>
+     ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>
      ```
 
 3. **Генерация полного пакета артефактов (SDLC Artifact Package):**
@@ -33,9 +33,9 @@ description: >
 4. **Валидация созданных артефактов:**
    - Запусти валидаторы всех фаз:
      ```bash
-     python3 scripts/validate_purpose.py --task <feature_id>
-     python3 scripts/validate_prd.py --task <feature_id>
-     python3 scripts/validate_plan.py --task <feature_id>
+     ngpowers validate-purpose --task <feature_id>
+     ngpowers validate-prd --task <feature_id>
+     ngpowers validate-plan --task <feature_id>
      ```
 
 5. **Актуализация живых спецификаций (`service_spec.md`):**

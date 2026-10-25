@@ -1,0 +1,948 @@
+#!/usr/bin/env python3
+"""
+traceability_engine.py - Traceability Matrix & Spec Drift Verification Engine.
+Parses Delta SDD and baseline specs (Given/When/Then), scans polyglot test suites
+(Playwright TypeScript/JavaScript, Go, PyTest), and builds an end-to-end traceability matrix.
+"""
+
+import os
+import sys
+import re
+import json
+import yaml
+import hashlib
+import argparse
+from typing import Dict, List, Optional, Set, Any
+from dataclasses import dataclass, field, asdict
+
+# Windows console encoding safety
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+# Adjust paths to import local modules if needed
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+if _script_dir not in sys.path:
+    sys.path.insert(0, _script_dir)
+
+try:
+    from load_config import get_project_root, load_config
+except ImportError:
+    def get_project_root() -> str:
+        curr = os.path.abspath(os.getcwd())
+        while curr != os.path.dirname(curr):
+            if any(os.path.exists(os.path.join(curr, marker)) for marker in [".ngpowers", ".agents", ".git"]):
+                return curr
+            curr = os.path.dirname(curr)
+        return os.path.abspath(os.getcwd())
+
+    def load_config(root=None):
+        return {}
+
+
+# ----------------------------------------------------------------------
+# Domain Data Classes
+# ----------------------------------------------------------------------
+
+@dataclass
+class Scenario:
+    scenario_id: str
+    spec_id: str
+    title: str
+    spec_file: str
+    test_type: str = "E2E"  # E2E | Integration | Unit
+    status: str = "ACTIVE"  # ADDED | MODIFIED | DEPRECATED | ACTIVE
+    revision: str = "1.0.0"
+    steps: List[str] = field(default_factory=list)
+    content_hash: str = ""
+    service: Optional[str] = None
+    capability: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class TestReference:
+    scenario_id: str
+    file_path: str
+    test_name: str
+    line_number: int
+    spec_id: Optional[str] = None
+    revision: Optional[str] = None
+    framework: str = "generic"
+    assertions_count: int = 0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class MatrixItem:
+    scenario_id: str
+    spec_id: str
+    title: str
+    status: str  # COVERED | DRIFT_WARNING | TAUTOLOGY_WARNING | UNCOVERED | DEPRECATED_COVERED
+    spec_status: str  # ADDED | MODIFIED | DEPRECATED | ACTIVE
+    test_type: str
+    spec_file: str
+    spec_revision: str
+    tests: List[TestReference] = field(default_factory=list)
+    reasons: List[str] = field(default_factory=list)
+    service: Optional[str] = None
+    capability: Optional[str] = None
+    assertions_count: int = 0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "scenario_id": self.scenario_id,
+            "spec_id": self.spec_id,
+            "title": self.title,
+            "status": self.status,
+            "spec_status": self.spec_status,
+            "test_type": self.test_type,
+            "spec_file": self.spec_file,
+            "spec_revision": self.spec_revision,
+            "service": self.service,
+            "capability": self.capability,
+            "assertions_count": self.assertions_count,
+            "tests": [t.to_dict() for t in self.tests],
+            "reasons": self.reasons,
+        }
+
+
+@dataclass
+class MatrixReport:
+    summary: Dict[str, Any]
+    items: List[MatrixItem] = field(default_factory=list)
+    orphan_tests: List[TestReference] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "summary": self.summary,
+            "matrix": [item.to_dict() for item in self.items],
+            "orphan_tests": [t.to_dict() for t in self.orphan_tests],
+        }
+
+
+# ----------------------------------------------------------------------
+# Spec Parser
+# ----------------------------------------------------------------------
+
+class SpecParser:
+    """Parses YAML metadata and Given/When/Then scenarios from Markdown specs."""
+
+    SCENARIO_HEADER_RE = re.compile(
+        r"^###\s*\[(?P<id>[A-Z0-9_\-]+)\]\s*(?P<title>.*?)(?:\[(?P<status>ADDED|MODIFIED|DEPRECATED|ACTIVE|ADD|MOD|DEP)\])?\s*$",
+        re.MULTILINE
+    )
+
+    DIFF_LINE_RE = re.compile(
+        r"^-\s*\[(?P<action>ADD|MOD|DEP|ADDED|MODIFIED|DEPRECATED)\]\s*`?(?P<id>[A-Z0-9_\-]+)`?:\s*(?P<desc>.*)$",
+        re.MULTILINE
+    )
+
+    GWT_STEP_RE = re.compile(
+        r"^-\s*\*\*(?P<keyword>Given|When|Then|And)\*\*\s*(?P<text>.*)$",
+        re.IGNORECASE
+    )
+
+    TYPE_RE = re.compile(r"^-\s*\*\*Type:\*\*\s*(?P<type>.*)$", re.IGNORECASE)
+    REV_RE = re.compile(r"^-\s*\*\*Revision:\*\*\s*(?P<rev>.*)$", re.IGNORECASE)
+
+    @staticmethod
+    def parse_frontmatter(content: str) -> tuple[Dict[str, Any], str]:
+        """Extracts YAML frontmatter if present."""
+        if content.startswith("---"):
+            parts = content.split("---", 2)
+            if len(parts) >= 3:
+                raw_yaml = parts[1].strip()
+                body = parts[2]
+                try:
+                    metadata = yaml.safe_load(raw_yaml) or {}
+                    return metadata, body
+                except Exception:
+                    pass
+        return {}, content
+
+    @classmethod
+    def parse_spec_file(cls, file_path: str, project_root: str) -> List[Scenario]:
+        rel_path = os.path.relpath(file_path, project_root).replace("\\", "/")
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+        except Exception:
+            return []
+
+        metadata, body = cls.parse_frontmatter(content)
+        spec_id = metadata.get("id") or os.path.splitext(os.path.basename(file_path))[0].upper()
+        global_rev = str(metadata.get("version", "1.0.0"))
+        service = metadata.get("service")
+        capability = metadata.get("capability")
+
+        # 1. Parse diff table in Section 1 if present
+        diff_statuses: Dict[str, str] = {}
+        for m in cls.DIFF_LINE_RE.finditer(body):
+            act = m.group("action").upper()
+            scn_id = m.group("id").strip()
+            if act in ("ADD", "ADDED"):
+                diff_statuses[scn_id] = "ADDED"
+            elif act in ("MOD", "MODIFIED"):
+                diff_statuses[scn_id] = "MODIFIED"
+            elif act in ("DEP", "DEPRECATED"):
+                diff_statuses[scn_id] = "DEPRECATED"
+
+        # 2. Parse scenarios
+        scenarios: List[Scenario] = []
+        matches = list(cls.SCENARIO_HEADER_RE.finditer(body))
+
+        for i, match in enumerate(matches):
+            scn_id = match.group("id").strip()
+            title = match.group("title").strip()
+            status_tag = (match.group("status") or "").upper()
+
+            # Determine scenario status
+            if status_tag in ("ADD", "ADDED"):
+                status = "ADDED"
+            elif status_tag in ("MOD", "MODIFIED"):
+                status = "MODIFIED"
+            elif status_tag in ("DEP", "DEPRECATED"):
+                status = "DEPRECATED"
+            elif status_tag in ("ACTIVE",):
+                status = "ACTIVE"
+            else:
+                status = diff_statuses.get(scn_id, "ACTIVE")
+
+            # Scenario body slice
+            start_pos = match.end()
+            end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(body)
+            block = body[start_pos:end_pos]
+
+            test_type = "E2E"
+            revision = global_rev
+            steps: List[str] = []
+
+            for line in block.splitlines():
+                trimmed = line.strip()
+                t_match = cls.TYPE_RE.match(trimmed)
+                if t_match:
+                    test_type = t_match.group("type").strip()
+                    continue
+
+                r_match = cls.REV_RE.match(trimmed)
+                if r_match:
+                    revision = r_match.group("rev").strip()
+                    continue
+
+                g_match = cls.GWT_STEP_RE.match(trimmed)
+                if g_match:
+                    kw = g_match.group("keyword").capitalize()
+                    txt = g_match.group("text").strip()
+                    steps.append(f"{kw} {txt}")
+
+            # Compute content hash
+            normalized_text = "\n".join(steps).strip().encode("utf-8")
+            content_hash = hashlib.sha256(normalized_text).hexdigest()[:12] if steps else ""
+
+            scenarios.append(Scenario(
+                scenario_id=scn_id,
+                spec_id=spec_id,
+                title=title,
+                spec_file=rel_path,
+                test_type=test_type,
+                status=status,
+                revision=revision,
+                steps=steps,
+                content_hash=content_hash,
+                service=service,
+                capability=capability,
+            ))
+
+        return scenarios
+
+
+# ----------------------------------------------------------------------
+# Test Scanner
+# ----------------------------------------------------------------------
+
+class TestScanner:
+    """Scans test source code (TypeScript, JavaScript, Python, Go) for scenario annotations."""
+
+    TAG_SCENARIO_RE = re.compile(r"['\"`]?@scenario:(?P<id>[A-Z0-9_\-]+)['\"`]?", re.IGNORECASE)
+    TAG_SPEC_RE = re.compile(r"['\"`]?@spec:(?P<id>[A-Z0-9_\-]+)['\"`]?", re.IGNORECASE)
+    TAG_REV_RE = re.compile(r"['\"`]?@(rev|spec-rev):(?P<rev>[0-9\.]+)['\"`]?", re.IGNORECASE)
+    PYTEST_MARK_RE = re.compile(r"@pytest\.mark\.scenario\(\s*['\"](?P<id>[A-Z0-9_\-]+)['\"]", re.IGNORECASE)
+
+    # Matches test('title', ...) or it('title', ...)
+    TEST_TITLE_RE = re.compile(
+        r"(?:test|it|describe)(?:\.[a-zA-Z]+)?\s*\(\s*['\"`](?P<title>[^'\"`]+)['\"`]",
+        re.IGNORECASE
+    )
+
+    IGNORED_DIRS = {
+        ".git", "node_modules", ".next", "dist", "build", "vendor",
+        "__pycache__", ".ngpowers", ".agents", "scratch", ".turbo", "templates"
+    }
+
+    IGNORED_FILES = {
+        "test_traceability_engine.py"
+    }
+
+    TEST_EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".py", ".go"}
+
+    ASSERTION_PATTERN = re.compile(
+        r"(?:expect\s*\(|assert\s+|assert[A-Za-z0-9_.]*\s*\(|self\.assert[a-zA-Z0-9_]+|require\.[a-zA-Z0-9_]+|should\.[a-zA-Z0-9_]+|verify[A-Za-z0-9_]*\s*\(|must[A-Za-z0-9_]*\s*\(|check[A-Za-z0-9_]*\s*\(|pytest\.raises|t\.(?:Errorf?|Fatalf?|Fail))",
+        re.IGNORECASE
+    )
+
+    @classmethod
+    def _count_assertions_in_block(cls, lines: List[str], start_idx: int, framework: str) -> int:
+        """Counts assertion statements in a test body starting at start_idx (0-indexed)."""
+        assertions = 0
+        total_lines = len(lines)
+        if start_idx >= total_lines:
+            return 0
+
+        if framework == "pytest":
+            base_indent = len(lines[start_idx]) - len(lines[start_idx].lstrip())
+            for i in range(start_idx + 1, total_lines):
+                line = lines[i]
+                if not line.strip():
+                    continue
+                indent = len(line) - len(line.lstrip())
+                if indent <= base_indent:
+                    break
+                if cls.ASSERTION_PATTERN.search(line):
+                    assertions += 1
+
+        elif framework == "playwright":
+            # In JS/TS tests (e.g. test('name', { tag: [...] }, async ({ page }) => { ... })),
+            # wait until we pass '=>' or 'function' before tracking body brace depth so
+            # options objects '{ tag: ... }' do not prematurely close the block at depth 0.
+            brace_depth = 0
+            in_body = False
+            found_body_brace = False
+            for i in range(start_idx, min(start_idx + 250, total_lines)):
+                line = lines[i]
+                if not in_body:
+                    arrow_match = re.search(r"(=>|function\s*\([^\)]*\))", line)
+                    if arrow_match:
+                        in_body = True
+                        after_arrow = line[arrow_match.end():]
+                        brace_depth += after_arrow.count("{") - after_arrow.count("}")
+                        if "{" in after_arrow:
+                            found_body_brace = True
+                        if cls.ASSERTION_PATTERN.search(after_arrow):
+                            assertions += 1
+                        if found_body_brace and brace_depth <= 0:
+                            break
+                        elif not found_body_brace and ";" in after_arrow:
+                            break
+                    continue
+
+                brace_depth += line.count("{") - line.count("}")
+                if "{" in line:
+                    found_body_brace = True
+                if cls.ASSERTION_PATTERN.search(line):
+                    assertions += 1
+                if found_body_brace and brace_depth <= 0:
+                    break
+
+        elif framework in ("gotest", "generic"):
+            brace_depth = 0
+            found_first_brace = False
+            for i in range(start_idx, min(start_idx + 250, total_lines)):
+                line = lines[i]
+                brace_depth += line.count("{") - line.count("}")
+                if "{" in line:
+                    found_first_brace = True
+                if cls.ASSERTION_PATTERN.search(line):
+                    assertions += 1
+                if found_first_brace and brace_depth <= 0:
+                    break
+
+        return assertions
+
+    @classmethod
+    def _extract_tags_from_text(cls, text: str) -> Dict[str, str]:
+        tags = {}
+        scn_m = cls.TAG_SCENARIO_RE.search(text)
+        if scn_m:
+            tags["scenario_id"] = scn_m.group("id")
+        spec_m = cls.TAG_SPEC_RE.search(text)
+        if spec_m:
+            tags["spec_id"] = spec_m.group("id")
+        rev_m = cls.TAG_REV_RE.search(text)
+        if rev_m:
+            tags["revision"] = rev_m.group("rev")
+        py_m = cls.PYTEST_MARK_RE.search(text)
+        if py_m:
+            tags["scenario_id"] = py_m.group("id")
+        return tags
+
+    @classmethod
+    def scan_file(cls, file_path: str, project_root: str) -> List[TestReference]:
+        rel_path = os.path.relpath(file_path, project_root).replace("\\", "/")
+        ext = os.path.splitext(file_path)[1].lower()
+
+        framework = "generic"
+        if ext in (".ts", ".tsx", ".js", ".jsx"):
+            framework = "playwright"
+        elif ext == ".py":
+            framework = "pytest"
+        elif ext == ".go":
+            framework = "gotest"
+
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.readlines()
+        except Exception:
+            return []
+
+        refs: List[TestReference] = []
+        preceding_comments: List[str] = []
+
+        in_js_test_header = False
+        js_header_lines: List[str] = []
+        js_test_start_line = 0
+        js_test_name = ""
+        js_title_scn_id: Optional[str] = None
+
+        for idx, line in enumerate(lines, start=1):
+            trimmed = line.strip()
+
+            # ----------------------------------------------------------
+            # TypeScript / JavaScript (Playwright, Jest, Cypress)
+            # ----------------------------------------------------------
+            if framework == "playwright":
+                if not in_js_test_header:
+                    title_match = cls.TEST_TITLE_RE.search(trimmed)
+                    if title_match:
+                        in_js_test_header = True
+                        js_test_start_line = idx
+                        js_test_name = title_match.group("title").strip()
+                        scn_in_title = re.search(r"(SCN-[A-Z0-9_\-]+)", js_test_name, re.IGNORECASE)
+                        js_title_scn_id = scn_in_title.group(1).upper() if scn_in_title else None
+                        js_header_lines = [trimmed]
+
+                        # Check if test declaration finishes on the same line
+                        is_single_line = (
+                            ("=>" in trimmed or "function" in trimmed) and
+                            ("{" in trimmed or "=>" in trimmed)
+                        )
+                        if is_single_line:
+                            combined = "\n".join(preceding_comments + js_header_lines)
+                            tags = cls._extract_tags_from_text(combined)
+                            scn_id = tags.get("scenario_id") or js_title_scn_id
+                            if scn_id:
+                                asserts = cls._count_assertions_in_block(lines, js_test_start_line - 1, framework)
+                                refs.append(TestReference(
+                                    scenario_id=scn_id,
+                                    spec_id=tags.get("spec_id"),
+                                    revision=tags.get("revision"),
+                                    file_path=rel_path,
+                                    test_name=js_test_name,
+                                    line_number=js_test_start_line,
+                                    framework=framework,
+                                    assertions_count=asserts
+                                ))
+                            in_js_test_header = False
+                            js_header_lines = []
+                            preceding_comments = []
+                            continue
+                    else:
+                        if trimmed.startswith("//") or trimmed.startswith("/*") or trimmed.startswith("*"):
+                            preceding_comments.append(trimmed)
+                            if len(preceding_comments) > 5:
+                                preceding_comments.pop(0)
+                        elif trimmed:
+                            preceding_comments = []
+                else:
+                    # Multi-line test declaration
+                    js_header_lines.append(trimmed)
+                    if "=>" in trimmed or "function" in trimmed or ("{" in trimmed and not trimmed.startswith("{")):
+                        combined = "\n".join(preceding_comments + js_header_lines)
+                        tags = cls._extract_tags_from_text(combined)
+                        scn_id = tags.get("scenario_id") or js_title_scn_id
+                        if scn_id:
+                            asserts = cls._count_assertions_in_block(lines, js_test_start_line - 1, framework)
+                            refs.append(TestReference(
+                                scenario_id=scn_id,
+                                spec_id=tags.get("spec_id"),
+                                revision=tags.get("revision"),
+                                file_path=rel_path,
+                                test_name=js_test_name,
+                                line_number=js_test_start_line,
+                                framework=framework,
+                                assertions_count=asserts
+                            ))
+                        in_js_test_header = False
+                        js_header_lines = []
+                        preceding_comments = []
+                continue
+
+            # ----------------------------------------------------------
+            # Python (PyTest)
+            # ----------------------------------------------------------
+            if framework == "pytest":
+                if trimmed.startswith("def test_"):
+                    test_func_name = trimmed[4:].split("(")[0].strip()
+                    combined = "\n".join(preceding_comments + [trimmed])
+                    tags = cls._extract_tags_from_text(combined)
+                    scn_id = tags.get("scenario_id")
+                    if not scn_id:
+                        scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", test_func_name, re.IGNORECASE)
+                        if scn_m:
+                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    if scn_id:
+                        asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
+                        refs.append(TestReference(
+                            scenario_id=scn_id,
+                            spec_id=tags.get("spec_id"),
+                            revision=tags.get("revision"),
+                            file_path=rel_path,
+                            test_name=test_func_name,
+                            line_number=idx,
+                            framework=framework,
+                            assertions_count=asserts
+                        ))
+                    preceding_comments = []
+                else:
+                    if trimmed.startswith("#") or trimmed.startswith("@"):
+                        preceding_comments.append(trimmed)
+                        if len(preceding_comments) > 5:
+                            preceding_comments.pop(0)
+                    elif trimmed:
+                        preceding_comments = []
+                continue
+
+            # ----------------------------------------------------------
+            # Go (go test)
+            # ----------------------------------------------------------
+            if framework == "gotest":
+                if trimmed.startswith("func Test"):
+                    go_func_name = trimmed[5:].split("(")[0].strip()
+                    combined = "\n".join(preceding_comments + [trimmed])
+                    tags = cls._extract_tags_from_text(combined)
+                    scn_id = tags.get("scenario_id")
+                    if not scn_id:
+                        scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", go_func_name, re.IGNORECASE)
+                        if scn_m:
+                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    if scn_id:
+                        asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
+                        refs.append(TestReference(
+                            scenario_id=scn_id,
+                            spec_id=tags.get("spec_id"),
+                            revision=tags.get("revision"),
+                            file_path=rel_path,
+                            test_name=go_func_name,
+                            line_number=idx,
+                            framework=framework,
+                            assertions_count=asserts
+                        ))
+                    preceding_comments = []
+                else:
+                    if trimmed.startswith("//"):
+                        preceding_comments.append(trimmed)
+                        if len(preceding_comments) > 5:
+                            preceding_comments.pop(0)
+                    elif trimmed:
+                        preceding_comments = []
+                continue
+
+        return refs
+
+    @classmethod
+    def scan_directory(cls, dir_path: str, project_root: str) -> List[TestReference]:
+        all_refs: List[TestReference] = []
+        for root, dirs, files in os.walk(dir_path):
+            dirs[:] = [d for d in dirs if d not in cls.IGNORED_DIRS]
+            for file in files:
+                if file in cls.IGNORED_FILES:
+                    continue
+                ext = os.path.splitext(file)[1].lower()
+                if ext in cls.TEST_EXTENSIONS:
+                    # Check if file name indicates it's a test file
+                    lower_f = file.lower()
+                    if (
+                        "test" in lower_f or
+                        "spec" in lower_f or
+                        lower_f.endswith("_test.go") or
+                        lower_f.startswith("test_")
+                    ):
+                        file_path = os.path.join(root, file)
+                        all_refs.extend(cls.scan_file(file_path, project_root))
+        return all_refs
+
+
+# ----------------------------------------------------------------------
+# Matrix Engine
+# ----------------------------------------------------------------------
+
+class TraceabilityEngine:
+    """Correlates specifications and test references into a full traceability matrix."""
+
+    def __init__(self, project_root: Optional[str] = None):
+        self.project_root = project_root or get_project_root()
+        self.config = load_config(self.project_root)
+
+    @staticmethod
+    def _parse_semver(rev: str) -> tuple:
+        parts = re.split(r"[.\-]", (rev or "0").strip())
+        return tuple(int(p) if p.isdigit() else 0 for p in parts)
+
+    def find_all_specs(self, custom_dirs: Optional[List[str]] = None) -> List[str]:
+        spec_files: List[str] = []
+        target_dirs = custom_dirs or self.config.get("traceability", {}).get("specs_dirs") or [
+            os.path.join(self.project_root, ".ngpowers", "specs"),
+            os.path.join(self.project_root, "docs", "active"),
+            os.path.join(self.project_root, "docs", "specs"),
+            os.path.join(self.project_root, "services"),
+            os.path.join(self.project_root, "apps"),
+            os.path.join(self.project_root, "specs"),
+        ]
+
+        seen = set()
+
+        # Check root living spec files if present
+        for root_spec in ("service_spec.md", "spec.md"):
+            root_path = os.path.join(self.project_root, root_spec)
+            if os.path.isfile(root_path) and root_path not in seen:
+                spec_files.append(root_path)
+                seen.add(root_path)
+
+        for t_dir in target_dirs:
+            if not os.path.exists(t_dir):
+                continue
+            if os.path.isfile(t_dir):
+                if t_dir not in seen:
+                    spec_files.append(t_dir)
+                    seen.add(t_dir)
+                continue
+
+            for root, dirs, files in os.walk(t_dir):
+                dirs[:] = [d for d in dirs if d not in TestScanner.IGNORED_DIRS]
+                for f in files:
+                    if f in TestScanner.IGNORED_FILES:
+                        continue
+                    if f.endswith(".delta.md") or f.endswith(".spec.md") or f in ("service_spec.md", "spec.md"):
+                        full = os.path.join(root, f)
+                        if full not in seen:
+                            spec_files.append(full)
+                            seen.add(full)
+        return spec_files
+
+    def find_all_tests(self, custom_dirs: Optional[List[str]] = None) -> List[TestReference]:
+        target_dirs = custom_dirs or self.config.get("traceability", {}).get("test_dirs") or [
+            os.path.join(self.project_root, "tests", "e2e"),
+            os.path.join(self.project_root, "tests", "integration"),
+            os.path.join(self.project_root, "services"),
+            os.path.join(self.project_root, "web"),
+            os.path.join(self.project_root, "tests"),
+        ]
+        all_refs: List[TestReference] = []
+        for d in target_dirs:
+            if not os.path.exists(d):
+                continue
+            if os.path.isfile(d):
+                all_refs.extend(TestScanner.scan_file(d, self.project_root))
+            else:
+                all_refs.extend(TestScanner.scan_directory(d, self.project_root))
+        return all_refs
+
+    def build_matrix(
+        self,
+        custom_specs_dirs: Optional[List[str]] = None,
+        custom_tests_dirs: Optional[List[str]] = None
+    ) -> MatrixReport:
+        # 1. Parse all scenarios from specs
+        spec_paths = self.find_all_specs(custom_specs_dirs)
+        scenarios: List[Scenario] = []
+        for path in spec_paths:
+            scenarios.extend(SpecParser.parse_spec_file(path, self.project_root))
+
+        # Deduplicate scenarios if necessary (prefer delta spec over baseline)
+        scenario_map: Dict[str, Scenario] = {}
+        for s in scenarios:
+            scenario_map[s.scenario_id] = s
+
+        # 2. Scan all tests
+        test_refs = self.find_all_tests(custom_tests_dirs)
+        tests_by_scenario: Dict[str, List[TestReference]] = {}
+        for ref in test_refs:
+            tests_by_scenario.setdefault(ref.scenario_id, []).append(ref)
+
+        # 3. Correlate and detect drift
+        items: List[MatrixItem] = []
+        matched_scenario_ids = set()
+
+        covered_count = 0
+        drift_count = 0
+        tautology_count = 0
+        uncovered_count = 0
+        deprecated_count = 0
+
+        for scn_id, scn in scenario_map.items():
+            matched_scenario_ids.add(scn_id)
+            matching_tests = tests_by_scenario.get(scn_id, [])
+
+            if not matching_tests:
+                if scn.status == "DEPRECATED":
+                    # Deprecated and not tested is fine
+                    status = "DEPRECATED"
+                else:
+                    status = "UNCOVERED"
+                    uncovered_count += 1
+                reasons = ["No tests found referencing this scenario ID."] if status == "UNCOVERED" else []
+                total_assertions = 0
+            else:
+                total_assertions = sum(t.assertions_count for t in matching_tests)
+                if scn.status == "DEPRECATED":
+                    status = "DEPRECATED_COVERED"
+                    deprecated_count += 1
+                    reasons = ["Scenario is marked DEPRECATED in spec, but test(s) still target it."]
+                elif scn.status == "MODIFIED":
+                    # Check if tests specify revision matching or newer
+                    has_revision_drift = False
+                    drift_reasons = []
+                    for t in matching_tests:
+                        if not t.revision:
+                            has_revision_drift = True
+                            drift_reasons.append(
+                                f"Test '{t.test_name}' ({t.file_path}:{t.line_number}) lacks @rev tag while scenario is MODIFIED."
+                            )
+                        elif self._parse_semver(t.revision) < self._parse_semver(scn.revision):
+                            has_revision_drift = True
+                            drift_reasons.append(
+                                f"Test revision '{t.revision}' in '{t.file_path}' is behind spec revision '{scn.revision}'."
+                            )
+
+                    if has_revision_drift:
+                        status = "DRIFT_WARNING"
+                        drift_count += 1
+                        reasons = drift_reasons
+                    elif total_assertions == 0:
+                        status = "TAUTOLOGY_WARNING"
+                        tautology_count += 1
+                        reasons = [
+                            f"Test(s) for scenario contain 0 assertions. Tautology risk (empty/non-asserting test)."
+                        ]
+                    else:
+                        status = "COVERED"
+                        covered_count += 1
+                        reasons = []
+                else:
+                    if total_assertions == 0:
+                        status = "TAUTOLOGY_WARNING"
+                        tautology_count += 1
+                        reasons = [
+                            f"Test(s) for scenario contain 0 assertions. Tautology risk (empty/non-asserting test)."
+                        ]
+                    else:
+                        status = "COVERED"
+                        covered_count += 1
+                        reasons = []
+
+            items.append(MatrixItem(
+                scenario_id=scn.scenario_id,
+                spec_id=scn.spec_id,
+                title=scn.title,
+                status=status,
+                spec_status=scn.status,
+                test_type=scn.test_type,
+                spec_file=scn.spec_file,
+                spec_revision=scn.revision,
+                tests=matching_tests,
+                reasons=reasons,
+                service=scn.service,
+                capability=scn.capability,
+                assertions_count=total_assertions,
+            ))
+
+        # 4. Find orphan tests (tests targeting non-existent scenarios)
+        orphan_tests: List[TestReference] = []
+        for ref in test_refs:
+            if ref.scenario_id not in scenario_map:
+                orphan_tests.append(ref)
+
+        total_scenarios = len(scenario_map)
+        coverage_pct = round((covered_count / total_scenarios * 100.0), 1) if total_scenarios > 0 else 100.0
+
+        summary = {
+            "total_scenarios": total_scenarios,
+            "covered": covered_count,
+            "uncovered": uncovered_count,
+            "drift_warning": drift_count,
+            "tautology_warning": tautology_count,
+            "deprecated_covered": deprecated_count,
+            "orphan_tests": len(orphan_tests),
+            "coverage_percentage": coverage_pct,
+            "passed": (uncovered_count == 0 and drift_count == 0 and tautology_count == 0),
+        }
+
+        return MatrixReport(summary=summary, items=items, orphan_tests=orphan_tests)
+
+
+# ----------------------------------------------------------------------
+# Report Formatters
+# ----------------------------------------------------------------------
+
+def generate_markdown_report(report: MatrixReport) -> str:
+    """Renders the matrix report into a GitHub-flavored Markdown document."""
+    s = report.summary
+    status_icon = "🟢 PASSED" if s["passed"] else "🔴 FAILED / DRIFT DETECTED"
+
+    lines = [
+        "# 🧭 NGPowers Traceability Matrix",
+        "",
+        f"> **Overall Status:** {status_icon}  ",
+        f"> **Coverage:** `{s['coverage_percentage']}%` | **Total Scenarios:** `{s['total_scenarios']}` | **Covered:** `{s['covered']}` | **Uncovered:** `{s['uncovered']}` | **Drift Warnings:** `{s['drift_warning']}` | **Tautology Warnings:** `{s.get('tautology_warning', 0)}`",
+        "",
+        "---",
+        "",
+        "## 1. Матрица покрытия сценариев (Scenario Coverage)",
+        "",
+        "| Scenario ID | Spec ID | Service / Capability | Type | Spec Status | Test Status | Revision | Test Location(s) |",
+        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |"
+    ]
+
+    for item in report.items:
+        stat_badge = {
+            "COVERED": "🟢 `COVERED`",
+            "DRIFT_WARNING": "🟡 `DRIFT_WARNING`",
+            "TAUTOLOGY_WARNING": "🟠 `TAUTOLOGY_WARN`",
+            "UNCOVERED": "🔴 `UNCOVERED`",
+            "DEPRECATED_COVERED": "⚪ `DEP_COVERED`",
+            "DEPRECATED": "⚪ `DEPRECATED`"
+        }.get(item.status, item.status)
+
+        tests_str = "<br>".join([
+            f"[`{t.file_path}#L{t.line_number}`](file:///{t.file_path}#L{t.line_number}) ({t.framework}, {t.assertions_count} asserts)"
+            for t in item.tests
+        ]) or "*None*"
+
+        svc_cap = []
+        if item.service:
+            svc_cap.append(item.service)
+        if item.capability:
+            svc_cap.append(item.capability)
+        svc_cap_str = f"`{'/'.join(svc_cap)}`" if svc_cap else "—"
+
+        lines.append(
+            f"| **{item.scenario_id}** | `{item.spec_id}` | {svc_cap_str} | `{item.test_type}` | `{item.spec_status}` | {stat_badge} | `{item.spec_revision}` | {tests_str} |"
+        )
+
+    if any(item.reasons for item in report.items):
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## 2. Замечания и детекция дрейфа (Drift & Warnings)",
+            ""
+        ])
+        for item in report.items:
+            if item.reasons:
+                lines.append(f"### ⚠️ {item.scenario_id}: {item.title}")
+                for r in item.reasons:
+                    lines.append(f"- {r}")
+
+    if report.orphan_tests:
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## 3. Несвязанные тесты (Orphan Tests)",
+            "",
+            "> Тесты, содержащие аннотации `@scenario:`, для которых не найдено описание в спецификациях:",
+            "",
+            "| Scenario ID | Test Name | File | Line | Framework |",
+            "| :--- | :--- | :--- | :---: | :---: |"
+        ])
+        for o in report.orphan_tests:
+            lines.append(
+                f"| `{o.scenario_id}` | `{o.test_name}` | [`{o.file_path}`](file:///{o.file_path}) | {o.line_number} | `{o.framework}` |"
+            )
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def print_cli_summary(report: MatrixReport) -> None:
+    """Prints a clean CLI summary to stdout."""
+    s = report.summary
+    print("\n" + "=" * 78)
+    print(" [NGPowers] Traceability & Spec Drift Matrix")
+    print("=" * 78)
+    print(f" Total Scenarios : {s['total_scenarios']}")
+    print(f" Covered         : {s['covered']} ({s['coverage_percentage']}%)")
+    print(f" Uncovered       : {s['uncovered']}")
+    print(f" Drift Warnings  : {s['drift_warning']}")
+    print(f" Tautology Warns : {s.get('tautology_warning', 0)}")
+    print(f" Orphan Tests    : {s['orphan_tests']}")
+    print("-" * 78)
+
+    for item in report.items:
+        prefix = {
+            "COVERED": "[OK]  ",
+            "DRIFT_WARNING": "[WARN]",
+            "UNCOVERED": "[FAIL]",
+            "DEPRECATED_COVERED": "[DEP] ",
+            "DEPRECATED": "[SKIP]"
+        }.get(item.status, "[INFO]")
+        tests_count = len(item.tests)
+        print(f" {prefix} {item.scenario_id:<16} | {item.status:<14} | tests: {tests_count} | {item.title}")
+        for r in item.reasons:
+            print(f"        |-- Warning: {r}")
+
+    if report.orphan_tests:
+        print("\n [!] Orphan Tests:")
+        for o in report.orphan_tests:
+            print(f"     - {o.scenario_id} in {o.file_path}:{o.line_number} ({o.test_name})")
+
+    print("=" * 78 + "\n")
+
+
+# ----------------------------------------------------------------------
+# CLI Entrypoint
+# ----------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="NGPowers Traceability Matrix & Spec Drift Detector"
+    )
+    parser.add_argument("--specs-dir", nargs="*", help="Directories or files with specs.")
+    parser.add_argument("--tests-dir", nargs="*", help="Directories to scan for tests.")
+    parser.add_argument("--output", "-o", help="Write Markdown report to path (e.g. TRACEABILITY_MATRIX.md).")
+    parser.add_argument("--json", action="store_true", help="Output JSON result.")
+    parser.add_argument("--strict", action="store_true", help="Exit with non-zero code if uncovered or drift detected.")
+
+    args = parser.parse_args()
+
+    engine = TraceabilityEngine()
+    report = engine.build_matrix(
+        custom_specs_dirs=args.specs_dir,
+        custom_tests_dirs=args.tests_dir,
+    )
+
+    if args.output:
+        md_content = generate_markdown_report(report)
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(md_content)
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        print_cli_summary(report)
+        if args.output:
+            print(f"[Report] Markdown matrix generated at: {args.output}")
+
+    if args.strict and not report.summary["passed"]:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

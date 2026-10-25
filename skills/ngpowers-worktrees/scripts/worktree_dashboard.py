@@ -10,22 +10,31 @@ import sqlite3
 import subprocess
 import argparse
 
-def get_project_root():
-    curr = os.path.abspath(os.path.dirname(__file__))
-    while curr != os.path.dirname(curr):
-        if os.path.exists(os.path.join(curr, ".git")):
-            return curr
-        curr = os.path.dirname(curr)
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+def _bootstrap_ngpowers():
+    for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    return bootstrap_framework_paths()
+            curr = os.path.dirname(curr)
+
+_bootstrap_ngpowers()
+from load_config import get_project_root
+from state_db import resolve_db_path as _state_resolve_db_path
 
 def resolve_db_path(project_root=None):
     if not project_root:
-        project_root = get_project_root()
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    parent_dir_name = os.path.basename(script_dir)
-    if parent_dir_name.lower() in ("ngpowers", ".ngpowers"):
+        return _state_resolve_db_path()
+    if os.path.exists(os.path.join(project_root, ".ngpowers")):
         db_dir = ".ngpowers"
-    elif parent_dir_name.lower() in ("agents", ".agents"):
+    elif os.path.exists(os.path.join(project_root, ".agents")):
         db_dir = ".agents"
     else:
         db_dir = ".ngpowers"

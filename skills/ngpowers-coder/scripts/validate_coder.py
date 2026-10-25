@@ -1,39 +1,28 @@
 #!/usr/bin/env python3
 import os
 import sys
-
-# Dynamic project root & root scripts path resolution
-_script_dir = os.path.dirname(os.path.abspath(__file__))
-_curr = _script_dir
-_project_root = None
-while _curr != os.path.dirname(_curr):
-    if os.path.exists(os.path.join(_curr, '.git')):
-        _project_root = _curr
-        break
-    _curr = os.path.dirname(_curr)
-if not _project_root:
-    _project_root = os.path.abspath(os.path.join(_script_dir, '..', '..', '..'))
-
-_root_scripts = os.path.join(_project_root, 'scripts')
-if os.path.exists(_root_scripts) and _root_scripts not in sys.path:
-    sys.path.insert(0, _root_scripts)
-import os
-import sys
 import json
 import argparse
 import subprocess
 import re
 
-# Add skills/*/scripts to sys.path for modularized script imports
-script_dir = os.path.dirname(os.path.abspath(__file__))
-ngpowers_root = os.path.abspath(os.path.join(script_dir, ".."))
-skills_dir = os.path.join(ngpowers_root, "skills")
-if os.path.isdir(skills_dir):
-    for sk in os.listdir(skills_dir):
-        sk_scripts = os.path.join(skills_dir, sk, "scripts")
-        if os.path.isdir(sk_scripts) and sk_scripts not in sys.path:
-            sys.path.insert(0, sk_scripts)
+def _bootstrap_ngpowers():
+    for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    return bootstrap_framework_paths()
+            curr = os.path.dirname(curr)
 
+_bootstrap_ngpowers()
+from load_config import bootstrap_framework_paths, resolve_project_root_from_db
 from state_db import StateDB, resolve_db_path
 
 def check_task_phase3_completion(task_file):
@@ -154,7 +143,7 @@ def main():
     args = parser.parse_args()
 
     resolved_db = resolve_db_path(args.db)
-    project_root = os.path.abspath(os.path.join(os.path.dirname(resolved_db), ".."))
+    project_root = resolve_project_root_from_db(resolved_db)
 
     res = validate_coder(args.task, project_root, resolved_db)
     print(json.dumps(res, indent=2, ensure_ascii=False))
