@@ -65,7 +65,7 @@ flowchart LR
     UI["Frontend UI (Next.js / FSD)"] -->|REST / JSON| API["HTTP Handler Layer"]
     API --> UC["UseCase / Service Layer"]
     UC -->|SQL Tx| DB[("PostgreSQL")]
-    UC -->|Publish Event| MQ["NATS / Message Bus"]
+    UC -->|Publish Event| MQ["Message Bus / Events"]
 ```
 
 ### 3.3. Сводные контракты данных и Нефункциональные требования (NFR)

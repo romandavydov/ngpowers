@@ -11,10 +11,42 @@ if script_dir not in sys.path:
     sys.path.insert(0, script_dir)
 
 try:
-    from load_config import bootstrap_framework_paths
+    from load_config import (
+        AGENT_ENV_DIRS,
+        bootstrap_framework_paths,
+        find_git_root as _cfg_find_git_root,
+        get_project_root as _cfg_get_project_root,
+        is_junction_or_symlink,
+    )
     bootstrap_framework_paths()
 except ImportError:
-    pass
+    AGENT_ENV_DIRS = frozenset({
+        ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
+        ".opencode", ".qwen", ".vscode", ".gigacode", ".worktrees",
+    })
+    _cfg_get_project_root = None
+    _cfg_find_git_root = None
+
+    def is_junction_or_symlink(path):
+        if not path:
+            return False
+        if os.path.islink(path):
+            return True
+        if hasattr(os.path, "isjunction") and os.path.isjunction(path):
+            return True
+        if platform.system() == "Windows":
+            try:
+                st = os.lstat(path)
+                if hasattr(st, "st_file_attributes") and (st.st_file_attributes & 0x400):
+                    return True
+            except OSError:
+                pass
+        return False
+
+try:
+    from state_db import resolve_db_path as _state_resolve_db_path
+except ImportError:
+    _state_resolve_db_path = None
 
 try:
     from task_lifecycle import TaskLifecycleFSM
@@ -29,46 +61,54 @@ except ImportError:
     def get_docs_config(project_root=None):
         return {"active_dir": "docs/active"}
 
+def _validate_branch_name(branch_name):
+    """Validate a Git branch name against flag injection, traversal, and shell metacharacters."""
+    if not isinstance(branch_name, str) or not branch_name:
+        raise ValueError(f"Unsafe branch name: {branch_name!r}")
+    if branch_name.startswith("-") or ".." in branch_name or "\\" in branch_name:
+        raise ValueError(f"Unsafe branch name: {branch_name!r}")
+    forbidden = set(";&|$`<>()\"'*?[]~^:")
+    for ch in branch_name:
+        if ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch in forbidden:
+            raise ValueError(f"Unsafe branch name: {branch_name!r}")
+    return branch_name
+
+
 def run_cmd(cmd, cwd=None):
     print(f"Running: {cmd}")
-    res = subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=cwd)
+    use_shell = isinstance(cmd, str)
+    res = subprocess.run(
+        cmd,
+        shell=use_shell,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=cwd,
+    )
     if res.returncode != 0:
         print(f"Error: {res.stderr.strip()}", file=sys.stderr)
         return False, res.stdout, res.stderr
     return True, res.stdout, res.stderr
 
-def is_junction_or_symlink(path):
-    if not os.path.exists(path) and not os.path.islink(path):
-        return False
-    if os.path.islink(path):
-        return True
-    if platform.system() == "Windows":
-        # Check if path is a Windows Directory Junction or Reparse Point
-        try:
-            if hasattr(os.path, 'isjunction'):
-                return os.path.isjunction(path)
-            # Fallback for Python < 3.12: check reparse point attribute
-            import ctypes
-            FILE_ATTRIBUTE_REPARSE_POINT = 0x400
-            attrs = ctypes.windll.kernel32.GetFileAttributesW(str(path))
-            return attrs != -1 and bool(attrs & FILE_ATTRIBUTE_REPARSE_POINT)
-        except Exception:
-            return False
-    return False
-
 def remove_junction_or_link(dest):
     """Safely remove a junction or symlink without removing contents of the target."""
     if platform.system() == "Windows":
-        cmd = f'cmd /c rmdir "{os.path.abspath(dest)}"'
-        success, _, _ = run_cmd(cmd)
+        if os.path.islink(dest) and not os.path.isdir(dest):
+            try:
+                os.unlink(dest)
+                return True
+            except OSError as e:
+                print(f"Failed to unlink {dest}: {e}", file=sys.stderr)
+                return False
+        success, _, _ = run_cmd(["cmd", "/c", "rmdir", os.path.abspath(dest)])
         return success
-    else:
-        try:
-            os.unlink(dest)
-            return True
-        except Exception as e:
-            print(f"Failed to unlink {dest}: {e}")
-            return False
+    try:
+        os.unlink(dest)
+        return True
+    except OSError as e:
+        print(f"Failed to unlink {dest}: {e}", file=sys.stderr)
+        return False
 
 def handle_remove_readonly(func, path, exc_info):
     """Handler for shutil.rmtree to unlock read-only files on Windows."""
@@ -91,8 +131,7 @@ def create_junction(src, dest):
 
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     if platform.system() == "Windows":
-        cmd = f'mklink /j "{os.path.abspath(dest)}" "{os.path.abspath(src)}"'
-        success, _, _ = run_cmd(cmd)
+        success, _, _ = run_cmd(["cmd", "/c", "mklink", "/j", os.path.abspath(dest), os.path.abspath(src)])
         return success
     else:
         try:
@@ -103,9 +142,27 @@ def create_junction(src, dest):
             print(f"Failed to create symlink: {e}")
             return False
 
+def _resolve_repo_dir(repo_dir=None):
+    """Resolve explicit repo_dir against cwd first, then against enclosing project_root."""
+    if not repo_dir:
+        return None
+    if os.path.exists(repo_dir):
+        return os.path.abspath(repo_dir)
+    base_root = _cfg_get_project_root() if _cfg_get_project_root is not None else os.getcwd()
+    cand = os.path.join(base_root, repo_dir)
+    if os.path.exists(cand):
+        return os.path.abspath(cand)
+    return os.path.abspath(repo_dir)
+
+
 def get_project_root(target_dir=None):
-    if target_dir:
-        start = os.path.abspath(target_dir)
+    """Resolve the enclosing NGPowers workspace root (polyrepo-aware)."""
+    resolved_target = _resolve_repo_dir(target_dir) if target_dir else None
+    if _cfg_get_project_root is not None:
+        return _cfg_get_project_root(resolved_target)
+
+    if resolved_target:
+        start = os.path.abspath(resolved_target)
     elif os.environ.get("PROJECT_ROOT") and os.path.exists(os.environ["PROJECT_ROOT"]):
         start = os.path.abspath(os.environ["PROJECT_ROOT"])
     else:
@@ -119,8 +176,37 @@ def get_project_root(target_dir=None):
 
     return start
 
+
+def _get_git_repo_root(repo_dir=None):
+    """Resolve the enclosing Git repository root for Git CLI operations."""
+    resolved_repo = _resolve_repo_dir(repo_dir) if repo_dir else None
+    if resolved_repo:
+        start = os.path.abspath(resolved_repo)
+    else:
+        env_root = os.environ.get("PROJECT_ROOT")
+        if env_root and os.path.exists(env_root) and os.path.exists(os.path.join(env_root, ".git")):
+            start = os.path.abspath(env_root)
+        else:
+            start = os.path.abspath(os.getcwd())
+
+    if _cfg_find_git_root is not None:
+        found = _cfg_find_git_root(start)
+        if found:
+            return found
+
+    curr = start
+    while curr and curr != os.path.dirname(curr):
+        if os.path.exists(os.path.join(curr, ".git")):
+            return curr
+        curr = os.path.dirname(curr)
+
+    return get_project_root(repo_dir)
+
+
 def resolve_db_path(repo_dir=None):
     project_root = get_project_root(repo_dir)
+    if _state_resolve_db_path is not None:
+        return _state_resolve_db_path(project_root=project_root)
     if os.path.exists(os.path.join(project_root, ".ngpowers")):
         db_dir = ".ngpowers"
     elif os.path.exists(os.path.join(project_root, ".agents")):
@@ -131,32 +217,142 @@ def resolve_db_path(repo_dir=None):
 
 def auto_prune_worktrees(project_root):
     """Run git worktree prune to clear stale metadata."""
-    run_cmd("git worktree prune", cwd=project_root)
+    run_cmd(["git", "worktree", "prune"], cwd=project_root)
 
-def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False):
+def _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=None):
+    """Create sibling directory junctions next to workspace_dir for polyrepo depends_on components."""
+    try:
+        from load_config import load_config
+        cfg = load_config(project_root) or {}
+    except Exception:
+        cfg = {}
+
+    proj_type = str((cfg.get("project") or {}).get("type") or "").strip().lower()
+    git_root_abs = os.path.abspath(git_root)
+    proj_root_abs = os.path.abspath(project_root)
+    is_polyrepo = (proj_type == "polyrepo") or (
+        os.path.normcase(git_root_abs) != os.path.normcase(proj_root_abs)
+    )
+    if not is_polyrepo:
+        return
+
+    raw_comps = cfg.get("components") or {}
+    comp_map = {}
+    if isinstance(raw_comps, dict):
+        for name, meta in raw_comps.items():
+            if isinstance(meta, dict):
+                comp_map[str(name).strip().lower()] = (str(name).strip(), meta)
+    elif isinstance(raw_comps, list):
+        for idx, meta in enumerate(raw_comps):
+            if isinstance(meta, dict):
+                c_name = str(meta.get("name") or meta.get("id") or f"component-{idx}").strip()
+                comp_map[c_name.lower()] = (c_name, meta)
+
+    git_root_norm = os.path.normcase(git_root_abs)
+    proj_root_norm = os.path.normcase(proj_root_abs)
+    resolved_meta = {}
+    if service and str(service).strip().lower() in comp_map:
+        _, resolved_meta = comp_map[str(service).strip().lower()]
+    else:
+        for _, (c_name, c_meta) in comp_map.items():
+            c_path = str(c_meta.get("path") or "").strip()
+            if not c_path:
+                continue
+            c_abs = os.path.abspath(c_path if os.path.isabs(c_path) else os.path.join(proj_root_abs, c_path))
+            if os.path.normcase(c_abs) == git_root_norm:
+                resolved_meta = c_meta
+                break
+        if not resolved_meta:
+            base_lower = os.path.basename(git_root_abs).lower()
+            if base_lower in comp_map:
+                _, resolved_meta = comp_map[base_lower]
+
+    raw_deps = resolved_meta.get("depends_on") or []
+    if isinstance(raw_deps, str):
+        raw_deps = [raw_deps]
+    dep_names = [str(d).strip() for d in raw_deps if str(d).strip()]
+
+    if not dep_names:
+        return
+
+    ws_parent = os.path.dirname(os.path.abspath(workspace_dir))
+    for dep in dep_names:
+        _, dep_meta = comp_map.get(dep.lower(), (dep, {}))
+        dep_rel = str(dep_meta.get("path") or dep).strip()
+        if not dep_rel:
+            continue
+        src_dep = os.path.abspath(dep_rel if os.path.isabs(dep_rel) else os.path.join(proj_root_abs, dep_rel))
+        if not os.path.isdir(src_dep):
+            continue
+        src_dep_norm = os.path.normcase(src_dep)
+        if src_dep_norm == git_root_norm or src_dep_norm == proj_root_norm:
+            continue
+        dest_name = os.path.basename(os.path.normpath(src_dep))
+        dest_dep = os.path.join(ws_parent, dest_name)
+        if os.path.exists(dest_dep) or os.path.islink(dest_dep) or is_junction_or_symlink(dest_dep):
+            continue
+        if create_junction(src_dep, dest_dep):
+            print(f"[Polyrepo Sibling] Linked dependency '{dest_name}' -> {src_dep}")
+
+
+def _get_workspaces_root(project_root):
+    """Resolve the configured workspaces directory for `project_root`."""
+    try:
+        from load_config import get_worktree_settings
+        return get_worktree_settings(project_root)["workspace_dir"]
+    except Exception:
+        return os.path.join(os.path.abspath(project_root), ".ngpowers", "workspaces")
+
+
+def _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=None):
+    """Resolve the isolated worktree path, namespacing child repos in polyrepos."""
+    ws_root = _get_workspaces_root(project_root)
+    is_child_repo = os.path.normcase(os.path.abspath(git_root)) != os.path.normcase(os.path.abspath(project_root))
+    if is_child_repo:
+        repo_name = os.path.basename(os.path.normpath(os.path.abspath(git_root)))
+        clean_tid = ""
+        if task_id:
+            try:
+                from load_config import validate_safe_identifier
+                clean_tid = validate_safe_identifier(str(task_id), "task_id")
+            except Exception:
+                clean_tid = str(task_id).strip().strip("/\\")
+        ns_prefix = clean_tid if clean_tid else branch_name
+        return os.path.join(ws_root, ns_prefix, repo_name)
+    return os.path.join(ws_root, branch_name)
+
+
+def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None):
+    branch_name = _validate_branch_name(branch_name)
     project_root = get_project_root(repo_dir)
-    if not os.path.exists(os.path.join(project_root, ".git")):
-        print(f"Error: Target path '{project_root}' is not a Git repository (no .git found). Pass --repo-dir <path-to-git-repo> or execute from within a Git repo.", file=sys.stderr)
+    git_root = _get_git_repo_root(repo_dir)
+    if not os.path.exists(os.path.join(git_root, ".git")):
+        print(f"Error: Target path '{git_root}' is not a Git repository (no .git found). Pass --repo-dir <path-to-git-repo> or execute from within a Git repo.", file=sys.stderr)
         return False
 
-    auto_prune_worktrees(project_root)
+    auto_prune_worktrees(git_root)
 
-    workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
+    workspace_dir = _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=task_id)
 
-    if os.path.exists(workspace_dir):
+    if is_junction_or_symlink(workspace_dir):
+        print(f"[Polyrepo Sibling] Replacing temporary sibling link at {workspace_dir} with dedicated worktree...")
+        if not remove_junction_or_link(workspace_dir):
+            print(f"Failed to remove existing sibling link at: {workspace_dir}", file=sys.stderr)
+            return False
+    elif os.path.exists(workspace_dir):
         print(f"Workspace directory already exists: {workspace_dir}")
         return False
 
     # Check if branch exists accurately using rev-parse
-    branch_exists, _, _ = run_cmd(f'git rev-parse --verify --quiet refs/heads/{branch_name}', cwd=project_root)
+    branch_exists, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"], cwd=git_root)
 
     # Prepare git worktree command
     if branch_exists:
-        cmd = f'git worktree add "{workspace_dir}" "{branch_name}"'
+        cmd = ["git", "worktree", "add", workspace_dir, branch_name]
     else:
-        cmd = f'git worktree add "{workspace_dir}" -b "{branch_name}"'
+        cmd = ["git", "worktree", "add", workspace_dir, "-b", branch_name]
 
-    success, _, stderr = run_cmd(cmd, cwd=project_root)
+    success, _, stderr = run_cmd(cmd, cwd=git_root)
     if not success:
         if "already checked out" in stderr:
             print("Tip: If the worktree directory was manually deleted, run 'git worktree prune' to clean up Git metadata.", file=sys.stderr)
@@ -165,33 +361,73 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False):
     print(f"Created worktree at: {workspace_dir}")
 
     # Sparse checkout configuration for service or sparse flags
+    is_child_repo = os.path.normcase(os.path.abspath(git_root)) != os.path.normcase(os.path.abspath(project_root))
     if service or sparse:
-        print(f"[Sparse-Checkout] Initializing cone sparse-checkout in worktree for service='{service or 'scoped'}'...")
-        run_cmd("git sparse-checkout init --cone", cwd=workspace_dir)
-        cone_dirs = [".ngpowers", "docs", "rules", "scripts"]
-        if service:
-            try:
-                from load_config import get_component_scope
-                scope_paths = get_component_scope(service, project_root)
-                for sp in scope_paths:
-                    if sp not in cone_dirs:
-                        cone_dirs.append(sp)
-            except Exception:
-                cone_dirs.append(service)
-        dirs_str = " ".join(f'"{d}"' for d in cone_dirs)
-        sc_ok, sc_out, sc_err = run_cmd(f"git sparse-checkout set {dirs_str}", cwd=workspace_dir)
-        if sc_ok:
-            print(f"[Sparse-Checkout] Activated cones: {', '.join(cone_dirs)}")
+        should_enable_sparse = True
+        cone_dirs = []
+        if is_child_repo:
+            # Child repo in a polyrepo is already an isolated service repository.
+            # Disable sparse-checkout by default unless --sparse is explicitly requested
+            # with subdirectories that actually exist inside git_root.
+            if not sparse:
+                should_enable_sparse = False
+            else:
+                cand_dirs = [
+                    d for d in (".ngpowers", "docs", "rules", "scripts")
+                    if os.path.isdir(os.path.join(git_root, d))
+                ]
+                if service:
+                    try:
+                        from load_config import get_component_scope
+                        scope_paths = get_component_scope(service, project_root)
+                    except (ImportError, OSError):
+                        scope_paths = [service]
+                    for sp in scope_paths:
+                        sp_norm = sp.replace("\\", "/").strip("/")
+                        if sp_norm and os.path.isdir(os.path.join(git_root, sp_norm)) and sp_norm not in cand_dirs:
+                            cand_dirs.append(sp_norm)
+                svc_subdirs = [d for d in cand_dirs if d not in (".ngpowers", "docs", "rules", "scripts")]
+                if not svc_subdirs:
+                    should_enable_sparse = False
+                    print(
+                        f"[Sparse-Checkout] Skipping cone sparse-checkout for child repository "
+                        f"'{os.path.basename(git_root)}' (no '{service}' subfolder inside repo root)."
+                    )
+                else:
+                    cone_dirs = cand_dirs
         else:
-            print(f"[Sparse-Checkout] Warning: {sc_err}", file=sys.stderr)
+            cone_dirs = [".ngpowers", "docs", "rules", "scripts"]
+            if service:
+                try:
+                    from load_config import get_component_scope
+                    scope_paths = get_component_scope(service, project_root)
+                    for sp in scope_paths:
+                        if sp not in cone_dirs:
+                            cone_dirs.append(sp)
+                except (ImportError, OSError) as exc:
+                    print(f"Warning: get_component_scope fallback for {service}: {exc}", file=sys.stderr)
+                    cone_dirs.append(service)
 
-    # Walk through the main repository to find package.json and link node_modules
-    for root, dirs, files in os.walk(project_root):
+        if should_enable_sparse and cone_dirs:
+            print(f"[Sparse-Checkout] Initializing cone sparse-checkout in worktree for service='{service or 'scoped'}'...")
+            run_cmd(["git", "sparse-checkout", "init", "--cone"], cwd=workspace_dir)
+            sc_ok, sc_out, sc_err = run_cmd(["git", "sparse-checkout", "set", *cone_dirs], cwd=workspace_dir)
+            if sc_ok:
+                print(f"[Sparse-Checkout] Activated cones: {', '.join(cone_dirs)}")
+            else:
+                print(f"[Sparse-Checkout] Warning: {sc_err}", file=sys.stderr)
+
+    # Create sibling junctions for declarative polyrepo depends_on relative imports
+    _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=service)
+
+    # Walk through the target repository to find package.json and link node_modules
+    ignored_wt_dirs = {".git", "node_modules"} | set(AGENT_ENV_DIRS)
+    for root, dirs, files in os.walk(git_root):
         # Skip hidden folders and build caches
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".ngpowers", ".agents")]
+        dirs[:] = [d for d in dirs if d not in ignored_wt_dirs]
         
         if "package.json" in files:
-            rel_path = os.path.relpath(root, project_root)
+            rel_path = os.path.relpath(root, git_root)
             main_node_modules = os.path.join(root, "node_modules")
             
             # If main node_modules exists, link it to the worktree workspace
@@ -201,7 +437,7 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False):
                 create_junction(main_node_modules, target_node_modules)
 
             # Calculate worktree index for dynamic port offset
-            workspaces_dir = os.path.join(project_root, ".ngpowers", "workspaces")
+            workspaces_dir = _get_workspaces_root(project_root)
             wt_index = len(os.listdir(workspaces_dir)) if os.path.exists(workspaces_dir) else 1
 
             # Copy and apply dynamic port offset to .env files
@@ -243,71 +479,201 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False):
     print(f"To start working, change directory to: {workspace_dir}")
     return True
 
-def verify_pre_archival_gate(branch_name, force=False, repo_dir=None):
-    """
-    Pre-Archival Safety Gate:
-    1. Checks for uncommitted changes in the worktree workspace (Dirty Check).
-    2. Resolves target_branch dynamically from config.yml via load_config.py.
-    3. Ensures local merge into target_branch (or attempts merge).
-    4. If remote 'origin' is configured, pushes target_branch to origin.
-    Returns (True, msg) if gate passed or merged successfully, (False, error_msg) if blocked.
-    """
-    project_root = get_project_root(repo_dir)
-    if not os.path.exists(os.path.join(project_root, ".git")):
-        return True, "Not a git repository"
+INTERNAL_WORKTREE_FILES = frozenset({".ngpowers_task.json"})
+INTERNAL_NGPOWERS_STATE_FILES = frozenset({
+    "state.db",
+    "state.db-wal",
+    "state.db-shm",
+    "state.db-journal",
+    "telemetry.jsonl",
+    "audit.jsonl",
+    "events.db",
+    "events.db-wal",
+    "events.db-shm",
+    ".installed_manifest.json",
+})
+INTERNAL_NGPOWERS_SUBDIRS = frozenset({
+    "workspaces",
+    "reports",
+    "inbox",
+    "backups",
+})
 
-    workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
 
-    # 1. Uncommitted changes check (Dirty Check)
-    check_dir = workspace_dir if os.path.exists(workspace_dir) else project_root
-    success, stdout, _ = run_cmd("git status --porcelain", cwd=check_dir)
-    if success and stdout.strip():
-        dirty_lines = stdout.strip().splitlines()
-        print(f"[ERROR] Pre-Archival Gate Failed: Worktree for branch '{branch_name}' has uncommitted changes:", file=sys.stderr)
-        for line in dirty_lines[:10]:
-            print(f"   {line}", file=sys.stderr)
-        if len(dirty_lines) > 10:
-            print(f"   ... and {len(dirty_lines) - 10} more files", file=sys.stderr)
-        if not force:
-            print("Please commit or stash your changes in the worktree before archiving/removing.", file=sys.stderr)
-            return False, "Uncommitted changes in worktree"
-        else:
-            print("Warning: Force flag set. Proceeding despite uncommitted changes.", file=sys.stderr)
+def _is_ignorable_worktree_path(rel_path: str) -> bool:
+    """Return True for NGPowers internal manifests, runtime state/telemetry, and Python cache files."""
+    norm = rel_path.replace("\\", "/").strip().strip('"')
+    if " -> " in norm:
+        norm = norm.split(" -> ", 1)[-1].strip().strip('"')
+    norm_clean = norm.rstrip("/")
+    base = os.path.basename(norm_clean)
+    if base in INTERNAL_WORKTREE_FILES or norm_clean.endswith(".pyc"):
+        return True
+    parts = [p for p in norm_clean.split("/") if p]
+    if any(p in ("__pycache__", ".pytest_cache") for p in parts):
+        return True
+    for idx, part in enumerate(parts):
+        if part in (".ngpowers", ".agents") and idx + 1 < len(parts):
+            sub = parts[idx + 1]
+            if base in INTERNAL_NGPOWERS_STATE_FILES or sub in INTERNAL_NGPOWERS_SUBDIRS:
+                return True
+    return False
 
-    # 2. Determine target_branch dynamically from config.yml
+
+def commit_pending_worktree_changes(workspace_dir: str, commit_message: str):
+    """Clean transient bytecode caches and commit pending worktree changes before merge."""
+    for root_dir, dirs, _ in os.walk(workspace_dir):
+        if "__pycache__" in dirs:
+            shutil.rmtree(os.path.join(root_dir, "__pycache__"), ignore_errors=True)
+    ok_st, st_out, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=workspace_dir)
+    if not ok_st or not st_out.strip():
+        return True, ""
+    pending = [
+        ln for ln in st_out.splitlines()
+        if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
+    ]
+    if not pending:
+        return True, ""
+    run_cmd(
+        [
+            "git",
+            "add",
+            "-A",
+            "--",
+            ".",
+            ":!.ngpowers_task.json",
+            ":!.ngpowers/state.db",
+            ":!.ngpowers/state.db-wal",
+            ":!.ngpowers/state.db-shm",
+            ":!.ngpowers/state.db-journal",
+            ":!.ngpowers/telemetry.jsonl",
+        ],
+        cwd=workspace_dir,
+    )
+    c_ok, _, c_err = run_cmd(["git", "commit", "--no-verify", "-m", commit_message], cwd=workspace_dir)
+    return bool(c_ok), c_err
+
+
+def _find_branch_worktree_dir(repo_root: str, branch_name: str):
+    """Locate the directory where `refs/heads/<branch_name>` is checked out via `git worktree list --porcelain`."""
+    ok, out, _ = run_cmd(["git", "worktree", "list", "--porcelain"], cwd=repo_root)
+    if not ok or not out:
+        return None
+    target_ref = f"refs/heads/{branch_name}"
+    curr_wt = None
+    for raw_line in out.splitlines():
+        line = raw_line.strip()
+        if line.startswith("worktree "):
+            curr_wt = line[len("worktree "):].strip()
+        elif line.startswith("branch ") and curr_wt:
+            if line[len("branch "):].strip() == target_ref and os.path.isdir(curr_wt):
+                return curr_wt
+        elif not line:
+            curr_wt = None
+    return None
+
+
+def _verify_single_repo_pre_archival_gate(
+    repo_root: str,
+    branch_name: str,
+    force: bool = False,
+    workspace_root=None,
+    component=None,
+):
+    """Run Pre-Archival Safety Gate checks against a concrete Git repository root."""
+    cfg_root = workspace_root or repo_root
+
+    # 1. Check branch existence and dedicated worktree checkouts BEFORE touching repo_root working tree
+    branch_exists, _, _ = run_cmd(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"],
+        cwd=repo_root,
+    )
+    wt_checkout = _find_branch_worktree_dir(repo_root, branch_name)
+    legacy_ws = os.path.join(_get_workspaces_root(cfg_root), branch_name)
+    has_wt_checkout = bool(wt_checkout and os.path.exists(wt_checkout))
+    has_legacy_ws = os.path.exists(legacy_ws)
+
+    if not branch_exists and not has_wt_checkout and not has_legacy_ws:
+        print(f"Branch '{branch_name}' does not exist in local Git repository '{repo_root}'. Skipping merge check.")
+        return True, "Branch does not exist"
+
+    # 2. Determine target_branch dynamically from config.yml (component-aware in polyrepos)
     target_branch = "master"
     try:
         from load_config import get_target_branch
-        cfg_branch = get_target_branch(project_root)
+        cfg_branch = get_target_branch(cfg_root, component=component)
         if cfg_branch:
             target_branch = cfg_branch
     except Exception:
         pass
+    target_branch = _validate_branch_name(target_branch)
 
-    # Auto-fallback if target_branch doesn't exist locally but master/main does
-    has_target, _, _ = run_cmd(f"git rev-parse --verify --quiet refs/heads/{target_branch}", cwd=project_root)
+    # Auto-fallback if target_branch doesn't exist locally but develop/master/main does
+    has_target, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{target_branch}"], cwd=repo_root)
     if not has_target:
-        if target_branch == "main":
-            has_master, _, _ = run_cmd("git rev-parse --verify --quiet refs/heads/master", cwd=project_root)
-            if has_master:
-                target_branch = "master"
-        elif target_branch == "master":
-            has_main, _, _ = run_cmd("git rev-parse --verify --quiet refs/heads/main", cwd=project_root)
-            if has_main:
-                target_branch = "main"
+        for alt_branch in ("develop", "master", "main", "trunk", "dev"):
+            if alt_branch != target_branch:
+                has_alt, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{alt_branch}"], cwd=repo_root)
+                if has_alt:
+                    target_branch = alt_branch
+                    break
 
-    # 3. Check if branch_name exists in Git
-    branch_exists, _, _ = run_cmd(f"git rev-parse --verify --quiet refs/heads/{branch_name}", cwd=project_root)
+    # 3. Check if branch_name is already an ancestor of target_branch (merged)
+    is_ancestor = False
+    if branch_exists:
+        is_ancestor, _, _ = run_cmd(
+            ["git", "merge-base", "--is-ancestor", f"refs/heads/{branch_name}", f"refs/heads/{target_branch}"],
+            cwd=repo_root,
+        )
+
+    # 4. Dirty check: always inspect dedicated worktrees; only require repo_root to be clean if
+    # repo_root itself is checked out on branch_name or branch_name still needs merging into target_branch.
+    if has_wt_checkout:
+        check_dir = wt_checkout
+        must_dirty_check = True
+    elif has_legacy_ws:
+        check_dir = legacy_ws
+        must_dirty_check = True
+    else:
+        check_dir = repo_root
+        cur_ok, cur_out, _ = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_root)
+        current_branch = cur_out.strip() if cur_ok else ""
+        must_dirty_check = (current_branch == branch_name) or (not is_ancestor)
+
+    if must_dirty_check:
+        success, stdout, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=check_dir)
+        if success and stdout.strip():
+            dirty_lines = [
+                ln for ln in stdout.splitlines()
+                if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
+            ]
+            if dirty_lines:
+                print(f"[ERROR] Pre-Archival Gate Failed: Worktree for branch '{branch_name}' in '{repo_root}' has uncommitted changes:", file=sys.stderr)
+                for line in dirty_lines[:10]:
+                    print(f"   {line}", file=sys.stderr)
+                if len(dirty_lines) > 10:
+                    print(f"   ... and {len(dirty_lines) - 10} more files", file=sys.stderr)
+                if not force:
+                    print("Please commit or stash your changes in the worktree before archiving/removing.", file=sys.stderr)
+                    return False, f"Uncommitted changes in worktree ({os.path.basename(repo_root)})"
+                else:
+                    print("Warning: Force flag set. Proceeding despite uncommitted changes.", file=sys.stderr)
+
     if not branch_exists:
-        print(f"Branch '{branch_name}' does not exist in local Git repository. Skipping merge check.")
+        print(f"Branch '{branch_name}' does not exist in local Git repository '{repo_root}'. Skipping merge check.")
         return True, "Branch does not exist"
 
-    # 4. Check if branch_name is ancestor of target_branch (merged)
-    is_ancestor, _, _ = run_cmd(f"git merge-base --is-ancestor refs/heads/{branch_name} refs/heads/{target_branch}", cwd=project_root)
+    # 5. Merge branch_name into target_branch if not already merged
     if not is_ancestor:
-        print(f"Branch '{branch_name}' is not yet merged into target branch '{target_branch}'. Merging locally now...")
-        merge_cmd = f"git checkout {target_branch} && git merge {branch_name} --no-ff -m \"Merge branch '{branch_name}' into {target_branch}\""
-        merged_ok, stdout, stderr = run_cmd(merge_cmd, cwd=project_root)
+        print(f"Branch '{branch_name}' is not yet merged into target branch '{target_branch}' in '{repo_root}'. Merging locally now...")
+        co_ok, _, co_err = run_cmd(["git", "checkout", target_branch], cwd=repo_root)
+        if co_ok:
+            merged_ok, stdout, stderr = run_cmd(
+                ["git", "merge", branch_name, "--no-ff", "-m", f"Merge branch '{branch_name}' into {target_branch}"],
+                cwd=repo_root,
+            )
+        else:
+            merged_ok, stderr = False, co_err
         if not merged_ok:
             print(f"[ERROR] Pre-Archival Gate Failed: Cannot automatically merge branch '{branch_name}' into '{target_branch}': {stderr}", file=sys.stderr)
             if not force:
@@ -315,11 +681,11 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None):
         else:
             print(f"[OK] Successfully merged '{branch_name}' into target branch '{target_branch}'.")
 
-    # 5. Remote Sync Check
-    has_remote, remote_out, _ = run_cmd("git remote", cwd=project_root)
+    # 6. Remote Sync Check
+    has_remote, remote_out, _ = run_cmd(["git", "remote"], cwd=repo_root)
     if has_remote and "origin" in remote_out.split():
-        print(f"Checking remote sync with origin for target branch '{target_branch}'...")
-        push_ok, _, push_err = run_cmd(f"git push origin {target_branch}", cwd=project_root)
+        print(f"Checking remote sync with origin for target branch '{target_branch}' in '{repo_root}'...")
+        push_ok, _, push_err = run_cmd(["git", "push", "origin", target_branch], cwd=repo_root)
         if push_ok:
             print(f"[OK] Successfully pushed '{target_branch}' to origin.")
         else:
@@ -332,36 +698,110 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None):
 
     return True, "Gate passed"
 
-def remove_worktree(branch_name, repo_dir=None, force=False):
+
+def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_root=None, component=None):
+    """
+    Pre-Archival Safety Gate (supports both single-repo and polyrepo workspaces):
+    1. Checks for uncommitted changes in the worktree workspace (Dirty Check).
+    2. Resolves target_branch dynamically from config.yml via load_config.py.
+    3. Ensures local merge into target_branch (or attempts merge).
+    4. If remote 'origin' is configured, pushes target_branch to origin.
+    Returns (True, msg) if gate passed or merged successfully, (False, error_msg) if blocked.
+    """
+    branch_name = _validate_branch_name(branch_name)
+    resolved_repo = _resolve_repo_dir(repo_dir) if repo_dir else None
+    if resolved_repo and os.path.exists(os.path.join(resolved_repo, ".git")):
+        return _verify_single_repo_pre_archival_gate(
+            resolved_repo,
+            branch_name,
+            force=force,
+            workspace_root=workspace_root,
+            component=component,
+        )
+
     project_root = get_project_root(repo_dir)
+    if os.path.exists(os.path.join(project_root, ".git")):
+        return _verify_single_repo_pre_archival_gate(
+            project_root,
+            branch_name,
+            force=force,
+            workspace_root=workspace_root or project_root,
+            component=component,
+        )
 
-    # Run Pre-Archival Safety Gate check unless force=True
-    gate_ok, gate_msg = verify_pre_archival_gate(branch_name, force=force, repo_dir=repo_dir)
-    if not gate_ok:
-        print(f"Error: Pre-Archival Safety Gate blocked worktree removal for branch '{branch_name}': {gate_msg}", file=sys.stderr)
-        return False
+    # Polyrepo workspace: root has no .git, so resolve child Git repositories containing branch_name
+    ws_root = os.path.abspath(workspace_root or repo_dir or project_root)
+    try:
+        from load_config import discover_git_repos
+        child_repos = discover_git_repos(ws_root)
+    except Exception:
+        child_repos = []
 
-    workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
+    if not child_repos:
+        return True, "Not a git repository"
 
-    if not os.path.exists(workspace_dir):
-        print(f"Workspace directory does not exist: {workspace_dir}")
-        auto_prune_worktrees(project_root)
+    matched_repos = []
+    for repo in child_repos:
+        r_path = repo["path"]
+        has_br, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"], cwd=r_path)
+        if has_br:
+            matched_repos.append(repo)
+
+    if not matched_repos:
+        return True, f"Branch '{branch_name}' does not exist in any discovered component repository"
+
+    for repo in matched_repos:
+        comp_name = component or repo.get("component")
+        ok, msg = _verify_single_repo_pre_archival_gate(
+            repo["path"],
+            branch_name,
+            force=force,
+            workspace_root=ws_root,
+            component=comp_name,
+        )
+        if not ok:
+            label = comp_name or os.path.basename(repo["path"])
+            return False, f"[{label}] {msg}"
+
+    return True, f"Gate passed ({len(matched_repos)} component repo(s))"
+
+def _cleanup_single_worktree_dir(repo_git_root, workspace_dir):
+    """Unlink internal junctions/manifests and remove a single Git worktree directory."""
+    if is_junction_or_symlink(workspace_dir):
+        remove_junction_or_link(workspace_dir)
+        if os.path.exists(os.path.join(repo_git_root, ".git")):
+            auto_prune_worktrees(repo_git_root)
         return True
 
-    # Safely find and unlink all junctions inside workspace_dir before deleting folder
-    for root, dirs, files in os.walk(workspace_dir, topdown=False):
+    if not os.path.exists(workspace_dir):
+        if os.path.exists(os.path.join(repo_git_root, ".git")):
+            auto_prune_worktrees(repo_git_root)
+        return True
+
+    for internal_f in INTERNAL_WORKTREE_FILES:
+        internal_p = os.path.join(workspace_dir, internal_f)
+        if os.path.isfile(internal_p):
+            try:
+                os.unlink(internal_p)
+            except OSError:
+                pass
+    # Walk topdown=True and prune junctions from traversal so Windows junctions
+    # (e.g. node_modules) are unlinked safely without walking or deleting target contents.
+    for root, dirs, _ in os.walk(workspace_dir, topdown=True):
+        kept_dirs = []
         for d in dirs:
             dir_path = os.path.join(root, d)
             if is_junction_or_symlink(dir_path):
                 remove_junction_or_link(dir_path)
+            else:
+                kept_dirs.append(d)
+        dirs[:] = kept_dirs
 
-    # Remove the worktree via git
-    cmd = f'git worktree remove "{workspace_dir}" --force'
-    success, _, stderr = run_cmd(cmd, cwd=project_root)
-    if not success:
-        print(f"Warning: git worktree remove returned error. Ensure no processes are locking files in {workspace_dir}.", file=sys.stderr)
+    if os.path.exists(os.path.join(repo_git_root, ".git")):
+        success, _, _ = run_cmd(["git", "worktree", "remove", workspace_dir, "--force"], cwd=repo_git_root)
+        if not success:
+            print(f"Warning: git worktree remove returned error. Ensure no processes are locking files in {workspace_dir}.", file=sys.stderr)
 
-    # In case any files remain, delete the folder safely
     if os.path.exists(workspace_dir):
         try:
             shutil.rmtree(workspace_dir, onerror=handle_remove_readonly)
@@ -369,9 +809,112 @@ def remove_worktree(branch_name, repo_dir=None, force=False):
         except Exception as e:
             print(f"Failed to delete directory {workspace_dir}: {e}")
 
-    auto_prune_worktrees(project_root)
+    if os.path.exists(os.path.join(repo_git_root, ".git")):
+        auto_prune_worktrees(repo_git_root)
+    return True
 
-    # Update SQLite task database record for this branch to completed
+
+def _cleanup_orphaned_sibling_junctions(parent_dir):
+    """Unlink sibling junctions in parent_dir only when no real (non-junction) entries remain."""
+    if not parent_dir or not os.path.isdir(parent_dir):
+        return
+    try:
+        entries = os.listdir(parent_dir)
+    except OSError:
+        return
+    junctions = []
+    for name in entries:
+        full = os.path.join(parent_dir, name)
+        if is_junction_or_symlink(full):
+            junctions.append(full)
+        else:
+            # Shared sibling junctions must stay intact while other directories/files exist
+            return
+    for j_path in junctions:
+        remove_junction_or_link(j_path)
+
+
+def _prune_empty_workspace_parents(path_str, ws_root):
+    """Remove orphaned sibling junctions and empty parent directories under `ws_root`."""
+    ws_norm = os.path.normcase(os.path.abspath(ws_root)).rstrip(os.sep)
+    curr = os.path.dirname(os.path.abspath(path_str))
+    while curr:
+        curr_norm = os.path.normcase(curr).rstrip(os.sep)
+        if curr_norm != ws_norm and not curr_norm.startswith(ws_norm + os.sep):
+            break
+        _cleanup_orphaned_sibling_junctions(curr)
+        if curr_norm == ws_norm:
+            break
+        try:
+            if os.path.isdir(curr) and not os.listdir(curr):
+                os.rmdir(curr)
+                curr = os.path.dirname(curr)
+            else:
+                break
+        except OSError:
+            break
+
+
+def remove_worktree(branch_name, repo_dir=None, force=False):
+    branch_name = _validate_branch_name(branch_name)
+    project_root = get_project_root(repo_dir)
+    git_root = _get_git_repo_root(repo_dir)
+    ws_root = _get_workspaces_root(project_root)
+
+    # Run Pre-Archival Safety Gate check unless force=True
+    gate_ok, gate_msg = verify_pre_archival_gate(
+        branch_name,
+        force=force,
+        repo_dir=repo_dir,
+        workspace_root=project_root,
+    )
+    if not gate_ok:
+        print(f"Error: Pre-Archival Safety Gate blocked worktree removal for branch '{branch_name}': {gate_msg}", file=sys.stderr)
+        return False
+
+    if os.path.exists(os.path.join(git_root, ".git")):
+        wt_checkout = _find_branch_worktree_dir(git_root, branch_name)
+        if wt_checkout and os.path.normcase(os.path.abspath(wt_checkout)) != os.path.normcase(os.path.abspath(git_root)):
+            workspace_dir = wt_checkout
+        else:
+            workspace_dir = os.path.join(ws_root, branch_name)
+
+        if not os.path.exists(workspace_dir):
+            print(f"Workspace directory does not exist: {workspace_dir}")
+            auto_prune_worktrees(git_root)
+        else:
+            _cleanup_single_worktree_dir(git_root, workspace_dir)
+            _prune_empty_workspace_parents(workspace_dir, ws_root)
+    else:
+        # Polyrepo workspace: clean up linked worktrees for branch_name across all component repos
+        try:
+            from load_config import discover_git_repos
+            child_repos = discover_git_repos(project_root)
+        except Exception:
+            child_repos = []
+
+        removed_any = False
+        for repo in child_repos:
+            r_path = repo["path"]
+            wt_checkout = _find_branch_worktree_dir(r_path, branch_name)
+            if wt_checkout and os.path.normcase(os.path.abspath(wt_checkout)) != os.path.normcase(os.path.abspath(r_path)):
+                _cleanup_single_worktree_dir(r_path, wt_checkout)
+                _prune_empty_workspace_parents(wt_checkout, ws_root)
+                removed_any = True
+
+        cand_ws = os.path.join(ws_root, branch_name)
+        if os.path.exists(cand_ws):
+            _cleanup_single_worktree_dir(project_root, cand_ws)
+            _prune_empty_workspace_parents(cand_ws, ws_root)
+            removed_any = True
+
+        if not removed_any:
+            print(f"Workspace directory does not exist for branch: {branch_name}")
+            for repo in child_repos:
+                if os.path.exists(os.path.join(repo["path"], ".git")):
+                    auto_prune_worktrees(repo["path"])
+
+    # Update SQLite task database record for this branch to completed / worktree removed
     task_id = None
     db_path = resolve_db_path(repo_dir)
     if os.path.exists(db_path):
@@ -381,7 +924,20 @@ def remove_worktree(branch_name, repo_dir=None, force=False):
             row = db.run_query("SELECT task_id FROM tasks WHERE branch_name = ?;", (branch_name,), fetch_all=False)
             if row and row[0]:
                 task_id = row[0]
-                db.update_task_state(task_id, phase=4, status="completed")
+            else:
+                wt_row = db.run_query(
+                    "SELECT task_id FROM task_worktrees WHERE branch_name = ? ORDER BY id DESC LIMIT 1;",
+                    (branch_name,),
+                    fetch_all=False,
+                )
+                if wt_row and wt_row[0]:
+                    task_id = wt_row[0]
+            if task_id:
+                repo_filter = git_root if os.path.exists(os.path.join(git_root, ".git")) else None
+                db.update_task_worktree_status(task_id, branch_name, "removed", repo_dir=repo_filter)
+                remaining_active = db.get_task_worktrees(task_id, active_only=True)
+                if not remaining_active:
+                    db.update_task_state(task_id, phase=4, status="completed")
             else:
                 db.run_query(
                     "UPDATE tasks SET status = 'completed', current_phase = 4, updated_at = CURRENT_TIMESTAMP WHERE branch_name = ?;",
@@ -421,9 +977,9 @@ def remove_worktree(branch_name, repo_dir=None, force=False):
     return True
 
 def list_worktrees(repo_dir=None):
-    project_root = get_project_root(repo_dir)
-    auto_prune_worktrees(project_root)
-    success, stdout, _ = run_cmd("git worktree list", cwd=project_root)
+    git_root = _get_git_repo_root(repo_dir)
+    auto_prune_worktrees(git_root)
+    success, stdout, _ = run_cmd(["git", "worktree", "list"], cwd=git_root)
     if success:
         print(stdout)
     return success
@@ -431,8 +987,10 @@ def list_worktrees(repo_dir=None):
 def prune_worktrees(repo_dir=None, force=False):
     """Remove worktrees whose corresponding tasks are completed or archived."""
     project_root = get_project_root(repo_dir)
-    auto_prune_worktrees(project_root)
-    workspaces_dir = os.path.join(project_root, ".ngpowers", "workspaces")
+    git_root = _get_git_repo_root(repo_dir)
+    if os.path.exists(os.path.join(git_root, ".git")):
+        auto_prune_worktrees(git_root)
+    workspaces_dir = _get_workspaces_root(project_root)
 
     if not os.path.exists(workspaces_dir):
         print(f"No workspaces directory found at: {workspaces_dir}")
@@ -440,99 +998,161 @@ def prune_worktrees(repo_dir=None, force=False):
 
     db_path = resolve_db_path(repo_dir)
     completed_branches = set()
+    completed_tasks = {}
+
+    if os.path.exists(db_path):
+        conn = None
+        try:
+            import sqlite3
+            conn = sqlite3.connect(db_path, timeout=30.0)
+            conn.execute("PRAGMA busy_timeout = 30000;")
+            cursor = conn.cursor()
+            rows = cursor.execute(
+                "SELECT t.task_id, t.branch_name FROM tasks t "
+                "LEFT JOIN task_artifacts ta ON t.task_id = ta.task_id "
+                "WHERE LOWER(COALESCE(t.status, '')) IN ('completed', 'archived', 'closed', 'merged', 'cancelled') "
+                "OR ta.artifact_dir LIKE 'docs/archive%';"
+            ).fetchall()
+            for r in rows:
+                tid = (r[0] or "").strip()
+                br = (r[1] or "").strip()
+                if br:
+                    completed_branches.add(br)
+                if tid:
+                    completed_tasks[tid] = br
+        except Exception as e:
+            print(f"Warning DB query error: {e}", file=sys.stderr)
+        finally:
+            if conn:
+                conn.close()
+
+    pruned_count = 0
+    pruned_branches = set()
+    try:
+        from load_config import discover_git_repos, list_repo_worktrees, read_worktree_task_manifest
+        repos = [{"path": git_root, "component": None}] if os.path.exists(os.path.join(git_root, ".git")) else discover_git_repos(project_root)
+    except Exception:
+        repos = []
+
+    for repo in repos:
+        r_path = repo["path"]
+        if os.path.exists(os.path.join(r_path, ".git")):
+            auto_prune_worktrees(r_path)
+        for wt in list_repo_worktrees(r_path):
+            if wt.get("is_main"):
+                continue
+            wt_br = wt.get("branch", "")
+            manifest = read_worktree_task_manifest(wt["path"])
+            m_tid = str(manifest.get("task_id") or "").strip()
+            m_br = str(manifest.get("branch") or "").strip()
+            manifest_matches_wt = bool(m_tid) and not (wt_br and m_br and m_br != wt_br)
+            completed_tid_branch = completed_tasks.get(m_tid, "") if manifest_matches_wt else ""
+            manifest_completed = (
+                manifest_matches_wt
+                and m_tid in completed_tasks
+                and (not wt_br or wt_br == completed_tid_branch or wt_br in completed_branches)
+            )
+            if (wt_br and wt_br in completed_branches) or manifest_completed:
+                target_br = wt_br or completed_tid_branch
+                if target_br and target_br not in pruned_branches:
+                    print(f"Pruning completed/archived worktree for branch: {target_br}")
+                    if remove_worktree(target_br, r_path, force=force):
+                        pruned_branches.add(target_br)
+                        pruned_count += 1
+
+    # Fallback for top-level directories matching completed branch names directly
+    for entry_name in sorted(os.listdir(workspaces_dir)):
+        if entry_name in completed_branches and entry_name not in pruned_branches:
+            print(f"Pruning completed/archived worktree for branch: {entry_name}")
+            if remove_worktree(entry_name, repo_dir, force=force):
+                pruned_branches.add(entry_name)
+                pruned_count += 1
 
     if os.path.exists(db_path):
         try:
-            import sqlite3
-            conn = sqlite3.connect(db_path)
-            cursor = conn.cursor()
-            rows = cursor.execute(
-                "SELECT t.branch_name FROM tasks t "
-                "LEFT JOIN task_artifacts ta ON t.task_id = ta.task_id "
-                "WHERE t.current_phase = 4 OR t.status = 'completed' OR ta.artifact_dir LIKE 'docs/archive%';"
-            ).fetchall()
-            for r in rows:
-                if r[0]:
-                    completed_branches.add(r[0])
-            conn.close()
+            from state_db import StateDB
+            StateDB(db_path).reconcile_task_worktrees(project_root=project_root)
         except Exception as e:
-            print(f"Warning DB query error: {e}", file=sys.stderr)
-
-    pruned_count = 0
-    for branch_name in os.listdir(workspaces_dir):
-        if branch_name in completed_branches:
-            print(f"Pruning completed/archived worktree for branch: {branch_name}")
-            if remove_worktree(branch_name, repo_dir, force=force):
-                pruned_count += 1
+            print(f"Warning DB reconcile error: {e}", file=sys.stderr)
 
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
     return True
 
-def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False):
+def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None):
     """Programmatically setup a worktree workspace and initialize task state in SQLite."""
     print(f"Spawning isolated worktree workspace for branch: {branch_name} (service='{service or 'all'}')...")
-    success = setup_worktree(branch_name, repo_dir, service=service, sparse=sparse)
+    requested_task_id = task_id
+    success = setup_worktree(branch_name, repo_dir, service=service, sparse=sparse, task_id=requested_task_id)
     if not success:
         return False
 
     db_path = resolve_db_path(repo_dir)
     project_root = get_project_root(repo_dir)
-    workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
+    git_root = _get_git_repo_root(repo_dir)
+    workspace_dir = _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=requested_task_id)
+
+    try:
+        rel_repo = os.path.relpath(git_root, project_root).replace("\\", "/")
+        if rel_repo.startswith(".."):
+            rel_repo = os.path.abspath(git_root)
+    except ValueError:
+        rel_repo = os.path.abspath(git_root)
 
     if not task_id:
         import uuid
         task_id = f"TASK-{uuid.uuid4().hex[:6].upper()}"
 
+    explicit_title = title
     if not title:
         title = f"Parallel Task for {branch_name}"
-
-    active_rel = "docs/active"
-    try:
-        from load_config import get_docs_path
-        active_rel = get_docs_config(project_root).get("active_dir", "docs/active").replace("\\", "/").rstrip("/")
-    except Exception:
-        pass
 
     try:
         from state_db import StateDB
         db = StateDB(db_path)
         existing_row = db.run_query(
-            "SELECT current_phase, status FROM tasks WHERE task_id = ?;",
+            "SELECT branch_name, current_phase, status FROM tasks WHERE task_id = ?;",
             (task_id,),
             fetch_all=False
         )
-        existing_phase = existing_row[0] if existing_row and existing_row[0] is not None else 0
-        target_phase = max(existing_phase, 3) if existing_row and existing_phase >= 1 else existing_phase
+        existing_branch = (existing_row[0] or "").strip() if existing_row else ""
+        existing_phase = existing_row[1] if existing_row and existing_row[1] is not None else 0
 
         cols_rows = db.run_query("PRAGMA table_info(tasks);")
         cols = [r[1] for r in (cols_rows or [])]
         if existing_row:
-            if "title" in cols and title:
-                db.run_query(
-                    "UPDATE tasks SET branch_name = ?, current_phase = ?, status = 'active', title = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
-                    (branch_name, target_phase, title, task_id),
-                    commit=True
-                )
-            else:
-                db.run_query(
-                    "UPDATE tasks SET branch_name = ?, current_phase = ?, status = 'active', updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
-                    (branch_name, target_phase, task_id),
-                    commit=True
-                )
+            set_clauses = ["updated_at = CURRENT_TIMESTAMP"]
+            params = []
+            # Preserve existing non-stub branch_name; fill only when empty or a base branch placeholder
+            if existing_branch.lower() in ("", "main", "master", "develop", "dev", "trunk", "head"):
+                set_clauses.append("branch_name = ?")
+                params.append(branch_name)
+            if track and "track" in cols:
+                set_clauses.append("track = ?")
+                params.append(track)
+            if "title" in cols and explicit_title:
+                set_clauses.append("title = ?")
+                params.append(explicit_title)
+            params.append(task_id)
+            db.run_query(
+                f"UPDATE tasks SET {', '.join(set_clauses)} WHERE task_id = ?;",
+                tuple(params),
+                commit=True,
+            )
+            target_phase = existing_phase
         else:
-            if "title" in cols:
-                db.run_query(
-                    "INSERT INTO tasks (task_id, branch_name, current_phase, status, title) VALUES (?, ?, 0, 'active', ?);",
-                    (task_id, branch_name, title),
-                    commit=True
-                )
-            else:
-                db.run_query(
-                    "INSERT INTO tasks (task_id, branch_name, current_phase, status) VALUES (?, ?, 0, 'active');",
-                    (task_id, branch_name),
-                    commit=True
-                )
-        db.set_artifact_dir(task_id, f"{active_rel}/{task_id}")
+            db.init_task(task_id, branch_name, track=track or "full")
+            if "title" in cols and title:
+                db.run_query("UPDATE tasks SET title = ? WHERE task_id = ?;", (title, task_id), commit=True)
+            target_phase = 0
+        db.register_task_worktree(
+            task_id=task_id,
+            repo_dir=rel_repo,
+            branch_name=branch_name,
+            worktree_path=workspace_dir,
+            component=service or "",
+            status="active",
+        )
+        db.get_artifact_dir(task_id)
         print(f"Initialized task {task_id} ('{title}') in SQLite state DB (phase={target_phase}).")
     except Exception as e:
         print(f"Warning: Failed to initialize state DB record: {e}", file=sys.stderr)
@@ -541,7 +1161,7 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
     if TaskLifecycleFSM:
         try:
             fsm = TaskLifecycleFSM(project_root=project_root)
-            fsm_state = fsm.init_task(task_id, title=title, preserve_existing=True)
+            fsm_state = fsm.init_task(task_id, title=explicit_title or "", preserve_existing=True)
             curr_fsm = fsm_state.get("current_state", "DISCOVERY")
             if curr_fsm == "SPEC_DRAFTED":
                 fsm_state = fsm.transition(
@@ -608,26 +1228,50 @@ def check_overlaps(as_json=False):
     except Exception as e:
         print(f"Error checking overlaps: {e}", file=sys.stderr)
 
-def merge_worktree(branch_name, force=False, repo_dir=None):
-    """Full lifecycle merge: Verification -> Merge into target_branch -> Task Archival -> Worktree Removal."""
+def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
+    """Full lifecycle merge: Verification -> Merge/PR Push -> Task Archival -> Worktree Removal."""
+    branch_name = _validate_branch_name(branch_name)
     project_root = get_project_root(repo_dir)
+    git_root = _get_git_repo_root(repo_dir)
     db_path = resolve_db_path(repo_dir)
 
     task_id = None
     if os.path.exists(db_path):
+        conn = None
         try:
             import sqlite3
-            conn = sqlite3.connect(db_path)
+            conn = sqlite3.connect(db_path, timeout=30.0)
+            conn.execute("PRAGMA busy_timeout = 30000;")
             cursor = conn.cursor()
             row = cursor.execute("SELECT task_id FROM tasks WHERE branch_name = ?;", (branch_name,)).fetchone()
-            if row:
+            if row and row[0]:
                 task_id = row[0]
-            conn.close()
+            else:
+                wt_row = cursor.execute(
+                    "SELECT task_id FROM task_worktrees WHERE branch_name = ? ORDER BY id DESC LIMIT 1;",
+                    (branch_name,),
+                ).fetchone()
+                if wt_row and wt_row[0]:
+                    task_id = wt_row[0]
         except Exception as e:
             print(f"Warning DB query error: {e}", file=sys.stderr)
+        finally:
+            if conn:
+                conn.close()
+
+    is_fast_track = bool(
+        (task_id and (task_id.startswith("FAST-") or task_id.startswith("HOTFIX-")))
+        or branch_name.startswith(("fast-track/", "hotfix/"))
+    )
+    if not is_fast_track and task_id and os.path.exists(db_path):
+        try:
+            from state_db import StateDB
+            is_fast_track = (StateDB(db_path).get_task_track(task_id) or "").lower() in ("fast_track", "lite", "hotfix")
+        except Exception:
+            pass
 
     # 1. Verification Gate
-    if task_id and not force:
+    if task_id and not force and not is_fast_track:
         try:
             from validate_verify import validate_verify
             res = validate_verify(task_id, project_root, db_path)
@@ -640,17 +1284,45 @@ def merge_worktree(branch_name, force=False, repo_dir=None):
         except Exception as e:
             print(f"Warning: Verification gate check error: {e}", file=sys.stderr)
 
-    # 2. Determine target_branch from config.yml
+    # 2. Determine target_branch & PR policy from config.yml
     target_branch = "main"
+    use_pr = False
     try:
-        from load_config import get_target_branch
-        target_branch = get_target_branch(project_root)
+        from load_config import get_target_branch, resolve_repo_target_branch, should_use_pull_requests
+        target_branch = resolve_repo_target_branch(git_root, project_root) or get_target_branch(project_root)
+        use_pr = should_use_pull_requests(project_root)
     except Exception:
         pass
 
-    # 3. Perform Git Merge into target_branch
+    target_branch = _validate_branch_name(target_branch)
+
+    # If use_pull_requests is enabled, not local_merge, and 'origin' remote exists -> push branch for PR
+    if use_pr and not local_merge:
+        has_origin, origin_url, _ = run_cmd(["git", "remote", "get-url", "origin"], cwd=git_root)
+        if has_origin and origin_url.strip():
+            push_ok, _, push_err = run_cmd(["git", "push", "-u", "origin", branch_name], cwd=git_root)
+            if not push_ok:
+                print(f"Error pushing branch '{branch_name}' to origin for PR: {push_err}", file=sys.stderr)
+                return False
+            pr_meta = {
+                "mode": "pull_request",
+                "branch": branch_name,
+                "target_branch": target_branch,
+                "remote": origin_url.strip(),
+                "task_id": task_id,
+                "message": f"Branch '{branch_name}' pushed to origin. Open PR against '{target_branch}'.",
+            }
+            import json as _json
+            print(_json.dumps(pr_meta, indent=2, ensure_ascii=False))
+            return True
+
+    # 3. Perform local Git Merge into target_branch
     print(f"Merging branch '{branch_name}' into target branch '{target_branch}'...")
-    success, stdout, stderr = run_cmd(f"git checkout {target_branch} && git merge {branch_name}", cwd=project_root)
+    co_ok, _, co_err = run_cmd(["git", "checkout", target_branch], cwd=git_root)
+    if not co_ok:
+        print(f"Error checking out '{target_branch}': {co_err}", file=sys.stderr)
+        return False
+    success, stdout, stderr = run_cmd(["git", "merge", branch_name], cwd=git_root)
     if not success:
         print(f"Error merging branch '{branch_name}' into '{target_branch}': {stderr}", file=sys.stderr)
         return False
@@ -669,6 +1341,15 @@ def merge_worktree(branch_name, force=False, repo_dir=None):
         delta_candidates = []
         if task_id:
             active_dir = os.path.join(project_root, active_rel, task_id)
+            if os.path.isfile(db_path):
+                try:
+                    from state_db import StateDB
+                    art_res = StateDB(db_path).get_artifact_dir(task_id)
+                    if art_res.get("status") == "success" and art_res.get("artifact_dir"):
+                        raw_art = art_res["artifact_dir"]
+                        active_dir = raw_art if os.path.isabs(raw_art) else os.path.join(project_root, raw_art)
+                except Exception:
+                    pass
             if os.path.isdir(active_dir):
                 for root, _, files in os.walk(active_dir):
                     for f in files:
@@ -681,17 +1362,30 @@ def merge_worktree(branch_name, force=False, repo_dir=None):
     except Exception as e:
         print(f"Warning: Delta spec sync error: {e}", file=sys.stderr)
 
-    # 4. Archive task if task_id exists
+    # 4. Archive task if task_id exists (skip full artifact archival for FastTrack micro-changes without artifact dir)
     if task_id:
         try:
-            from archive_task import archive_task
-            arc_res = archive_task(task_id, project_root, db_path)
-            print(f"[OK] Task {task_id} archival status: {arc_res.get('status')}")
+            if is_fast_track:
+                from state_db import StateDB
+                db_ft = StateDB(db_path)
+                db_ft.update_task_state(task_id, phase=4, status="completed")
+                print(f"[OK] Lightweight task {task_id} marked completed.")
+            else:
+                from archive_task import archive_task
+                arc_res = archive_task(task_id, project_root, db_path)
+                arc_status = arc_res.get("status")
+                if arc_status == "success":
+                    print(f"[OK] Task {task_id} archived: {arc_res.get('archived_dir', arc_status)}")
+                else:
+                    print(f"[WARN] Task {task_id} archival failed ({arc_status}): {arc_res.get('message', '')}", file=sys.stderr)
         except Exception as e:
             print(f"Warning: Archival error for task {task_id}: {e}", file=sys.stderr)
 
     # 5. Remove worktree
-    remove_worktree(branch_name, repo_dir)
+    removed = remove_worktree(branch_name, repo_dir, force=force)
+    if not removed:
+        print(f"Error: Merged '{branch_name}' but failed to remove worktree cleanly.", file=sys.stderr)
+        return False
     print(f"[OK] Full lifecycle merge complete for branch '{branch_name}'.")
     return True
 
@@ -704,6 +1398,7 @@ def main():
 
     add_parser = subparsers.add_parser("add", help="Add a new isolated worktree workspace.", parents=[parent_parser])
     add_parser.add_argument("branch", help="Name of the branch to create/checkout.")
+    add_parser.add_argument("--task-id", help="Optional task ID for polyrepo workspace namespacing.")
     add_parser.add_argument("--service", help="Target component or service to isolate using sparse-checkout.")
     add_parser.add_argument("--sparse", action="store_true", help="Enable git sparse-checkout.")
 
@@ -714,9 +1409,10 @@ def main():
     spawn_parser.add_argument("--service", help="Target component or service to isolate using sparse-checkout.")
     spawn_parser.add_argument("--sparse", action="store_true", help="Enable git sparse-checkout.")
 
-    merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge -> Archive -> Teardown.", parents=[parent_parser])
+    merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge/PR -> Archive -> Teardown.", parents=[parent_parser])
     merge_parser.add_argument("branch", help="Name of the branch workspace to merge.")
     merge_parser.add_argument("--force", action="store_true", help="Bypass verification quality gate.")
+    merge_parser.add_argument("--local-merge", action="store_true", help="Force local git merge instead of remote PR push.")
 
     remove_parser = subparsers.add_parser("remove", help="Remove an existing worktree workspace.", parents=[parent_parser])
     remove_parser.add_argument("branch", help="Name of the branch workspace to remove.")
@@ -742,14 +1438,15 @@ def main():
     service = getattr(args, "service", None)
     sparse = getattr(args, "sparse", False)
 
+    ok = True
     if args.command == "add":
-        setup_worktree(args.branch, repo_dir, service=service, sparse=sparse)
+        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None)))
     elif args.command == "spawn":
-        spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse)
+        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse))
     elif args.command == "merge":
-        merge_worktree(args.branch, force, repo_dir)
+        ok = bool(merge_worktree(args.branch, force, repo_dir, local_merge=getattr(args, "local_merge", False)))
     elif args.command == "remove":
-        remove_worktree(args.branch, repo_dir, force=force)
+        ok = bool(remove_worktree(args.branch, repo_dir, force=force))
     elif args.command == "list":
         list_worktrees(repo_dir)
     elif args.command == "prune":
@@ -762,6 +1459,9 @@ def main():
             show_dashboard(args.json)
     elif args.command == "overlaps":
         check_overlaps(args.json)
+
+    if not ok:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

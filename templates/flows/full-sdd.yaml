@@ -1,0 +1,57 @@
+name: "full-sdd"
+version: "2.0"
+description: "Full 5-phase SDD delivery flow with human spec approval, rework loop, and takeover support"
+initial_node: "purpose_discovery"
+nodes:
+  purpose_discovery:
+    type: "ai_executor"
+    skill: "ngpowers-purpose"
+    phase: 0
+    on_success: "spec_design"
+    on_rework:
+      target: "purpose_discovery"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Refine business goals and measurable success criteria in purpose.md."
+  spec_design:
+    type: "ai_executor"
+    skill: "ngpowers-design"
+    phase: 1
+    on_success: "spec_approval"
+    on_rework:
+      target: "spec_design"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Fix specification links, delta BDD scenarios, and architecture contracts."
+  spec_approval:
+    type: "human_gate"
+    phase: 2
+    on_success: "implementation"
+    on_rework:
+      target: "spec_design"
+      keep_changes: true
+      max_retries: 3
+      rework_instruction: "Address human reviewer comments on PRD/delta spec before coding."
+  implementation:
+    type: "ai_executor"
+    skill: "ngpowers-coder"
+    phase: 3
+    on_success: "verification_gate"
+    on_rework:
+      target: "implementation"
+      keep_changes: true
+      max_retries: 3
+      rework_instruction: "Resolve failing tests, lint errors, or security issues."
+  verification_gate:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: "consolidate"
+    on_rework:
+      target: "implementation"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Quality/traceability/honesty gate failed; fix code or tests in worktree."
+  consolidate:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: null

@@ -1,20 +1,21 @@
 ---
-description: Правила фреймворка NGPowers по изоляции сред, Git Worktree и спецификациям компонентов
+description: NGPowers framework rules for environment isolation, Git Worktrees, multi-role orchestration, quality gates, and Living Specs
 alwaysApply: true
 ---
 
-# Правила фреймворка NGPowers
+# NGPowers Framework Rules
 
-- **Изоляция фреймворка (Anti-Hallucination & Skill Namespace Isolation):** Если в проекте присутствует `.ngpowers/config.yml`, NGPowers является ИСКЛЮЧИТЕЛЬНЫМ управляющим SDLC-фреймворком. Игнорируйте любые сторонние или глобальные навыки (OpenSpec, Superpowers и др.) и используйте ТОЛЬКО префиксные навыки `ngpowers-*` и инструменты FastMCP `ngpowers_*`.
-- **Изоляция сред:** Разделяйте локальное, тестовое и продакшн окружения. Категорически запрещено использовать продакшн-секреты в локальной разработке.
-- **Git Worktree & Parallel Dev:** Спавните задачи через `ngpowers_spawn_worktree`, проверяйте `overlaps` и завершайте фичи через `ngpowers_merge_worktree`.
-- **Brownfield & Рефакторинг:** На легаси-проектах выносите спеки через `ngpowers_reverse_spec`, проверяйте область поражения через `ngpowers_check_refactor_impact` и не выходите за рамки `prd.md`.
-- **Token Efficiency:** На каждой фазе запрашивайте фазовый срез через `ngpowers_get_phase_context`, а большие файлы читайте через AST-сжиматель `ngpowers_compact_code`.
-- **Fast Track & Hotfix:** Для микро-правок 1 строки вызывайте `ngpowers_fast_track`. Для аварийных багфиксов вызывайте `ngpowers_hotfix` (считывающий стратегию из `config.yml`) с генерацией постмортема.
-- **API Contracts:** При изменениях API эндпоинтов проверяйте OpenAPI/Protobuf контракты через `ngpowers_validate_api_contract`.
-- **Quality & Security Gates:** Валидируйте TDD покрытие (>80%) через `ngpowers_enforce_test_coverage`, проверяйте утечки секретов и OWASP через `ngpowers_security_owasp_scan`, и задействуйте авто-исправление `ngpowers_self_heal_loop` при сбоях.
-- **Code Cleanliness & No Legacy Cruft:** Категорически запрещено оставлять закомментированный старый код, неиспользуемые импорты и сохранять невостребованную обратную совместимость.
-- **KISS, SOLID & No God-Files:** Соблюдайте KISS и SOLID. Запрещены монолитные God-файлы: на бэкенде делите код по слоям (Domain/Service/Repo), на фронтенде выделяйте UI-компоненты, хуки и API-сервисы. При неясных требованиях вызывайте Ambiguity Resolution Gate и задавайте уточняющие вопросы.
+- **Framework Isolation (Anti-Hallucination & Skill Namespacing):** When `.ngpowers/config.yml` exists in the project root, NGPowers is the EXCLUSIVE governing SDLC framework. Use ONLY `ngpowers-*` skills and `ngpowers_*` FastMCP tools; do not mix with external SDLC processes.
+- **Language Policy:** Keep agent-to-agent handoffs, scratchpads, internal notes, tool calls, code, and comments in concise **English**. Communicate with the user and write human-facing project documentation (`README.md`, `docs/`, `purpose.md`, `prd.md`, `task.md`, `service_spec.md`) in **Russian** (or the user's active language).
+- **Environment Isolation:** Strictly separate `local`, `staging/qa`, and `production`. NEVER use production secrets or live DB credentials in local development.
+- **Git Worktree & Parallel Dev:** Spawn isolated task workspaces via `ngpowers_spawn_worktree`, check `overlaps` before deep edits, and close features via `ngpowers_merge_worktree`. NEVER edit source code directly on the base branch.
+- **Multi-Role Orchestration & Parallel Subagents:** For `M/L/XL` tasks, cross-stack changes, `[Parallel Subagent]` items, and Phase 4 Verify (`QA + Code Review + Security`), run independent streams **in parallel** using native IDE subagents with role profiles `.ngpowers/agents/ngpowers-*.md` and `ngpowers-agent-team` (under `org_mode=solo` or without subagents, switch competence lenses explicitly).
+- **Brownfield & Refactoring:** On legacy repos without specs, run `ngpowers_reverse_spec`; before changing existing symbols, run `ngpowers_check_refactor_impact`; stay strictly within `prd.md` scope.
+- **Token Efficiency:** Request phase slices via `ngpowers_get_phase_context` and summarize files >300 lines via `ngpowers_compact_code` / `ngpowers_code_skeleton`.
+- **Fast Track & Hotfix:** Use `ngpowers_fast_track` for 1-line/micro edits; use `ngpowers_hotfix` for emergency production fixes with automated postmortem generation.
+- **API Contracts:** Validate OpenAPI/Protobuf changes via `ngpowers_validate_api_contract`.
+- **Quality & Security Gates (Maximum by Default):** Enforce TDD coverage (>=80%) via `ngpowers_enforce_test_coverage` and run full Adversarial CISO auditing (`ngpowers triage-security auto` + `ngpowers_security_surface_map` + 4 Hunters + Skeptic FP-Check + `ngpowers_validate_security_audit`). Never treat `owasp-scan` (`PREFILTER_CLEAN`) as a full audit. After framework updates, run `ngpowers doctor --json` (and `ngpowers doctor --fix` if `config_schema_sync` detects missing sections).
+- **Code Cleanliness & No Legacy Cruft:** NEVER leave commented-out dead code, unused imports, or unrequested backward-compatibility shims.
+- **KISS, SOLID & No God-Files:** Follow KISS and SOLID. Avoid monolithic God-files: split backend by layers (Domain/Service/Repo) and frontend into UI components, hooks, and API services. Trigger the Ambiguity Resolution Gate and ask clarifying questions when requirements are unclear.
 
-Подробные правила описаны в: [NGPowers Rules](file:///.ngpowers/rules/ngpowers/RULES.md)
-
+Full rules reference: `.ngpowers/rules/ngpowers/RULES.md`

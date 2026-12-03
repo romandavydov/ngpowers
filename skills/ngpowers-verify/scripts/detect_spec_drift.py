@@ -27,58 +27,362 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import get_project_root
+from load_config import (
+    AGENT_ENV_DIRS,
+    find_git_root,
+    get_project_root,
+    is_workspace_master_index,
+    resolve_component_paths,
+)
+
+_IGNORED_DRIFT_DIRS = {
+    ".git",
+    "node_modules",
+    ".next",
+    "dist",
+    "build",
+    ".turbo",
+    ".out",
+    "vendor",
+    "__pycache__",
+    "scratch",
+    ".worktrees",
+    "tmp",
+    "target",
+    "target-linux",
+    ".venv",
+    "venv",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "bin",
+    "obj",
+    "coverage",
+    ".nyc_output",
+    "htmlcov",
+} | set(AGENT_ENV_DIRS)
+
+_SUBCOMPONENT_SPEC_FILES = ("service_spec.md", "frontend_spec.md")
+
+
+def _has_own_spec_or_git(sub_dir):
+    """Return True when sub_dir is an independent child component with its own spec or Git repo."""
+    if os.path.exists(os.path.join(sub_dir, ".git")):
+        return True
+    try:
+        for fn in os.listdir(sub_dir):
+            if (fn in _SUBCOMPONENT_SPEC_FILES or fn.endswith(".spec.md")) and os.path.isfile(os.path.join(sub_dir, fn)):
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def _safe_relpath(path, start):
+    try:
+        return os.path.relpath(path, start).replace("\\", "/")
+    except ValueError:
+        return os.path.abspath(path).replace("\\", "/")
 
 def run_cmd(cmd, cwd=None):
-    res = subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=cwd)
+    res = subprocess.run(
+        cmd,
+        shell=isinstance(cmd, str),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=cwd,
+    )
     if res.returncode != 0:
         return False, res.stdout, res.stderr
     return True, res.stdout, res.stderr
 
-def find_component_specs(project_root):
-    spec_files = []
-    for root, dirs, files in os.walk(project_root):
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".next", "dist", "build", ".turbo", ".out", ".ngpowers", ".agents", "vendor", "__pycache__")]
+def _collect_specs_from_dir(base_dir, spec_files, seen_paths):
+    for root, dirs, files in os.walk(base_dir):
+        dirs[:] = [d for d in dirs if d not in _IGNORED_DRIFT_DIRS]
         for file in files:
             if file in ("service_spec.md", "frontend_spec.md") or file.endswith(".spec.md"):
-                spec_files.append(os.path.join(root, file))
+                full_p = os.path.join(root, file)
+                norm_p = os.path.normcase(os.path.abspath(full_p))
+                if norm_p not in seen_paths:
+                    seen_paths.add(norm_p)
+                    spec_files.append(full_p)
+
+
+def _resolve_target_component_dirs(project_root, components):
+    """Resolve a list of component names or paths into normalized absolute directories."""
+    if not components:
+        return []
+    comp_entries = resolve_component_paths(project_root)
+    by_name = {c["name"].lower(): c["abs_path"] for c in comp_entries}
+    by_raw = {c["raw_path"].lower().strip("/"): c["abs_path"] for c in comp_entries}
+
+    resolved = []
+    seen = set()
+    for item in components:
+        raw = str(item or "").strip()
+        if not raw:
+            continue
+        key = raw.replace("\\", "/").strip("/").lower()
+        cand = by_name.get(key) or by_raw.get(key)
+        if not cand:
+            cand = os.path.abspath(raw if os.path.isabs(raw) else os.path.join(project_root, raw))
+        if os.path.isdir(cand):
+            norm = os.path.normcase(os.path.abspath(cand))
+            if norm not in seen:
+                seen.add(norm)
+                resolved.append(os.path.abspath(cand))
+    return resolved
+
+
+def find_component_specs(project_root, components=None):
+    spec_files = []
+    seen_paths = set()
+
+    if components:
+        target_dirs = _resolve_target_component_dirs(project_root, components)
+        comp_entries = resolve_component_paths(project_root)
+        target_norms = {os.path.normcase(d) for d in target_dirs}
+        for comp in comp_entries:
+            comp_abs = comp["abs_path"]
+            if os.path.normcase(os.path.abspath(comp_abs)) not in target_norms:
+                continue
+            comp_spec = comp.get("spec")
+            if comp_spec:
+                cand = comp_spec if os.path.isabs(comp_spec) else os.path.join(comp_abs, comp_spec)
+                if os.path.isfile(cand):
+                    base_cand = os.path.basename(cand)
+                    if base_cand in ("service_spec.md", "frontend_spec.md") or base_cand.endswith(".spec.md"):
+                        norm_c = os.path.normcase(os.path.abspath(cand))
+                        if norm_c not in seen_paths:
+                            seen_paths.add(norm_c)
+                            spec_files.append(cand)
+        for td in target_dirs:
+            _collect_specs_from_dir(td, spec_files, seen_paths)
+        return spec_files
+
+    _collect_specs_from_dir(project_root, spec_files, seen_paths)
+
+    for comp in resolve_component_paths(project_root):
+        comp_abs = comp["abs_path"]
+        if not os.path.isdir(comp_abs):
+            continue
+        comp_spec = comp.get("spec")
+        if comp_spec:
+            cand = comp_spec if os.path.isabs(comp_spec) else os.path.join(comp_abs, comp_spec)
+            if os.path.isfile(cand):
+                base_cand = os.path.basename(cand)
+                if base_cand in ("service_spec.md", "frontend_spec.md") or base_cand.endswith(".spec.md"):
+                    norm_c = os.path.normcase(os.path.abspath(cand))
+                    if norm_c not in seen_paths:
+                        seen_paths.add(norm_c)
+                        spec_files.append(cand)
+        _collect_specs_from_dir(comp_abs, spec_files, seen_paths)
+
     return spec_files
 
-def get_git_commit_time(file_path, cwd):
-    full_path = os.path.join(cwd, file_path) if not os.path.isabs(file_path) else file_path
-    if os.path.exists(full_path):
-        return int(os.path.getmtime(full_path))
+def get_git_commit_time(file_path, cwd=None, boundary_root=None):
+    base_dir = cwd or os.getcwd()
+    abs_path = os.path.abspath(os.path.join(base_dir, file_path) if not os.path.isabs(file_path) else file_path)
+    git_root = find_git_root(abs_path, boundary_root=boundary_root)
+    if git_root:
+        rel_path = os.path.relpath(abs_path, git_root)
+        try:
+            res = subprocess.run(
+                ["git", "log", "-1", "--format=%ct", "--", rel_path],
+                cwd=git_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+            )
+            out = res.stdout.strip()
+            if res.returncode == 0 and out.isdigit():
+                return int(out)
+        except Exception:
+            pass
+    if os.path.exists(abs_path):
+        return int(os.path.getmtime(abs_path))
     return 0
 
+
+def _get_spec_git_info(spec_path, git_root):
+    """Return (commit_sha, commit_timestamp) for spec_path in a single git call."""
+    abs_spec = os.path.abspath(spec_path)
+    if git_root:
+        rel_spec = os.path.relpath(abs_spec, git_root)
+        try:
+            res = subprocess.run(
+                ["git", "log", "-1", "--format=%H %ct", "--", rel_spec],
+                cwd=git_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+            )
+            parts = res.stdout.strip().split()
+            if res.returncode == 0 and len(parts) == 2 and parts[1].isdigit():
+                return parts[0], int(parts[1])
+        except Exception:
+            pass
+    if os.path.exists(abs_spec):
+        return "", int(os.path.getmtime(abs_spec))
+    return "", 0
+
+
+def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time):
+    """
+    Batch-collect normalized absolute paths of files inside comp_dir whose latest
+    commit (or untracked mtime) is strictly newer than spec_commit_time + 60.
+    Uses at most 2 git subprocesses per component instead of O(N) per-file calls.
+    """
+    newer_norms = set()
+    if not git_root or spec_commit_time <= 0:
+        return newer_norms
+
+    rel_comp = os.path.relpath(os.path.abspath(comp_dir), git_root).replace("\\", "/")
+    pathspec = "." if rel_comp in ("", ".") else rel_comp
+
+    # 1. Single git log call for all committed files modified since spec commit
+    if spec_sha:
+        log_cmd = [
+            "git", "-c", "core.quotepath=false",
+            "log", f"{spec_sha}..HEAD", "--format=__TS__:%ct", "--name-only", "--", pathspec,
+        ]
+    else:
+        log_cmd = [
+            "git", "-c", "core.quotepath=false",
+            "log", f"--since={spec_commit_time + 61}", "--format=__TS__:%ct", "--name-only", "--", pathspec,
+        ]
+
+    try:
+        res = subprocess.run(
+            log_cmd,
+            cwd=git_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+        if res.returncode == 0 and res.stdout:
+            current_ts = 0
+            seen_files = set()
+            for raw_line in res.stdout.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if line.startswith("__TS__:"):
+                    ts_str = line[7:].strip()
+                    current_ts = int(ts_str) if ts_str.isdigit() else 0
+                    continue
+                if line in seen_files:
+                    continue
+                seen_files.add(line)
+                if current_ts > spec_commit_time + 60:
+                    abs_f = os.path.abspath(os.path.join(git_root, line))
+                    newer_norms.add(os.path.normcase(abs_f))
+    except Exception:
+        pass
+
+    # 2. Single git ls-files call to check untracked files via mtime
+    try:
+        res_u = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", "--", pathspec],
+            cwd=git_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        if res_u.returncode == 0 and res_u.stdout:
+            for raw_line in res_u.stdout.splitlines():
+                rel_u = raw_line.strip()
+                if not rel_u:
+                    continue
+                abs_u = os.path.abspath(os.path.join(git_root, rel_u))
+                if os.path.isfile(abs_u) and int(os.path.getmtime(abs_u)) > spec_commit_time + 60:
+                    newer_norms.add(os.path.normcase(abs_u))
+    except Exception:
+        pass
+
+    return newer_norms
+
+
 def check_spec_drift_for_component(spec_path, project_root):
-    comp_dir = os.path.dirname(spec_path)
-    rel_spec_path = os.path.relpath(spec_path, project_root).replace("\\", "/")
-    rel_comp_dir = os.path.relpath(comp_dir, project_root).replace("\\", "/")
+    comp_dir = os.path.dirname(os.path.abspath(spec_path))
+    rel_spec_path = _safe_relpath(spec_path, project_root)
+    rel_comp_dir = _safe_relpath(comp_dir, project_root)
 
     if not os.path.exists(spec_path):
         return {"has_drift": False}
 
-    spec_commit_time = get_git_commit_time(rel_spec_path, project_root)
-
-    # Read spec content for Ground Truth link pointers
+    # Read spec content for Ground Truth link pointers and Master Index detection
     with open(spec_path, "r", encoding="utf-8", errors="ignore") as f:
         spec_content = f.read()
 
+    is_workspace_index = is_workspace_master_index(spec_path, spec_content, project_root=project_root)
+    comp_git_root = find_git_root(comp_dir, boundary_root=project_root)
+    spec_sha, spec_commit_time = _get_spec_git_info(spec_path, comp_git_root)
+
+    # Batch-resolve all files newer than spec_commit_time + 60 in O(1) git calls
+    git_newer_cache = {}
+    if comp_git_root and spec_commit_time > 0:
+        git_newer_cache[comp_git_root] = _collect_git_newer_file_norms(
+            comp_git_root, comp_dir, spec_sha, spec_commit_time
+        )
+
     newer_code_files = []
     unpointed_code_files = []
+    dir_git_roots = {}
 
     for root, dirs, files in os.walk(comp_dir):
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".next", "dist", "build", ".turbo", ".out", ".ngpowers", ".agents", "vendor", "__pycache__")]
+        ignored = set(_IGNORED_DRIFT_DIRS)
+        if is_workspace_index:
+            ignored.add("docs")
+        kept_dirs = []
+        for d in dirs:
+            if d in ignored:
+                continue
+            sub_dir = os.path.join(root, d)
+            if _has_own_spec_or_git(sub_dir):
+                continue
+            kept_dirs.append(d)
+        dirs[:] = kept_dirs
+
+        if is_workspace_index:
+            rel_to_comp = os.path.relpath(root, comp_dir).replace("\\", "/")
+            top_seg = rel_to_comp.split("/")[0] if rel_to_comp != "." else ""
+            if top_seg in ("docs", "scratch"):
+                continue
+
+        if root not in dir_git_roots:
+            dir_git_roots[root] = comp_git_root if comp_git_root else find_git_root(root, boundary_root=project_root)
+        nearest_git = dir_git_roots[root]
+        if nearest_git and nearest_git not in git_newer_cache and spec_commit_time > 0:
+            git_newer_cache[nearest_git] = _collect_git_newer_file_norms(
+                nearest_git, root, "", spec_commit_time
+            )
+
         for file in files:
             ext = os.path.splitext(file)[1].lower()
-            if ext in (".go", ".py", ".ts", ".js", ".sql", ".proto") and file not in ("service_spec.md", "frontend_spec.md"):
+            if ext in (".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".rs", ".cs", ".sql", ".proto") and file not in ("service_spec.md", "frontend_spec.md"):
                 code_abs = os.path.join(root, file)
-                rel_code = os.path.relpath(code_abs, project_root).replace("\\", "/")
+                rel_code = _safe_relpath(code_abs, project_root)
 
-                # 1. Git commit timestamp check
-                code_commit_time = get_git_commit_time(rel_code, project_root)
-                if spec_commit_time > 0 and code_commit_time > spec_commit_time + 60:
-                    newer_code_files.append(rel_code)
+                # 1. Batch Git commit timestamp check (or direct mtime outside git)
+                if spec_commit_time > 0:
+                    if nearest_git:
+                        if os.path.normcase(os.path.abspath(code_abs)) in git_newer_cache.get(nearest_git, ()):
+                            newer_code_files.append(rel_code)
+                    else:
+                        code_commit_time = int(os.path.getmtime(code_abs)) if os.path.exists(code_abs) else 0
+                        if code_commit_time > spec_commit_time + 60:
+                            newer_code_files.append(rel_code)
 
                 # 2. Ground Truth pointer verification
                 file_base = os.path.basename(rel_code)
@@ -88,12 +392,16 @@ def check_spec_drift_for_component(spec_path, project_root):
                         unpointed_code_files.append(rel_code)
 
     # 3. Ground Truth clickable link verification: detect broken file pointers in spec
+    from urllib.parse import unquote
+
     broken_pointers = []
     # Match markdown links: [text](file:///path) or [text](path)
     link_matches = re.findall(r'\[([^\]]+)\]\((?:file:///)?([^\)#]+)(?:#[^\)]*)?\)', spec_content)
     for link_text, raw_target in link_matches:
-        target = raw_target.strip()
+        target = unquote(raw_target.strip())
         if target.startswith("http://") or target.startswith("https://") or target.startswith("mailto:") or not target:
+            continue
+        if "<" in target or ">" in target or "path/to" in target:
             continue
         # Check absolute or relative paths
         norm_target = target.replace("\\", "/")
@@ -105,6 +413,8 @@ def check_spec_drift_for_component(spec_path, project_root):
             os.path.join(comp_dir, norm_target),
             norm_target
         ]
+        if comp_git_root:
+            candidates.append(os.path.join(comp_git_root, norm_target))
         if not any(os.path.exists(c) for c in candidates):
             broken_pointers.append(target)
 
@@ -121,11 +431,11 @@ def check_spec_drift_for_component(spec_path, project_root):
         "broken_pointers": broken_pointers
     }
 
-def detect_all_spec_drift(project_root=None):
+def detect_all_spec_drift(project_root=None, components=None):
     if not project_root:
         project_root = get_project_root()
 
-    specs = find_component_specs(project_root)
+    specs = find_component_specs(project_root, components=components)
     drift_results = []
     total_drifting_components = 0
 
@@ -142,6 +452,7 @@ def detect_all_spec_drift(project_root=None):
         "has_drift": has_any_drift,
         "drifting_components_count": total_drifting_components,
         "total_specs_scanned": len(specs),
+        "scoped_components": list(components) if components else [],
         "results": drift_results
     }
 
@@ -180,10 +491,12 @@ def render_drift_report(res):
 
 def main():
     parser = argparse.ArgumentParser(description="Architectural Spec Drift & Sync Detector (GRACE / MoAI-ADK standard).")
+    parser.add_argument("--component", "--service", dest="components", action="append", default=None, help="Optional component/service name or path to scope drift detection (repeatable).")
+    parser.add_argument("--dir", default=None, help="Optional project root directory.")
     parser.add_argument("--json", action="store_true", help="Output result as JSON.")
     args = parser.parse_args()
 
-    res = detect_all_spec_drift()
+    res = detect_all_spec_drift(project_root=args.dir, components=args.components)
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:

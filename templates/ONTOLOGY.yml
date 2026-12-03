@@ -1,0 +1,28 @@
+version: "1.0"
+domain: "generic-system"
+entities:
+  Service:
+    description: "Deployable microservice or modular application unit"
+    owner_required: true
+    states: ["draft", "active", "degraded", "retired"]
+    allowed_actions: ["read_metrics", "deploy", "restart_service", "rollback"]
+  ChangeTask:
+    description: "Tracked specification and implementation unit in PDLC"
+    owner_required: true
+    states: ["DISCOVERY", "SPEC_DRAFTED", "SPEC_APPROVED", "DEV_TESTING", "GATE_PASSED", "CONSOLIDATED"]
+    allowed_actions: ["plan", "code", "verify", "archive"]
+  Incident:
+    description: "Operational anomaly handled via AI-PSLC"
+    owner_required: true
+    states: ["open", "triaging", "mitigated", "resolved"]
+    allowed_actions: ["triage", "runbook_exec", "hotfix", "emit_feedback"]
+relations:
+  - from: "ChangeTask"
+    to: "Service"
+    type: "modifies"
+  - from: "Incident"
+    to: "Service"
+    type: "impacts"
+  - from: "Incident"
+    to: "ChangeTask"
+    type: "generates_regression"

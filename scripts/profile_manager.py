@@ -1,0 +1,875 @@
+#!/usr/bin/env python3
+"""
+profile_manager.py - Modular pack selector, repo auto-scanner, and skill catalog resolver for NGPowers v2.0.
+Resolves enabled skills, MCP profiles (pdlc | pslc | e2e), presets, and persisted .ngpowers/profile.yml state.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from typing import Any, Dict, List, Optional
+import yaml
+
+_script_dir = os.path.dirname(os.path.realpath(__file__))
+if _script_dir not in sys.path:
+    sys.path.insert(0, _script_dir)
+
+from load_config import (
+    AGENT_ENV_DIRS,
+    bootstrap_framework_paths,
+    find_git_root,
+    get_framework_root,
+    get_project_root,
+    load_config,
+    load_profile,
+    resolve_component_paths,
+)
+
+bootstrap_framework_paths()
+
+DEPTH_ORDER = {"lite": 1, "standard": 2, "strict": 3}
+AUTONOMY_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3, "R4": 4, "R5": 5}
+
+PRESETS: Dict[str, Dict[str, Any]] = {
+    "pdlc-lite": {
+        "lifecycle_scope": "pdlc",
+        "pdlc_subscope": "all",
+        "pdlc_depth": "lite",
+        "org_mode": "solo",
+        "fail_mode": "open",
+        "worktrees_mandatory": False,
+    },
+    "pdlc-standard": {
+        "lifecycle_scope": "pdlc",
+        "pdlc_subscope": "all",
+        "pdlc_depth": "standard",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": True,
+    },
+    "pdlc-strict": {
+        "lifecycle_scope": "pdlc",
+        "pdlc_subscope": "all",
+        "pdlc_depth": "strict",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": True,
+        "telemetry_mandatory": True,
+    },
+    "pdlc-discovery": {
+        "lifecycle_scope": "pdlc",
+        "pdlc_subscope": "discovery",
+        "pdlc_depth": "standard",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": False,
+    },
+    "pdlc-delivery": {
+        "lifecycle_scope": "pdlc",
+        "pdlc_subscope": "delivery",
+        "pdlc_depth": "standard",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": True,
+    },
+    "pslc-advisory": {
+        "lifecycle_scope": "pslc",
+        "pslc_autonomy": "R1",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": False,
+    },
+    "pslc-supervised": {
+        "lifecycle_scope": "pslc",
+        "pslc_autonomy": "R2",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": False,
+    },
+    "pslc-autonomous": {
+        "lifecycle_scope": "pslc",
+        "pslc_autonomy": "R4",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": False,
+    },
+    "e2e-standard": {
+        "lifecycle_scope": "e2e",
+        "pdlc_subscope": "all",
+        "pdlc_depth": "standard",
+        "pslc_autonomy": "R2",
+        "bridge_transport": "local_db",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": True,
+    },
+    "e2e-strict": {
+        "lifecycle_scope": "e2e",
+        "pdlc_subscope": "all",
+        "pdlc_depth": "strict",
+        "pslc_autonomy": "R3",
+        "bridge_transport": "local_db",
+        "org_mode": "small_team",
+        "fail_mode": "closed",
+        "worktrees_mandatory": True,
+        "telemetry_mandatory": True,
+    },
+}
+
+IDE_DIR_MAP = {
+    "cursor": ".cursor",
+    "antigravity": ".agents",
+    "claude": ".claude",
+    "windsurf": ".windsurf",
+    "opencode": ".opencode",
+    "qwen": ".qwen",
+    "vscode": ".vscode",
+    "gigacode": ".gigacode",
+}
+
+
+def load_skill_catalog(framework_root: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    fw_root = framework_root or get_framework_root()
+    cat_path = os.path.join(fw_root, "skills", "catalog.yml")
+    if not os.path.isfile(cat_path):
+        return {}
+    with open(cat_path, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    return data.get("skills", {}) if isinstance(data, dict) else {}
+
+
+_REPO_SCAN_SKIP_DIRS = {
+    ".git", "node_modules", "vendor", "target", "dist", "build", ".venv",
+    "bin", "obj", "__pycache__", ".pytest_cache",
+} | set(AGENT_ENV_DIRS)
+
+
+def _detect_git_branch_in_dir(repo_dir: str) -> Optional[str]:
+    """Detects canonical base branch (develop, master, main, etc.) of a single Git repository."""
+    if not os.path.exists(os.path.join(repo_dir, ".git")):
+        return None
+    try:
+        # 1. Check origin/HEAD symbolic ref
+        res = subprocess.run(
+            ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip().split("/")[-1]
+
+        # 2. Check git config init.defaultBranch if matching local branch exists
+        res_Local = subprocess.run(
+            ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
+        local_branches = [b.strip() for b in (res_Local.stdout or "").splitlines() if b.strip()]
+        local_set = set(local_branches)
+
+        # 3. Check current checked-out branch if it is a standard base branch
+        res_head = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
+        head_branch = res_head.stdout.strip() if res_head.returncode == 0 else ""
+        if head_branch in ("develop", "dev", "master", "main", "trunk"):
+            return head_branch
+
+        for candidate in ("develop", "master", "main", "trunk", "dev"):
+            if candidate in local_set:
+                return candidate
+
+        if head_branch and head_branch != "HEAD":
+            return head_branch
+        if local_branches:
+            return local_branches[0]
+    except Exception:
+        pass
+    return None
+
+
+def _detect_default_git_branch(project_root: str, extra_branches: Optional[Dict[str, str]] = None) -> str:
+    direct = _detect_git_branch_in_dir(project_root)
+    if direct:
+        return direct
+    # Multi-repo / polyrepo workspace fallback: inspect child git repos at depth 1 and depth 2
+    branch_counts: Dict[str, int] = {}
+    try:
+        for entry in sorted(os.listdir(project_root)):
+            if entry.startswith(".") or entry in _REPO_SCAN_SKIP_DIRS:
+                continue
+            sub1 = os.path.join(project_root, entry)
+            if not os.path.isdir(sub1):
+                continue
+            b1 = _detect_git_branch_in_dir(sub1)
+            if b1:
+                branch_counts[b1] = branch_counts.get(b1, 0) + 1
+                continue
+            for sub_entry in sorted(os.listdir(sub1)):
+                if sub_entry.startswith(".") or sub_entry in _REPO_SCAN_SKIP_DIRS:
+                    continue
+                sub2 = os.path.join(sub1, sub_entry)
+                if os.path.isdir(sub2):
+                    b2 = _detect_git_branch_in_dir(sub2)
+                    if b2:
+                        branch_counts[b2] = branch_counts.get(b2, 0) + 1
+    except Exception:
+        pass
+    if not branch_counts:
+        candidate_branches = extra_branches
+        if candidate_branches is None:
+            candidate_branches = {}
+            for comp in resolve_component_paths(project_root):
+                comp_abs = comp["abs_path"]
+                if os.path.isdir(comp_abs):
+                    g_root = find_git_root(comp_abs, project_root)
+                    if g_root:
+                        b = _detect_git_branch_in_dir(g_root)
+                        if b:
+                            candidate_branches[comp["raw_path"]] = b
+        for b in (candidate_branches or {}).values():
+            if b:
+                branch_counts[b] = branch_counts.get(b, 0) + 1
+    if branch_counts:
+        return sorted(branch_counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+    return "main"
+
+
+def _scan_tree_for_profile(
+    scan_root: str,
+    rel_prefix: str,
+    stacks: set,
+    detected_testing: Dict[str, bool],
+    repo_branches: Dict[str, str],
+    visited_dirs: set,
+    skip_dirs: set,
+    detect_child_git: bool = False,
+) -> tuple:
+    """Scans a directory tree (up to depth 3) for stacks, tests, specs, and child git repos."""
+    found_git = False
+    found_specs = False
+    for dirpath, dirnames, filenames in os.walk(scan_root):
+        visited_dirs.add(os.path.normcase(os.path.abspath(dirpath)))
+        rel_dir = os.path.relpath(dirpath, scan_root).replace("\\", "/") if dirpath != scan_root else "."
+        rel_depth = rel_dir.count("/") + 1 if rel_dir != "." else 0
+        if detect_child_git and 1 <= rel_depth <= 2 and (".git" in dirnames or ".git" in filenames):
+            b = _detect_git_branch_in_dir(dirpath)
+            if b:
+                repo_branches[rel_dir] = b
+                found_git = True
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        if rel_depth > 4:
+            dirnames[:] = []
+            continue
+        effective_rel = rel_dir if not rel_prefix else (rel_prefix if rel_dir == "." else f"{rel_prefix}/{rel_dir}")
+        low_rel_dir = effective_rel.lower()
+        if any(seg in low_rel_dir.split("/") for seg in ("e2e", "api-e2e", "integration")):
+            detected_testing["api_e2e"] = True
+        for fn in filenames:
+            low = fn.lower()
+            if (
+                low.endswith("_test.go")
+                or low.endswith(".test.ts")
+                or low.endswith(".test.tsx")
+                or low.endswith(".spec.ts")
+                or low.endswith(".spec.tsx")
+                or (low.startswith("test_") and low.endswith(".py"))
+                or low.endswith("tests.cs")
+                or low == "verifyharness.cs"
+            ):
+                detected_testing["unit"] = True
+            if low.startswith("playwright.config.") or (low.endswith(".spec.ts") and "e2e" in low_rel_dir):
+                detected_testing["ui_e2e"] = True
+            if low in ("go.mod", "go.work"):
+                stacks.add("go")
+            elif low == "cargo.toml":
+                stacks.add("rust")
+            elif low.endswith(".csproj") or low.endswith(".sln") or low.endswith(".slnx"):
+                stacks.add("csharp")
+            elif low == "package.json":
+                stacks.add("frontend")
+                try:
+                    with open(os.path.join(dirpath, fn), "r", encoding="utf-8", errors="ignore") as pf:
+                        pkg_txt = pf.read()
+                    if "playwright" in pkg_txt.lower():
+                        stacks.add("playwright-e2e")
+                        detected_testing["ui_e2e"] = True
+                except Exception:
+                    pass
+            elif low in ("pyproject.toml", "requirements.txt"):
+                stacks.add("python")
+            elif low.endswith(".sql"):
+                stacks.add("sql")
+            elif low.endswith(".spec.md") or low == "service_spec.md":
+                found_specs = True
+    return found_git, found_specs
+
+
+_K8S_MANIFEST_RE = re.compile(r"^\s*kind\s*:\s*(Deployment|StatefulSet|DaemonSet|HelmRelease|Application)\b", re.MULTILINE)
+_K8S_NS_RE = re.compile(r"^\s*namespace\s*:\s*([A-Za-z0-9][A-Za-z0-9._-]{0,62})", re.MULTILINE)
+_SWARM_DEPLOY_RE = re.compile(r"^\s+deploy\s*:\s*$", re.MULTILINE)
+_SWARM_KEYS_RE = re.compile(r"^\s+(replicas|update_config|placement|restart_policy)\s*:", re.MULTILINE)
+_STATEFUL_IMAGE_RE = re.compile(r"\b(postgres(?:ql)?|redis|mysql|mariadb|mongo(?:db)?|minio|kafka|rabbitmq|clickhouse|nats)\b", re.IGNORECASE)
+_PSLC_HOOK_RE = re.compile(r"ngpowers\s+(change\s+(assess|pre-deploy|post-deploy|verify-deploy)|bridge\s+publish-readiness)", re.IGNORECASE)
+
+
+def detect_runtime_topology(project_root: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Zero-touch operational runtime & deploy/CI scanner for AI-PSLC onboarding.
+    Detects Kubernetes, Docker Swarm, Docker Compose, Systemd/VM/Ansible, or local-only/library/CLI,
+    plus existing deploy scripts, CI pipelines, protected stateful services, and Knowledge Mesh sources.
+    """
+    root = os.path.abspath(project_root or get_project_root())
+    modes_found = set()
+    evidence: Dict[str, List[str]] = {
+        "kubernetes": [],
+        "docker_swarm": [],
+        "docker_compose": [],
+        "systemd": [],
+    }
+    namespaces = set()
+    compose_files: List[str] = []
+    stack_files: List[str] = []
+    protected_hints = set()
+    deploy_files: List[str] = []
+    ci_files: List[str] = []
+    unintegrated_deploy_files: List[str] = []
+    knowledge_sources: List[str] = []
+
+    scan_roots = [(root, "")]
+    seen_roots = {os.path.normcase(root)}
+    for comp in resolve_component_paths(root):
+        c_abs = comp["abs_path"]
+        c_norm = os.path.normcase(c_abs)
+        if os.path.isdir(c_abs) and c_norm not in seen_roots:
+            seen_roots.add(c_norm)
+            scan_roots.append((c_abs, comp["raw_path"]))
+
+    def _safe_read(path: str, max_bytes: int = 32768) -> str:
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                return f.read(max_bytes)
+        except OSError:
+            return ""
+
+    for base_dir, rel_prefix in scan_roots:
+        for dirpath, dirnames, filenames in os.walk(base_dir):
+            rel_dir = os.path.relpath(dirpath, base_dir).replace("\\", "/") if dirpath != base_dir else "."
+            rel_depth = rel_dir.count("/") + 1 if rel_dir != "." else 0
+            # Allow scanning .github/workflows while skipping other dot-env/build folders
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if d not in _REPO_SCAN_SKIP_DIRS and (not d.startswith(".") or d == ".github")
+            ]
+            if rel_depth > 4:
+                dirnames[:] = []
+                continue
+
+            eff_dir = rel_dir if not rel_prefix else (rel_prefix if rel_dir == "." else f"{rel_prefix}/{rel_dir}")
+            dir_segs = [s.lower() for s in eff_dir.split("/") if s and s != "."]
+
+            for fn in sorted(filenames):
+                low = fn.lower()
+                abs_f = os.path.join(dirpath, fn)
+                rel_f = fn if eff_dir == "." else f"{eff_dir}/{fn}"
+
+                # Knowledge Mesh candidate docs
+                if low in ("agents.md", "claude.md", "gemini.md", "readme.md", "deployment.md", "troubleshooting.md", "runbook.md"):
+                    if rel_depth <= 1:
+                        knowledge_sources.append(rel_f)
+                elif any(seg in ("runbooks", "ops", "postmortems", "adr") for seg in dir_segs) and low.endswith(".md"):
+                    knowledge_sources.append(rel_f)
+
+                # CI pipelines
+                if (".github" in dir_segs and "workflows" in dir_segs and low.endswith((".yml", ".yaml"))) or low == ".gitlab-ci.yml":
+                    ci_files.append(rel_f)
+                    txt = _safe_read(abs_f)
+                    if not _PSLC_HOOK_RE.search(txt):
+                        unintegrated_deploy_files.append(rel_f)
+                    if "kubectl" in txt or "helm " in txt:
+                        modes_found.add("kubernetes")
+                        evidence["kubernetes"].append(rel_f)
+                    if "docker stack deploy" in txt:
+                        modes_found.add("docker_swarm")
+                        evidence["docker_swarm"].append(rel_f)
+                    if "systemctl" in txt:
+                        modes_found.add("systemd")
+                        evidence["systemd"].append(rel_f)
+
+                # Deploy scripts & Makefile
+                is_deploy_script = (
+                    (low.startswith(("deploy", "release")) and low.endswith((".ps1", ".sh")))
+                    or (low in ("makefile", "taskfile.yml", "taskfile.yaml", "justfile") and rel_depth <= 1)
+                )
+                if is_deploy_script:
+                    txt = _safe_read(abs_f)
+                    has_deploy_target = low.startswith(("deploy", "release")) or bool(re.search(r"^(deploy|release)\s*:", txt, re.MULTILINE))
+                    if has_deploy_target:
+                        deploy_files.append(rel_f)
+                        if not _PSLC_HOOK_RE.search(txt):
+                            unintegrated_deploy_files.append(rel_f)
+                        if "kubectl" in txt or "helm " in txt:
+                            modes_found.add("kubernetes")
+                            evidence["kubernetes"].append(rel_f)
+                        if "docker stack deploy" in txt or "docker service " in txt:
+                            modes_found.add("docker_swarm")
+                            evidence["docker_swarm"].append(rel_f)
+                        if "docker compose" in txt or "docker-compose" in txt:
+                            modes_found.add("docker_compose")
+                            evidence["docker_compose"].append(rel_f)
+                        if "systemctl" in txt or "ansible-playbook" in txt:
+                            modes_found.add("systemd")
+                            evidence["systemd"].append(rel_f)
+
+                # Kubernetes / Helm / Kustomize / ArgoCD
+                if low in ("chart.yaml", "kustomization.yaml", "kustomization.yml") or any(
+                    seg in ("k8s", "kubernetes", "helm", "charts", "argocd") for seg in dir_segs
+                ):
+                    if low.endswith((".yml", ".yaml")):
+                        modes_found.add("kubernetes")
+                        evidence["kubernetes"].append(rel_f)
+                        txt = _safe_read(abs_f)
+                        for m in _K8S_NS_RE.findall(txt):
+                            if m not in ("default", "kube-system"):
+                                namespaces.add(m)
+                        for img_m in _STATEFUL_IMAGE_RE.findall(txt):
+                            protected_hints.add(img_m.lower())
+                elif low.endswith((".yml", ".yaml")) and any(seg in ("deploy", "infra", "manifests") for seg in dir_segs):
+                    txt = _safe_read(abs_f, 16384)
+                    if _K8S_MANIFEST_RE.search(txt):
+                        modes_found.add("kubernetes")
+                        evidence["kubernetes"].append(rel_f)
+                        for m in _K8S_NS_RE.findall(txt):
+                            if m not in ("default", "kube-system"):
+                                namespaces.add(m)
+
+                # Docker Swarm stack files
+                if (low.startswith(("docker-stack", "stack")) and low.endswith((".yml", ".yaml"))):
+                    modes_found.add("docker_swarm")
+                    evidence["docker_swarm"].append(rel_f)
+                    stack_files.append(rel_f)
+                    txt = _safe_read(abs_f)
+                    for img_m in _STATEFUL_IMAGE_RE.findall(txt):
+                        protected_hints.add(img_m.lower())
+
+                # Docker Compose files (also check for Swarm deploy: keys)
+                if (low.startswith("docker-compose") or low in ("compose.yml", "compose.yaml")) and low.endswith((".yml", ".yaml")):
+                    txt = _safe_read(abs_f)
+                    for img_m in _STATEFUL_IMAGE_RE.findall(txt):
+                        protected_hints.add(img_m.lower())
+                    if _SWARM_DEPLOY_RE.search(txt) and _SWARM_KEYS_RE.search(txt):
+                        modes_found.add("docker_swarm")
+                        evidence["docker_swarm"].append(rel_f)
+                        stack_files.append(rel_f)
+                    else:
+                        modes_found.add("docker_compose")
+                        evidence["docker_compose"].append(rel_f)
+                        compose_files.append(rel_f)
+
+                # Systemd / Ansible
+                if low.endswith(".service") or (any(seg in ("systemd", "ansible") for seg in dir_segs) and low.endswith((".yml", ".yaml", ".service", ".ini"))):
+                    modes_found.add("systemd")
+                    evidence["systemd"].append(rel_f)
+
+    # Check .ngpowers/policies/*.yml as deterministic knowledge sources
+    pol_dir = os.path.join(root, ".ngpowers", "policies")
+    if os.path.isdir(pol_dir):
+        for fn in sorted(os.listdir(pol_dir)):
+            if fn.endswith((".yml", ".yaml")):
+                knowledge_sources.append(f".ngpowers/policies/{fn}")
+
+    # Priority: kubernetes > docker_swarm > docker_compose > systemd > local_only
+    priority = ("kubernetes", "docker_swarm", "docker_compose", "systemd")
+    primary_mode = next((m for m in priority if m in modes_found), "local_only")
+    detected_modes = sorted(modes_found)
+    ambiguous = len(detected_modes) > 1
+
+    grill_me_hints: List[str] = []
+    if ambiguous:
+        grill_me_hints.append(
+            f"Multiple runtime orchestrators detected ({', '.join(detected_modes)}); confirm production target vs local dev."
+        )
+    if primary_mode == "kubernetes" and not namespaces:
+        grill_me_hints.append("Kubernetes detected without explicit namespace; confirm target production namespace.")
+    if primary_mode == "local_only":
+        grill_me_hints.append(
+            "No production orchestrator (K8s/Compose/Swarm/systemd) detected; recommend pdlc-only or pslc.runtime.mode=release_artifact|local_dev."
+        )
+
+    return {
+        "primary_mode": primary_mode,
+        "detected_modes": detected_modes,
+        "ambiguous": ambiguous,
+        "namespace_hint": sorted(namespaces)[0] if namespaces else "",
+        "namespaces": sorted(namespaces),
+        "compose_file": sorted(compose_files)[0] if compose_files else "",
+        "compose_files": sorted(compose_files),
+        "stack_files": sorted(stack_files),
+        "protected_process_hints": sorted(protected_hints),
+        "deploy_files": sorted(set(deploy_files)),
+        "ci_files": sorted(set(ci_files)),
+        "unintegrated_deploy_files": sorted(set(unintegrated_deploy_files)),
+        "knowledge_sources": sorted(set(knowledge_sources)),
+        "recommend_pdlc_only": primary_mode == "local_only",
+        "grill_me_hints": grill_me_hints,
+        "evidence": {k: sorted(set(v))[:8] for k, v in evidence.items() if v},
+    }
+
+
+def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
+    """Zero-touch scanner detecting languages, IDEs, specs topology, testing setup, and default git branch(es)."""
+    root = os.path.abspath(project_root or get_project_root())
+    stacks = set()
+    ides = []
+    has_git = os.path.exists(os.path.join(root, ".git"))
+    has_specs = os.path.isfile(os.path.join(root, "service_spec.md"))
+    repo_branches: Dict[str, str] = {}
+    if has_git:
+        b = _detect_git_branch_in_dir(root)
+        if b:
+            repo_branches["."] = b
+
+    detected_testing = {
+        "unit": False,
+        "api_e2e": False,
+        "ui_e2e": False,
+    }
+
+    skip_dirs = _REPO_SCAN_SKIP_DIRS
+    visited_dirs = set()
+    root_git, root_specs = _scan_tree_for_profile(
+        root,
+        "",
+        stacks,
+        detected_testing,
+        repo_branches,
+        visited_dirs,
+        skip_dirs,
+        detect_child_git=True,
+    )
+    has_git = has_git or root_git
+    has_specs = has_specs or root_specs
+
+    # Multi-repo support: also inspect valid component paths declared in .ngpowers/config.yml
+    for comp in resolve_component_paths(root):
+        comp_abs = comp["abs_path"]
+        comp_key = comp["raw_path"]
+        if not os.path.isdir(comp_abs):
+            continue
+        git_root = find_git_root(comp_abs, root)
+        if git_root:
+            comp_branch = _detect_git_branch_in_dir(git_root)
+            if comp_branch:
+                repo_branches.setdefault(comp_key, comp_branch)
+                has_git = True
+        norm_comp = os.path.normcase(os.path.abspath(comp_abs))
+        if norm_comp not in visited_dirs:
+            _, comp_specs = _scan_tree_for_profile(
+                comp_abs,
+                comp_key,
+                stacks,
+                detected_testing,
+                repo_branches,
+                visited_dirs,
+                skip_dirs,
+                detect_child_git=False,
+            )
+            has_specs = has_specs or comp_specs
+        elif any(seg in comp_key.lower().split("/") for seg in ("e2e", "api-e2e", "integration")):
+            detected_testing["api_e2e"] = True
+
+    for ide_key, rel_dir in IDE_DIR_MAP.items():
+        if os.path.exists(os.path.join(root, rel_dir)):
+            ides.append(ide_key)
+
+    default_branch = _detect_default_git_branch(root, extra_branches=repo_branches) if has_git else "main"
+    detected_runtime = detect_runtime_topology(root)
+
+    return {
+        "project_root": root,
+        "detected_stacks": sorted(stacks),
+        "detected_ides": ides,
+        "has_git": has_git,
+        "has_specs": has_specs,
+        "default_branch": default_branch,
+        "repo_branches": repo_branches,
+        "detected_testing": detected_testing,
+        "detected_runtime": detected_runtime,
+    }
+
+
+def apply_preset(preset_name: str, base_profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    if preset_name not in PRESETS:
+        raise ValueError(f"Unknown preset '{preset_name}'. Available: {', '.join(sorted(PRESETS))}")
+    prof = dict(base_profile or {})
+    preset = PRESETS[preset_name]
+    for key in (
+        "lifecycle_scope",
+        "pdlc_subscope",
+        "pdlc_depth",
+        "pslc_autonomy",
+        "bridge_transport",
+        "org_mode",
+    ):
+        if key in preset:
+            prof[key] = preset[key]
+    return prof
+
+
+def resolve_enabled_skills(profile: Dict[str, Any], framework_root: Optional[str] = None) -> List[str]:
+    """Filters skills from skills/catalog.yml according to the active modular profile."""
+    fw_root = framework_root or get_framework_root()
+    catalog = load_skill_catalog(fw_root)
+    if not catalog:
+        skills_dir = os.path.join(fw_root, "skills")
+        return sorted(
+            d for d in os.listdir(skills_dir)
+            if os.path.isdir(os.path.join(skills_dir, d)) and d.startswith("ngpowers-")
+        )
+
+    lifecycle = str(profile.get("lifecycle_scope", "pdlc")).lower()
+    subscope = str(profile.get("pdlc_subscope", "all")).lower()
+    depth = str(profile.get("pdlc_depth", "standard")).lower()
+    autonomy = str(profile.get("pslc_autonomy", "R2")).upper()
+    org_mode = str(profile.get("org_mode", "small_team")).lower()
+    include_admin = bool(profile.get("include_admin_skills", False))
+    enabled_stacks = {str(s).lower() for s in (profile.get("stacks") or [])}
+    enabled_addons = {str(a).lower() for a in (profile.get("addons") or [])}
+
+    depth_rank = DEPTH_ORDER.get(depth, 2)
+    autonomy_rank = AUTONOMY_ORDER.get(autonomy, 2)
+
+    selected: List[str] = []
+    for skill_name, meta in catalog.items():
+        skill_dir = os.path.join(fw_root, "skills", skill_name)
+        if not os.path.isdir(skill_dir):
+            continue
+
+        pack = str(meta.get("pack", "core")).lower()
+        sk_subscope = str(meta.get("subscope", "all")).lower()
+        min_depth_rank = DEPTH_ORDER.get(str(meta.get("min_depth", "lite")).lower(), 1)
+        min_auto_rank = AUTONOMY_ORDER.get(str(meta.get("min_autonomy", "R0")).upper(), 0)
+        req_stack = meta.get("stack")
+        req_addon = meta.get("addon")
+
+        if pack == "admin":
+            if include_admin and min_depth_rank <= depth_rank:
+                selected.append(skill_name)
+            continue
+
+        if pack == "core":
+            if min_depth_rank <= depth_rank:
+                selected.append(skill_name)
+            continue
+
+        if pack == "org":
+            if org_mode != "solo" and min_depth_rank <= depth_rank:
+                selected.append(skill_name)
+            continue
+
+        if pack == "pdlc":
+            if lifecycle not in ("pdlc", "e2e"):
+                continue
+            if subscope != "all" and sk_subscope not in ("all", subscope):
+                continue
+            if req_stack and str(req_stack).lower() not in enabled_stacks:
+                continue
+            if min_depth_rank <= depth_rank:
+                selected.append(skill_name)
+            continue
+
+        if pack == "pslc":
+            if lifecycle not in ("pslc", "e2e"):
+                continue
+            if min_auto_rank <= autonomy_rank:
+                selected.append(skill_name)
+            continue
+
+        if pack == "bridge":
+            if lifecycle == "e2e":
+                selected.append(skill_name)
+            continue
+
+        if pack == "stacks":
+            if lifecycle not in ("pdlc", "e2e"):
+                continue
+            if subscope == "discovery":
+                continue
+            if req_stack and str(req_stack).lower() in enabled_stacks and min_depth_rank <= depth_rank:
+                selected.append(skill_name)
+            continue
+
+        if pack == "addons":
+            if req_addon and str(req_addon).lower() in enabled_addons:
+                if not req_stack or str(req_stack).lower() in enabled_stacks:
+                    selected.append(skill_name)
+            continue
+
+    return sorted(set(selected))
+
+
+def resolve_mcp_profile(profile: Optional[Dict[str, Any]] = None) -> str:
+    prof = profile or load_profile()
+    scope = str(prof.get("lifecycle_scope", "pdlc")).lower()
+    if scope in ("pdlc", "pslc", "e2e"):
+        return scope
+    return "pdlc"
+
+
+def resolve_agent_roster(
+    profile: Optional[Dict[str, Any]] = None,
+    env_key: Optional[str] = None,
+    selected_envs: Optional[List[str]] = None,
+    framework_root: Optional[str] = None,
+) -> List[str]:
+    """
+    Resolves declarative subagent profile filenames (`ngpowers-*.md`) for lean or full mode.
+    Default is `lean` for Antigravity (<= 4 stack-relevant core subagents) and `full` for
+    legacy multi-IDE setups unless `profile.agent_roster` is explicitly `lean` or `full`.
+    """
+    fw_root = framework_root or get_framework_root()
+    agents_src = os.path.join(fw_root, "agents")
+    if not os.path.isdir(agents_src):
+        return []
+    all_agents = sorted(
+        fn
+        for fn in os.listdir(agents_src)
+        if fn.startswith("ngpowers-") and fn.endswith(".md") and os.path.isfile(os.path.join(agents_src, fn))
+    )
+    if not all_agents:
+        return []
+
+    prof = profile or load_profile()
+    raw_mode = str(prof.get("agent_roster", "auto") or "auto").strip().lower()
+    if raw_mode in ("lean", "full"):
+        effective = raw_mode
+    elif env_key == "antigravity":
+        effective = "lean"
+    elif selected_envs and [str(e).lower() for e in selected_envs] == ["antigravity"]:
+        effective = "lean"
+    elif env_key is None and not selected_envs:
+        ides = [str(e).lower() for e in (prof.get("ides") or [])]
+        effective = "lean" if (not ides or ides == ["antigravity"]) else "full"
+    else:
+        effective = "full"
+
+    if effective == "full":
+        return all_agents
+
+    enabled_stacks = {str(s).strip().lower() for s in (prof.get("stacks") or []) if str(s).strip()}
+    has_frontend = bool(
+        enabled_stacks & {"frontend", "typescript", "javascript", "react", "nextjs", "playwright-e2e", "ts", "js"}
+    )
+    has_backend = bool(
+        enabled_stacks & {"go", "golang", "rust", "csharp", "c#", "dotnet", "python", "sql", "java"}
+    ) or not has_frontend
+
+    candidates: List[str] = ["ngpowers-architect.md"]
+    if has_backend:
+        candidates.append("ngpowers-backend-dev.md")
+    if has_frontend:
+        candidates.append("ngpowers-frontend-dev.md")
+    if has_backend and has_frontend:
+        candidates.append("ngpowers-qa.md")
+    else:
+        candidates.extend(["ngpowers-qa.md", "ngpowers-security.md"])
+
+    all_set = set(all_agents)
+    return [fn for fn in candidates if fn in all_set][:4]
+
+
+def save_profile(
+    project_root: str,
+    profile: Dict[str, Any],
+    preset_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Writes .ngpowers/profile.yml and synchronizes profile/governance defaults in config.yml."""
+    root = os.path.abspath(project_root)
+    ng_dir = os.path.join(root, ".ngpowers")
+    os.makedirs(ng_dir, exist_ok=True)
+
+    profile_path = os.path.join(ng_dir, "profile.yml")
+    with open(profile_path, "w", encoding="utf-8") as f:
+        yaml.dump({"version": "2.0", "profile": profile}, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+
+    cfg = load_config(root)
+    cfg["version"] = "2.0"
+    cfg["profile"] = dict(profile)
+    if preset_name and preset_name in PRESETS:
+        preset = PRESETS[preset_name]
+        if "fail_mode" in preset:
+            cfg.setdefault("governance", {})["fail_mode"] = preset["fail_mode"]
+        if "worktrees_mandatory" in preset:
+            cfg.setdefault("worktrees", {})["mandatory"] = preset["worktrees_mandatory"]
+        if "telemetry_mandatory" in preset:
+            cfg.setdefault("telemetry", {})["mandatory"] = preset["telemetry_mandatory"]
+
+    cfg_path = os.path.join(ng_dir, "config.yml")
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        yaml.dump(cfg, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+
+    return {"profile_path": profile_path, "config_path": cfg_path, "profile": profile}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="NGPowers Modular Profile & Pack Manager")
+    parser.add_argument("action", choices=["detect", "show", "resolve-skills", "apply-preset"], default="show", nargs="?")
+    parser.add_argument("--dir", "--target", dest="target_dir", default=None, help="Target project root")
+    parser.add_argument("--preset", default=None, help=f"Preset name: {', '.join(sorted(PRESETS))}")
+    parser.add_argument("--json", action="store_true", help="Output JSON")
+    args = parser.parse_args()
+
+    root = os.path.abspath(args.target_dir or get_project_root())
+
+    if args.action == "detect":
+        res = detect_repo_profile(root)
+    elif args.action == "apply-preset":
+        if not args.preset:
+            parser.error("--preset is required with apply-preset")
+        curr = load_profile(root)
+        updated = apply_preset(args.preset, curr)
+        res = save_profile(root, updated, preset_name=args.preset)
+    elif args.action == "resolve-skills":
+        prof = load_profile(root)
+        if args.preset:
+            prof = apply_preset(args.preset, prof)
+        skills = resolve_enabled_skills(prof)
+        res = {
+            "lifecycle_scope": prof.get("lifecycle_scope"),
+            "mcp_profile": resolve_mcp_profile(prof),
+            "enabled_count": len(skills),
+            "enabled_skills": skills,
+        }
+    else:
+        prof = load_profile(root)
+        res = {
+            "project_root": root,
+            "profile": prof,
+            "mcp_profile": resolve_mcp_profile(prof),
+        }
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(yaml.dump(res, default_flow_style=False, allow_unicode=True))
+
+
+if __name__ == "__main__":
+    main()

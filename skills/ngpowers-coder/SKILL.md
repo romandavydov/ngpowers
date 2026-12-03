@@ -1,86 +1,88 @@
 ---
 name: ngpowers-coder
-description: >
-  [Phase 3] Реализовать задачи из чек-листа task.md с соблюдением локального CODESTYLE.md и настроек .ngpowers/config.yml.
-  Активировать при запросах: «реализуй», «code», «implement», «напиши код».
+description: "[Phase 3] Implement task.md checklist strictly inside an isolated Git Worktree following local CODESTYLE.md and .ngpowers/config.yml. Triggers: implement, code, \"реализуй\", \"напиши код\"."
 ---
 
-# Скилл разработки кода (Phase 3: Coder)
+# Phase 3: Implementation (Coder)
 
-Этот навык координирует реализацию задач из чек-листа `task.md` с соблюдением правил кодинга, параллельным исполнением независимых подзадач субагентами и контролем качества.
+Executes `task.md` items in compliance with coding standards, parallel subagent orchestration, and quality gates.
 
 > [!CRITICAL]
-> **СТРОГОЕ ПРАВИЛО:** Написание любого исходного кода проекта БЕЗ создания и перехода в изолированный Git Worktree СТРОГО ЗАПРЕЩЕНО. Прямое редактирование файлов кода в основном репозитории не допускается.
+> **STRICT WORKTREE RULE:** Writing ANY project source code without spawning and switching into an isolated Git Worktree is strictly forbidden. Direct code edits in the main repository working tree are NOT allowed.
 
 ---
 
-## 1. Процесс разработки (Phase 3 Pipeline)
+## 1. Phase 3 Pipeline
 
-1. **Проверка предфаз и подгрузка правил (Prerequisites & Hot-Reload):**
-   - Получи `artifact_dir` из базы данных состояний:
+1. **Prerequisites & Hot-Reload:**
+   - Retrieve `artifact_dir` from `state.db`:
      ```bash
      ngpowers state get-artifact-dir --task <feature_id>
      ```
-   - Убедись в наличии артефактов `purpose.md` (Фаза 0), `prd.md` (Фаза 1) и `task.md` (Фаза 2). Если предфазы не завершены — заверши их через соответствующие скиллы.
-   - Загрузи правила из `.ngpowers/config.yml` и `CODESTYLE.md` / `CONVENTIONS.md`.
+   - Verify `purpose.md` (Phase 0), `prd.md` (Phase 1), and `task.md` (Phase 2) exist. If missing, complete prior phases first.
+   - Load rules from `.ngpowers/config.yml` and `CODESTYLE.md` / `CONVENTIONS.md`.
+   - **Shift-Left Security Invariants:** Before writing code, load the matching stack security card from `.ngpowers/templates/security/INDEX.md` (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`) and enforce all invariants proactively (parameterized SQL, tenant/owner filtering, fail-closed errors, timeouts, SSRF IP checks, `[SCN-SEC-*]` negative tests).
 
-2. **Микро-правки и 1-строчные изменения (Fast Track Shortcut):**
-   - Для мелких правок (опечатка, цвет кнопки, константа) используй атомарный протокол в 1 клик без создания многостраничных документов PRD:
+2. **Micro-Edits (Two-Phase Fast Track Shortcut):**
+   - For trivial 1-line edits (typo, button color, constant) without full PRD overhead, run `--action start`, apply the edit in the spawned worktree, then run `--action close`:
      ```bash
-     ngpowers fast-track --desc "<short_description>" --file <target_file>
+     ngpowers fast-track --action start --desc "<short_description>" --file <target_file> --task FAST-<N>
+     # Edit file inside spawned worktree, then verify & merge:
+     ngpowers fast-track --action close --task FAST-<N>
      ```
-     *(или MCP: `ngpowers_fast_track`)*.
+     *(or MCP: `ngpowers_fast_track`)*.
 
-3. **ОБЯЗАТЕЛЬНО: Создание и переход в изолированный Git Worktree:**
-   - Для полноценных фичей создай изолированную рабочую область. В случае многорепозиторных проектов (Multi-Repo, где код лежит в `services/<name>`) обязательно указывай флаг `--repo-dir`:
+3. **MANDATORY: Spawn & Enter Isolated Git Worktree:**
+   - For full features, spawn an isolated workspace. In Multi-Repo projects (e.g., `services/<name>`), MUST pass `--repo-dir`:
      ```bash
      ngpowers worktree spawn <branch_name> --task-id <feature_id> --repo-dir <target_service_path>
      ```
-   - **СТРОГИЙ ЗАПРЕТ:** Запрещено совершать silent fallback на обычный `git checkout -b` в основном каталоге. Если команда возвращает ошибку из-за отсутствия `.git`, укажите путь к репозиторию сервиса через `--repo-dir`.
-   - Зарегистрируй активный контекст в памяти:
+   - **MUST NOT** silently fall back to `git checkout -b` in the root repo. If `.git` is not found, specify the service repo via `--repo-dir`.
+   - Register active focus in Memory Bank:
      ```bash
      ngpowers memory-bank update --task <feature_id> --focus "<description>" --phase 3
      ```
 
-4. **Зачита контекста и сжатие файлов:**
-   - Перед зачиткой контекста запроси срез фазы: `ngpowers context-slice --task <feature_id> --phase 3`.
-   - Файлы объемом более 300 строк читай через AST-скелетонизатор: `ngpowers repo-skeletonizer <path>`.
+4. **Context Slicing & File Compression:**
+   - Request Phase 3 slice: `ngpowers context-slice --task <feature_id> --phase 3`.
+   - For files > 300 LOC, inspect via AST skeletonizer (`ngpowers repo-skeletonizer <path>`) or compactor (`ngpowers compact-context --file <path>`).
+   - Monitor spend via `ngpowers token-budget`.
 
-5. **Мультиагентное параллельное исполнение и Scope Creep Guard:**
+5. **Parallel Subagents & Scope Creep Guard:**
    - > [!CRITICAL]
-     > **ОБЯЗАТЕЛЬНОЕ ИСПОЛЬЗОВАНИЕ СУБАГЕНТОВ (invoke_subagent):**
-     > Если в `task.md` есть задачи с марком `[Parallel Subagent]` или раздельные подзадачи для Бэкенда (Go) и Фронтенда (JS/TS), Оркестратор **ОБЯЗАН** вызвать инструмент `invoke_subagent` для параллельного спавна специализированных субагентов:
-     >   - **`agent-backend-dev`** (Role: "Go Backend Developer", Prompt: содержит задачу для бэкенда + скилл `ngpowers-go`).
-     >   - **`agent-frontend-dev`** (Role: "Frontend Developer", Prompt: содержит задачу для фронтенда + скилл `ngpowers-frontend`).
-     > **ЗАПРЕЩЕНО** писать бэкенд и фронтенд последовательно вручную в контексте Оркестратора, когда их можно запустить параллельно субагентами!
-   - Выполняй правки строго в рамках разрешенного списка `prd.md`. Запрещено менять файлы вне спецификации (`validate_delta_compliance.py`).
-   - **Circuit Breaker:** Не делайте более 5 редактирований файла без промежуточного прогона компилятора/линтера.
-   - **Логирование дефектов:** При ошибках компиляции заноси дефекты в базу данных для аналитики:
+     > **MANDATORY PARALLEL SUBAGENTS (`ngpowers-agent-team`):**
+     > For cross-stack tasks (Backend/Systems + Frontend + SQL) or when `task.md` has `[Parallel Subagent]` items, open [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and launch independent subagents **in parallel** via the IDE's native mechanism (`invoke_subagent` in Antigravity, `Agent` in Claude Code, Subagents in Cursor / OpenCode / Codex) using `.ngpowers/agents/` profiles:
+     > - **`ngpowers-backend-dev`** (`.ngpowers/agents/ngpowers-backend-dev.md` + `ngpowers-go` / `ngpowers-rust` / `ngpowers-csharp`) for `services/`, `crates/`, `*.csproj`.
+     > - **`ngpowers-frontend-dev`** (`.ngpowers/agents/ngpowers-frontend-dev.md` + `ngpowers-frontend`) for `web/` / `apps/`.
+     > - **`ngpowers-dba`** (`.ngpowers/agents/ngpowers-dba.md` + `ngpowers-sql`) for complex DB migrations.
+     > **MUST NOT** code independent backend and frontend streams sequentially in one Orchestrator context when parallel subagents are supported. In `org_mode: solo` or without subagents, switch competence lenses explicitly.
+   - Edit strictly within the allowed `prd.md` file scope (`validate_delta_compliance.py`).
+   - **Circuit Breaker:** MUST NOT exceed 5 file edits without running compile/lint.
+   - **Defect Logging:** Log compile/test errors to `state.db`:
      ```bash
      ngpowers state add-defect --task <feature_id> --file <file_path> --line <line_num> --desc "<error_message>"
      ```
-   - Отмечай выполненные подпункты `[x]` в `task.md`.
+   - Mark completed items `[x]` in `task.md`.
 
-6. **ОБЯЗАТЕЛЬНАЯ Актуализация спецификации (PSDD Check):**
+6. **MANDATORY Spec Sync (PSDD Check):**
    > [!CRITICAL]
-   > **КОНТРОЛЬ СТРУКТУРНЫХ ИЗМЕНЕНИЙ:**
-   > Если в процессе разработки созданы/изменены новые пакеты, микросервисы или ключевые архитектурные модули, ИИ-агент или разработчик **ОБЯЗАН**:
-   > 1. Обновить локальную живую спецификацию сервиса `<service_path>/service_spec.md` (или создать её для нового сервиса).
-   > 2. Добавить новый сервис/связи в Глобальный мастер-индекс `<PROJECT_ROOT>/service_spec.md`.
+   > When new packages, services, or key architectural modules are created or modified, you MUST:
+   > 1. Update (or create) `<service_path>/service_spec.md` (in Russian).
+   > 2. Update `<PROJECT_ROOT>/service_spec.md` with new services/links (in Russian).
 
-   - Проверь и актуализируй спецификации сервиса и мастер-индекса.
-
-7. **Проверка качества (Quality Gate):**
-   - Выполни скрипт-валидатор для подтверждения сборки и выполнения всех задач Фазы 3:
+7. **Quality Gate:**
+   - Verify build and Phase 3 completion:
      ```bash
      ngpowers validate-coder --task <feature_id>
      ```
-   - Убедись, что pre-commit гейты проходят успешно.
+   - Confirm pre-commit gates pass.
 
 ---
 
-## 2. Оптимизация и инструменты
+## 2. Optimization & Stack Skills
 
-- `ngpowers-go-optimization` — для оптимизаций Go (память, `sync.Pool`, CPU).
-- `ngpowers-bundle-optimizer` — для оптимизации фронтенд-бандлов.
-- `ngpowers-pgo-performance` — для PGO-сборки Go.
+- `ngpowers-rust` — Cargo Workspace architecture, memory (`#[repr(C)]`, RingBuffers), `tokio`, `ngpowers triage-rust`.
+- `ngpowers-csharp` — Clean Architecture C#/.NET, large-file decomposition, Zero-Allocation (`Span<T>`, `ArrayPool<T>`), `ngpowers triage-csharp`.
+- `ngpowers-go-optimization` — Go memory (`sync.Pool`) and CPU optimization.
+- `ngpowers-bundle-optimizer` — Frontend bundle optimization.
+- `ngpowers-pgo-performance` — Go PGO builds.

@@ -1,59 +1,63 @@
 ---
 name: ngpowers-go-security-scanner
-description: Запускает gosec и проверяет изменения в кодовой базе Go на наличие уязвимостей.
+description: "Runs gosec, govulncheck, and OWASP/CISO triage wrappers to audit Go services for vulnerabilities, data races, and unsafe code. Triggers: gosec, govulncheck, безопасность go, аудит go."
 ---
 
-# Инструкция к сканированию безопасности Go (Go Security Scanner)
+# Go Security Scanner (`ngpowers-go-security-scanner`)
 
-Этот навык координирует действия ИИ-инженера по безопасности бэкенда (`agent-backend-sec`) при проверке Go-микросервисов на наличие уязвимостей безопасности, проблем безопасности памяти и небезопасных конфигураций.
+Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`) audits of Go microservices for security vulnerabilities, memory/concurrency flaws, and insecure configurations under **Maximum Security by Default (Zero Theater)**.
+
+## Deep-Dive References (Progressive Disclosure)
+- **Go agent security invariants (2026 standard):** [`templates/security/go.md`](../../templates/security/go.md)
+- **6-Phase Adversarial CISO Pipeline:** [`skills/ngpowers-security-ciso/SKILL.md`](../ngpowers-security-ciso/SKILL.md)
 
 ---
 
-## 1. Автоматический SAST и Reachability-аудит
+## 1. Honest Automated SAST & Reachability Audit (Zero Theater)
 
-* **Вызов сканирования**: Для экономии токенов вы **должны** использовать скрипты-обертки триажа вместо вызова сырых утилит:
-  - **Сканирование кода Go (SAST)**: Запустите `ngpowers triage-security gosec` вместо прямого вызова `gosec`.
-  - **Анализ достижимости CVE в Go (Reachability 2026)**: Запустите `ngpowers triage-security govulncheck` для проверки того, вызываются ли уязвимые функции зависимостей в реальном графе кода.
-  - **Проверка зависимостей JS/NPM**: Запустите `ngpowers triage-security npm-audit` вместо `npm audit`.
-  - **Сканирование контейнеров и секретов**: Запустите `ngpowers triage-security trivy` вместо `trivy`.
-  - **Комплексный аудит OWASP 2026 / CISO**: Запустите `ngpowers triage-security owasp-scan`.
+- **Scanner invocation:** MUST use NGPowers triage wrappers:
+  - **All applicable scanners at once (recommended):** `ngpowers triage-security auto --json` *(never masks missing binaries; returns `exit 2 / INCOMPLETE_COVERAGE` if `semgrep`, `gitleaks`, `osv-scanner`, `gosec`, or `govulncheck` are missing)*
+  - **Check installed tools:** `ngpowers triage-security check-tools --json`
+  - **Go SAST / Reachability:** `ngpowers triage-security gosec`, `ngpowers triage-security govulncheck`
+  - **Tier-0 Regex Pre-Filter only:** `ngpowers triage-security owasp-scan` *(does NOT certify security alone; MUST follow with `ngpowers security-surface` + 4-Hunter semantic review + `ngpowers validate-security-audit`)*
 
-Эти скрипты запускают сканирование и выводят сжатый JSON-отчет только с топ-3 Высокими/Критическими проблемами. Если уязвимостей не обнаружено, возвращается `{"status": "success"}` с кодом выхода 0.
-* **Анализ типовых уязвимостей**:
-  * **G104**: Необработанные ошибки. Убедитесь, что результат каждой возвращающей ошибку функции проверяется или явно игнорируется через `_`.
-  * **G204**: Выполнение подпроцессов. Проверяйте вызовы `exec.Command` для исключения инъекций шелл-команд. Входные параметры не должны передаваться напрямую из запросов пользователей.
-  * **G304**: Обход директорий (Path Traversal). Проверяйте пути к файлам, приходящие от пользователей, с помощью `filepath.Clean` и ограничивайте доступ рамками песочницы.
-* **Регистрация уязвимостей в `state.db`:**
-  - При обнаружении уязвимостей уровня High/Critical занесите их в SQLite для отслеживания гейта:
+Wrappers output compact JSON with the top 3 High/Critical findings, or `{"status": "success"}` (exit code 0).
+
+- **Key rule checks:**
+  - **G104:** Unhandled errors. Verify every error return is checked or explicitly discarded with `_`.
+  - **G204:** Subprocess execution. Audit `exec.Command` calls against command injection; MUST NOT pass unvalidated user input.
+  - **G304:** Path traversal. Sanitize user file paths with `filepath.Clean` and enforce sandbox root confinement.
+- **Record vulnerabilities in `state.db`:**
+  - MUST log High/Critical findings in SQLite to enforce the release gate:
     ```bash
     ngpowers state add-vulnerability --task <feature_id> --severity high --file <file_path> --line <line_num> --desc "<vulnerability_desc>"
     ```
 
 ---
 
-## 2. Ручной аудит кода
+## 2. Manual Code Audit
 
-Убедитесь, что изменения в кодовой базе Go не привносят:
-- **Утечки горутин (Goroutine leaks)**: Динамический запуск горутин в циклах без закрытия каналов или таймаутов.
-- **SQL-инъекции**: Прямая интерполяция строк в сырых SQL-запросах.
-- **Состояния гонки (Data Races)**: Конкурентный доступ на чтение/запись к общим хэш-таблицам (maps) без использования блокировок мьютексов.
+Verify Go changes do NOT introduce:
+- **Goroutine leaks:** Unbounded goroutines spawned in loops without channel closure or context timeouts.
+- **SQL injection:** Direct string interpolation in raw SQL queries.
+- **Data races:** Concurrent read/write access to shared maps without mutex synchronization.
 
 ---
 
-## 3. Отчет по аудиту безопасности
+## 3. Security Audit Report Template
 
-По результатам проверки сформируйте отчет:
+Output findings in this format:
 
 ```markdown
-### Отчет SAST-сканирования безопасности (Security Report)
+### Security Report (SAST Scan)
 
-* **Проверяемый сервис**: [Название сервиса]
-* **Статус сканирования Gosec**: [Пройден / Найдены уязвимости]
+* **Service**: [Service name]
+* **Gosec Status**: [Passed / Vulnerabilities Found]
 
-#### Детали уязвимостей
-* *[ID / Описание / Критичность / Способ устранения]*
+#### Vulnerability Details
+* *[ID / Description / Severity / Remediation]*
 
-#### Решение
-- **[ ] ОДОБРЕНО (APPROVED)**
-- **[ ] ОТКЛОНЕНО (REJECTED)** (Найдены критические уязвимости безопасности)
+#### Decision
+- **[ ] APPROVED**
+- **[ ] REJECTED** (Critical security vulnerabilities found)
 ```

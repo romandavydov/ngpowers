@@ -83,18 +83,18 @@ class DeltaSpecSyncer:
         return None
 
     def render_scenario_markdown(self, scenario: Scenario, status: str = "ACTIVE") -> str:
-        """Renders a scenario object into formatted Markdown for baseline spec."""
+        """Renders a scenario object into markdownlint-clean Markdown (blank line after heading & lists)."""
         lines = [
             f"### [{scenario.scenario_id}] {scenario.title} [{status}]",
+            "",
             f"- **Type:** {scenario.test_type}",
             f"- **Revision:** {scenario.revision}",
         ]
         for step in scenario.steps:
-            # step is already "Given ...", "When ...", etc.
             parts = step.split(" ", 1)
             kw = parts[0]
             rest = parts[1] if len(parts) > 1 else ""
-            lines.append(f"- **{kw}** {rest}")
+            lines.append(f"- **{kw}** {rest}".rstrip())
 
         lines.append("")
         return "\n".join(lines)
@@ -229,8 +229,9 @@ class DeltaSpecSyncer:
                     deprecated_ids.append(scn.scenario_id)
 
         if not dry_run:
+            cleaned_md = re.sub(r"\n{3,}", "\n\n", updated_baseline).rstrip() + "\n"
             with open(resolved_baseline, "w", encoding="utf-8") as f:
-                f.write(updated_baseline)
+                f.write(cleaned_md)
 
         rel_baseline = os.path.relpath(resolved_baseline, self.project_root).replace("\\", "/")
         return {

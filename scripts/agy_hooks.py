@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""
+agy_hooks.py - Deterministic Antigravity Lifecycle Hook Handler (NGP-04).
+Implements Antigravity's camelCase JSON stdin/stdout contract for:
+- SessionStart: concise <=12-line workspace/task/context-budget summary
+- PreToolUse: worktree isolation enforcement + destructive shell command guard
+- PostToolUse: fast no-op (<50ms)
+- Stop: loop-safe stop allowance (respects continuationActive)
+Fails open ({}) on unexpected errors so a hook issue never deadlocks the IDE.
+"""
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import sys
+from typing import Any, Dict, List, Optional
+
+_script_dir = os.path.dirname(os.path.realpath(__file__))
+if _script_dir not in sys.path:
+    sys.path.insert(0, _script_dir)
+
+from load_config import bootstrap_framework_paths, get_project_root, load_config, resolve_component_paths
+
+bootstrap_framework_paths()
+
+_EDIT_TOOL_NAMES = frozenset({
+    "edit_file",
+    "write_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "write_to_file",
+})
+
+_SHELL_TOOL_NAMES = frozenset({
+    "run_command",
+    "bash",
+    "execute_command",
+    "run_shell_command",
+})
+
+_ALLOWED_NON_WORKTREE_EXTS = frozenset({
+    ".md",
+    ".mdx",
+    ".yml",
+    ".yaml",
+    ".toml",
+    ".json",
+    ".txt",
+})
+
+_ALLOWED_NON_WORKTREE_PREFIXES = (
+    ".ngpowers/",
+    ".agents/",
+    ".cursor/",
+    ".claude/",
+    ".vscode/",
+    "docs/",
+    "tests/",
+    "skills/",
+    "templates/",
+    "rules/",
+    "agents/",
+)
+
+_DESTRUCTIVE_CMD_PATTERNS = (
+    (
+        re.compile(r"\bkubectl\b[^\n]*\bdelete\b[^\n]*\bpvc\b", re.IGNORECASE),
+        "kubectl delete pvc is blocked by NGPowers safety policy",
+    ),
+    (
+        re.compile(r"\bkubectl\b[^\n]*\bdelete\b[^\n]*\bsecret\b", re.IGNORECASE),
+        "kubectl delete secret is blocked by NGPowers safety policy",
+    ),
+    (
+        re.compile(
+            r"(?:^|[;&|\s])rm\s+-(?:[a-zA-Z]*r[a-zA-Z]*f|[a-zA-Z]*f[a-zA-Z]*r)[a-zA-Z]*\s+['\"]?(?:[./\\]*\.ngpowers)(?:[/\\]|\s|$)",
+            re.IGNORECASE,
+        ),
+        "rm -rf .ngpowers is blocked by NGPowers safety policy",
+    ),
+    (
+        re.compile(r"\bRemove-Item\b[^\n]*\.ngpowers\b[^\n]*-Recurse", re.IGNORECASE),
+        "destructive removal of .ngpowers is blocked by NGPowers safety policy",
+    ),
+)
+
+
+def _is_within(child_abs: str, parent_abs: str) -> bool:
+    try:
+        c = os.path.normcase(os.path.realpath(os.path.abspath(child_abs)))
+        p = os.path.normcase(os.path.realpath(os.path.abspath(parent_abs)))
+        return os.path.commonpath([c, p]) == p
+    except ValueError:
+        return False
+
+
+def _extract_target_path(tool_args: Dict[str, Any]) -> str:
+    for key in ("Path", "TargetFile", "path", "file_path", "target_file", "FilePath"):
+        val = tool_args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def _extract_command_line(tool_args: Dict[str, Any]) -> str:
+    for key in ("CommandLine", "command", "cmd", "Command"):
+        val = tool_args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str, Any]:
+    tool_call = payload.get("toolCall") or payload.get("tool_call") or {}
+    if not isinstance(tool_call, dict):
+        tool_call = {}
+    tool_name = str(tool_call.get("name") or payload.get("toolName") or "").strip().lower()
+    raw_args = tool_call.get("args") if "args" in tool_call else payload.get("toolInput")
+    if isinstance(raw_args, str):
+        try:
+            raw_args = json.loads(raw_args)
+        except Exception:
+            raw_args = {}
+    tool_args = raw_args if isinstance(raw_args, dict) else {}
+
+    if tool_name in _SHELL_TOOL_NAMES:
+        cmd_str = _extract_command_line(tool_args)
+        for pat, reason in _DESTRUCTIVE_CMD_PATTERNS:
+            if pat.search(cmd_str):
+                return {"decision": "deny", "reason": reason}
+        return {"decision": "allow"}
+
+    if tool_name in _EDIT_TOOL_NAMES:
+        cfg = load_config(project_root) or {}
+        wt_cfg = cfg.get("worktrees") if isinstance(cfg.get("worktrees"), dict) else {}
+        if not bool(wt_cfg.get("mandatory", False)):
+            return {"decision": "allow"}
+
+        target_raw = _extract_target_path(tool_args)
+        if not target_raw:
+            return {"decision": "allow"}
+
+        base_cwd = str(payload.get("cwd") or project_root)
+        abs_target = target_raw if os.path.isabs(target_raw) else os.path.join(base_cwd, target_raw)
+        abs_target = os.path.abspath(abs_target)
+
+        ws_rel = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces").strip()
+        ws_abs = ws_rel if os.path.isabs(ws_rel) else os.path.join(project_root, ws_rel)
+        if _is_within(abs_target, ws_abs):
+            return {"decision": "allow"}
+
+        if _is_within(abs_target, os.path.join(project_root, ".ngpowers")):
+            return {"decision": "allow"}
+
+        try:
+            rel_from_root = os.path.relpath(abs_target, project_root).replace("\\", "/")
+        except ValueError:
+            rel_from_root = ""
+
+        if rel_from_root.startswith(_ALLOWED_NON_WORKTREE_PREFIXES):
+            return {"decision": "allow"}
+
+        ext = os.path.splitext(abs_target)[1].lower()
+        if ext in _ALLOWED_NON_WORKTREE_EXTS:
+            return {"decision": "allow"}
+
+        # Match against configured component paths
+        matched_comp = None
+        for comp in resolve_component_paths(project_root):
+            comp_abs = comp.get("abs_path") or ""
+            if comp_abs and _is_within(abs_target, comp_abs):
+                matched_comp = comp.get("name") or comp.get("raw_path") or "component"
+                break
+
+        if matched_comp:
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"NGPowers worktrees.mandatory=true: direct edit to component '{matched_comp}' "
+                    f"outside '{ws_rel}' is blocked. Spawn an isolated worktree first via "
+                    f"'ngpowers worktree spawn <branch>'."
+                ),
+            }
+
+    return {"decision": "allow"}
+
+
+def _count_open_worktrees(project_root: str, wt_rel: str) -> int:
+    ws_abs = wt_rel if os.path.isabs(wt_rel) else os.path.join(project_root, wt_rel)
+    if not os.path.isdir(ws_abs):
+        return 0
+    count = 0
+    try:
+        for entry in os.listdir(ws_abs):
+            full = os.path.join(ws_abs, entry)
+            if os.path.isdir(full) and not entry.startswith("."):
+                count += 1
+    except OSError:
+        return 0
+    return count
+
+
+def _handle_session_start(project_root: str) -> Dict[str, Any]:
+    cfg = load_config(project_root) or {}
+    wt_cfg = cfg.get("worktrees") if isinstance(cfg.get("worktrees"), dict) else {}
+    ws_rel = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces")
+
+    active_tasks: List[str] = []
+    db_path = os.path.join(project_root, ".ngpowers", "state.db")
+    if os.path.isfile(db_path):
+        try:
+            conn = sqlite3.connect(db_path, timeout=1.0)
+            try:
+                rows = conn.execute(
+                    "SELECT task_id, current_phase, status FROM tasks "
+                    "WHERE LOWER(COALESCE(status, 'active')) NOT IN ('completed', 'archived', 'closed') "
+                    "ORDER BY updated_at DESC LIMIT 3;"
+                ).fetchall()
+                for tid, phase, status in rows:
+                    active_tasks.append(f"{tid}(p{phase}:{status})")
+            finally:
+                conn.close()
+        except Exception:
+            pass
+
+    wt_count = _count_open_worktrees(project_root, ws_rel)
+    warnings: List[str] = []
+    for doc_name in ("AGENTS.md", "GEMINI.md"):
+        doc_p = os.path.join(project_root, doc_name)
+        if os.path.isfile(doc_p):
+            try:
+                sz = os.path.getsize(doc_p)
+                if sz > 16384:
+                    warnings.append(f"{doc_name}={sz // 1024}KB(>16KB)")
+            except OSError:
+                pass
+
+    for log_name in ("audit.jsonl", "telemetry.jsonl"):
+        log_p = os.path.join(project_root, ".ngpowers", log_name)
+        if os.path.isfile(log_p):
+            try:
+                sz = os.path.getsize(log_p)
+                if sz > 5 * 1024 * 1024:
+                    warnings.append(f"{log_name}={sz // (1024 * 1024)}MB")
+            except OSError:
+                pass
+
+    lines = [
+        "[NGPowers Session]",
+        f"Active tasks: {', '.join(active_tasks) if active_tasks else 'none'}",
+        f"Open worktrees: {wt_count} (mandatory={bool(wt_cfg.get('mandatory', False))})",
+    ]
+    if warnings:
+        lines.append(f"Budget warnings: {', '.join(warnings)} (run `ngpowers context-audit` / `ngpowers hygiene`)")
+
+    msg = "\n".join(lines[:12])
+    return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
+
+
+def evaluate_hook(
+    event_name: str,
+    payload: Optional[Dict[str, Any]] = None,
+    project_root: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Evaluate a single Antigravity lifecycle hook event fail-open."""
+    data = payload if isinstance(payload, dict) else {}
+    ev = str(event_name or data.get("hookEventName") or data.get("hook_event_name") or "").strip()
+
+    if ev == "PostToolUse":
+        return {}
+    if ev == "Stop":
+        # Always allow stop when continuationActive is true (prevent infinite loop) and safely otherwise.
+        return {"decision": "allow"}
+
+    root = project_root
+    if not root:
+        ws_paths = data.get("workspacePaths")
+        if isinstance(ws_paths, list) and ws_paths and isinstance(ws_paths[0], str) and os.path.isdir(ws_paths[0]):
+            root = ws_paths[0]
+        elif isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]):
+            root = data["cwd"]
+        else:
+            root = get_project_root()
+    root = os.path.abspath(root)
+
+    if ev == "PreToolUse":
+        return _handle_pre_tool_use(data, root)
+    if ev == "SessionStart":
+        return _handle_session_start(root)
+    return {}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="NGPowers Antigravity Lifecycle Hooks")
+    parser.add_argument(
+        "--event",
+        choices=["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
+        default="",
+        help="Antigravity hook event name",
+    )
+    parser.add_argument("--project-root", default=None, help="Optional project root override")
+    args, _ = parser.parse_known_args()
+
+    try:
+        raw_stdin = sys.stdin.read() if not sys.stdin.isatty() else ""
+        payload: Dict[str, Any] = {}
+        if raw_stdin and raw_stdin.strip():
+            parsed = json.loads(raw_stdin)
+            if isinstance(parsed, dict):
+                payload = parsed
+        result = evaluate_hook(args.event, payload, project_root=args.project_root)
+    except Exception:
+        result = {"decision": "allow"} if args.event in ("PreToolUse", "Stop") else {}
+
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

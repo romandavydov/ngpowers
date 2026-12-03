@@ -1,105 +1,114 @@
 ---
 name: ngpowers-verify
-description: >
-  [Phase 4] Прогнать тесты, линтеры, аудит безопасности, актуализировать спецификации и заархивировать задачу.
-  Активировать при запросах: «проверь», «verify», «test», «lint», «security audit», «заверши задачу».
+description: '[Phase 4] Run tests, linters, independent code review, and CISO security audit, sync live service specs, generate walkthrough.md, and archive task. Triggers: verify, test, lint.'
 ---
 
-# Скилл итоговой верификации кода, актуализации спецификаций и авто-архивации (Phase 4: Verify)
+# Phase 4: Verification, Spec Sync & Auto-Archiving
 
-Этот навык выполняет полный цикл закрытия задачи: верификация тестов, CISO-аудит безопасности, создание `walkthrough.md`, **обязательная накатка дельты спецификаций** (`service_spec.md`) и **автоматическая архивация задачи**.
+Executes the full task-closing pipeline: tests, code review, CISO security audit, `walkthrough.md`, **mandatory spec delta sync** (`service_spec.md`), and **auto-archiving**.
 
 ---
 
-## 🚀 Пошаговый алгоритм исполнения (Phase 4 Execution Pipeline)
+## Phase 4 Execution Pipeline
 
-ИИ-агент, исполняющий `/ngpowers-verify`, **ОБЯЗАН** последовательно и без пропусков выполнить следующие 6 шагов:
+Execute all 6 steps sequentially without skipping:
 
-### ШАГ 1. Регистрация и проверка предфаз (Prerequisites Check)
-1. Извлеки путь `artifact_dir` для активной задачи:
+### Step 1. Prerequisites Check & State Registration
+1. Fetch `artifact_dir`:
    ```bash
    ngpowers state get-artifact-dir --task <feature_id>
    ```
-2. Если путь не зарегистрирован в `state.db`, зарегистрируй его:
+2. If unregistered in `state.db`, register it:
    ```bash
    ngpowers state set-artifact-dir --task <feature_id> --dir <active_task_path>
    ```
-3. Обнови текущую фазу на 4:
+3. Advance phase to 4:
    ```bash
    ngpowers state update-phase --task <feature_id> --phase 4
    ```
-4. Проверь наличие предфазных артефактов `purpose.md` (Фаза 0), `prd.md` (Фаза 1), `task.md` (Фаза 2).
+4. Verify prior artifacts exist: `purpose.md` (Phase 0), `prd.md` (Phase 1), `task.md` (Phase 2).
 
 ---
 
-### ШАГ 2. Комплексное тестирование и CISO-аудит безопасности
-1. **Прогон unit/integration тестов:** Запусти компиляцию и тесты во всех затронутых сервисах (`go test ./...`, `npm test` и т.д.).
-2. **TDD Контроль покрытия:** Убедись, что новые модули покрыты тестами (`ngpowers enforce-coverage`).
-3. **OWASP & CISO Аудит:** Выполни проверку уязвимостей и моделей угроз STRIDE (`ngpowers owasp-scan`).
+### Step 2. Parallel Multi-Role Verification (Tests, Code Review, CISO Audit)
+> [!IMPORTANT]
+> **PARALLEL ROLE VERIFICATION (`ngpowers-agent-team`):**
+> For `M/L/XL` tasks, `pdlc_depth: strict`, or when IDE subagents are available, run 3 independent verification contours **in parallel** per [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/`:
+> - **`ngpowers-qa`:** tests, `enforce-coverage`, `test-honesty`, `mutate --diff`.
+> - **`ngpowers-code-reviewer`:** Devil's-advocate `git diff` review (`ngpowers code-review`, KISS/SOLID, spec drift).
+> - **`ngpowers-security`:** OWASP/secrets (`ngpowers owasp-scan`), STRIDE, dependency audit.
+> In `org_mode: solo` or without subagents, execute all 3 roles sequentially with explicit lens switching.
+
+1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test`, `ngpowers triage-rust lint` / `ngpowers triage-rust test`, `ngpowers triage-csharp test`, `npm test`, etc.).
+2. **Coverage, Honesty & Diff Mutation (`ngpowers-qa`):** Run `ngpowers enforce-coverage`, `ngpowers test-honesty`, and `ngpowers mutate --diff --min-score 75`.
+3. **Independent Code Review (`ngpowers-code-reviewer`):** Run `ngpowers code-review` and inspect diff for swallowed errors, dead code, `prd.md` scope violations, and architectural drift (`ngpowers detect-spec-drift`).
+4. **OWASP & CISO Audit (`ngpowers-security`):** Run `ngpowers owasp-scan` and STRIDE check (Rust: `ngpowers triage-security cargo-audit`; C#/.NET: `ngpowers triage-security dotnet-vuln`).
 
 ---
 
-### ШАГ 3. ОБЯЗАТЕЛЬНАЯ Актуализация дельты спецификаций (PSDD Spec Sync)
+### Step 3. MANDATORY Spec Delta Sync (PSDD)
 
 > [!CRITICAL]
-> **НЕПРИКОСНОВЕННОЕ ПРАВИЛО:** Запрещено закрывать фазу верификации или переносить задачу в архив без полной актуализации локальных спецификаций сервисов и Глобального мастер-индекса!
+> You MUST NOT close Phase 4 or archive the task without syncing local service specs and the Global Master Index! Project docs (`service_spec.md`, `walkthrough.md`) MUST be written in Russian.
 
-ИИ-агент **ОБЯЗАН** проинспектировать изменившийся код и выполнить:
-1. **Локальные спецификации сервисов (`<service_dir>/service_spec.md`):**
-   - Для КАЖДОГО затронутого/созданного микросервиса (например, `services/market-data`, `services/screener`, `services/ui`):
-     - Найти или создать файл `<service_dir>/service_spec.md`.
-     - Занести в него созданные/измененные пакеты, ключевые исходные файлы (`main.go`, `handler.go`, `limiter.go`, `balancer.go`), gRPC/REST эндпоинты, DTO структуры и таблицы БД с кликабельными markdown-ссылками (`file:///...`).
-2. **Глобальный Мастер-индекс воркспейса (`<PROJECT_ROOT>/service_spec.md`):**
-   - Открыть корневой `service_spec.md`.
-   - Обновить **Mermaid C4 диаграмму** межсервисных связей и потоков данных.
-   - Обновить **Дерево компонентов воркспейса** (добавить/проверить кликабельные ссылки на все спецификации сервисов).
-   - Обновить дату и комментарий в поле **«Дата последнего обновления»** (например: `2026-08-10 (Внедрение TASK-41 Distributed Market Data Service)`).
+Inspect changed code and update:
+1. **Local Service Specs (`<service_dir>/service_spec.md`):**
+   - For EVERY created/modified service or app (e.g., `services/orders`, `services/auth`, `apps/web`), locate or create `<service_dir>/service_spec.md`.
+   - Document added/modified packages, key source files (`main.go`, `handler.go`, `service.go`, `repository.go`), gRPC/REST endpoints, DTOs, and DB tables with clickable `file:///` links.
+2. **Global Workspace Master Index (`<PROJECT_ROOT>/service_spec.md`):**
+   - Update the **Mermaid C4 diagram** of inter-service relations and data flows.
+   - Update the **Workspace Component Tree** with clickable links to all service specs.
+   - Update the **Last Updated** date & note (e.g., `2026-08-10 (Внедрение TASK-41 Order Processing Service)`).
 
 ---
 
-### ШАГ 4. Формирование артефакта `walkthrough.md`
-1. Сформируй отчёт о выполненной работе и результатах верификации в `<artifact_dir>/walkthrough.md`.
-2. Задокументируй:
-   - Список внесенных изменений по компонентам.
-   - Результаты прогона тестов.
-   - CISO оценку безопасности (STRIDE).
-3. В `task.md` отметь все оставшиеся подпункты Фазы 4 как выполненные `[x]`.
+### Step 4. Generate `walkthrough.md`
+1. Write `<artifact_dir>/walkthrough.md` (in Russian) covering:
+   - Component-by-component list of changes.
+   - Test execution results.
+   - CISO security assessment (STRIDE).
+2. Mark all remaining Phase 4 items in `task.md` as `[x]`.
 
 ---
 
-### ШАГ 5. Валидация Гейта Качества (Quality Gate)
+### Step 5. Verification Quality Gate
 > [!CRITICAL]
-> **СТРОГИЙ ЗАПРЕТ НА НЕЗАКОММИЧЕННЫЕ И НЕЗАПУШЕННЫЕ ИЗМЕНЕНИЯ:**
-> Валидация Фазы 4 **автоматически блокируется** (`ngpowers validate-verify`), если хотя бы в одном из Git-репозиториев проекта обнаружены незакоммиченные файлы (`uncommitted changes`) или закоммиченные, но не отправленные в remote ветку изменения (`unpushed commits`).
-> Перед прогоном валидатора ИИ-агент или разработчик **ОБЯЗАН** закоммитить и запушить все изменения в Git.
+> **NO UNCOMMITTED OR UNPUSHED CHANGES:**
+> `ngpowers validate-verify` automatically blocks if any project Git repo has uncommitted files or unpushed commits. Commit and push all changes before running the validator.
 
-Запусти финальный скрипт валидации фазы верификации:
+Run:
 ```bash
 ngpowers validate-verify <feature_id>
 ```
-Убедись, что получен вердикт `SUCCESS: Verification Quality Gate PASSED`.
+Confirm verdict: `SUCCESS: Verification Quality Gate PASSED`.
 
 ---
 
-### ШАГ 6. Автоматическая архивация задачи (Auto-Archiving)
-
+### Step 6. Auto-Archiving
 > [!IMPORTANT]
-> **АВТОМАТИЧЕСКИЙ ПЕРЕНОС В АРХИВ:**
-> Перенос задачи в архив выполняет **сам ИИ-агент** в рамках вызова `/ngpowers-verify`. Агент **не должен завершать вызов `/ngpowers-verify`** без выполнения команды архивации!
+> The agent MUST execute the archive command itself before finishing `/ngpowers-verify`.
 
-1. Выполни команду авто-архивации:
+1. Run:
    ```bash
    ngpowers archive --task <feature_id>
    ```
-2. В итоговом ответе пользователю сообщи новый путь заархивированной папки (например, `docs/archive/2026/Q3/<feature_id>`) и подтверди успешное завершение релиза.
+   In single-repo and polyrepo multi-worktree tasks (`task_worktrees`), `archive` runs the Pre-Archival Safety Gate (merge into `target_branch` and push to `origin`) for every active worktree, automatically removes each merged worktree and local feature branch, and marks `task_worktrees.status = 'removed'`.
+2. Report the archived path (e.g., `docs/archive/2026/Q3/<feature_id>`) and confirm release completion.
+3. **Retrospective Learning Check:** Inspect learning signals:
+   ```bash
+   ngpowers learn-context --task <feature_id> --json
+   ```
+   If `recommend_learn` is `true` (phase retries >= 2, defects, vulnerabilities, policy violations, or discarded hypotheses), recommend `/ngpowers-learn` at the end of your reply to persist lessons in rules, skills, or Memory Bank.
 
 ---
 
-## 🛠️ Инструменты верификации
+## Verification Tools Reference
 
-- `ngpowers enforce-coverage` — контроль покрытия тестами.
-- `ngpowers owasp-scan` — сканер OWASP уязвимостей и утечек секретов.
-- `ngpowers detect-spec-drift` — контроль архитектурного дрейфа.
-- `ngpowers self-heal-runner <target>` — компактная диагностика и авто-исправление упавших тестов.
-- `ngpowers archive --task <feature_id>` — автоматический перенос артефактов в архив `docs/archive/YYYY/QX/`.
-- `ngpowers-changelog-generator` — генерация итогового чейнджлога перед коммитом.
+- `ngpowers enforce-coverage` — test coverage gate.
+- `ngpowers mutate --diff` — diff mutation testing (assertion strength).
+- `ngpowers owasp-scan` — OWASP & secret leak scanner.
+- `ngpowers detect-spec-drift` — architectural drift check.
+- `ngpowers self-heal-runner <target>` — compact failure diagnostics & auto-fix.
+- `ngpowers learn-context --task <feature_id>` — extract learning signals from `state.db` for `/ngpowers-learn`.
+- `ngpowers archive --task <feature_id>` — move artifacts to `docs/archive/YYYY/QX/`.
+- `ngpowers-changelog-generator` — generate release changelog prior to commit.

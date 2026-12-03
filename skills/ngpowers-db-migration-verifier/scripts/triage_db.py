@@ -22,11 +22,11 @@ def _bootstrap_ngpowers():
 _bootstrap_ngpowers()
 
 DANGEROUS_PATTERNS = [
-    (r"DROP\s+COLUMN", "CRITICAL", "Удаление колонки нарушает Zero-Downtime Deployment. Используйте паттерн Expand-and-Contract."),
-    (r"DROP\s+TABLE", "CRITICAL", "Удаление таблицы приведет к ошибкам в работающем коде."),
-    (r"RENAME\s+COLUMN", "HIGH", "Переименование колонки ломает текущую версию приложения. Добавьте новую колонку вместо переименования."),
-    (r"RENAME\s+TO", "HIGH", "Переименование таблицы ломает запросы текущей версии приложения."),
-    (r"ALTER\s+COLUMN\s+.*\s+SET\s+NOT\s+NULL", "MEDIUM", "Добавление NOT NULL без DEFAULT может вызвать сбой при вставках со старого кода.")
+    (r"DROP\s+COLUMN", "CRITICAL", "Dropping a column breaks zero-downtime deployment. Use the Expand-and-Contract pattern."),
+    (r"DROP\s+TABLE", "CRITICAL", "Dropping a table will break queries in running application instances."),
+    (r"RENAME\s+COLUMN", "HIGH", "Renaming a column breaks the live application version. Add a new column and backfill instead."),
+    (r"RENAME\s+TO", "HIGH", "Renaming a table breaks queries in the live application version."),
+    (r"ALTER\s+COLUMN\s+.*\s+SET\s+NOT\s+NULL", "MEDIUM", "Adding NOT NULL without a DEFAULT can fail inserts from older application instances.")
 ]
 
 def analyze_migration_file(filepath):
@@ -63,7 +63,7 @@ def triage_db(target_dir="."):
                 migration_files.append(os.path.join(root, file))
 
     if not migration_files:
-        print(json.dumps({"status": "success", "message": "Файлы миграций SQL не обнаружены или проверены."}))
+        print(json.dumps({"status": "success", "message": "No SQL migration files found or all checked."}))
         sys.exit(0)
 
     all_issues = []
@@ -71,7 +71,7 @@ def triage_db(target_dir="."):
         all_issues.extend(analyze_migration_file(mig_file))
 
     if not all_issues:
-        print(json.dumps({"status": "success", "message": f"Проверено файлов миграций: {len(migration_files)}. Опасных DDL-операций не обнаружено."}))
+        print(json.dumps({"status": "success", "message": f"Checked {len(migration_files)} migration file(s). No dangerous DDL operations detected."}))
         sys.exit(0)
 
     print(json.dumps({
@@ -83,5 +83,8 @@ def triage_db(target_dir="."):
     sys.exit(1)
 
 if __name__ == "__main__":
+    if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+        print("Usage: ngpowers triage-db [target_dir]")
+        sys.exit(0)
     target = sys.argv[1] if len(sys.argv) > 1 else "."
     triage_db(target)

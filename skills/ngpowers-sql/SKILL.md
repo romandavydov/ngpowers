@@ -1,41 +1,53 @@
 ---
 name: ngpowers-sql
-description: Руководство по работе с SQL-запросами, в частности для SQLite. Используется при написании запросов, проектировании схем и миграций.
+description: "SQL query, schema design, indexing, and migration standard for PostgreSQL, MySQL/MariaDB, SQLite, and ClickHouse. Triggers: sql, postgres, sqlite, миграции, запросы."
 ---
 
-# Разработка SQL (SQLite)
+# SQL Development & Schema Design (`ngpowers-sql`)
 
-## Обзор
+## Overview
 
-Этот навык предоставляет рекомендации по работе с базами данных SQLite. Он охватывает написание запросов, проектирование схем данных и специфичные для SQLite лучшие практики.
+Universal engineering standards for safe, high-performance SQL queries, relational/analytical schemas, and migrations across **PostgreSQL**, **MySQL / MariaDB**, **SQLite**, and **ClickHouse**.
 
-## Когда использовать данный навык
+Before writing SQL, MUST inspect the target DBMS, existing migrations (`db/migrations/`, `migrations/`, `schema.sql`), and repository formatting conventions.
 
-Используйте этот навык при:
-- Написании SQL-запросов для баз данных SQLite.
-- Анализе или оптимизации существующих SQL-запросов.
-- Проектировании схем таблиц базы данных.
-- Создании миграций базы данных.
-- Работе с Go-кодом, взаимодействующим со SQLite.
+---
 
-## Лучшие практики SQLite
+## 1. Universal SQL Query Rules
 
-### Написание запросов
+- **Explicit column lists instead of `SELECT *`:** Production queries MUST enumerate required columns (`SELECT id, email, status, created_at FROM users ...`). Prevents struct-scan breakage on schema evolution, reduces network payload, and enables Index-Only Scans.
+- **100% parameterization (SQLi defense):** MUST NOT concatenate user input via string interpolation (`fmt.Sprintf`, `f"..."`). Use positional or named placeholders (`$1, $2` in PostgreSQL, `?` in MySQL/SQLite, `@param` in SQL Server/Dapper). Dynamic `ORDER BY` columns MUST be validated against a strict allow-list.
+- **Readability & CTEs:** Prefer CTEs (`WITH ... AS (...)`) over deeply nested subqueries. Follow repository casing (default: `UPPERCASE` SQL keywords, `snake_case` table/column identifiers; follow `lowercase` if established in the repo).
+- **Mandatory pagination & limits:** Every list query MUST enforce an upper `LIMIT`. For large tables, prefer **Keyset / Cursor pagination** (`WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT $3`) over deep `OFFSET` (which degrades linearly).
 
-- ВСЕГДА пишите SQL-запросы в нижнем регистре (lowercase). Запросы в верхнем регистре (UPPERCASE) усложняют чтение.
-- Отдавайте предпочтение `select *` перед явным перечислением всех колонок в простых запросах.
-- Используйте обобщенные табличные выражения (CTE) вместо длинных вложенных подзапросов для повышения читаемости.
+---
 
-### Проектирование схем данных
+## 2. Schema Design, Data Types & Indexing
 
-- ВСЕГДА создавайте таблицы в строгом режиме (используйте ключевое слово `strict` в конце определения таблицы).
-- ВСЕГДА форматируйте временные метки (timestamps) следующим образом: `strftime('%Y-%m-%dT%H:%M:%fZ')`.
-- Изменения времени также должны использовать функцию `strftime`.
-- Таблицы обычно начинаются с первичного ключа, который определяется так: `id text primary key default ('p_' || lower(hex(randomblob(16))))` (где `p_` — уникальный текстовый префикс таблицы).
-- За первичным ключом следуют колонки создания/обновления: `created text not null default (strftime('%Y-%m-%dT%H:%M:%fZ'))`.
-- Время обновления записи (updated) должно автоматически обновляться триггером:
-	```sql
-  create trigger table_name_updated_timestamp after update on table_name begin
-    update table_name set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where id = old.id;
-  end;
-  ```
+### Primary Keys, Money & Time
+- **Primary keys (`PRIMARY KEY`):**
+  - **PostgreSQL / MySQL:** Use `BIGINT GENERATED ALWAYS AS IDENTITY` (`BIGSERIAL`) or time-ordered **`UUIDv7`** (avoid random `UUIDv4` in write-heavy clustered B-Tree indexes due to page fragmentation).
+  - **SQLite:** Use `INTEGER PRIMARY KEY` (`ROWID` alias) or compact text IDs with `STRICT` tables.
+- **Monetary & financial values:** MUST NOT use `FLOAT` / `REAL` / `DOUBLE PRECISION`. Use `NUMERIC(precision, scale)` / `DECIMAL` or integer `BIGINT` minor units (cents, ticks).
+- **Timestamps:** Store strictly in UTC:
+  - **PostgreSQL:** `TIMESTAMPTZ NOT NULL DEFAULT NOW()`.
+  - **SQLite:** ISO-8601 UTC strings (`strftime('%Y-%m-%dT%H:%M:%fZ')`) or `INTEGER` Unix epoch (ms).
+
+### Indexing & Data Integrity
+- **Foreign key indexes:** Every `FOREIGN KEY` column MUST be indexed; otherwise parent `DELETE` / `UPDATE` integrity checks trigger full child `Seq Scan`s.
+- **Composite & partial indexes:** Design composite indexes strictly by leftmost-prefix order matching actual `WHERE` predicates and `ORDER BY`. In PostgreSQL/SQLite, use partial indexes (`CREATE INDEX ... WHERE status = 'pending'`) for active row subsets.
+- **Database-level constraints:** Enforce `NOT NULL`, `UNIQUE`, `FOREIGN KEY`, and `CHECK` (e.g., `CHECK (amount >= 0)`) directly in the schema so application bugs cannot persist invalid state.
+
+---
+
+## 3. DBMS-Specific Rules
+
+- **PostgreSQL:**
+  - Use `FOR UPDATE SKIP LOCKED` for concurrent job-queue workers.
+  - Use `INSERT INTO ... ON CONFLICT (...) DO NOTHING / DO UPDATE` for idempotent writes.
+  - Partition high-volume tables by time/range (`PARTITION BY RANGE`).
+- **SQLite:**
+  - Enable `PRAGMA journal_mode = WAL;`, `PRAGMA busy_timeout = 5000;`, and `PRAGMA foreign_keys = ON;`.
+  - Declare tables with `STRICT` (SQLite 3.37+) for type enforcement.
+- **ClickHouse / Columnar OLAP:**
+  - Order `ORDER BY (tenant_id, toDate(ts), ...)` from low to high cardinality; MUST NOT run single-row `INSERT`s (always batch inserts).

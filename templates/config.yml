@@ -1,52 +1,189 @@
-# NGPowers Project Configuration Manifest
-# Defines project topology, build/lint/test commands, quality gates, and workflow rules.
+# NGPowers Unified Project Configuration Manifest (v2.0)
+# Defines modular packs, specs topology, unified Git workflow, governance, harness, and PSLC controls.
 
-version: "1.0"
+version: "2.0"
 
-# Documentation & Knowledge Storage topology
-documentation:
-  root_dir: "docs"            # Options: docs | .ngpowers/docs | documentation | custom
-  active_dir: "docs/active"   # Active task specs
-  epics_dir: "docs/epics"     # Master epic decompositions
-  archive_dir: "docs/archive" # Completed task archive
-  mode: "local"               # Options: local (main repo) | separate_repo (submodule/separate git)
-  repo_url: ""                # Repository URL if mode is separate_repo
-
-
-# Basic project metadata
 project:
-  name: "NGPowers"
-  type: "monorepo" # Options: monorepo | microservice | library | webapp
-  primary_language: "go" # Options: go | typescript | python | sql
+  name: "NGPowers Project"
+  type: "monorepo" # monorepo | microservice | library | webapp
+  primary_language: "go" # go | rust | csharp | typescript | python | sql
 
+profile:
+  install_scope: "project" # global | project
+  org_mode: "small_team" # solo | small_team | platform_enabling
+  lifecycle_scope: "pdlc" # pdlc | pslc | e2e
+  pdlc_subscope: "all" # discovery | delivery | all
+  pdlc_depth: "standard" # lite | standard | strict
+  pslc_autonomy: "R2" # R0 | R1 | R2 | R3 | R4 | R5
+  bridge_transport: "local_db" # local_db | file_exchange | spec_store
+  stacks: []
+  addons: []
+  ides: []
 
-# Component definitions and their respective validation commands
+context_overlays: []
+
+specs:
+  topology: "capability" # co-located | centralized | capability
+  strict_validation: true
+  enforce_rfc2119_must: false
+  store:
+    mode: "local" # local | separate_repo
+    name: ""
+    references: []
+
+documentation:
+  root_dir: "docs"
+  active_dir: "docs/active"
+  epics_dir: "docs/epics"
+  archive_dir: "docs/archive"
+  mode: "local" # local | separate_repo | custom
+  repo_url: ""
+
 components:
   core:
     path: "."
     language: "go"
-    build_cmd: "go build ./..."
-    lint_cmd: "golangci-lint run"
-    test_cmd: "go test -v ./..."
+    target_branch: "" # optional per-repo override (e.g. master / develop)
+    build_cmd: ""
+    lint_cmd: ""
+    test_cmd: ""
     spec: "service_spec.md"
 
-# Git workflow conventions
 git:
+  strategy: "tracker_based" # tracker_based | github_flow | gitflow | single_branch
+  target_branch: "main" # auto-detected during ngpowers init / install / bootstrap (main | master | develop)
   tracker_prefix: "TASK"
+  use_pull_requests: true
+  branch_prefixes:
+    feature: "feat/"
+    bugfix: "fix/"
+    hotfix: "hotfix/"
+    chore: "chore/"
   branch_template: "{tracker_id}_{description}"
   commit_template: "{tracker_id}: {description}"
 
-# Worktree configuration (Strict isolation mandatory for code implementation)
+governance:
+  fail_mode: "closed" # open (advisory) | closed (enforcing)
+  require_accountable_human: true
+  require_human_spec_approval: true
+  audit_log_path: ".ngpowers/audit.jsonl"
+  external_policy_hooks: []
+
+harness:
+  runtime: "local" # local | container_sandbox
+  guardrails:
+    pii: true
+    secrets: true
+    jailbreak: true
+
+telemetry:
+  mandatory: false
+  export: ["html", "jsonl"]
+
+verify:
+  min_test_coverage: 80.0
+  strict_spec_drift: false
+  testing_tiers:
+    unit:
+      enabled: true
+      min_coverage: 80.0
+    api_e2e:
+      enabled: false # auto-detected or configured via bootstrap if API E2E repository/contour exists
+      path: ""
+      command: ""
+    ui_e2e:
+      enabled: false # auto-detected or configured via bootstrap if Playwright UI E2E exists
+      path: ""
+      command: ""
+
+test_honesty:
+  forbidden_sql_tables: []
+  forbidden_db_clean_hooks: []
+  duplicate_e2e_prefixes: []
+  business_api_tokens: ["/api/"]
+
+pslc:
+  orr_enforcement: "strict_only" # strict_only | always | advisory | off
+  hitl_token_ttl_minutes: 30
+  runtime:
+    mode: "" # kubernetes | docker_compose | docker_swarm | systemd | release_artifact | local_dev
+    namespace: ""
+    stack: ""
+    compose_file: ""
+    deploy_target: "local" # local | ssh | ci
+  orr:
+    min_bus_factor: null # null -> 1 for org_mode=solo, 2 for high-tier in team modes
+    require_custom_runbooks_for_high_tier: false
+  environments:
+    local:
+      max_autonomy: "R5"
+      hitl_required: false
+    stage:
+      max_autonomy: "R4"
+      hitl_required: false
+    prod:
+      max_autonomy: "R2"
+      hitl_required: true
+      require_rollback_plan: true
+  context_connectors:
+    logs_mcp: ""
+    metrics_mcp: ""
+    traces_mcp: "local_otel"
+    cmdb_mcp: ""
+    itsm_mcp: ""
+    allowed_log_dirs: []
+    local_commands: {}
+  anti_degradation:
+    manual_task_quota_pct: 15
+    no_ai_drill_interval_days: 30
+
+observability:
+  timeout_seconds: 10
+  signals_dir: "docs/signals"
+  prometheus:
+    enabled: false
+    url: "" # e.g. http://localhost:9090 (also compatible with VictoriaMetrics)
+    token_env: "" # optional env var name for Bearer token (never store secrets here)
+    queries: {} # map of signal_name -> PromQL expression
+  grafana:
+    enabled: false
+    url: "" # e.g. http://localhost:3000
+    token_env: "GRAFANA_API_TOKEN"
+    dashboard_uids: []
+  loki:
+    enabled: false
+    url: "" # e.g. http://localhost:3100
+    token_env: ""
+    queries: {} # map of signal_name -> LogQL expression
+  local_commands: {} # safe read-only commands (kubectl logs, docker logs, git log, gh issue list)
+  mcp_hints: {} # optional external MCP server hints configured by team (e.g. clickhouse_mcp, jira_mcp)
+
+product:
+  context_file: "docs/product/product_context.md"
+  ost_file: "docs/product/opportunity_tree.md"
+  backlog_file: "docs/product/backlog.md"
+  backlog_dir: "docs/product/backlog"
+  scoring_model: "hybrid" # rice | wsjf | hybrid
+  weights:
+    value: 0.4
+    engagement: 0.3
+    quality: 0.3
+  require_evidence_for_promotion: true # enforced in standard/strict, advisory in lite
+  outcome_review_after_days: 14
+
+security:
+  strictness: "maximum" # maximum (DEFAULT everywhere, orthogonal to pdlc_depth) | balanced | minimal
+  asvs_level: "L3" # L3 | L2 | L1
+  require_all_applicable_scanners: true # missing scanner -> INCOMPLETE_COVERAGE (exit 2) in maximum
+  block_on_severities: ["CRITICAL", "HIGH"]
+  require_negative_security_tests: true # require [SCN-SEC-*] tests for CRITICAL/HIGH STRIDE threats & findings
+  require_variant_analysis: true # search whole repo for variants of every confirmed finding
+  sync_findings_to_po_backlog: true # auto-feed MEDIUM/LOW/needs_validation/missing_scanners into product_signals
+
 worktrees:
   mandatory: true
   workspace_dir: ".ngpowers/workspaces"
 
-# Quality gate circuit breaker limits
 circuit_breaker:
   max_file_edits_without_check: 5
   max_triage_errors: 5
-
-# Local service port allocations (for parallel worktree execution)
-ports:
-  base_port: 8080
-  step: 10

@@ -2,6 +2,7 @@
 import os
 import sys
 import json
+import sqlite3
 import argparse
 import subprocess
 import re
@@ -64,16 +65,18 @@ def validate_coder(task_id, project_root, resolved_db):
     artifact_rel = res["artifact_dir"]
     artifact_dir = os.path.join(project_root, artifact_rel)
 
+    track = db.get_task_track(task_id) if hasattr(db, "get_task_track") else "full"
     purpose_file = os.path.join(artifact_dir, "purpose.md")
     prd_file = os.path.join(artifact_dir, "prd.md")
     task_file = os.path.join(artifact_dir, "task.md")
 
     prereq_issues = []
-    if not os.path.exists(purpose_file):
-        prereq_issues.append("purpose.md (Phase 0) missing")
-    if not os.path.exists(prd_file):
-        prereq_issues.append("prd.md (Phase 1) missing")
-    if not os.path.exists(task_file):
+    if track not in ("lite", "fast_track", "hotfix"):
+        if not os.path.exists(purpose_file):
+            prereq_issues.append("purpose.md (Phase 0) missing")
+        if not os.path.exists(prd_file):
+            prereq_issues.append("prd.md (Phase 1) missing")
+    if track not in ("fast_track", "hotfix") and not os.path.exists(task_file):
         prereq_issues.append("task.md (Phase 2) missing")
 
     if prereq_issues:
@@ -84,8 +87,11 @@ def validate_coder(task_id, project_root, resolved_db):
             "issues": prereq_issues
         }
 
-    # Verify Phase 3 checklist items completion
-    completed, uncompleted_items = check_task_phase3_completion(task_file)
+    # Verify Phase 3 checklist items completion (when task.md is used)
+    if os.path.exists(task_file):
+        completed, uncompleted_items = check_task_phase3_completion(task_file)
+    else:
+        completed, uncompleted_items = True, []
 
     issues = []
     if not completed:
@@ -94,32 +100,134 @@ def validate_coder(task_id, project_root, resolved_db):
     # Verify Git Worktree registration for task branch
     branch_name = db.get_task_branch(task_id) if hasattr(db, "get_task_branch") else None
     if not branch_name:
+        conn = None
         try:
-            conn = sqlite3.connect(resolved_db)
+            conn = sqlite3.connect(resolved_db, timeout=30.0)
+            conn.execute("PRAGMA busy_timeout = 30000;")
             cur = conn.cursor()
             cur.execute("SELECT branch_name FROM tasks WHERE task_id = ? LIMIT 1;", (task_id,))
             row = cur.fetchone()
             branch_name = row[0] if row else None
-            conn.close()
         except Exception:
             pass
+        finally:
+            if conn:
+                conn.close()
 
-    from load_config import get_target_branch
+    from load_config import (
+        find_task_worktrees,
+        get_target_branch,
+        get_worktree_settings,
+        is_task_branch_merged,
+        resolve_repo_target_branch,
+    )
     target_branch = get_target_branch(project_root)
-    if branch_name and branch_name != target_branch:
-        workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
-        if not os.path.exists(workspace_dir):
-            issues.append(f"Worktree workspace for branch '{branch_name}' missing at .ngpowers/workspaces/{branch_name}. Code must be developed in a Worktree.")
+    wt_settings = get_worktree_settings(project_root)
 
-    # Check pre_commit_gate script execution
-    # Check delta compliance / scope creep
-    try:
-        from validate_delta_compliance import validate_delta_compliance
-        delta_res = validate_delta_compliance(task_id, project_root, resolved_db)
-        if not delta_res.get("passed"):
-            issues.append(f"Scope Creep Gate: {delta_res.get('message')}")
-    except Exception as e:
-        print(f"Warning: Delta compliance check error: {e}", file=sys.stderr)
+    if hasattr(db, "reconcile_task_worktrees"):
+        db.reconcile_task_worktrees(project_root=project_root, task_id=task_id)
+
+    registered_wts = db.get_task_worktrees(task_id, active_only=True) if hasattr(db, "get_task_worktrees") else []
+    validated_targets = []
+    seen_wt_paths = set()
+
+    for rwt in registered_wts:
+        wt_raw = rwt.get("worktree_path") or ""
+        wt_abs = os.path.abspath(wt_raw if os.path.isabs(wt_raw) else os.path.join(project_root, wt_raw))
+        r_raw = rwt.get("repo_dir") or ""
+        r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(project_root, r_raw)) if r_raw else wt_abs
+        r_comp = rwt.get("component") or None
+        r_branch = rwt.get("branch_name") or branch_name or ""
+
+        if not os.path.isdir(wt_abs):
+            issues.append(
+                f"Registered worktree missing for branch '{r_branch}' (repo '{r_raw}') at {wt_raw}"
+            )
+            continue
+
+        wt_norm = os.path.normcase(wt_abs)
+        if wt_norm in seen_wt_paths:
+            continue
+        seen_wt_paths.add(wt_norm)
+
+        wt_target_br = resolve_repo_target_branch(
+            r_abs if os.path.isdir(r_abs) else wt_abs,
+            project_root,
+            component=r_comp,
+        )
+        validated_targets.append({
+            "path": wt_abs,
+            "repo_root": r_abs,
+            "component": r_comp,
+            "target_branch": wt_target_br,
+            "label": r_raw or os.path.basename(wt_abs),
+        })
+
+    has_task_ws_dir = bool(task_id and os.path.isdir(os.path.join(wt_settings["workspace_dir"], task_id)))
+    discovered_wts = []
+    if (branch_name and branch_name != target_branch) or registered_wts or has_task_ws_dir:
+        discovered_wts = find_task_worktrees(
+            project_root,
+            task_id=task_id,
+            branch_name=branch_name or "",
+            resolved_db=resolved_db,
+        )
+
+    for wt in discovered_wts:
+        wt_abs = os.path.abspath(wt["path"])
+        wt_norm = os.path.normcase(wt_abs)
+        if wt_norm in seen_wt_paths:
+            continue
+        seen_wt_paths.add(wt_norm)
+        validated_targets.append({
+            "path": wt_abs,
+            "repo_root": wt.get("repo_root"),
+            "component": wt.get("component"),
+            "target_branch": wt.get("target_branch"),
+            "label": wt.get("component") or os.path.basename(wt.get("repo_root") or wt_abs),
+        })
+
+    if wt_settings["mandatory"] and not validated_targets and branch_name and branch_name != target_branch:
+        if not is_task_branch_merged(
+            project_root,
+            task_id=task_id,
+            branch_name=branch_name,
+            resolved_db=resolved_db,
+        ):
+            ws_rel = wt_settings["workspace_dir_rel"]
+            issues.append(
+                f"Worktree workspace for branch '{branch_name}' missing at {ws_rel}/{branch_name} "
+                f"(or {ws_rel}/{task_id}/<component>) and no merged commits found on '{target_branch}'. "
+                "Code must be developed in a Worktree."
+            )
+
+    # Check delta compliance / scope creep when PRD exists
+    if os.path.exists(prd_file):
+        try:
+            from validate_delta_compliance import validate_delta_compliance
+            if validated_targets:
+                for tgt in validated_targets:
+                    delta_res = validate_delta_compliance(
+                        task_id,
+                        project_root,
+                        resolved_db,
+                        worktree_dir=tgt["path"],
+                        target_branch=tgt.get("target_branch"),
+                        component=tgt.get("component"),
+                        repo_dir=tgt.get("repo_root"),
+                    )
+                    if not delta_res.get("passed"):
+                        issues.append(f"Scope Creep Gate [{tgt['label']}]: {delta_res.get('message')}")
+            else:
+                delta_res = validate_delta_compliance(
+                    task_id,
+                    project_root,
+                    resolved_db,
+                )
+                if not delta_res.get("passed"):
+                    issues.append(f"Scope Creep Gate: {delta_res.get('message')}")
+        except Exception as e:
+            print(f"Warning: Delta compliance check error: {e}", file=sys.stderr)
 
     if issues:
         return {

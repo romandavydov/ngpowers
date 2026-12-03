@@ -1,0 +1,44 @@
+#!/bin/sh
+# NGPowers Optional Local Pre-Push Diff-Mutation Hook
+# Runs fast AST mutation testing ONLY on lines changed vs origin/main.
+# Controls:
+#   SKIP_MUTATION=1            -> skip hook completely
+#   NGPOWERS_MUTATION_STRICT=1 -> fail push if diff mutation score < 70%
+
+if [ "$SKIP_MUTATION" = "1" ]; then
+    exit 0
+fi
+
+BASE_REF="origin/main"
+if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+    BASE_REF="HEAD~1"
+fi
+
+STRICT_FLAGS="--advisory"
+if [ "$NGPOWERS_MUTATION_STRICT" = "1" ]; then
+    STRICT_FLAGS="--min-score 70"
+fi
+
+if command -v ngpowers >/dev/null 2>&1; then
+    ngpowers mutate --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    exit $?
+fi
+
+if command -v python3 >/dev/null 2>&1; then
+    PYTHON_EXEC="python3"
+elif command -v python >/dev/null 2>&1; then
+    PYTHON_EXEC="python"
+else
+    exit 0
+fi
+
+if [ -f ".ngpowers/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
+    "$PYTHON_EXEC" ".ngpowers/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    exit $?
+elif [ -f ".agents/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
+    "$PYTHON_EXEC" ".agents/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    exit $?
+elif [ -f "skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
+    "$PYTHON_EXEC" "skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    exit $?
+fi

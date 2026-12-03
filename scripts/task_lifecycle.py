@@ -20,12 +20,16 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 try:
-    from load_config import get_project_root, get_docs_path
+    from load_config import get_project_root, get_docs_path, validate_safe_identifier, ensure_within_root
 except ImportError:
     def get_project_root():
         return os.getcwd()
     def get_docs_path(doc_type="active", project_root=None):
         return "docs/active" if doc_type == "active" else "docs"
+    def validate_safe_identifier(value, label="identifier"):
+        return str(value).strip()
+    def ensure_within_root(base_dir, candidate_path, label="path"):
+        return os.path.abspath(candidate_path)
 
 try:
     from state_db import StateDB, resolve_db_path
@@ -40,6 +44,7 @@ class TaskLifecycleFSM:
     STATES = (
         "DISCOVERY",
         "SPEC_DRAFTED",
+        "SPEC_APPROVED",
         "DEV_TESTING",
         "GATE_PASSED",
         "CONSOLIDATED",
@@ -48,6 +53,7 @@ class TaskLifecycleFSM:
     STATE_TO_PHASE = {
         "DISCOVERY": 0,
         "SPEC_DRAFTED": 1,
+        "SPEC_APPROVED": 2,
         "DEV_TESTING": 3,
         "GATE_PASSED": 4,
         "CONSOLIDATED": 4,
@@ -55,7 +61,8 @@ class TaskLifecycleFSM:
 
     ALLOWED_TRANSITIONS = {
         "DISCOVERY": {"SPEC_DRAFTED"},
-        "SPEC_DRAFTED": {"DEV_TESTING", "DISCOVERY"},
+        "SPEC_DRAFTED": {"SPEC_APPROVED", "DEV_TESTING", "DISCOVERY"},
+        "SPEC_APPROVED": {"DEV_TESTING", "SPEC_DRAFTED"},
         "DEV_TESTING": {"GATE_PASSED", "SPEC_DRAFTED"},
         "GATE_PASSED": {"CONSOLIDATED", "DEV_TESTING"},
         "CONSOLIDATED": set(),  # Terminal state
@@ -67,7 +74,35 @@ class TaskLifecycleFSM:
         self.archived_adr_dir = os.path.join(get_docs_path("root", self.project_root), "adr")
 
     def _get_task_folder(self, task_id: str) -> str:
-        return os.path.join(self.active_tasks_dir, task_id)
+        """Resolve task folder from state_db artifact_dir or active '<task_id>*' folder before fallback."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        if StateDB and resolve_db_path:
+            try:
+                db_path = resolve_db_path(project_root=self.project_root)
+                if os.path.isfile(db_path):
+                    db = StateDB(db_path)
+                    row = db.run_query(
+                        "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
+                        (task_id,),
+                        fetch_all=False,
+                    )
+                    if row and row[0]:
+                        cand = row[0] if os.path.isabs(row[0]) else os.path.join(self.project_root, row[0])
+                        return ensure_within_root(self.project_root, cand, "task_folder")
+            except ValueError:
+                raise
+            except Exception:
+                pass
+        exact = ensure_within_root(self.project_root, os.path.join(self.active_tasks_dir, task_id), "task_folder")
+        if os.path.isdir(exact):
+            return exact
+        if os.path.isdir(self.active_tasks_dir):
+            prefix = f"{task_id}_"
+            for entry in sorted(os.listdir(self.active_tasks_dir)):
+                cand = os.path.join(self.active_tasks_dir, entry)
+                if entry.startswith(prefix) and os.path.isdir(cand):
+                    return ensure_within_root(self.project_root, cand, "task_folder")
+        return exact
 
     def _get_lifecycle_path(self, task_id: str) -> str:
         return os.path.join(self._get_task_folder(task_id), ".lifecycle.json")
@@ -96,9 +131,42 @@ class TaskLifecycleFSM:
                 db.update_task_state(task_id, phase=phase, status=status)
 
             rel_dir = os.path.relpath(self._get_task_folder(task_id), self.project_root).replace("\\", "/")
-            db.set_artifact_dir(task_id, rel_dir)
+            db.set_artifact_dir(task_id, rel_dir, overwrite=False)
+        except (ImportError, OSError, ValueError) as exc:
+            print(f"Warning: Failed syncing task {task_id} to state.db: {exc}", file=sys.stderr)
+
+    _PHASE_TO_STATE = {
+        0: "DISCOVERY",
+        1: "SPEC_DRAFTED",
+        2: "SPEC_APPROVED",
+        3: "DEV_TESTING",
+        4: "GATE_PASSED",
+    }
+
+    def _read_db_task_state(self, task_id: str) -> Optional[Tuple[str, str]]:
+        """Read (fsm_state, title) from state.db tasks table if the task exists."""
+        if not StateDB or not resolve_db_path:
+            return None
+        try:
+            db_path = resolve_db_path(project_root=self.project_root)
+            if not os.path.isfile(db_path):
+                return None
+            db = StateDB(db_path)
+            cols_rows = db.run_query("PRAGMA table_info(tasks);", fetch_all=True)
+            col_names = {r[1] for r in (cols_rows or [])}
+            sel = "current_phase, title" if "title" in col_names else "current_phase, ''"
+            row = db.run_query(
+                f"SELECT {sel} FROM tasks WHERE task_id = ?;",
+                (task_id,),
+                fetch_all=False,
+            )
+            if not row:
+                return None
+            phase = int(row[0] or 0)
+            db_title = str(row[1] or "").strip()
+            return self._PHASE_TO_STATE.get(phase, "DISCOVERY"), db_title
         except Exception:
-            pass
+            return None
 
     def init_task(self, task_id: str, title: str = "", preserve_existing: bool = True) -> Dict[str, Any]:
         """Initializes a new task in the DISCOVERY state, or preserves existing state if already initialized."""
@@ -120,23 +188,31 @@ class TaskLifecycleFSM:
                     title=existing.get("title", title)
                 )
                 return existing
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"Warning: Re-initializing malformed lifecycle file for {task_id}: {exc}", file=sys.stderr)
 
+        initial_state = "DISCOVERY"
+        db_title = ""
+        if preserve_existing:
+            db_state = self._read_db_task_state(task_id)
+            if db_state is not None:
+                initial_state, db_title = db_state
+
+        effective_title = title or db_title or task_id
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         state_data = {
             "task_id": task_id,
-            "title": title or task_id,
-            "current_state": "DISCOVERY",
+            "title": effective_title,
+            "current_state": initial_state,
             "created_at": now,
             "updated_at": now,
             "history": [
                 {
                     "from_state": None,
-                    "to_state": "DISCOVERY",
+                    "to_state": initial_state,
                     "timestamp": now,
                     "actor": "system",
-                    "note": "Task initialized"
+                    "note": "Task initialized" if initial_state == "DISCOVERY" else f"Task initialized from state.db ({initial_state})",
                 }
             ]
         }
@@ -144,17 +220,28 @@ class TaskLifecycleFSM:
         with open(lifecycle_path, "w", encoding="utf-8") as f:
             json.dump(state_data, f, indent=2, ensure_ascii=False)
 
-        self._sync_to_state_db(task_id, "DISCOVERY", title=title)
+        self._sync_to_state_db(task_id, initial_state, title=effective_title)
         return state_data
+
+    def _init_from_state_db_if_exists(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """Auto-initialize lifecycle state when task exists in state.db without .lifecycle.json."""
+        db_state = self._read_db_task_state(task_id)
+        if db_state is None:
+            return None
+        _, db_title = db_state
+        return self.init_task(task_id, title=db_title or task_id, preserve_existing=True)
 
     def get_status(self, task_id: str) -> Dict[str, Any]:
         """Retrieves the current state and transition history of a task."""
         p = self._get_lifecycle_path(task_id)
         if not os.path.isfile(p):
-            # If folder exists without lifecycle file, auto-initialize
+            # If folder exists without lifecycle file, or task exists in state.db, auto-initialize
             folder = self._get_task_folder(task_id)
             if os.path.isdir(folder):
                 return self.init_task(task_id)
+            synced = self._init_from_state_db_if_exists(task_id)
+            if synced is not None:
+                return synced
             raise FileNotFoundError(f"Task not found: {task_id}")
 
         with open(p, "r", encoding="utf-8") as f:
@@ -182,6 +269,23 @@ class TaskLifecycleFSM:
                 f"Invalid state transition from '{current}' to '{target}'. Allowed next states: {', '.join(allowed) or 'None (Terminal)'}"
             )
 
+        # Enforce explicit human SPEC_APPROVED gate when configured in .ngpowers/config.yml
+        if not force and current == "SPEC_DRAFTED" and target == "DEV_TESTING":
+            cfg_path = os.path.join(self.project_root, ".ngpowers", "config.yml")
+            if os.path.isfile(cfg_path):
+                try:
+                    from load_config import get_governance_config, load_profile
+                    gov = get_governance_config(self.project_root)
+                    prof = load_profile(self.project_root)
+                    if gov.get("require_human_spec_approval", False) and prof.get("pdlc_depth", "standard") != "lite":
+                        raise ValueError(
+                            "Human specification approval gate is enabled: transition to 'SPEC_APPROVED' via approve_spec() before 'DEV_TESTING'."
+                        )
+                except ValueError:
+                    raise
+                except (ImportError, OSError) as exc:
+                    print(f"Warning: Governance gate config read error: {exc}", file=sys.stderr)
+
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         status["current_state"] = target
         status["updated_at"] = now
@@ -197,7 +301,36 @@ class TaskLifecycleFSM:
             json.dump(status, f, indent=2, ensure_ascii=False)
 
         self._sync_to_state_db(task_id, target)
+        self._refresh_memory_bank(task_id, target, note=note)
         return status
+
+    def _refresh_memory_bank(self, task_id: str, state: str, note: str = "") -> None:
+        """Auto-refresh .ngpowers/memory_bank/activeContext.md on lifecycle transitions."""
+        ng_dir = os.path.join(self.project_root, ".ngpowers")
+        if not os.path.isdir(ng_dir):
+            return
+        try:
+            from memory_bank import update_active_context
+            focus = note.strip() if note and note.strip() else f"Task {task_id} transitioned to {state}"
+            update_active_context(
+                task_id=task_id,
+                focus=focus,
+                phase=self.STATE_TO_PHASE.get(state, 0),
+                project_root=self.project_root,
+            )
+        except Exception:
+            pass
+
+    def approve_spec(self, task_id: str, approver: str, note: str = "") -> Dict[str, Any]:
+        """Explicitly records human approval of the specification before coding begins."""
+        if not approver or not approver.strip():
+            raise ValueError("approve_spec requires a non-empty accountable human approver.")
+        return self.transition(
+            task_id,
+            "SPEC_APPROVED",
+            actor=approver.strip(),
+            note=note or f"Specification approved by {approver.strip()}",
+        )
 
     def record_adr(
         self,
@@ -271,27 +404,30 @@ class TaskLifecycleFSM:
 # ----------------------------------------------------------------------
 
 def main():
-    parser = argparse.ArgumentParser(description="NGPowers Task Lifecycle FSM & Micro-ADR Manager")
+    common_parser = argparse.ArgumentParser(add_help=False)
+    common_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    parser = argparse.ArgumentParser(description="NGPowers Task Lifecycle FSM & Micro-ADR Manager", parents=[common_parser])
     subparsers = parser.add_subparsers(dest="action", help="Lifecycle actions")
 
     # init
-    p_init = subparsers.add_parser("init", help="Initialize a new task")
+    p_init = subparsers.add_parser("init", help="Initialize a new task", parents=[common_parser])
     p_init.add_argument("task_id", help="Task ID (e.g. TASK-101)")
     p_init.add_argument("--title", default="", help="Task title")
 
     # status
-    p_status = subparsers.add_parser("status", help="Get current task status")
+    p_status = subparsers.add_parser("status", help="Get current task status", parents=[common_parser])
     p_status.add_argument("task_id", help="Task ID")
 
     # transition
-    p_trans = subparsers.add_parser("transition", help="Transition task to new state")
+    p_trans = subparsers.add_parser("transition", help="Transition task to new state", parents=[common_parser])
     p_trans.add_argument("task_id", help="Task ID")
-    p_trans.add_argument("state", help="Target state: DISCOVERY, SPEC_DRAFTED, DEV_TESTING, GATE_PASSED, CONSOLIDATED")
+    p_trans.add_argument("state", help="Target state: DISCOVERY, SPEC_DRAFTED, SPEC_APPROVED, DEV_TESTING, GATE_PASSED, CONSOLIDATED")
     p_trans.add_argument("--actor", default="agent", help="Actor triggering transition")
     p_trans.add_argument("--note", default="", help="Note on transition")
 
     # adr
-    p_adr = subparsers.add_parser("record-adr", help="Record a Micro-ADR")
+    p_adr = subparsers.add_parser("record-adr", help="Record a Micro-ADR", parents=[common_parser])
     p_adr.add_argument("task_id", help="Task ID")
     p_adr.add_argument("--title", required=True, help="Decision title")
     p_adr.add_argument("--context", required=True, help="Problem context")
@@ -301,7 +437,7 @@ def main():
     p_adr.add_argument("--capability", default="", help="Target capability")
 
     # archive
-    p_arch = subparsers.add_parser("archive-adrs", help="Archive task decisions to docs/adr/")
+    p_arch = subparsers.add_parser("archive-adrs", help="Archive task decisions to docs/adr/", parents=[common_parser])
     p_arch.add_argument("task_id", help="Task ID")
 
     args = parser.parse_args()

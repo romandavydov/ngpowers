@@ -1,0 +1,50 @@
+# NGPowers AI-PSLC v2.0 Service Passport (Git-as-Code)
+# Sync into .ngpowers/state.db via: ngpowers service sync --file service_passport.yml
+
+service_id: "example-service"
+owner: "team-lead"
+lifecycle_stage: "incubating" # incubating | ready | active | degraded | deprecated | decommissioned
+tier: "tier1_high" # tier0_critical | tier1_high | tier2_standard | tier3_internal
+criticality: "high" # critical | high | medium | low
+
+slo:
+  availability_pct: 99.9
+  latency_p99_ms: 250
+  error_rate_pct: 0.1
+
+error_budget_policy:
+  window_days: 30
+  slo_availability_pct: 99.9
+  burn_freeze_threshold_pct: 100
+
+dependencies:
+  upstream:
+    - "postgres-primary"
+    - "redis-cache"
+  downstream_consumers:
+    - "api-gateway"
+
+protected_processes:
+  - "postgres"
+  - "postgresql"
+  - "redis-server"
+
+runbook_refs:
+  - "base-service-restart"
+  - "base-release-rollback"
+  - "base-post-deploy-verify"
+
+rollback_plan_ref: "docs/runbooks/rollback.md"
+
+observability:
+  health_endpoint: "/healthz"
+  metrics_endpoint: "/metrics"
+  dashboard_ref: "grafana://services/example-service"
+  alerts_ref: "alerts/example-service.yml"
+
+disaster_recovery:
+  rpo_minutes: 15
+  rto_minutes: 30
+  backup_verified_at: "2026-11-01"
+
+sunset_plan_ref: ""

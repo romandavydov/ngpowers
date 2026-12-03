@@ -1,5 +1,6 @@
 {
   "taskId": "104",
+  "accountable_human": "",
   "timestamp": "2026-06-10T23:20:15Z",
   "sender": "qa",
   "recipient": "backend",

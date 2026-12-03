@@ -1,44 +1,62 @@
 ---
 name: ngpowers-bootstrap
-description: >
-  Инициализировать NGPowers в проекте (сканирование, опрос, генерация config.yml, CODESTYLE.md, service_spec.md и хуков).
-  Активировать при запросах: «инициализируй проект», «bootstrap», «настрой ngpowers».
+description: 'Initialize NGPowers in any repo: zero-touch codebase scan, topology interview, parallel spec generation, config.yml, CODESTYLE.md, and Git hooks. Triggers: bootstrap, init ngpowers.'
 ---
 
-# Скилл инициализации NGPowers (Bootstrap)
+# NGPowers Project Bootstrap
 
-Этот навык выполняет первичную инициализацию NGPowers в любом репозитории (одиночном сервисе, библиотеке, монорепозитории или воркспейсе).
+Initializes NGPowers in a single service, library, monorepo, or multi-repo workspace.
 
 ---
 
-## Процесс
+## Pipeline
 
-1. **Детекция и авто-сканирование (Zero-Touch):** 
-   - Вызови навык [ngpowers-project-bootstrapper](file:///.ngpowers/skills/ngpowers-project-bootstrapper/SKILL.md).
-   - Сканируй структуру репозитория (включая поиск исполняемых точек входа в `cmd/*`, `services/*`, `apps/*` и т.д.) и выполни эвристический анализ Git-истории (`git log -n 30`) для выявления формата коммитов и целевых веток.
-2. **Подтверждение топологии и уточняющий опрос (Bootstrap Interview):** 
-   - Запроси у разработчика (через [ngpowers-grill-me](file:///.ngpowers/skills/ngpowers-grill-me/SKILL.md) или прямой диалог):
-     1. **Генерировать ли спецификации прямо сейчас?**
-        - `Да` (Рекомендуется) — запустить субагентов для глубокого аудита кодовой базы и создания живых спецификаций (PSDD).
-        - `Нет` — ограничиться созданием конфигурации `.ngpowers/config.yml`, правил и установкой Git-хуков (генерация спецификаций откладывается).
-     2. **Гранулярность спецификаций (при генерации):**
-        - `Capability-based` (Рекомендуется) — декомпозировать функционал на отдельные спецификации бизнес-возможностей (`<service>/specs/<capability>.spec.md`) по стандарту [specs_topology.md](file:///.ngpowers/templates/specs_topology.md).
-        - `Service-monolith` — один общий файл `service_spec.md` на сервис.
-     3. **Топология размещения спецификаций (для Monorepo / Multi-Service):**
-        - `Co-located` (Рекомендуется) — распределенное хранение рядом с кодом сервисов (`services/<service>/specs/`) и мастер-индекс в корне.
-        - `Centralized` — централизованное хранение в общей папке `specs/<service>/`.
-     4. **Где хранить документацию задач (`docs/` vs `.ngpowers/docs/`) и режим Git (`local` vs `separate_repo`)?**
-   - При наличии нескольких сервисов/компонентов сопоставь и подтверди их список.
+1. **Zero-Touch Detection & Auto-Scan:**
+   - Follow inspection heuristics, template matrix, and Fan-Out protocol in [bootstrap-deep-scan.md](file:///.ngpowers/skills/ngpowers-bootstrap/references/bootstrap-deep-scan.md).
+   - Scan repo layout (entrypoints in `cmd/*`, `services/*`, `apps/*`; test/E2E suites in `tests/`, `e2e/`, `playwright.config.*`) and inspect Git history (root and child repos in multi-repo) to auto-detect `target_branch` (`main`, `master`, `develop`, etc.) and commit format.
+   - If `lifecycle_scope` is `pslc` or `e2e`, run `ngpowers pslc detect-runtime --json` to detect the runtime topology (`kubernetes`, `docker_swarm`, `docker_compose`, `systemd`, `release_artifact`, or `local_dev`), deploy/CI scripts, stateful protected processes, and operational docs.
 
-3. **Параллельный аудит компонентов (Fan-Out Subagents):** 
-   - *Если на шаге 2 выбрано «Не генерировать спецификации», данный шаг пропускается.*
-   - Запусти субагентов через `invoke_subagent` на каждый выбранный компонент группами до 5 штук одновременно в одном вызове.
-   - Каждый субагент выполняет **рекурсивный обход** своего `<service_path>`, открывает исходники общих пакетов workspace (`pkg/*`, `internal/common/*`), генерирует сервисный обзор `<service_path>/service_spec.md`, а при выборе `Capability-based` также формирует спецификации ключевых возможностей `<service_path>/specs/<capability>.spec.md` (на базе [templates/capability_spec.md](file:///.ngpowers/templates/capability_spec.md)).
-   - Субагент возвращает фактологический JSON-контракт со стеком, списком capabilities, зависимостями и командами сборки.
+2. **Topology Confirmation & Bootstrap Interview:**
+   - Ask the user in their language (via [ngpowers-grill-me](file:///.ngpowers/skills/ngpowers-grill-me/SKILL.md) or direct dialog):
+     1. **Generate live specs now?**
+        - `Yes` (Recommended) — spawn subagents for deep codebase audit and live PSDD specs (written in Russian).
+        - `No` — create `.ngpowers/config.yml`, rules, and Git hooks only (defer spec generation).
+     2. **Spec granularity (if generating):**
+        - `Capability-based` (Recommended) — split into `<service>/specs/<capability>.spec.md` per [specs_topology.md](file:///.ngpowers/templates/specs_topology.md).
+        - `Service-monolith` — single `service_spec.md` per service.
+     3. **Spec topology (Monorepo / Multi-Service):**
+        - `Co-located` (Recommended) — specs next to service code (`services/<service>/specs/`) + root master index.
+        - `Centralized` — shared `specs/<service>/` directory.
+     4. **Git target branch (`git.target_branch`) & testing tiers (`verify.testing_tiers`):**
+        - Present auto-detected `target_branch` (or per-repo branches) and detected test suites (`unit`, `api_e2e`, `ui_e2e`).
+        - If API E2E or Playwright UI E2E suites were detected, confirm and record real paths/commands in `.ngpowers/config.yml`.
+        - If E2E suites were NOT found, explicitly ask if they exist (e.g., sibling repo) and should be enabled. **If absent, set `enabled: false` in `verify.testing_tiers` and MUST NOT fabricate non-existent E2E tests or commands.**
+     5. **Task docs path (`docs/` vs `.ngpowers/docs/`) & Git mode (`local` vs `separate_repo`).**
+     6. **AI-PSLC Runtime & Readiness (if `lifecycle_scope` is `pslc` or `e2e`):**
+        - Confirm auto-detected `pslc.runtime.mode`, target (`namespace` / `stack` / `compose_file`), and `governance.org_mode` (`solo` vs `small_team` vs `enterprise`).
+        - If `detect-runtime` reports `recommend_pdlc_only: true` (local-only / CLI / library with no deploy runtime), ask whether to switch to `pdlc`-only (`ngpowers reconfigure --preset pdlc-standard`) or use `pslc.runtime.mode: release_artifact`.
+     7. **Product Owner Context & Observability (if `lifecycle_scope` is `pdlc` or `e2e` and `pdlc_subscope` is `all` or `discovery`):**
+        - Run `ngpowers backlog setup --detect-only --json` to auto-detect Prometheus/Grafana/Loki hints and check `docs/product/product_context.md`.
+        - Explicitly ask whether to initialize `docs/product/product_context.md` (with a draft North Star & Anti-Goals inferred from the repo) and whether the user wants to connect read-only **Prometheus / Grafana / Loki** (or skip and work locally on code, `state.db`, PSLC, and `docs/signals/`).
+   - Confirm the detected list of services/components.
 
-4. **Агрегация и визуальный граф (Fan-In Aggregator):** 
-   - Родительский агент генерирует мастер-индекс воркспейса `service_spec.md` (на базе `templates/workspace_master_spec.md`) с визуальной **Mermaid-диаграммой архитектуры** связи сервисов и баз данных (если спецификации генерировались).
-   - Родительский агент создает манифест `.ngpowers/config.yml` с точной топологией (`specs.topology`, `specs.granularity`), путями документации и проверенными командами сборки/тестирования.
+3. **Parallel Component Audit (Fan-Out Subagents):**
+   - *Skip if step 2 chose not to generate specs.*
+   - Spawn subagents via `invoke_subagent` in parallel batches of up to 5 components per turn.
+   - Each subagent recursively traverses `<service_path>`, inspects shared workspace packages (`pkg/*`, `internal/common/*`), generates `<service_path>/service_spec.md` (in Russian), and — if `Capability-based` — creates `<service_path>/specs/<capability>.spec.md` using [templates/capability_spec.md](file:///.ngpowers/templates/capability_spec.md).
+   - Each subagent returns the factual JSON contract (stack, capabilities, dependencies, build/lint/test commands).
 
-5. **Правила и хуки:** Выполни неразрушающее обогащение документа правил проекта (`rules/ngpowers/RULES.md`) и установи пре-коммит хуки через `ngpowers setup-hooks`.
-6. **Executive Summary:** Выдай пользователю лаконичный отчет с интерактивным древом компонентов, начинающимся с мастер-индекса.
+4. **Aggregation & Visual Graph (Fan-In):**
+   - Parent generates root `service_spec.md` (in Russian, based on `templates/workspace_master_spec.md`) with a **Mermaid architecture diagram** linking services and databases (if specs were generated).
+   - Parent writes `.ngpowers/config.yml` with exact topology (`specs.topology`, `specs.granularity`), doc paths, and verified build/test commands.
+
+5. **Rules, Hooks & AI-PSLC / Product Owner Day 0 Onboarding:**
+   - Non-destructively enrich `rules/ngpowers/RULES.md` and install pre-commit/post-checkout/post-merge hooks (`ngpowers setup-hooks` + `ngpowers hydrate-state` for `state.db` sync).
+   - If Product Owner context or Observability was confirmed in Step 2.7, run `ngpowers backlog setup ... --json` to create `docs/product/product_context.md`, `docs/signals/`, and persist `observability:` into `.ngpowers/config.yml`.
+   - If `lifecycle_scope` is `pslc` or `e2e`:
+     - Run `ngpowers pslc onboard --apply --json` to populate safe read-only `local_commands`, generate runtime-tailored custom runbooks and service passports, seed `.ngpowers/knowledge/seed.yml`, and verify `ngpowers service sync` + ORR.
+     - Semantically refine 3–8 project-specific operational cards (deploy invariants, stateful protection, alert routing, rebuild matrix) in `.ngpowers/knowledge/seed.yml` from `AGENTS.md`, `service_spec.md`, and policies, then run `ngpowers knowledge sync --json`.
+     - If deploy scripts or CI workflows were detected, propose an **opt-in** Day 1 gate patch using `templates/ci/` (`ngpowers change pre-deploy` / `post-deploy`) — never auto-mutate production deploy pipelines without explicit approval.
+
+6. **Executive Summary:**
+   - Present a concise report with an interactive component tree starting from the root master index and (for `pslc`/`e2e`) the `ngpowers pslc doctor --json` readiness summary.

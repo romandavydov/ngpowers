@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
+import shutil
 import subprocess
 import json
 import re
@@ -22,16 +23,39 @@ def _bootstrap_ngpowers():
 
 _bootstrap_ngpowers()
 
+def _has_npm_script(script_name):
+    pkg_path = os.path.join(os.getcwd(), "package.json")
+    if not os.path.isfile(pkg_path):
+        return False
+    try:
+        with open(pkg_path, "r", encoding="utf-8") as f:
+            pkg = json.load(f)
+        return isinstance(pkg.get("scripts"), dict) and script_name in pkg["scripts"]
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 def triage_frontend(command):
+    npm_bin = shutil.which("npm") or "npm"
+    npx_bin = shutil.which("npx") or "npx"
     if command == "build":
-        cmd = ["npm", "run", "build"]
+        cmd = [npm_bin, "run", "build"]
     elif command == "lint":
-        cmd = ["npm", "run", "lint"]
+        cmd = [npm_bin, "run", "lint"]
+    elif command == "typecheck":
+        if _has_npm_script("typecheck"):
+            cmd = [npm_bin, "run", "typecheck"]
+        else:
+            cmd = [npx_bin, "tsc", "--noEmit"]
     else:
         print(json.dumps({"status": "error", "message": f"Unknown command: {command}"}))
         sys.exit(1)
 
-    res = subprocess.run(cmd, capture_output=True, text=True, shell=True)
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", shell=False)
+    except FileNotFoundError as exc:
+        print(json.dumps({"status": "error", "command": command, "message": f"Executable not found: {exc}"}, indent=2, ensure_ascii=False))
+        sys.exit(1)
     if res.returncode == 0:
         print(json.dumps({"status": "success", "message": f"Frontend {command} passed successfully."}))
         sys.exit(0)
@@ -52,5 +76,8 @@ def triage_frontend(command):
     sys.exit(1)
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print("Usage: ngpowers triage-frontend [build|typecheck|lint]")
+        sys.exit(0)
     cmd = sys.argv[1] if len(sys.argv) > 1 else "build"
     triage_frontend(cmd)

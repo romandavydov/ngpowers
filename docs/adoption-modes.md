@@ -1,0 +1,110 @@
+# Режимы внедрения NGPowers: частичный и полный контур
+
+NGPowers не требует «включать всё сразу». Модульная архитектура (**Micro-Kernel + Composable Domain Packs**) позволяет начать с минимального набора из 11 навыков для одного сервиса, использовать **только разработку (PDLC)** или **только эксплуатацию (AI-PSLC)**, а при росте команды — расширить профиль одной командой `ngpowers reconfigure`.
+
+---
+
+## 1. Дерево выбора пресета и режима
+
+```mermaid
+flowchart TD
+    Q1{"Какой процесс вы хотите настроить?"}
+    Q1 -->|"Только разработка (PDLC)"| Q2{"Масштаб и стиль команды?"}
+    Q1 -->|"Только эксплуатация / SRE (AI-PSLC)"| Q3{"Допустимая автономия агента?"}
+    Q1 -->|"Полный замкнутый цикл PDLC + AI-PSLC"| Q4{"Нужны ли строгие гейты и Spec Store?"}
+
+    Q2 -->|"1-3 человека / прототип / минимум документов"| PL["pdlc-lite (12 навыков)"]
+    Q2 -->|"Только аналитика, PO и проектирование (PO/BA/SA)"| PD["pdlc-discovery (16 навыков)"]
+    Q2 -->|"Спеки уже есть, нужно только кодирование и verify"| PV["pdlc-delivery (21 навык)"]
+    Q2 -->|"Полный цикл разработки фич и эпиков"| PS["pdlc-standard (26 навыков)"]
+    Q2 -->|"Высоконагруженные / финтех / регламентированные"| PST["pdlc-strict (27 навыков)"]
+
+    Q3 -->|"Только диагностика логов и советы (R1)"| PSA["pslc-advisory (16 навыков)"]
+    Q3 -->|"Runbooks + подтверждение человеком HITL (R2)"| PSS["pslc-supervised (17 навыков)"]
+    Q3 -->|"Полуавтономия с canary-брейкером (R4)"| PSAU["pslc-autonomous (17 навыков)"]
+
+    Q4 -->|"Сбалансированный E2E + мост"| ES["e2e-standard (33 навыка)"]
+    Q4 -->|"Полный governance, OTel, Portfolio Radar"| EST["e2e-strict (34 навыка)"]
+```
+
+---
+
+## 2. Матрица всех 10 пресетов
+
+| Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 50) | Профиль MCP | Ссылка на кейс |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **12** | `pdlc` (`53` тула) | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **16** | `pdlc` (`53` тула) | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
+| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **21** | `pdlc` (`53` тула) | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.md) |
+| **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **26** | `pdlc` (`53` тула) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 3: Эпик](cases/03-epic-decomposition-and-parallel-agents.md) |
+| **`pdlc-strict`** | `pdlc` | `strict` / `all` | — | **27** | `pdlc` (`53` тула) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`pslc-advisory`** | `pslc` | — | `R1` | **16** | `pslc` (`34` тула) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
+| **`pslc-supervised`** | `pslc` | — | `R2` | **17** | `pslc` (`34` тула) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
+| **`pslc-autonomous`** | `pslc` | — | `R4` | **17** | `pslc` (`34` тула) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
+| **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **33** | `e2e` (`76` тулов) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
+| **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **34** | `e2e` (`76` тулов) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+
+> Остальные навыки до `50` — языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональный аддон `events` (`ngpowers-events-setup`, `ngpowers-events-ops`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
+
+---
+
+## 3. Сценарии частичного использования без лишнего шума
+
+Не обязательно забирать весь функционал фреймворка целиком. На практике хорошо работают четыре независимых «входа»:
+
+1. **Только быстрые ветки, линт и гейты ревью (без PRD):**
+   Поставьте `pdlc-lite` и используйте только `Intent-Lite`, `ngpowers fast-track`, `ngpowers hotfix`, `ngpowers fast-lint` и `ngpowers code-review`. Вы получаете изоляцию в worktree, автопостмортем при хотфиксе и статический поиск секретов/проглатывания ошибок, не перестраивая процесс планирования команды.
+2. **Только Discovery (`pdlc-discovery`) для PO / аналитиков / архитекторов:**
+   Если код пишет отдельная команда или подрядчик, `pdlc-discovery` устанавливает 15 навыков (`ngpowers-product-discovery`, `ngpowers-purpose`, `ngpowers-design`, `ngpowers-plan`, `ngpowers-decompose`, `ngpowers-grill-me`, `ngpowers-api-specs-builder`, `ngpowers-business-alignment` и валидаторы).
+3. **Только Delivery (`pdlc-delivery`) для разработчиков:**
+   Команда берёт готовые спецификации `service_spec.md` / `tasks/*.md` и использует только фазы реализации и верификации (`worktree`, `context-slice`, `validate-coder`, `enforce-coverage`, `test-honesty`, `owasp-scan`, `validate-verify`).
+4. **Только эксплуатация (`pslc-advisory` / `pslc-supervised`):**
+   SRE-команда получает триаж инцидентов (`ops-triage`), управляемые YAML runbooks с `protected_processes` и `ACP R0–R5`, при этом в IDE не загружается ни один PDLC-скилл и в MCP доступны только 34 релевантных инструмента (`--profile pslc`).
+
+---
+
+## 4. Область установки: `--scope project` vs `--scope global`
+
+| Параметр | `--scope project` (по умолчанию) | `--scope global` |
+| :--- | :--- | :--- |
+| **Где лежат навыки и ассеты** | Пробрасываются селективными Junctions/симлинками внутрь IDE-папки проекта (`.cursor/skills/`, `.agents/skills/`, ...) | Размещаются в `$NGPOWERS_HOME/skills` (по умолчанию `~/.ngpowers/skills`) |
+| **Конфигурация и состояние задачи** | Локально в `<PROJECT_ROOT>/.ngpowers/` (`config.yml`, `profile.yml`, `state.db`) | Проект всё равно хранит свой `config.yml` и `state.db` локально в `<PROJECT_ROOT>/.ngpowers/` |
+| **Защита от перехвата корня** | Работает на уровне текущего репозитория | `load_config.get_project_root()` игнорирует `$HOME/.ngpowers` при работе во вложенных Git-репозиториях |
+| **Когда выбирать** | Разные проекты используют разные версии/пресеты NGPowers и нужно версионировать структуру интеграции на проект | В организации много сервисов одного стандарта, а локальный репозиторий не хочется перегружать десятками директорий навыков |
+
+---
+
+## 5. Переключение режимов и безопасное удаление
+
+### Плавный рост (`Lite` -> `Standard` -> `Strict` / `E2E`)
+Начните с малого пресета и в любой момент переключите профиль и набор IDE:
+```bash
+# 1. Стартуем с минимального набора для Cursor
+ngpowers install --dir . --preset pdlc-lite --env cursor
+
+# 2. Команда выросла: подключаем полный PDLC и добавляем Antigravity
+ngpowers reconfigure --dir . --preset pdlc-standard --env cursor antigravity
+
+# 3. Включаем эксплуатацию (AI-PSLC) и мост с продом
+ngpowers reconfigure --dir . --preset e2e-standard --env cursor antigravity vscode
+
+# 4. (Опционально) Подключаем ортогональный событийный аддон `ngpowers-events` поверх ЛЮБОГО пресета
+ngpowers reconfigure --dir . --events on --env cursor antigravity vscode
+ngpowers events init --dir .
+
+# Отключение событийного аддона без потери истории state.db:
+ngpowers reconfigure --dir . --events off --env cursor antigravity vscode
+```
+При `reconfigure`:
+* добавляются новые навыки и обновляется `.vscode/mcp.json` под новый профиль (`pdlc` -> `e2e`);
+* при `--events on` монтируются навыки `ngpowers-events-setup` и `ngpowers-events-ops`, а в MCP открываются 6 событийных инструментов `ngpowers_events_*` (работает поверх `pdlc-only`, `pslc-only` и `e2e`); при `--events off` они полностью очищаются;
+* удаляются ссылки IDE, которые были исключены из `--env`;
+* пользовательский `.ngpowers/config.yml` и история `state.db` сохраняются.
+
+Подробнее о событийном режиме, дедупликации 100 500 ошибок, Эпизодическом Докторе и локальном дашборде см. в [Кейсе 9: Event-Driven Daemon и Умная дедупликация](cases/09-event-driven-daemon-and-dedup.md).
+
+### Чистое удаление (`ngpowers uninstall`)
+```bash
+ngpowers uninstall --dir .
+```
+Удаляет только созданные NGPowers симлинки навыков, Git-хуки (`.git/hooks/pre-commit`, `post-checkout`, `post-merge`), управляемую секцию `.gitignore` (`# >>> NGPowers managed ignores`) и запись `ngpowers-triage` в `.vscode/mcp.json`. Ваши пользовательские серверы в `.vscode/mcp.json`, собственные правила в `AGENTS.md`, исходный код и история `state.db` не затрагиваются.

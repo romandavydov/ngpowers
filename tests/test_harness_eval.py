@@ -1,0 +1,70 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import harness_eval
+import install_agent_env
+import metrics_exporter
+
+
+class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_he_")
+        self.addCleanup(self.tmp.cleanup)
+        self.ng_home = os.path.join(self.tmp.name, "ng_home")
+        os.makedirs(self.ng_home, exist_ok=True)
+        self._old_home = os.environ.get("NGPOWERS_HOME")
+        os.environ["NGPOWERS_HOME"] = self.ng_home
+        self.addCleanup(self._restore_home)
+
+    def _restore_home(self):
+        if self._old_home is None:
+            os.environ.pop("NGPOWERS_HOME", None)
+        else:
+            os.environ["NGPOWERS_HOME"] = self._old_home
+
+    def test_harness_eval_and_metrics_context_health(self):
+        proj = os.path.join(self.tmp.name, "eval_proj")
+        os.makedirs(proj, exist_ok=True)
+        Path(proj, "app.py").write_text("def hello():\n    return 'hi'\n", encoding="utf-8")
+
+        install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            preset="pdlc-standard",
+            quiet=True,
+        )
+
+        ev = harness_eval.run_harness_eval(proj)
+        self.assertTrue(ev["passed"], ev)
+        self.assertEqual(ev["score"], ev["max_score"])
+
+        m = metrics_exporter.compute_metrics(project_root=proj)
+        self.assertIn("context_health", m)
+        self.assertEqual(m["context_health"]["mcp_mode"], "compact")
+        self.assertTrue(m["context_health"]["audit_passed"])
+
+        html = metrics_exporter.to_html_report(m)
+        self.assertIn("Context &amp; Harness Health", html)
+
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), "harness-eval", "--project-root", proj, "--json"],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": proj},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cli_ev = json.loads(proc.stdout)
+        self.assertTrue(cli_ev["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

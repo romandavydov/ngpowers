@@ -85,6 +85,36 @@ type: delta
         self.assertEqual(scn3.test_type, "E2E")
         self.assertEqual(len(scn3.steps), 4)
 
+    def test_count_assertions_pytest_and_playwright_boundaries(self):
+        # Empty / out-of-bounds start_idx -> 0
+        self.assertEqual(TestScanner._count_assertions_in_block(["def test_a():"], 1, "pytest"), 0)
+
+        # pytest: blank line inside body, nested assert, stops at dedent (indent <= base_indent)
+        py_lines = [
+            "    def test_one():",
+            "",
+            "        if True:",
+            "            assert 1 == 1",
+            "    def test_two():",
+            "        assert 2 == 2",
+        ]
+        self.assertEqual(TestScanner._count_assertions_in_block(py_lines, 0, "pytest"), 1)
+
+        # playwright: single-line arrow expression without braces, plus multiline body with brace
+        pw_expr = ["test('a', () => expect(1).toBe(1));", "expect(2).toBe(2);"]
+        self.assertEqual(TestScanner._count_assertions_in_block(pw_expr, 0, "playwright"), 1)
+
+        pw_block = [
+            "test('b', { tag: ['@x'] },",
+            "  async ({ page }) => {",
+            "    expect(1).toBe(1);",
+            "    expect(2).toBe(2);",
+            "  }",
+            ");",
+            "expect(3).toBe(3);",
+        ]
+        self.assertEqual(TestScanner._count_assertions_in_block(pw_block, 0, "playwright"), 2)
+
 
 class TestTestScanner(unittest.TestCase):
     def setUp(self):

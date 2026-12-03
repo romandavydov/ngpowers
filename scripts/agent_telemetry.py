@@ -34,7 +34,9 @@ class AgentTelemetry:
     def __init__(self, project_root: Optional[str] = None):
         self.project_root = project_root or get_project_root()
         self.config = load_config(self.project_root).get("telemetry", {})
-        self.enabled = self.config.get("enabled", True)
+        self.mandatory = bool(self.config.get("mandatory", False))
+        self.export_formats = list(self.config.get("export", ["html", "jsonl"]))
+        self.enabled = bool(self.config.get("enabled", True)) or self.mandatory
         rel_path = self.config.get("log_path", ".ngpowers/telemetry.jsonl")
         self.log_path = os.path.join(self.project_root, rel_path)
 
@@ -85,6 +87,11 @@ class AgentTelemetry:
 
         try:
             os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
+            try:
+                from hygiene import rotate_jsonl_if_needed
+                rotate_jsonl_if_needed(self.log_path)
+            except Exception:
+                pass
             with open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(span_record, ensure_ascii=False) + "\n")
         except Exception:

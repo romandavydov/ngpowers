@@ -1,0 +1,46 @@
+name: "product-discovery"
+version: "2.0"
+description: "Phase -1 Continuous Product Discovery flow: signal ingestion -> OST synthesis -> deterministic scoring -> HITL approval -> PDLC promotion"
+initial_node: "signal_ingestion"
+nodes:
+  signal_ingestion:
+    type: "deterministic_gate"
+    phase: -1
+    on_success: "ost_synthesis"
+    on_rework:
+      target: "signal_ingestion"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Collect observability, PSLC, PDLC, and local signal files via ngpowers backlog ingest-signals."
+  ost_synthesis:
+    type: "ai_executor"
+    skill: "ngpowers-product-discovery"
+    phase: -1
+    on_success: "backlog_scoring"
+    on_rework:
+      target: "ost_synthesis"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Refine Opportunity Solution Tree, compare >=2 solutions per opportunity, and link concrete evidence."
+  backlog_scoring:
+    type: "deterministic_gate"
+    phase: -1
+    on_success: "po_human_approval"
+    on_rework:
+      target: "ost_synthesis"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Resolve duplicate items, attach evidence or experiment flags, and re-run ngpowers backlog prioritize."
+  po_human_approval:
+    type: "human_gate"
+    phase: -1
+    on_success: "promote_to_pdlc"
+    on_rework:
+      target: "ost_synthesis"
+      keep_changes: true
+      max_retries: 3
+      rework_instruction: "Incorporate accountable_human priority trade-offs before promotion."
+  promote_to_pdlc:
+    type: "deterministic_gate"
+    phase: 0
+    on_success: null

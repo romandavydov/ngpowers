@@ -1,10 +1,49 @@
-# NGPowers — Фреймворк спецификационно-ориентированной разработки (SDD & Agentic SDLC)
+# NGPowers (`v2.0.0`) — Модульный фреймворк Agentic PDLC & AI-PSLC
 
-**NGPowers** — инженерный фреймворк для управления полным циклом разработки ПО (SDLC) с участием ИИ-агентов и мультиагентных команд. Фреймворк объединяет проектирование через живые спецификации (Living Specifications), изолированную разработку в Git Worktrees, транзакционное хранение состояния в SQLite, экономное управление контекстным окном LLM и автоматизированные гейты верификации.
+**NGPowers** — вендоро- и проектонезависимый инженерный фреймворк и единый CLI (`ngpowers` / `ngp`) на архитектуре **Micro-Kernel + Composable Domain Packs** для управления полным жизненным циклом разработки (PDLC) и эксплуатации (AI-PSLC) с участием ИИ-агентов.
 
-Подходит как для новых проектов (Greenfield), так и для существующих кодовых баз (Brownfield), включая одиночные сервисы, монорепозитории и многорепозиторные (multi-repo) системы.
+Подходит как для одиночных сервисов и стартапов (`Lite` трек / `Solo`), так и для мультистековых команд и многорепозиторных платформ (`Standard` / `Strict` + `NGPowers Spec Store` + `Portfolio Radar`).
 
-Поддерживаемые среды и редакторы: **Cursor**, **Claude Code**, **Google Antigravity (Gemini)**, **Windsurf**, **GigaCode**, **Qwen**, **OpenCode**, **VS Code**.
+Поддерживаемые среды и редакторы: **Cursor**, **Claude Code**, **Google Antigravity (Gemini)**, **Windsurf**, **OpenCode / Codex CLI**, **Qwen**, **VS Code** (а также опциональный адаптер **GigaCode**).
+
+> [!TIP]
+> **Документация, разбор плюсов и реальные кейсы (`docs/`):**
+> * [docs/README.md](docs/README.md) — главный навигатор документации и карта сценариев
+> * [docs/benefits-and-architecture.md](docs/benefits-and-architecture.md) — плюсы фреймворка в деталях, цифры экономии контекста и внутренняя механика работы
+> * [docs/adoption-modes.md](docs/adoption-modes.md) — частичное (`PDLC` / `PSLC`) vs полное (`E2E`) внедрение и выбор из 10 пресетов
+> * [docs/README.md#практические-кейсы-использования](docs/README.md#практические-кейсы-использования) — 6 пошаговых кейсов (от Solo Lite до E2E + AI-PSLC Bridge)
+
+---
+
+## Модульные пакеты и пресеты установки (`Profile Manager`)
+
+При подключении к проекту (`ngpowers init` / `ngpowers install --preset <name>`) пользователь выбирает контур, уровень строгости, область установки (`project` vs `global`) и стеки:
+
+| Пакет / Слой | Назначение | Основные компоненты |
+| :--- | :--- | :--- |
+| **`core` (Микроядро)** | Конфигурация `v2.0`, адаптивный инсталлятор, `Flow Engine`, встроенный `Policy/ACP Engine`, `Guardrails`, `State DB` (`WAL`) & `Audit Chain` | `load_config.py`, `profile_manager.py`, `flow_engine.py`, `policy_engine.py`, `acp_gate.py`, `execution_backend.py`, `mcp_server.py` |
+| **`pdlc` (Разработка)** | Живые и дельта-спецификации SDD 2.0 (`validate-spec`, `spec-diff`, `Spec Store`), `Intent-lite`, `Worktrees`, `Context Slice`, `Traceability`, `Test Honesty` | `validate_spec.py`, `spec_diff.py`, `spec_store.py`, `manage_worktree.py`, `traceability_engine.py`, `validate_test_honesty.py` |
+| **`pslc` (Эксплуатация)** | Операционный триаж `<40` строк, исполняемые YAML Runbooks, Canary-брейкер, `Knowledge Mesh`, No-AI учения | `ops_triage.py`, `runbook_engine.py`, `drill_tracker.py`, 7 навыков `ngpowers-pslc-*` |
+| **`bridge` (Бесшовный мост)** | Двусторонний контракт: `OpsReadinessPackage` (PDLC -> PSLC) и `OpsFeedbackEvent -> [ADDED] SCN-OPS-*` (PSLC -> PDLC) | `pslc_bridge.py` (транспорты `local_db`, `file_exchange`, `spec_store`) |
+| **`stacks/*` & `org`** | Чистые языковые паки (`go`, `rust`, `csharp`, `frontend`, `python`, `sql`, `playwright-e2e`), opt-in аддоны, `ONTOLOGY.yml`, DORA/Bus-Factor & `Portfolio Radar` | `triage_*.py`, `metrics_exporter.py`, `semantic_context.py`, `portfolio_radar.py` |
+| **`addons: events`** | Ортогональный событийный аддон (`--events on\|off`): Tier 2 Pull-First демон без автозапуска ОС, `builtin_analyzer`, дашборд бэклога (`P4`), дедупликация, `Event Doctor` и `NO SYNTHETIC IN PROD` | `event_config.py`, `event_store.py`, `event_dedup.py`, `event_doctor.py`, `event_connectors.py`, `event_daemon.py`, `event_analyzer.py`, `event_dashboard.py`, `event_cli.py`, 2 навыка `ngpowers-events-*` |
+
+### 10 готовых пресетов (`50` навыков, `76` MCP-инструментов)
+
+| Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (тулов) | Когда выбирать |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `pdlc-lite` | `pdlc` | `lite` | 12 | `pdlc` (53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix` + CISO Maximum |
+| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 16 | `pdlc` (53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
+| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 21 | `pdlc` (53) | Реализация и верификация по уже готовым спецификациям + CISO v3.0 |
+| `pdlc-standard` | `pdlc` | `standard` | 26 | `pdlc` (53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
+| `pdlc-strict` | `pdlc` | `strict` | 27 | `pdlc` (53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
+| `pslc-advisory` | `pslc` | `R1` | 16 | `pslc` (34) | Read-only триаж инцидентов и анализ runbook без изменений |
+| `pslc-supervised` | `pslc` | `R2` | 17 | `pslc` (34) | Runbooks и операции с обязательным HITL-подтверждением |
+| `pslc-autonomous` | `pslc` | `R4` | 17 | `pslc` (34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
+| `e2e-standard` | `e2e` | `standard` / `R2` | 33 | `e2e` (76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
+| `e2e-strict` | `e2e` | `strict` / `R3` | 34 | `e2e` (76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
+
+Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
 
 ---
 
@@ -24,8 +63,9 @@
 
 Фреймворк спроектирован так, чтобы его можно было склонировать в одну произвольную директорию на диске, а устанавливать и использовать — в любых проектах с любой глубиной вложенности папок без конфликтов импортов и относительных путей:
 
-* **`FRAMEWORK_ROOT` (Путь до фреймворка):** директория, где расположен сам репозиторий NGPowers (`scripts/`, `skills/`, `rules/`, `workflows/`, `templates/`). Определяется автоматически через метаданные пакета Python, переменную окружения `FRAMEWORK_ROOT` или конфигурацию `.ngpowers/config.yml`.
-* **`PROJECT_ROOT` (Путь к целевому проекту):** корневая директория разрабатываемого проекта, в которой размещены `.ngpowers/config.yml` и база состояния `.ngpowers/state.db`. Определяется двухпроходным поиском вверх от текущей рабочей директории (`cwd`) или явным флагом `--dir` / переменной `PROJECT_ROOT`. Приоритет отдается маркеру `.ngpowers/`, поэтому вызов команд из вложенных папок микросервисов (`services/billing-svc/internal/...`) или изнутри изолированного `Git Worktree` всегда корректно находит корень основного проекта и общую базу `state.db`.
+* **`FRAMEWORK_ROOT` (Путь до фреймворка):** директория, где расположен сам NGPowers (`scripts/`, `skills/`, `rules/`, `templates/`). Определяется автоматически через `FRAMEWORK_ROOT` / `NGPOWERS_ROOT`, при локальной разработке из git-клона, а при не-editable установке (`pip install .`) — через `share/ngpowers` в `sys.prefix` / `sys.base_prefix` / `site.getuserbase()`.
+* **`PROJECT_ROOT` (Путь к целевому проекту):** корневая директория разрабатываемого проекта, в которой размещены `.ngpowers/config.yml` и база состояния `.ngpowers/state.db`. Определяется двухпроходным поиском вверх от `cwd` (или явно через `--dir` / `PROJECT_ROOT`). При этом глобальные домашние каталоги `$HOME/.ngpowers` и `$NGPOWERS_HOME` намеренно игнорируются, чтобы глобальная установка (`--scope global`) никогда не перехватывала вложенные Git-репозитории. Вызов из подпапок сервисов или из `Git Worktree` всегда корректно находит общий `state.db` проекта.
+* **Безопасность путей и имён (`validate_safe_identifier`, `ensure_within_root`):** все `task_id`, `runbook_id`, артефакты и имена Git-веток проходят проверку от Path Traversal и инъекций команд до файловых и Git-операций.
 * **Изоляция пространств имен:** все навыки фреймворка имеют префикс `ngpowers-*`, а инструменты MCP — префикс `ngpowers_*`. Это исключает пересечения с глобальными плагинами или сторонними правилами в IDE.
 
 ```mermaid
@@ -34,7 +74,7 @@ flowchart LR
         CLI["CLI: ngpowers / ngp"]
         MCP["FastMCP Server"]
         CORE["scripts/*.py + skills/*/scripts/*.py"]
-         ASSETS["skills/ • rules/ • workflows/ • templates/"]
+         ASSETS["skills/ • rules/ • templates/"]
     end
 
     subgraph PRJ["PROJECT_ROOT (Целевой проект на любой глубине папок)"]
@@ -59,12 +99,20 @@ flowchart LR
 
 ### Шаг 1. Установка CLI фреймворка (один раз в систему)
 
-Склонируйте репозиторий NGPowers в удобную папку и установите CLI-пакет в режиме разработки:
+Склонируйте репозиторий NGPowers и установите CLI-пакет (обычной установкой или в editable-режиме; для реального stdio-транспорта FastMCP добавьте опциональную зависимость `[mcp]`):
 
 ```bash
 git clone <repo-url> NGPowers
 cd NGPowers
-pip install -e .
+
+# Рекомендуемый вариант для разработки/обновлений из git-клона (+ FastMCP SDK)
+pip install -e ".[mcp]"
+
+# Или автономный wheel без -e (все ассеты skills/rules/templates попадают в share/ngpowers/)
+pip install ".[mcp]"
+
+# Проверка версии CLI
+ngpowers --version
 ```
 
 После этого в любом терминале станут доступны команды `ngpowers` и короткий алиас `ngp`.
@@ -74,22 +122,25 @@ pip install -e .
 Перейдите в папку вашего проекта или укажите путь к ней через `--dir`:
 
 ```bash
-# Автоматическое определение используемых IDE и установка правил, навыков и MCP
-ngpowers install --dir /path/to/your/project
+# 5-шаговый интерактивный мастер (контур PDLC/PSLC/E2E, глубина Lite/Standard/Strict, scope, стеки, IDE)
+ngpowers init --dir /path/to/your/project
 
-# Явное указание конкретных сред (по желанию)
-ngpowers install --dir /path/to/your/project --agents cursor,claude,antigravity,gigacode
+# Неинтерактивная установка пресетом (project или global scope в ~/.ngpowers / NGPOWERS_HOME)
+ngpowers install --dir /path/to/your/project --preset e2e-standard --scope global --env cursor antigravity --non-interactive
+
+# Переключение пресета / состава IDE без потери config.yml и state.db
+ngpowers reconfigure --dir /path/to/your/project --preset pdlc-standard --env cursor vscode
 ```
 
 При установке инсталлятор:
-1. Создает структуру `.ngpowers/` (директории `memory_bank`, `workspaces`, `reports`) и инициализирует таблицы в `.ngpowers/state.db`.
-2. Записывает абсолютные пути `framework_root` и `project_root` в `.ngpowers/config.yml`.
-3. Подключает навыки, воркфлоу и шаблоны через символьные ссылки (на Linux/macOS) или Directory Junctions (на Windows, не требующие прав администратора).
-4. Настраивает конфигурацию MCP-сервера (`.vscode/mcp.json`) с автоматической передачей `FRAMEWORK_ROOT` и `PROJECT_ROOT`.
+1. Создает структуру `.ngpowers/` (`config.yml`, `profile.yml`, `state.db` в `WAL`-режиме, `memory_bank`, `workspaces`, `reports`).
+2. Монтирует **селективные Directory Junctions по каждому включенному навыку** из `skills/catalog.yml` (в `--scope global` складывает их в `$NGPOWERS_HOME/skills`) и чистит отключённые ссылки при `update`/`reconfigure`.
+3. Обновляет управляемый блок маршрутизации `Требование -> Компонент -> Команда проверки` в корневой точке входа выбранной IDE (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md` и др.) и управляемый блок `# >>> NGPowers managed ignores` в `.gitignore`.
+4. Генерирует `.vscode/mcp.json` с обоими стандартными ключами (`"mcpServers"` + `"servers"`) под выбранный профиль (`pdlc` / `pslc` / `e2e`), сохраняя пользовательские MCP-серверы, и ставит Git-хуки (`pre-commit`, `post-checkout`, `post-merge`).
 
 ### Шаг 3. Первичная инициализация проекта (`/ngpowers-bootstrap`)
 
-В чате с ИИ-агентом вызовите навык `/ngpowers-bootstrap` (или для быстрого сканирования из консоли выполните `ngpowers reverse-spec --dir .`). Агент проанализирует структуру репозитория, определит стек, команды сборки и стратегию ветвления Git, уточнит желаемую детализацию спецификаций, сгенерирует живые спецификации (`service_spec.md`) и активирует pre-commit хук (`ngpowers setup-hooks`).
+В чате с ИИ-агентом вызовите навык `/ngpowers-bootstrap` (или для быстрого сканирования из консоли выполните `ngpowers reverse-spec --dir .`). Агент проанализирует структуру репозитория, определит стек, команды сборки и стратегию ветвления Git, уточнит желаемую детализацию спецификаций, сгенерирует живые спецификации (`service_spec.md`) и активирует Git-хуки (`ngpowers setup-hooks`).
 
 ### Обслуживание окружения
 
@@ -100,7 +151,7 @@ ngpowers doctor --dir /path/to/your/project
 # Безопасное обновление ссылок, хуков и MCP без перезаписи пользовательского config.yml
 ngpowers update --dir /path/to/your/project
 
-# Чистое удаление интеграции NGPowers из проекта
+# Чистое удаление интеграции NGPowers (сохраняет код, state.db, кастомные .gitignore/.vscode/mcp.json)
 ngpowers uninstall --dir /path/to/your/project
 ```
 
@@ -146,17 +197,21 @@ flowchart TD
    * Создается изолированное рабочее дерево Git: `ngpowers worktree spawn <branch> --task-id <ID>`.
    * Агент запрашивает только релевантный срез контекста (`ngpowers context-slice --task <ID> --phase 3`) и читает крупные файлы (> 300 строк) через скелетонизатор (`ngpowers repo-skeletonizer <file>`).
    * После сохранения файлов выполняется быстрая проверка синтаксиса и компиляции (`ngpowers fast-lint <file>`).
-   * Промежуточные заметки сохраняются в черновик задачи (`ngpowers scratchpad`), а принятые технические решения — в журнал `Micro-ADR` (`ngpowers memory-bank log-decision`).
+   * Промежуточные заметки сохраняются в черновик задачи (`ngpowers scratchpad`), а принятые технические решения — в журнал `Micro-ADR` (`ngpowers task-lifecycle record-adr`).
    * Валидатор `ngpowers validate-coder` проверяет, что изменения не вышли за рамки заявленных в `prd.md` файлов (`validate-delta-compliance`).
 5. **Фаза 4 — Верификация, синхронизация спецификаций и архивация (`/ngpowers-verify`):**
-   * Проверяется прохождение тестов, TDD-покрытие (`ngpowers enforce-coverage`) и матрица трассируемости требований (`ngpowers traceability --task <ID>`).
+   * Проверяется прохождение тестов, TDD-покрытие (`ngpowers enforce-coverage`) и матрица трассируемости требований (`ngpowers traceability --specs-dir <dir> --tests-dir <dir>`).
    * Запускается автоматизированное ревью диффа (`ngpowers code-review`) и сканирование безопасности (`ngpowers owasp-scan`).
    * Дельта спецификаций накатывается в живую документацию сервиса (`ngpowers sync-delta-spec` и обновление `service_spec.md`).
    * Генерируется итоговый отчет `walkthrough.md`, проверяется гейт `ngpowers validate-verify`, ветка сливается в целевую (`ngpowers worktree merge <branch>`), а артефакты задачи переносятся в квартальный архив `docs/archive/YYYY/QX/` (`ngpowers archive --task <ID>`).
 
 ### Ускоренные режимы (Fast Track и Hotfix)
-* **Fast Track (`ngpowers fast-track --desc "..." --file <path>`):** для правок на 1–2 строки (опечатка, константа, стиль, конфиг) без создания `purpose.md` и `prd.md`.
-* **Hotfix (`ngpowers hotfix --desc "..." --root-cause "..." --resolution "..."`):** для экстренного исправления ошибок с автоматической генерацией краткого постмортем-отчета в архиве.
+* **Fast Track (двухфазный `--action start | close`):** для правок на 1–2 строки (опечатка, константа, конфиг) без `purpose.md` и `prd.md`:
+  `ngpowers fast-track --action start --desc "..." --file <path> --task FAST-1` -> правка -> `ngpowers fast-track --action close --task FAST-1` (авто-проверка синтаксиса, авто-коммит, слияние и удаление worktree без `--force`).
+* **Hotfix (двухфазный `--action start | close`):** для экстренного исправления бага с автогенерацией постмортема и обратной связью в `OpsFeedbackEvent`:
+  `ngpowers hotfix --action start --desc "..." --task HOTFIX-1` -> патч -> `ngpowers hotfix --action close --task HOTFIX-1 --root-cause "..." --resolution "..."`.
+
+Подробнее о каждом сценарии — в каталоге практических кейсов [docs/cases/](docs/README.md#практические-кейсы-использования).
 
 ---
 
@@ -165,30 +220,33 @@ flowchart TD
 ### 4.1. Экономия токенов и защита контекстного окна от переполнения
 Вместо загрузки в промпт всей документации проекта и многостраничных логов компилятора в NGPowers применяется четырехуровневая фильтрация контекста:
 * **Фазовый и ролевой срез (`context_slice.py`):** при переходе на новую фазу скрипт извлекает из `purpose.md`, `prd.md` и `task.md` только те разделы, которые нужны текущей роли (например, фронтенд-субагент получает UI-контракты и маршруты API, но не получает DDL-миграции БД).
-* **AST-скелетонизация кода (`repo_skeletonizer.py` и `compact_code_context.py`):** для файлов размером более 300 строк парсер (на базе `ast` для Python и структурных анализаторов для Go и TypeScript/JS) оставляет только импорты, определения типов/интерфейсов и сигнатуры функций с докстрингами, скрывая тела методов. Это сокращает объем читаемого файла на 70–85%.
-* **Скрипты триажа вывода (`triage_go.py`, `triage_frontend.py`, `triage_qa.py`, `triage_db.py`, `triage_security.py`):** запускают сборку, линтеры и тесты в фоновом режиме, отбрасывают успешные строки и возвращают в контекст агента компактный JSON только с первыми 3 критическими ошибками (`файл -> строка -> сообщение`).
-* **Транзакционная передача состояния через SQLite (`.ngpowers/state.db`):** субагенты передают результаты работы (`handoffs`), найденные дефекты и уязвимости через записи в SQLite, не пересылая друг другу историю диалога.
+* **AST-скелетонизация кода (`repo_skeletonizer.py` и `compact_code_context.py`):** для файлов размером более 300 строк парсер (на базе `ast` для Python и структурных анализаторов для Go, Rust и TypeScript/JS) оставляет только импорты, определения типов/интерфейсов/трейтов и сигнатуры функций с докстрингами, скрывая тела методов. Это сокращает объем читаемого файла на 70–85%.
+* **Скрипты триажа вывода (`triage_go.py`, `triage_rust.py`, `triage_frontend.py`, `triage_qa.py`, `triage_db.py`, `triage_security.py`):** запускают сборку, линтеры и тесты в фоновом режиме, отбрасывают успешные строки и возвращают в контекст агента компактный JSON только с первыми 3 критическими ошибками (`файл -> строка -> сообщение`).
+* **Транзакционная передача состояния через SQLite (`WAL` в `.ngpowers/state.db`):** субагенты передают результаты работы (`handoffs`), дефекты, уязвимости и попытки фаз (`phase_attempts`) через SQLite с единой схемой и `busy_timeout=30000`, не пересылая друг другу историю диалога.
+
+> Подробный разбор всех 8 инженерных преимуществ и таблица экономии токенов — в [docs/benefits-and-architecture.md](docs/benefits-and-architecture.md).
 
 ### 4.2. Живые спецификации (Living & Capability Specs) и отсутствие рассинхронизации с кодом
 Документация в проекте поддерживается в актуальном состоянии как часть процесса сдачи кода:
 * **Гибкая топология спецификаций:** поддерживается как единый файл `service_spec.md` на сервис, так и модульная декомпозиция по бизнес-возможностям (`<service>/specs/<capability>.spec.md`) с корневым мастер-индексом и Mermaid-диаграммой связей.
 * **Механизм Delta Specs (`sync_delta_spec.py`):** в процессе задачи агент не переписывает глобальную спецификацию целиком (что приводило бы к потере контекста или конфликтам слияния), а описывает только дельту (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`), которая автоматически вливается в основную спецификацию при закрытии задачи.
 * **Контроль ссылок и дрейфа (`detect_spec_drift.py`, `validate_prd.py`):** валидаторы проверяют, что каждая ссылка `file:///...` в документации указывает на реально существующий файл, и отслеживают появление новых пакетов или эндпоинтов, не отраженных в `service_spec.md`.
-* **Обратное документирование (`reverse_spec_gen.py` и `/ngpowers-reverse-sdd`):** позволяет автоматически построить первичные спецификации по уже написанному коду или `git diff` при подключении к легаси-проекту.
+* **Обратное документирование (`reverse_spec_gen.py` и `/ngpowers-artifact-reverse-generator`):** позволяет автоматически построить первичные спецификации по уже написанному коду или `git diff` при подключении к легаси-проекту.
 
 ### 4.3. Изолированная параллельная разработка в Git Worktrees
 * **Полная изоляция веток (`manage_worktree.py`):** каждая задача выполняется в отдельном каталоге `.ngpowers/workspaces/<branch>`. Это позволяет нескольким субагентам или разработчику работать над разными задачами параллельно без переключения веток (`git checkout`) и риска повредить незакоммиченные файлы в основном рабочем дереве.
 * **Автоматическая подготовка среды:** при создании ворктри скрипт автоматически пробрасывает тяжелые каталоги зависимостей (`node_modules`, `.venv`, `vendor`) через Directory Junctions (Windows) или симлинки (POSIX) и копирует локальные `.env`-файлы.
-* **Поддержка монорепозиториев и Sparse-Checkout:** для крупных монорепозиториев флаг `--sparse-dirs` позволяет развернуть в ворктри только нужные подкаталоги сервисов.
+* **Поддержка монорепозиториев и Sparse-Checkout:** для крупных монорепозиториев флаги `--service <name> --sparse` при `worktree spawn` разворачивают в ворктри только нужные подкаталоги сервиса.
 * **Раннее обнаружение конфликтов (`ngpowers worktree overlaps`):** скрипт сопоставляет `git diff` всех активных ворктри и заранее предупреждает, если две параллельные задачи изменяют одни и те же файлы.
 
 ### 4.4. Двухконтурная память и сохранение архитектурного контекста
-* **Долговременный контур проекта (`memory_bank.py`):** хранит текущий фокус в `.ngpowers/memory_bank/activeContext.md` и неизменяемый журнал принятых архитектурных решений в `decisions_log.md` (Micro-ADR: проблема, выбранное решение, причина отказа от альтернатив). Это позволяет новому агенту в следующей сессии понимать, почему код устроен именно так.
+* **Долговременный контур проекта (`memory_bank.py` & `task_lifecycle.py`):** хранит текущий фокус в `.ngpowers/memory_bank/activeContext.md`, а принятые архитектурные решения — в журнале `decisions.md` / `docs/adr/` (Micro-ADR: проблема, выбранное решение, последствия). Это позволяет новому агенту в следующей сессии понимать, почему код устроен именно так.
 * **Кратковременный черновик задачи (`scratchpad_manager.py`):** предоставляет каждой задаче изолированный файл заметок (гипотезы, промежуточные результаты отладки), который автоматически очищается при архивации задачи и не загрязняет общую память проекта.
 
 ### 4.5. Многоступенчатый контроль качества, TDD и безопасность
 * **Двунаправленная матрица трассируемости (`traceability_engine.py`):** связывает требования из `purpose.md` и `prd.md` с конкретными файлами реализации и тестовыми функциями (`test_*`, `Test*`, `it(...)`), выявляя требования без тестов и файлы, измененные вне рамок ТЗ (Scope Creep).
-* **Контроль TDD Red-Green и покрытия (`enforce_test_coverage.py`):** проверяет наличие модульных тестов для новых файлов и соблюдение порога тестового покрытия, а также позволяет зафиксировать падение теста до написания кода (`--verify-red-green`).
+* **Контроль TDD, покрытия и честности тестов (`enforce_test_coverage.py` + `validate_test_honesty.py`):** проверяет наличие модульных тестов, порог покрытия и отсутствие фейковых антипаттернов (`Skip`, тесты без ассертов), а красный тест до реализации фиксируется через `ngpowers_verify_red_test`.
+* **Декларативные политики, ACP `R0–R5` и Guardrails (`policy_engine.py`, `acp_gate.py`, `execution_backend.py`):** 5 встроенных политик (`POL-SEC/ARCH/QUAL/GOV/OPS-001`), валидация ISO-даты `YYYY-MM-DD` в `risk_acceptance`, тампер-очевидная хэш-цепь `.ngpowers/audit.jsonl`, `GuardrailsMiddleware` и единый ACP Kill-Switch (`acp revoke --scope all`) на всех CLI и MCP-инструментах.
 * **Генерация каркасов E2E-тестов (`e2e_generator.py`):** преобразует сценарии `Given / When / Then` из `prd.md` в готовые шаблоны тестов Playwright (`.spec.ts`).
 * **Независимое ревью в режиме «Адвокат дьявола» (`run_code_review.py`):** анализирует `git diff` перед слиянием на предмет проглатывания ошибок (`_ = err`, пустые `catch`), отсутствия таймаутов контекста, удаления существующих тестов или добавления необоснованных директив `nolint`.
 * **Встроенный сканер безопасности (`security_owasp_scan.py`):** проверяет код на утечки API-ключей, токенов, приватных ключей и номеров карт (с проверкой алгоритмом Луна), SQL/LDAP/Command-инъекции, отключение проверки TLS (`InsecureSkipVerify`), небезопасные настройки JWT и использование `:latest` в `Dockerfile`.
@@ -204,28 +262,53 @@ flowchart TD
 
 Все утилиты фреймворка доступны через единый интерфейс `ngpowers <команда>` (или `ngp <команда>`). При вызове из любой подпапки проекта CLI автоматически определяет `FRAMEWORK_ROOT` и `PROJECT_ROOT`.
 
+### Управление профилями, спеками SDD 2.0, Flow/Policy/ACP и AI-PSLC
+| Команда | Описание |
+| :--- | :--- |
+| `ngpowers profile <detect\|show\|resolve-skills\|apply-preset>` | Авто-скан репозитория, просмотр профиля и фильтрация навыков из `skills/catalog.yml` |
+| `ngpowers validate-spec [<path>] [--strict] [--rfc2119]` | Строгая нативная валидация `service_spec.md`, `*.spec.md`, `*.delta.md` и YAML frontmatter |
+| `ngpowers spec-diff [<task>] \| status --all` | Предпросмотр диффа `.delta.md` до слияния и сводный статус активных задач и блокировок |
+| `ngpowers store <register\|list\|doctor\|acquire-lock\|release-lock>` | Реестр централизованных `NGPowers Spec Store` и блокировки `change_capability_locks` |
+| `ngpowers flow <start\|advance\|rework\|takeover\|resume\|status>` | Декларативный YAML Flow Engine с петлями доработки и Run Console (`.ngpowers/runs/`) |
+| `ngpowers policy <list\|prevent\|guardian\|evaluate\|resolve\|verify-audit>` | Политики (PREVENT/DETECT/ENFORCE), 3 развилки и проверка хэш-цепочки `.ngpowers/audit.jsonl` |
+| `ngpowers acp <check\|approve\|verify\|revoke\|restore>` | Gate автономии `R0–R5`, выдача HITL-токенов, post-verify и экстренный Kill-Switch |
+| `ngpowers pslc <onboard\|doctor\|seed-knowledge\|detect-runtime>` | Автодетект рантайма (K8s/Compose/Swarm/systemd/local), онбординг Day 0/1/2 и аудит полноты PSLC |
+| `ngpowers change <assess\|pre-deploy\|post-deploy\|verify-deploy>` | 6-факторная оценка риска (включая polyrepo) и композитные Day 1 гейты деплоя |
+| `ngpowers runbook <exec\|propose\|approve> --id <id>` | Исполняемые Runbooks, защита `protected_processes`, dynamic promotion и canary-демоция |
+| `ngpowers ops-triage --service <svc> [--log-file <path> \| --connector <name\|all>]` | Компрессор логов и `ChangePassport` в дайджест `<40` строк с дисклеймером ИИ |
+| `ngpowers bridge <publish-readiness\|emit-feedback\|warnings\|ingest>` | Двусторонний контракт PDLC <-> PSLC и генерация `[ADDED] SCN-OPS-*` дельт |
+| `ngpowers drill <record\|status>` | Учёт ручных задач и периодических No-AI аварийных учений |
+| `ngpowers metrics export --format <json\|html\|otel>` | Экспорт DORA, SDD Coverage и Bus-Factor/SPOF метрик |
+| `ngpowers ontology <validate\|query>` / `ngpowers portfolio status` | Семантическая онтология `ONTOLOGY.yml` и месрепозиторный радар блокеров |
+| `ngpowers events <init\|validate\|inbox\|proposals\|review\|doctor\|dashboard\|simulate\|compile-ci>` | Ортогональный событийный аддон: `grill-me` мастер, бэклог, HITL-рекомендации, Эпизодический Доктор и локальный Web Cockpit |
+| `ngpowers daemon <start\|stop\|resume\|status\|run-once\|print-service-template>` | Tier 2 Pull-First демон с Crash Recovery и Zero-Autostart Wakeup (без записи в автозапуск ОС) |
+| `ngpowers test-honesty [--root <dir>]` | Статический аудит антипаттернов нечестных Go и E2E тестов (`validate_test_honesty.py`) |
+
 ### Управление окружением и диагностика
 | Команда | Описание |
 | :--- | :--- |
-| `ngpowers install [--dir <path>]` | Установка NGPowers в целевой проект (симлинки навыков, правила IDE, `.vscode/mcp.json`, `state.db`) |
+| `ngpowers init [--dir <path>]` | 5-шаговый интерактивный мастер выбора контура, пресета, скоупа, стеков и IDE |
+| `ngpowers install [--dir <path>] [--preset <name>] [--scope <project\|global>] [--env <ides...>]` | Установка NGPowers в целевой проект (селективные junctions/симлинки навыков, правила IDE, `.vscode/mcp.json`, `.gitignore`, `state.db`) |
+| `ngpowers reconfigure [--dir <path>] [--preset <name>] [--env <ides...>]` | Смена пресета или списка IDE с очисткой снятых окружений без потери `config.yml` и `state.db` |
 | `ngpowers update [--dir <path>]` | Безопасное обновление ссылок, хуков и MCP без перезаписи пользовательского `.ngpowers/config.yml` |
-| `ngpowers uninstall [--dir <path>]` | Чистое удаление интеграции NGPowers из целевого проекта |
-| `ngpowers doctor [--dir <path>]` | Проверка целостности путей `FRAMEWORK_ROOT` / `PROJECT_ROOT`, БД `state.db` и симлинков |
+| `ngpowers uninstall [--dir <path>]` | Чистое удаление интеграции NGPowers из целевого проекта (с сохранением пользовательских конфигов и `state.db`) |
+| `ngpowers doctor [--dir <path>] [--json]` | Проверка целостности путей `FRAMEWORK_ROOT` / `PROJECT_ROOT`, БД `state.db` и симлинков |
 | `ngpowers diagnose [--fix-all]` | Поиск и автоисправление рассинхронизаций между Git Worktrees, `state.db` и архивом задач |
-| `ngpowers setup-hooks` | Установка Git pre-commit хука для контроля чек-листов `task.md` перед коммитом |
+| `ngpowers setup-hooks` | Установка Git `pre-commit`, `post-checkout` и `post-merge` хуков |
+| `ngpowers --version` / `-V` / `ngpowers list` / `ngpowers mcp --profile <pdlc\|pslc\|e2e>` | Проверка версии CLI (`2.0.0`), список скриптов (`run <script>`) и запуск FastMCP-сервера |
 
 ### Управление задачами, памятью и изолированными воркспейсами
 | Команда | Описание |
 | :--- | :--- |
-| `ngpowers worktree spawn <branch> --task-id <ID>` | Создание изолированного Git Worktree, проброс зависимостей (`node_modules`) и регистрация задачи в `state.db` |
+| `ngpowers worktree spawn <branch> --task-id <ID> [--service <svc> --sparse]` | Создание изолированного Git Worktree, проброс зависимостей (`node_modules`) и регистрация задачи в `state.db` |
 | `ngpowers worktree dashboard [--watch]` | Таблица активных воркспейсов, текущих фаз SDLC и статусов задач |
 | `ngpowers worktree overlaps` | Проверка пересечения измененных файлов между параллельными ворктри до слияния |
 | `ngpowers worktree merge <branch>` | Проверка гейта Фазы 4, слияние ветки в `target_branch`, архивация задачи и удаление ворктри |
-| `ngpowers state <action> [args]` | Прямое управление `state.db` (`init-task`, `update-phase`, `add-defect`, `add-vulnerability`, `report`, `export-dashboard`) |
-| `ngpowers task-lifecycle <action>` | Оркестратор жизненного цикла задачи (`start`, `status`, `finish`) |
-| `ngpowers activate-subtask --epic <E> --task <T>` | Конвертация декомпозированной подзадачи или волны эпика из `docs/epics/` в активную задачу `docs/active/` |
-| `ngpowers memory-bank <update\|read\|log-decision>` | Управление `activeContext.md` и запись архитектурных решений (Micro-ADR) в `decisions_log.md` |
-| `ngpowers scratchpad <read\|append\|clear> --task <ID>` | Работа с изолированным черновиком активной задачи |
+| `ngpowers state <action> [args]` | Прямое управление `state.db` (`init-task`, `update-phase`, `add-defect`, `add-vulnerability`, `report`, `export-feature-report`, `export-dashboard`) |
+| `ngpowers task-lifecycle <init\|status\|transition\|record-adr\|archive-adrs>` | Оркестратор конечного автомата задачи и Micro-ADR |
+| `ngpowers activate-subtask --epic <E> [--task <T> \| --wave <N>]` | Конвертация декомпозированной подзадачи или волны эпика из `docs/epics/` в активную задачу `docs/active/` |
+| `ngpowers memory-bank <init\|read\|update>` | Управление файлами контекста `.ngpowers/memory_bank/` (`activeContext.md`, `progress.md`, `systemPatterns.md`) |
+| `ngpowers scratchpad --task <ID> [--objective "..."] [--add-fact "..."] [--add-hypo "..."] [--next-action "..."] [--compact]` | Работа с изолированным черновиком активной задачи |
 | `ngpowers archive --task <ID>` | Архивация завершенной задачи в `docs/archive/YYYY/QX/` и очистка временного черновика |
 
 ### Контекст, спецификации и быстрые протоколы
@@ -237,11 +320,11 @@ flowchart TD
 | `ngpowers check-refactor-impact --symbol <Name>` | Поиск всех мест использования типа, интерфейса или функции перед рефакторингом |
 | `ngpowers impact-analyzer` | Построение графа зависимостей и расчет радиуса поражения по текущему `git diff` |
 | `ngpowers reverse-spec --dir <path>` | Реверс-инжиниринг существующего кода с генерацией черновика `service_spec.md` |
-| `ngpowers sync-spec --dir <path>` | Синхронизация дерева файлов и пакетов в `service_spec.md` |
-| `ngpowers sync-delta-spec --prd <file> --spec <file>` | Автоматическое слияние секций `[ADDED]/[MODIFIED]/[REMOVED]` из `prd.md` в живую спецификацию |
+| `ngpowers sync-spec --service <path>` | Синхронизация дерева файлов и пакетов в `service_spec.md` |
+| `ngpowers sync-delta-spec --delta <file> [--baseline <file>]` | Автоматическое слияние секций `[ADDED]/[MODIFIED]/[REMOVED]` из `.delta.md` в живую спецификацию |
 | `ngpowers detect-spec-drift` | Проверка расхождений между реальной структурой кода и `service_spec.md` |
-| `ngpowers fast-track --desc "..." --file <path>` | Атомарное выполнение мелкой правки в 1 шаг без создания полного пакета PRD |
-| `ngpowers hotfix --desc "..." --root-cause "..." --resolution "..."` | Оформление срочного исправления с генерацией постмортем-отчета |
+| `ngpowers fast-track --action <start\|close> [--desc "..."] [--file <path>] [--task <ID>]` | Двухфазный атомарный протокол мелких правок без создания полного PRD (`--desc` необязателен при `close`) |
+| `ngpowers hotfix --action <start\|close> [--desc "..."] [--task <ID>] [--root-cause "..."] [--resolution "..."]` | Двухфазное срочное исправление с автогенерацией постмортема и `OpsFeedbackEvent` |
 
 ### Гейты качества, тестирование, триаж и безопасность
 | Команда | Описание |
@@ -252,53 +335,54 @@ flowchart TD
 | `ngpowers validate-coder --task <ID>` | Валидация завершения разработки и соблюдения границ файлов из `prd.md` (Фаза 3) |
 | `ngpowers validate-verify <ID>` | Финальный гейт верификации перед закрытием задачи (Фаза 4) |
 | `ngpowers fast-lint <file>` | Мгновенная проверка синтаксиса, форматирования и компиляции после сохранения файла |
-| `ngpowers traceability --task <ID>` | Построение двунаправленной матрицы трассируемости (`PRD <-> Код <-> Тесты`) |
+| `ngpowers traceability --specs-dir <dir> --tests-dir <dir>` | Построение двунаправленной матрицы трассируемости (`PRD <-> Код <-> Тесты`) |
 | `ngpowers code-review [--diff-target <ref>]` | Автоматический аудит `git diff` по 4 направлениям (качество, безопасность, отказоустойчивость, тесты) |
 | `ngpowers owasp-scan [--task <ID>] [--strict]` | Сканирование кода на уязвимости OWASP, утечки секретов, инъекции и ошибки конфигурации TLS/JWT |
 | `ngpowers enforce-coverage` | Проверка покрытия модульными тестами и соблюдения цикла TDD Red-Green |
 | `ngpowers validate-api-contract` | Проверка соответствия OpenAPI / Protobuf схем реальным маршрутам в коде |
-| `ngpowers e2e-gen --task <ID>` | Генерация шаблонов E2E-тестов Playwright из сценариев `Given/When/Then` в `prd.md` |
+| `ngpowers e2e-gen --spec <delta.md> [--scenario <ID>]` | Генерация шаблонов E2E-тестов Playwright из сценариев `### [SCN-*]` дельта-спецификации |
 | `ngpowers self-heal-runner <target>` | Запуск тестов со сжатым выводом ошибок для цикла автоматического исправления |
 | `ngpowers triage-go <build\|lint\|test>` | Триаж сборки, линтера и тестов Go со сжатым JSON-отчетом (топ-3 ошибки) |
+| `ngpowers triage-rust <check\|build\|lint\|test>` | Триаж `cargo check`, сборки, `clippy` и тестов Rust со сжатым JSON-отчетом (топ-3 ошибки) |
+| `ngpowers triage-csharp <check\|build\|lint\|test>` | Триаж сборки, анализаторов Roslyn и тестов C# / .NET (`dotnet` / `csc.exe` / `MSBuild`) со сжатым JSON-отчетом |
 | `ngpowers triage-frontend <build\|lint\|typecheck>` | Триаж сборки, ESLint и TypeScript для фронтенда со сжатым JSON-отчетом |
 | `ngpowers triage-qa <playwright\|go-test>` | Триаж E2E и интеграционных тестов |
 | `ngpowers triage-db <dir>` | Статический анализ SQL-миграций на блокирующие DDL-операции и идемпотентность |
-| `ngpowers triage-security <gosec\|govulncheck\|npm-audit\|trivy\|owasp-scan>` | Триаж сканеров безопасности и анализ достижимости CVE в зависимостях |
-| `ngpowers telemetry <summary\|record>` | Просмотр и запись телеметрии прохождения фаз и срабатываний гейтов |
+| `ngpowers triage-security <gosec\|govulncheck\|cargo-audit\|cargo-deny\|dotnet-vuln\|npm-audit\|trivy\|owasp-scan>` | Триаж сканеров безопасности и анализ достижимости CVE в зависимостях |
+| `ngpowers telemetry --summary [--task <ID>] [--json]` | Просмотр OpenTelemetry-совместимой телеметрии прохождения фаз и срабатываний гейтов |
 
 ---
 
 ## 6. Инструменты сервера FastMCP
 
-При подключении `.vscode/mcp.json` ИИ-агенту становятся доступны нативные инструменты протокола Model Context Protocol (MCP):
+При подключении `.vscode/mcp.json` (или запуске `ngpowers mcp --profile <pdlc|pslc|e2e>`, требует пакет `mcp>=1.0.0` через `pip install ".[mcp]"`) ИИ-агенту становятся доступны **76 инструментов** протокола Model Context Protocol (`pdlc`: 53, `pslc`: 34, `e2e`: 76; +6 ортогональных инструментов `events` подключаются на любой профиль через `--events on`). Все инструменты (включая прямые Python-вызовы `ngpowers_begin_task`, `ngpowers_checkpoint` и `ngpowers_get_unified_context`) защищены `GuardrailsMiddleware` и единым ACP Kill-Switch (`acp revoke --scope all`).
 
+* **Профилированные инструменты триажа и worktree (`--profile` фильтрует доступные схемы):**
+  * `ngpowers_triage_go`, `ngpowers_triage_rust`, `ngpowers_triage_csharp`, `ngpowers_triage_frontend`, `ngpowers_triage_security`, `ngpowers_triage_qa`, `ngpowers_manage_worktree`.
 * **Управление воркспейсами и жизненным циклом:**
-  * `ngpowers_spawn_worktree` — создание изолированного Git Worktree с инициализацией задачи в SQLite и поддержкой `sparse_dirs`.
+  * `ngpowers_spawn_worktree` — создание изолированного Git Worktree с инициализацией задачи в SQLite и поддержкой `sparse`.
   * `ngpowers_worktree_dashboard` — получение состояния всех параллельных воркспейсов и фаз.
   * `ngpowers_check_worktree_conflicts` — ранняя детекция пересечений измененных файлов между параллельными ветками.
-  * `ngpowers_merge_worktree` — финальная проверка гейта, слияние ветки, архивация задачи и очистка ворктри.
-  * `ngpowers_task_lifecycle` — единый вызов `start` / `status` / `finish` для задачи.
-  * `ngpowers_diagnose_system` — диагностика и автоисправление рассинхронизаций ворктри и `state.db`.
-* **Контекст, память и анализ кода:**
-  * `ngpowers_get_phase_context` — получение сжатого среза спецификаций под текущую фазу и роль субагента.
-  * `ngpowers_code_skeleton` / `ngpowers_compact_code` — AST-сжатие больших файлов до сигнатур.
-  * `ngpowers_memory_bank` — чтение/обновление `activeContext.md` и запись архитектурных решений в `decisions_log.md`.
-  * `ngpowers_scratchpad` — работа с временным черновиком задачи (`read`, `append`, `clear`).
-  * `ngpowers_check_refactor_impact` / `ngpowers_impact_radius` — поиск мест вызова символа и расчет радиуса поражения по `git diff`.
-* **Спецификации, верификация и безопасность:**
-  * `ngpowers_reverse_spec` — реверс-генерация `service_spec.md` по коду сервиса.
-  * `ngpowers_sync_delta_spec` — слияние дельты спецификаций из `prd.md` в живую спецификацию компонента.
-  * `ngpowers_detect_spec_drift` — проверка расхождений между кодом и документацией.
-  * `ngpowers_fast_lint` — быстрая проверка измененного файла после сохранения.
-  * `ngpowers_traceability_matrix` — построение матрицы трассируемости требований (`PRD -> Код -> Тесты`).
-  * `ngpowers_code_review` — запуск комплексного ревью `git diff`.
-  * `ngpowers_security_owasp_scan` — запуск сканера безопасности OWASP и поиска утечек секретов.
-  * `ngpowers_enforce_test_coverage` — проверка покрытия тестами и цикла TDD.
-  * `ngpowers_validate_api_contract` — сверка OpenAPI/Protobuf контрактов с маршрутами в коде.
-  * `ngpowers_generate_e2e_tests` — генерация шаблонов Playwright E2E-тестов из сценариев PRD.
-  * `ngpowers_self_heal_test` / `ngpowers_self_heal_loop` — компактный запуск и цикл самоисправления падающих тестов.
-  * `ngpowers_fast_track` / `ngpowers_hotfix` — выполнение атомарных микро-правок и экстренных хотфиксов с постмортемом.
-  * `ngpowers_telemetry_summary` — сводка метрик выполнения фаз и срабатывания гейтов.
+  * `ngpowers_merge_worktree` — проверка гейта (и PR push при `use_pull_requests: true`), слияние, архивация и очистка ворктри.
+  * `ngpowers_task_transition`, `ngpowers_checkpoint`, `ngpowers_activate_subtask` — управление FSM и активация подзадач.
+  * `ngpowers_diagnose_system`, `ngpowers_get_unified_context`, `ngpowers_code_skeleton`, `ngpowers_learn_context` — диагностика, единый снимок контекста, AST-скелет кода и сигналы ретроспективного обучения.
+* **Контекст, память, Flow, Policy & ACP:**
+  * `ngpowers_get_phase_context`, `ngpowers_compact_code`, `ngpowers_memory_bank`, `ngpowers_update_scratchpad`, `ngpowers_get_scratchpad`.
+  * `ngpowers_check_refactor_impact`, `ngpowers_impact_analysis` — анализ затронутого кода.
+  * `ngpowers_get_policies`, `ngpowers_guardian_check`, `ngpowers_acp_check`, `ngpowers_flow_status`.
+* **Спецификации, верификация, AI-PSLC v2.0 & Bridge:**
+  * `ngpowers_reverse_spec`, `ngpowers_sync_delta_spec`, `ngpowers_detect_spec_drift`, `ngpowers_record_adr`.
+  * `ngpowers_fast_lint`, `ngpowers_test_matrix`, `ngpowers_code_review`, `ngpowers_security_owasp_scan`, `ngpowers_security_surface_map`, `ngpowers_validate_security_audit`.
+  * `ngpowers_enforce_test_coverage`, `ngpowers_validate_api_contract`, `ngpowers_e2e_gen`, `ngpowers_verify_red_test`, `ngpowers_self_heal_loop` (с лимитом `max_lines`).
+  * `ngpowers_fast_track`, `ngpowers_hotfix` (двухфазные `--action start|close`), `ngpowers_telemetry_report`, `ngpowers_begin_task`.
+  * `ngpowers_service_orr`, `ngpowers_service_graph`, `ngpowers_service_slo_status`, `ngpowers_change_assess`, `ngpowers_change_verify_deploy`.
+  * `ngpowers_ops_triage`, `ngpowers_runbook_exec`, `ngpowers_incident_lifecycle`, `ngpowers_problem_detect`, `ngpowers_knowledge_query`, `ngpowers_knowledge_stale`, `ngpowers_drill_status`, `ngpowers_pslc_doctor`, `ngpowers_pslc_onboard`.
+  * `ngpowers_pslc_publish_readiness`, `ngpowers_pslc_emit_feedback`, `ngpowers_bridge_warnings`.
+* **AI Product Owner (`Phase -1`), Observability & Outcome Review:**
+  * `ngpowers_observe_signals` — read-only сбор дайджеста сигналов (Prometheus, Grafana, Loki, `docs/signals/`, локальные логи/команды, `state.db`).
+  * `ngpowers_backlog_sync_signals`, `ngpowers_backlog_manage`, `ngpowers_backlog_promote`, `ngpowers_outcome_review` — OST, доказательный скоринг RICE/WSJF, HITL-промоция с Evidence Gate (`POL-PROD-001`) и проверка бизнес-эффекта после релиза.
+* **Event-Driven Automation (`addons: events`, подключаются ортогонально через `--events on`):**
+  * `ngpowers_events_inbox`, `ngpowers_events_proposals`, `ngpowers_events_decide_proposal`, `ngpowers_events_pick_for_ide`, `ngpowers_events_doctor`, `ngpowers_events_status` — приоритетный бэклог, утверждение Recommendation Cards с `P5`-фидбеком, перенос задач в IDE и 6 проверок Эпизодического Доктора.
 
 ---
 
@@ -307,29 +391,17 @@ flowchart TD
 ### Репозиторий фреймворка (`FRAMEWORK_ROOT`)
 ```text
 NGPowers/
-├── pyproject.toml               # Конфигурация пакета и точки входа CLI (ngpowers, ngp)
-├── plugin.json                  # Манифест плагина и список навыков
-├── scripts/                     # Ядро автоматизации, CLI-маршрутизатор, FastMCP и управление state.db
-│   ├── ngpowers_cli.py          # Единый CLI-интерфейс со встроенным разрешением путей
-│   ├── load_config.py           # Разрешение FRAMEWORK_ROOT и PROJECT_ROOT, чтение config.yml
-│   ├── install_agent_env.py     # Инсталлятор симлинков, правил IDE и конфигурации MCP
-│   ├── state_db.py              # Транзакционный менеджер SQLite и генератор HTML-дашбордов
-│   ├── manage_worktree.py       # Управление Git Worktrees, sparse-checkout и авто-мерджем
-│   ├── mcp_server.py            # Сервер FastMCP
-│   └── ...                      # Модули трассируемости, скелетонизации, ревью, памяти и диагностики
-├── skills/                      # 35 специализированных навыков (ngpowers-*)
-│   ├── ngpowers-bootstrap/      # Первичная инициализация проекта
-│   ├── ngpowers-decompose/      # Мультиролевая декомпозиция эпиков и ТЗ
-│   ├── ngpowers-purpose/        # Фаза 0: Бизнес-цели и критерии приемки
-│   ├── ngpowers-design/         # Фаза 1: Архитектура, контракты и PRD
-│   ├── ngpowers-plan/           # Фаза 2: План работ и чек-лист task.md
-│   ├── ngpowers-coder/          # Фаза 3: Разработка кода в изолированном Worktree
-│   ├── ngpowers-verify/         # Фаза 4: Верификация, синхронизация спек и архивация
-│   └── ...                      # Профильные навыки (Go, Frontend, SQL, Security CISO, Playwright, Git и др.)
-├── rules/                       # Базовые правила фреймворка (RULES.md, ngpowers.mdc)
-├── workflows/                   # Регламенты оркестрации субагентов (agent_team.md) и ветвления (git.md)
-├── templates/                   # Эталонные шаблоны спецификаций и артефактов задач
-└── tests/                       # Набор модульных и интеграционных тестов фреймворка
+├── pyproject.toml               # Конфигурация пакета, [mcp] extras и CLI (ngpowers, ngp)
+├── setup.py                     # Упаковка ассетов (scripts/skills/rules/templates/agents/.githooks) в share/ngpowers
+├── plugin.json                  # Манифест плагина и список 50 навыков
+├── agents/                      # 9 декларативных ролевых профилей субагентов (ngpowers-*.md, включая PO)
+├── scripts/                     # Ядро автоматизации, CLI, Flow/Policy/ACP, PO/Observability, AI-PSLC v2, Bridge, Events, FastMCP и state_db.py
+├── skills/                      # Каталог 50 модульных навыков (catalog.yml + ngpowers-*, pslc-*, events-*)
+├── rules/                       # Базовые правила фреймворка и Language Policy (RULES.md, ngpowers.mdc)
+├── templates/                   # Шаблоны спецификаций, product-контекст/OST/backlog, events_config.yml, security/, YAML flows, policies, runbooks, ONTOLOGY.yml
+├── .githooks/                   # Git-хуки (pre-commit, post-checkout, post-merge, опциональный pre-push)
+├── docs/                        # Документация на русском, режимы внедрения и 9 практических кейсов (cases/)
+└── tests/                       # Набор модульных и регрессионных тестов (251 автотест)
 ```
 
 ### Директория `.ngpowers/` в целевом проекте (`PROJECT_ROOT`)
@@ -337,14 +409,20 @@ NGPowers/
 <PROJECT_ROOT>/
 ├── .ngpowers/
 │   ├── config.yml               # Манифест проекта (пути framework_root/project_root, стек, ветки Git)
-│   ├── state.db                 # Локальная база SQLite (задачи, фазы, дефекты, уязвимости, handoffs)
-│   ├── memory_bank/             # Долговременная память (activeContext.md, decisions_log.md) и черновики задач
+│   ├── profile.yml              # Активный пресет, скоуп (project|global), стек и уровень автономии
+│   ├── state.db                 # Локальная база SQLite (WAL: задачи, фазы, дефекты, уязвимости, locks, drills)
+│   ├── audit.jsonl              # Криптографическая хэш-цепь событий Policy Engine и Runbooks
+│   ├── memory_bank/             # Долговременная память (activeContext.md, progress.md, systemPatterns.md)
+│   ├── runs/                    # Журналы узлов Declarative Flow Engine (Run Console)
+│   ├── runbooks/                # Локальные и динамические YAML Runbooks (dynamic/ | custom/)
+│   ├── services/                # Git-as-Code паспорта сервисов (.ngpowers/services/*.yml)
+│   ├── knowledge/               # Git-as-Code карточки Knowledge Mesh (.ngpowers/knowledge/seed.yml)
 │   ├── workspaces/              # Изолированные рабочие области Git Worktree (.ngpowers/workspaces/<branch>)
-│   ├── reports/                 # Генерируемые HTML-отчеты по фичам и общий дашборд проекта
-│   └── skills/ • rules/ ...     # Ссылки на навыки, правила, воркфлоу и шаблоны фреймворка
+│   ├── reports/                 # HTML-отчеты по фичам и общий дашборд проекта
+│   └── skills/ • rules/ ...     # Ссылки на ассеты при --scope project (при --scope global лежат в $NGPOWERS_HOME)
 ├── service_spec.md              # Глобальный мастер-индекс живых спецификаций проекта
 └── docs/
     ├── epics/                   # Декомпозированные эпики и автономные спецификации подзадач
-    ├── active/                  # Активные задачи в разработке (purpose.md, prd.md, task.md, walkthrough.md)
+    ├── active/                  # Активные задачи в разработке (purpose.md, prd.md, task.md, *.delta.md)
     └── archive/                 # Архив завершенных задач по годам и кварталам (YYYY/QX/)
 ```

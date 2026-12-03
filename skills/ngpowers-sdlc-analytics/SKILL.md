@@ -1,55 +1,47 @@
 ---
 name: ngpowers-sdlc-analytics
-description: >
-  Генерация SDLC-аналитики, DORA-метрик, фокусных HTML-отчетов по фиче (sdlc_report_<task_id>.html) и экспорта Enterprise UI-дашборда (sdlc_dashboard.html).
-  Активировать при запросах: «покажи аналитику», «sdlc analytics», «отчет по фиче», «покажи дашборд», «экспортируй отчёт», «статистика задач».
+description: 'Generate SDLC analytics, DORA metrics, per-feature HTML reports, and Enterprise UI dashboard from state.db. Triggers: sdlc analytics, dora metrics, feature report.'
 ---
 
-# Инструкция к навыку SDLC-Аналитики и Инжинирингового Дашборда (SDLC Analytics)
+# SDLC Analytics & Engineering Dashboard
 
-Этот навык координирует генерацию аналитических отчетов эффективности разработки, DORA-метрик, CISO-безопасности и экспорт отчетов из базы данных `.ngpowers/state.db`.
+Generate development efficiency metrics, DORA metrics, CISO security summaries, and HTML reports from `.ngpowers/state.db`.
 
----
+## 1. Two-Tier Report Export Modes
 
-## 1. Двухуровневый формат экспорта отчётов
-
-### А. Режим 1: Single-Feature Pipeline Report (`sdlc_report_<task_id>.html`)
-Предназначен для проверки ОДНОЙ конкретной задачи на Фазе 4 (`ngpowers-verify`), в CI/CD или при прикреплении к Pull/Merge Request:
+### A. Mode 1: Single-Feature Pipeline Report (`sdlc_report_<task_id>.html`)
+Use for Phase 4 (`ngpowers-verify`), CI/CD gates, or Pull/Merge Request attachments:
 
 ```bash
-# Получить JSON-вердикт
+# Retrieve JSON gate verdict
 ngpowers state report --task <feature_id>
 
-# Сгенерировать фокусный HTML-отчёт по фиче:
+# Export focused per-feature HTML report
 ngpowers state export-feature-report --task <feature_id>
 ```
 
-* **Результат:** Сохраняется в `<project_root>/.ngpowers/reports/sdlc_report_<feature_id>.html`.
-* **Содержимое:** Карточка вердикта (`PASSED` / `BLOCKED`), CISO-безопасность (`open` / `mitigated`), QA-дефекты, таймлайн Handoffs и привязанные артефакты.
+- **Output:** `<project_root>/.ngpowers/reports/sdlc_report_<feature_id>.html`
+- **Contents:** Verdict card (`PASSED` / `BLOCKED`), CISO security status (`open` / `mitigated`), QA defects, Handoff timeline, and linked artifacts.
 
----
-
-### Б. Режим 2: Enterprise UI Explorer Dashboard (`sdlc_dashboard.html`)
-Предназначен для лидов и руководства для аудита ВСЕХ сотен задач проекта:
+### B. Mode 2: Enterprise UI Explorer Dashboard (`sdlc_dashboard.html`)
+Use for engineering leads and management auditing all project tasks:
 
 ```bash
 ngpowers state export-dashboard
 ```
 
-* **Результат:** Сохраняется в `<project_root>/.ngpowers/reports/sdlc_dashboard.html`.
-* **Содержимое:** Полный дашборд со 100% детальностью, мгновенным поиском по задачам, фильтрацией по фазам и статусам, рейтингом проблемных файлов (**Hotspot File Radar**) и модальным окном детализации задачи с 4 вкладками (Handoff Timeline, CISO Security, QA Defects, Artifacts).
+- **Output:** `<project_root>/.ngpowers/reports/sdlc_dashboard.html`
+- **Contents:** Full interactive dashboard with instant task search, phase/status filters, **Hotspot File Radar**, and a 4-tab task detail modal (Handoff Timeline, CISO Security, QA Defects, Artifacts).
 
----
-
-## 2. Формат отчёта для пользователя
+## 2. User Summary Output Format
 
 ```markdown
-### 🚀 Сводный отчёт SDLC-Аналитики NGPowers
+### NGPowers SDLC Analytics Summary
 
-* **Запрошенная фича**: `[CIA-1003]`
-* **Статус гейта**: `[🔴 BLOCKED / 🟢 PASSED]`
+* **Feature**: `[TASK-1003]`
+* **Gate Status**: `[BLOCKED / PASSED]`
 
-📊 **Ссылки на сгенерированные HTML-отчёты**:
-- **Фокусный отчёт по фиче**: [sdlc_report_CIA-1003.html](file://<project_root>/.ngpowers/reports/sdlc_report_CIA-1003.html)
-- **Общий Enterprise Дашборд проекта**: [sdlc_dashboard.html](file://<project_root>/.ngpowers/reports/sdlc_dashboard.html)
+**Generated HTML Reports**:
+- **Feature Report**: [sdlc_report_TASK-1003.html](file://<project_root>/.ngpowers/reports/sdlc_report_TASK-1003.html)
+- **Enterprise Project Dashboard**: [sdlc_dashboard.html](file://<project_root>/.ngpowers/reports/sdlc_dashboard.html)
 ```

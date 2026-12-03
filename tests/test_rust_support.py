@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""
+Unit and integration tests for NGPowers Rust ecosystem support:
+- skills/ngpowers-rust (SKILL.md, references/, scripts/triage_rust.py)
+- RustSkeletonizer in repo_skeletonizer.py
+- Rust FastLinter & lifetime-aware delimiter check in fast_lint.py
+- Rust Devil's Advocate SAST rules in run_code_review.py
+- Inline #[cfg(test)] awareness in enforce_test_coverage.py
+- Rust #[test]/#[tokio::test] & macro assertions in traceability_engine.py
+- Rust Axum routes & struct extraction in reverse_spec_gen.py
+"""
+
+import os
+import sys
+import json
+import shutil
+import tempfile
+import unittest
+
+_repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+_scripts_dir = os.path.join(_repo_root, "scripts")
+_rust_skill_scripts = os.path.join(_repo_root, "skills", "ngpowers-rust", "scripts")
+_verify_scripts = os.path.join(_repo_root, "skills", "ngpowers-verify", "scripts")
+_reverse_scripts = os.path.join(_repo_root, "skills", "ngpowers-artifact-reverse-generator", "scripts")
+
+for p in (_scripts_dir, _rust_skill_scripts, _verify_scripts, _reverse_scripts):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from fast_lint import FastLinter
+from repo_skeletonizer import RepoSkeletonizer, RustSkeletonizer
+from run_code_review import CodeReviewer
+from traceability_engine import TestScanner
+from ngpowers_cli import resolve_script_target
+import triage_rust
+import enforce_test_coverage
+import reverse_spec_gen
+
+
+class TestRustSupport(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp(prefix="ngp_test_rust_")
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_skill_package_and_progressive_disclosure_integrity(self):
+        skill_dir = os.path.join(_repo_root, "skills", "ngpowers-rust")
+        skill_md = os.path.join(skill_dir, "SKILL.md")
+        self.assertTrue(os.path.isfile(skill_md), "SKILL.md must exist in skills/ngpowers-rust")
+
+        with open(skill_md, "r", encoding="utf-8") as f:
+            content = f.read()
+        lines = content.splitlines()
+        self.assertTrue(content.startswith("---\nname: ngpowers-rust"))
+        self.assertLessEqual(len(lines), 230, "SKILL.md should stay concise under Progressive Disclosure")
+
+        for ref_name in (
+            "architecture-and-workspace.md",
+            "memory-and-concurrency.md",
+            "testing-and-fintech-invariants.md",
+        ):
+            ref_path = os.path.join(skill_dir, "references", ref_name)
+            self.assertTrue(os.path.isfile(ref_path), f"Missing reference file: {ref_name}")
+
+        resolved_triage = resolve_script_target("triage-rust", framework_root=_repo_root)
+        self.assertIsNotNone(resolved_triage)
+        self.assertTrue(resolved_triage.endswith("triage_rust.py"))
+
+    def test_rust_skeletonizer_strips_bodies_and_cfg_test(self):
+        rust_code = '''//! Core telemetry primitives.
+use std::sync::Arc;
+
+pub mod ring;
+pub use ring::TelemetryRing;
+
+pub const EXCLUDED_KEYS: &[&str] = &[
+    "KEY_A",
+    "KEY_B",
+];
+
+/// Fixed 32-byte event slot.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct EventSlot {
+    pub ts_ms: i64,
+    pub value: f64,
+}
+
+pub trait FeedReader: Send + Sync {
+    fn latest(&self, key: &str) -> Option<EventSlot>;
+}
+
+impl EventSlot {
+    pub fn is_valid(&self) -> bool {
+        let msg = "{brace_inside_string_should_not_break}";
+        let _ = msg;
+        self.value.is_finite() && self.value > 0.0
+    }
+
+    pub async fn publish(
+        &self,
+        channel: &str,
+    ) -> Result<(), String> {
+        if channel.is_empty() {
+            return Err("empty".to_owned());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn internal_unit_test_omitted() {
+        let slot = EventSlot { ts_ms: 1, value: 10.0 };
+        assert!(slot.is_valid());
+    }
+}
+'''
+        skel = RustSkeletonizer.skeletonize(rust_code)
+        self.assertIn("//! Core telemetry primitives.", skel)
+        self.assertIn("#[repr(C)]", skel)
+        self.assertIn("pub struct EventSlot {", skel)
+        self.assertIn("pub trait FeedReader: Send + Sync {", skel)
+        self.assertIn("pub const EXCLUDED_KEYS: &[&str] = ...;", skel)
+        self.assertNotIn('"KEY_B"', skel)
+        self.assertIn("pub fn is_valid(&self) -> bool { ... }", skel)
+        self.assertIn("pub async fn publish(&self, channel: &str) -> Result<(), String> { ... }", skel)
+        self.assertNotIn("brace_inside_string_should_not_break", skel)
+        self.assertNotIn("internal_unit_test_omitted", skel)
+
+        rs_file = os.path.join(self.temp_dir, "slot.rs")
+        with open(rs_file, "w", encoding="utf-8") as f:
+            f.write(rust_code)
+        repo_skel = RepoSkeletonizer(project_root=self.temp_dir)
+        out = repo_skel.skeletonize_paths([self.temp_dir])
+        self.assertEqual(out["files_count"], 1)
+        self.assertIn("```rust", out["markdown"])
+
+    def test_fast_lint_rust_with_lifetimes_and_syntax_errors(self):
+        linter = FastLinter(project_root=self.temp_dir)
+
+        valid_rs = os.path.join(self.temp_dir, "valid.rs")
+        with open(valid_rs, "w", encoding="utf-8") as f:
+            f.write(
+                "pub fn trim_symbol<'a>(input: &'a str) -> &'a str {\n"
+                "    let sep = ':';\n"
+                "    input.trim_matches(sep)\n"
+                "}\n"
+            )
+
+        res_ok = linter.lint_file(valid_rs)
+        self.assertEqual(res_ok["status"], "ok", msg=f"Unexpected errors: {res_ok['errors']}")
+        self.assertEqual(res_ok["language"], "rust")
+
+        # Explicitly verify fallback delimiter scanner handles lifetimes ('a) properly
+        delim_errs = FastLinter._check_unbalanced_delimiters(valid_rs, is_rust=True)
+        self.assertEqual(delim_errs, [])
+
+        invalid_rs = os.path.join(self.temp_dir, "broken.rs")
+        with open(invalid_rs, "w", encoding="utf-8") as f:
+            f.write("pub fn broken<'a>(x: &'a str) {\n    let y = (1 + 2;\n")
+
+        res_err = linter.lint_file(invalid_rs)
+        self.assertEqual(res_err["status"], "syntax_error")
+        self.assertGreater(len(res_err["errors"]), 0)
+
+    def test_triage_rust_parsers_and_command_builder(self):
+        compiler_json = "\n".join(
+            [
+                json.dumps({"reason": "compiler-artifact", "target": {"name": "domain-core"}}),
+                json.dumps(
+                    {
+                        "reason": "compiler-message",
+                        "message": {
+                            "level": "warning",
+                            "message": "unused variable `x`",
+                            "code": {"code": "unused_variables"},
+                            "spans": [{"file_name": "crates/domain-core/src/lib.rs", "line_start": 10, "is_primary": True}],
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "reason": "compiler-message",
+                        "message": {
+                            "level": "error",
+                            "message": "borrow of moved value: `item`",
+                            "code": {"code": "E0382"},
+                            "spans": [
+                                {
+                                    "file_name": "crates\\domain-app\\src\\engine.rs",
+                                    "line_start": 48,
+                                    "is_primary": True,
+                                    "label": "value borrowed here after move",
+                                }
+                            ],
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "reason": "compiler-message",
+                        "message": {
+                            "level": "error",
+                            "message": "aborting due to 1 previous error",
+                            "code": None,
+                            "spans": [],
+                        },
+                    }
+                ),
+            ]
+        )
+
+        diag_errors = triage_rust.parse_cargo_json_diagnostics(compiler_json, "")
+        self.assertEqual(len(diag_errors), 1)
+        self.assertEqual(diag_errors[0]["file"], "crates/domain-app/src/engine.rs")
+        self.assertEqual(diag_errors[0]["line"], 48)
+        self.assertEqual(diag_errors[0]["code"], "E0382")
+        self.assertIn("borrow of moved value", diag_errors[0]["message"])
+
+        test_stdout = (
+            "running 2 tests\n"
+            "test telemetry::tests::ok_case ... ok\n"
+            "test telemetry::tests::bounds_guard ... FAILED\n\n"
+            "failures:\n\n"
+            "---- telemetry::tests::bounds_guard stdout ----\n"
+            "thread 'telemetry::tests::bounds_guard' panicked at crates/domain-core/src/telemetry.rs:91:9:\n"
+            "assertion `left == right` failed\n\n"
+            "failures:\n"
+            "    telemetry::tests::bounds_guard\n"
+        )
+        test_errors = triage_rust.parse_cargo_test_output(test_stdout, "")
+        self.assertEqual(len(test_errors), 1)
+        self.assertEqual(test_errors[0]["file"], "crates/domain-core/src/telemetry.rs")
+        self.assertEqual(test_errors[0]["line"], 91)
+        self.assertIn("telemetry::tests::bounds_guard", test_errors[0]["message"])
+
+        lint_cmd = triage_rust.build_cargo_command("lint", ["-p", "domain-core"])
+        self.assertIn("clippy", lint_cmd)
+        self.assertIn("-p", lint_cmd)
+        self.assertNotIn("--workspace", lint_cmd)
+        self.assertEqual(lint_cmd[-3:], ["--", "-D", "warnings"])
+
+    def test_code_review_rust_rules_and_cfg_test_scoping(self):
+        reviewer = CodeReviewer(project_root=self.temp_dir)
+
+        bad_diff = """diff --git a/crates/storage/src/ring.rs b/crates/storage/src/ring.rs
+--- a/crates/storage/src/ring.rs
++++ b/crates/storage/src/ring.rs
+@@ -12,2 +12,5 @@
++    unsafe { ptr.write(val); }
++    todo!("implement rotation");
+"""
+        res_bad = reviewer.review_diff(bad_diff)
+        self.assertEqual(res_bad["verdict"], "CHANGES_REQUESTED")
+        rules_hit = {f["rule"] for f in res_bad["findings"]}
+        self.assertIn("Undocumented Unsafe Block", rules_hit)
+        self.assertIn("Rust Production Panic / Debug Macro", rules_hit)
+
+        good_diff = """diff --git a/crates/storage/src/ring.rs b/crates/storage/src/ring.rs
+--- a/crates/storage/src/ring.rs
++++ b/crates/storage/src/ring.rs
+@@ -30,2 +30,10 @@
++    // SAFETY: `ptr` is non-null, aligned, and within preallocated arena bounds.
++    unsafe { ptr.write(val); }
++
++#[cfg(test)]
++mod tests {
++    #[ignore]
++    #[test]
++    fn draft_case() {
++        todo!("allowed in test module");
++    }
++}
+"""
+        res_good = reviewer.review_diff(good_diff)
+        self.assertEqual(res_good["verdict"], "APPROVED")
+        self.assertEqual(res_good["high_severity_count"], 0)
+        self.assertEqual(res_good["medium_severity_count"], 1)
+        self.assertEqual(res_good["findings"][0]["rule"], "Skipped Test Marker")
+
+    def test_enforce_coverage_and_traceability_and_reverse_spec_for_rust(self):
+        crate_src = os.path.join(self.temp_dir, "crates", "demo-core", "src")
+        target_junk = os.path.join(self.temp_dir, "target", "debug")
+        os.makedirs(crate_src, exist_ok=True)
+        os.makedirs(target_junk, exist_ok=True)
+
+        # Target artifacts must be ignored completely
+        with open(os.path.join(target_junk, "generated.rs"), "w", encoding="utf-8") as f:
+            f.write("pub fn ignored() {}\n")
+
+        # Facade-only lib.rs + tested module
+        with open(os.path.join(crate_src, "lib.rs"), "w", encoding="utf-8") as f:
+            f.write("pub mod math;\npub use math::calc_edge;\n")
+
+        math_rs = os.path.join(crate_src, "math.rs")
+        with open(math_rs, "w", encoding="utf-8") as f:
+            f.write(
+                "pub struct EdgeReport {\n    pub bps: f64,\n}\n\n"
+                "pub fn calc_edge(win: f64) -> f64 {\n    win * 100.0\n}\n\n"
+                "#[cfg(test)]\nmod tests {\n    use super::*;\n\n"
+                "    // @scenario: SCN-EDGE-01\n"
+                "    #[tokio::test]\n"
+                "    async fn computes_positive_edge() {\n"
+                "        assert_eq!(calc_edge(0.5), 50.0);\n"
+                "    }\n}\n"
+            )
+
+        cov = enforce_test_coverage.measure_coverage(self.temp_dir)
+        self.assertTrue(cov["passed"], msg=f"Untested files falsely reported: {cov['untested_files']}")
+        self.assertEqual(cov["untested_files"], [])
+
+        refs = TestScanner.scan_directory(self.temp_dir, self.temp_dir)
+        self.assertEqual(len(refs), 1)
+        self.assertEqual(refs[0].scenario_id, "SCN-EDGE-01")
+        self.assertEqual(refs[0].framework, "cargo_test")
+        self.assertGreaterEqual(refs[0].assertions_count, 1)
+
+        symbols = reverse_spec_gen.scan_codebase_symbols(self.temp_dir)
+        struct_names = {s["name"] for s in symbols["classes_structs"]}
+        fn_names = {fn["name"] for fn in symbols["functions"]}
+        self.assertIn("EdgeReport", struct_names)
+        self.assertIn("calc_edge", fn_names)
+        self.assertNotIn("ignored", fn_names)
+
+
+if __name__ == "__main__":
+    unittest.main()

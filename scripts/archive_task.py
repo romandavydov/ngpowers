@@ -29,7 +29,7 @@ if os.path.isfile(target_py):
     archive_task = getattr(mod, "archive_task")
     get_current_year_quarter = getattr(mod, "get_current_year_quarter", None)
 else:
-    def archive_task(task_id, project_root, resolved_db):
+    def archive_task(task_id, project_root, resolved_db, force=False):
         return {"status": "error", "message": f"Archiver script not found at {target_py}"}
 
 from state_db import resolve_db_path
@@ -38,11 +38,12 @@ def main():
     parser = argparse.ArgumentParser(description="Archive active task based on .ngpowers/config.yml settings")
     parser.add_argument("--task", required=True, help="Task ID or folder name (e.g. TASK-18)")
     parser.add_argument("--db", default=None, help="Path to SQLite database file (optional)")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing archive directory if present")
     args = parser.parse_args()
 
     resolved_db = resolve_db_path(args.db)
     project_root = resolve_project_root_from_db(resolved_db)
-    res = archive_task(args.task, project_root, resolved_db)
+    res = archive_task(args.task, project_root, resolved_db, force=args.force)
     print(res.get("message", str(res)))
     if res.get("status") != "success":
         sys.exit(1)

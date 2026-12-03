@@ -1,213 +1,163 @@
-# Общие правила NGPowers (NGPowers Framework Rules)
+# NGPowers Framework Rules
 
-## 🛡️ 0. Протокол изоляции фреймворка и защита от галлюцинаций (Framework Isolation Protocol)
+## 0. Framework Isolation & Language Policy
 
-При наличии в корне репозитория конфигурации `.ngpowers/config.yml` фреймворк NGPowers является **единственным официальным стандартом разработки**:
+When `.ngpowers/config.yml` exists in the repository root, NGPowers is the **sole official engineering standard**:
 
-1. **Изоляция пространств имен (Strict Namespacing):**
-   * Все навыки NGPowers строго префиксированы: `ngpowers-*` (например, `ngpowers-coder`, `ngpowers-verify`, `ngpowers-git`).
-   * Все FastMCP инструменты строго префиксированы: `ngpowers_*` (например, `ngpowers_spawn_worktree`, `ngpowers_memory_bank`).
-2. **Игнорирование сторонних фреймворков (Third-Party Skill Bypassing):**
-   * При работе над проектом NGPowers ИИ-агент **ОБЯЗАН ИГНОРИРОВАТЬ** любые сторонние глобальные навыки или конфигурации других фреймворков (OpenSpec, Superpowers, сторонние плагины).
-   * Запрещено применять фазовые правила или форматы артефактов сторонних фреймворков.
-3. **Якорь контекста в памяти (Memory Bank Anchor):**
-   * Каждая итерация работы опирается на файл `.ngpowers/memory_bank/activeContext.md`, содержащий явный заголовок `# NGPowers Governing Framework Active`.
-
----
-
-## 🌐 1. Протокол изоляции сред окружения
-
-Для обеспечения надежности систем четко разделяйте среды выполнения и соблюдайте строгие границы:
-
-1. **Локальное окружение (Local Environment):**
-   * Используется преимущественно для быстрой локальной разработки, ручной проверки кода и прогона скриптов триажа (компиляция, линтинг, локальные тесты).
-   * Допускается использование мок-серверов, локальных контейнеров баз данных (например, SQLite, Docker PostgreSQL) и демонстрационных/тестовых данных.
-   * **ЗАПРЕЩЕНО:** Использовать продакшн-ключи API, рабочие строки подключения к базам данных или реальные учетные данные пользователей.
-2. **Тестовый стенд / Стейджинг (Staging / QA Environment):**
-   * Используется для интеграционного тестирования, автоматического сканирования безопасности и проведения диагностических тестов хаоса (симуляция сбоев инфраструктуры).
-   * Конфигурируется через переменные окружения, заполняемые секретами из защищенного хранилища CI/CD.
-3. **Продакшн / Промышленная среда (Production Environment):**
-   * Прямой доступ ИИ-агентов к промышленной базе данных, ручное исправление ошибок на «живом» сервере или внесение изменений в обход стандартных процедур **категорически запрещены**, за исключением случаев явного подтверждения от разработчика в чате.
-   * Любое развертывание в продакшн должно выполняться исключительно через автоматизированные пайплайны сборки и деплоя.
+1. **Strict Namespacing:**
+   - All NGPowers skills are prefixed `ngpowers-*` (e.g., `ngpowers-coder`, `ngpowers-verify`, `ngpowers-git`).
+   - All FastMCP tools are prefixed `ngpowers_*` (e.g., `ngpowers_spawn_worktree`, `ngpowers_memory_bank`).
+2. **Framework Governance:**
+   - External global process templates MUST NOT override NGPowers quality gates.
+   - All phase artifacts and contracts MUST follow native NGPowers templates.
+3. **Memory Bank Anchor:**
+   - Every iteration relies on `.ngpowers/memory_bank/activeContext.md` anchored with `# NGPowers Governing Framework Active`.
+4. **Language Policy (Token Efficiency vs Human Readability):**
+   - **Agent Layer (English):** All skills, rules, agent role profiles, inter-agent handoffs, scratchpads, internal notes, CLI/MCP payloads, code, and code comments MUST be written in concise English.
+   - **Human Layer (Russian / User's Language):** All chat replies to the user and human-facing project documentation (`README.md`, `docs/`, `purpose.md`, `prd.md`, `task.md`, `service_spec.md`, `epic_decomposition.md`, `walkthrough.md`) MUST be written in Russian (or match the user's active language).
 
 ---
 
-## 🛡️ 2. Протокол выполнения деструктивных и административных действий
+## 1. Environment Isolation Protocol
 
-1. **Разрешение на выполнение деструктивных задач:**
-   Разработчик явно уполномочивает ИИ-агента выполнять административные и деструктивные операции (такие как очистка таблиц БД, удаление тестовых баз данных, сброс кэшей, перезапуск сервисов и удаление диагностических данных) при наличии прямого запроса в чате.
-2. **Отсутствие автоматических отказов:**
-   Агент не должен автоматически отвечать отказом на запросы очистки данных или тестовых сред, если пользователь явно подтвердил свое намерение.
-3. **Проверка целевой среды и области действия:**
-   Перед запуском любого деструктивного действия агент обязан:
-   * Определить точную область действия (например, имена конкретных таблиц, название базы данных или пространство имен Kubernetes).
-   * Проверить текущее окружение (заблокировать команду, если целевой средой является `production`/`stage` без резервного копирования и утвержденного плана отката; свободно выполнять на средах `local`/`dev` после валидации).
-   * Показать итоговую команду пользователю и продолжить выполнение только после явного текстового одобрения («Proceed», «да», «действуй»).
+Maintain strict separation between runtime environments:
 
----
-
-## 🗂️ 3. Архитектура самодостаточных компонентов (Референтный шаблон путей)
-
-Для поддержки как монорепозиториев, так и распределенных репозиториев (multi-repo), вся документация и спецификации должны храниться **внутри каталога самого компонента (микросервиса или приложения)**. Это гарантирует портативность и независимость каждого сервиса или библиотеки.
-
-### Шаблон путей к артефактам компонентов:
-* **Мастер-спецификация (Living Specification):**
-  * Путь: `<component_dir>/service_spec.md`
-  * Описывает доменную область, бизнес-инварианты, конечные автоматы (FSM) и карту переходов/компонентов.
-* **Временные артефакты задач:**
-  * Путь: `<component_dir>/.ngpowers/` (для отслеживания состояния state.db) и файлы чек-листов фаз.
-* **Индекс монорепозитория:**
-  * В случае монорепозитория корневой файл `<PROJECT_ROOT>/service_spec.md` выступает в качестве **Глобального индекса спецификаций**, содержащего прямые ссылки на локальные спецификации каждого компонента (например: `[Каталог карточек](file:///services/catalog-svc/service_spec.md)`).
-
-### Протокол актуализации спецификаций при изменениях кодовой базы (PSDD Lifecycle):
-1. **Проверка при архивации / коммите:** При создании новых пакетов (директорий) или ключевых архитектурных модулей/файлов в процессе выполнения задачи (Phase 3 Coder / Phase 4 Verify / Git Commit) ИИ-агент или разработчик ОБЯЗАН актуализировать `<component_dir>/service_spec.md`.
-2. **Глубокий рекурсивный обход (Deep Recursive Topology):** В `service_spec.md` заносятся **все функциональные подпакеты/директории** (включая вложенные, например `internal/repository/postgres/`, `internal/usecase/auth/`, `pkg/auth/jwt/`, `src/features/auth/ui/`) и ключевые реализационные файлы (`main.go`, `config.go`, Use Cases, Repositories, Handlers, Features, Widgets) с кликабельными markdown-ссылками (`file:///...`). Автосгенерированный код (`*.pb.go`), тесты (`*_test.go`), моки и мелкие служебные DTO в спецификацию НЕ заносятся.
-3. **Запрет додумывания внешних пакетов workspace (Read-Before-Describe Protocol):** Если компонент импортирует или использует общий пакет/модуль воркспейса (например, `pkg/auth`, `internal/common`, `libs/crypto`), ИИ-агенту **КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО** додумывать протоколы, алгоритмы или технологии. Агент **ОБЯЗАН** зайти в директорию этого пакета на диске, прочитать исходные файлы и зафиксировать фактологическую правду (Ground Truth).
+1. **Local Environment:**
+   - Used for fast local development, manual checks, and triage scripts (build, lint, unit tests).
+   - Mock servers, local DB containers (SQLite, Docker PostgreSQL), and synthetic fixtures are allowed.
+   - **FORBIDDEN:** Using production API keys, live DB connection strings, or real user credentials/PII.
+2. **Staging / QA Environment:**
+   - Used for integration testing, automated security scans, and chaos/fault-injection testing.
+   - Configured strictly via CI/CD secret-managed environment variables.
+3. **Production Environment:**
+   - Direct AI agent access to production DBs, live server hot-patching, or bypassing standard pipelines is **STRICTLY FORBIDDEN** unless explicitly confirmed by the developer in chat.
+   - Production deployments MUST run exclusively through automated build/deploy pipelines.
 
 ---
 
-## 📦 4. Протокол изоляции Git-репозиториев
+## 2. Destructive & Administrative Actions Protocol
 
-1. **Раздельные коммиты:**
-   * В многорепозиторных средах любые операции с Git (commit, tag, push) должны выполняться строго внутри поддиректории соответствующего компонента, содержащей собственный каталог `.git`.
-   * Корневой рабочий каталог проекта (`<PROJECT_ROOT>`) в таких случаях не является самостоятельным Git-репозиторием.
-3. **ОБЯЗАТЕЛЬНОЕ ИСПОЛЬЗОВАНИЕ GIT WORKTREES ДЛЯ КОДА:**
-   * **СТРОГОЕ ПРАВИЛО:** Любая разработка исходного кода и исправление багов ДОЛЖНЫ выполняться ИСКЛЮЧИТЕЛЬНО в изолированных рабочих областях Git Worktree (`ngpowers worktree spawn <branch-name>`).
-   * **ЗАПРЕЩЕНО:** Редактировать файлы исходного кода напрямую в основном репозитории или ветке `master`/`main` без создания изолированного воркспейса.
-
----
-
-## 💻 5. Кроссплатформенная совместимость (Windows, Linux, macOS, SberOS)
-
-1. **Платформонезависимые скрипты:**
-   * Не полагайтесь на команды одной конкретной ОС. Для консольных действий используйте либо Python-скрипты с автоопределением платформы, либо пишите альтернативные варианты команд под Windows (cmd/PowerShell) и POSIX (bash/sh).
-2. **Директории node_modules и ссылки:**
-   * При связывании каталогов зависимостей в рабочих областях (workspaces/worktrees) используйте:
-     * **Windows:** Соединения каталогов (Directory Junctions via `mklink /j`).
-     * **Unix (Linux/macOS):** Символьные ссылки (Symbolic Links via `ln -s`).
-3. **Разделители путей в документации:**
-   * В спецификациях, конфигурациях и коде используйте прямой слэш (`/`). Языки программирования (Go, Node.js, Python) успешно распознают прямые слэши на всех поддерживаемых ОС.
-4. **Переменные окружения:**
-   * Динамически сопоставляйте переменные сред (например, `$HOME` на Unix и `%USERPROFILE%` на Windows).
-5. **Флаги исполнения на POSIX:**
-   * Всегда выставляйте права на исполнение (`chmod +x`) для скриптов автоматизации при создании их в UNIX-подобных системах.
+1. **Explicit Authorization:** The developer may authorize administrative/destructive tasks (DB table cleanup, dropping test DBs, cache flush, service restart, clearing diagnostics) via an explicit chat request.
+2. **No Reflexive Refusals:** Do not reflexively refuse cleanup/reset requests on test/local environments when the user explicitly confirms intent.
+3. **Pre-Flight Scope & Environment Verification:** Before executing any destructive action, the agent MUST:
+   - Identify the exact target scope (table names, DB name, Kubernetes namespace, or directory).
+   - Verify the environment: block `production`/`stage` commands without backup + rollback plan; allow `local`/`dev` after validation.
+   - Show the exact final command and wait for explicit user approval (`Proceed` / `да` / `действуй`).
 
 ---
 
-## 🏁 6. Гейт инициализации спецификаций и онбординга
+## 3. Self-Contained Component Architecture (Living Specs)
 
-1. **Автоматическое предложение Bootstrapping:**
-   * Если ИИ-агент инициализирован в проекте или подкаталоге, где отсутствует файл спецификации `service_spec.md` (как в корневом каталоге, так и в папке целевого сервиса), он **обязан** остановить работу и предложить пользователю запустить команду `/ngpowers-bootstrap` (или вызов `ngpowers_reverse_spec`).
-   * Запрещается изменять код или делать предположения о работе недокументированного сервиса до создания референтной спецификации.
+To support both monorepos and multi-repo layouts, store component documentation **inside the component directory**:
 
----
+- **Living Specification (`<component_dir>/service_spec.md`):** Domain scope, business invariants, FSMs, and component topology.
+- **Task State (`<component_dir>/.ngpowers/`):** `state.db` and phase checklists.
+- **Monorepo Master Index (`<PROJECT_ROOT>/service_spec.md`):** Global spec index linking directly to each component spec (e.g., `[Catalog Service](file:///services/catalog-svc/service_spec.md)`).
 
-## 🛠️ 7. Управляющие указания: Протокол Brownfield & Рефакторинга
-
-1. **Онбординг на легаси-проект (Brownfield Import):**
-   * При первом входе в существующий проект без спецификаций агент ОБЯЗАН запустить скрипт реверс-сканирования:
-     `ngpowers reverse-spec --dir <path> --type <service|frontend>`
-     *(или вызов MCP-инструмента `ngpowers_reverse_spec`)*.
-2. **Анализ области поражения перед рефакторингом (Impact Analysis):**
-   * Перед изменением существующих типов, интерфейсов или функций агент ОБЯЗАН выполнить:
-     `ngpowers check-refactor-impact --symbol <SymbolName>`
-     *(или вызов MCP-инструмента `ngpowers_check_refactor_impact`)*.
-   * Все найденные места вызовов должны быть внесены в секцию `[MODIFIED]` документа `prd.md`.
-3. **Контроль границы изменений (Scope Creep Guard):**
-   * На Фазе 3 (Coder) скрипт `validate_coder.py` автоматически вызывает `validate_delta_compliance.py`.
-   * Агенту **ЗАПРЕЩЕНО** править файлы, не задекларированные в `prd.md`.
+### PSDD Spec Maintenance Protocol
+1. **Sync on Archive / Commit:** When adding packages or key architectural modules (Phase 3 Coder / Phase 4 Verify / Git Commit), the agent MUST update `<component_dir>/service_spec.md`.
+2. **Deep Recursive Topology:** Record all functional subpackages (e.g., `internal/repository/postgres/`, `internal/usecase/auth/`, `src/features/auth/ui/`) and key implementation files (`main.go`, `config.go`, Use Cases, Repositories, Handlers, Features, Widgets) with clickable `file:///...` links. Exclude generated code (`*.pb.go`), tests (`*_test.go`), mocks, and trivial DTOs.
+3. **Read-Before-Describe (Ground Truth):** When a component imports a shared workspace package (e.g., `pkg/auth`, `libs/crypto`), NEVER guess protocols or algorithms. Read the actual source files on disk first.
 
 ---
 
-## ⚡ 8. Управляющие указания: Протокол экономии токенов (Token Efficiency)
+## 4. Git Repository & Worktree Isolation Protocol
 
-1. **Волновой контекстный срез (Phase Context Slicing):**
-   * Перед зачиткой документации для выполнения задач текущей фазы агент ОБЯЗАН запросить фазовый срез:
-     `ngpowers context-slice --task <TASK_ID> --phase <N>`
-     *(или вызов MCP-инструмента `ngpowers_get_phase_context`)*.
-   * Запрещено загружать полные архивы прошлых фаз и чужие логи.
-2. **Сжатие больших файлов кодовой базы (AST Summarization):**
-   * При необходимости ознакомления с файлом кодовой базы объемом более 300 строк агент ОБЯЗАН подать его через AST-сжиматель:
-     `ngpowers repo-skeletonizer <path>`
-     *(или вызов MCP-инструмента `ngpowers_code_skeleton` / `ngpowers_compact_code`)*.
-3. **Предохранитель зацикливания (Circuit Breaker):**
-   * Все попытки выполнения фаз фиксируются в SQLite `state.db` через `track_token_budget.py`.
-   * При превышении 5 нерешенных ошибок подряд на одной фазе задача автоматически блокируется, и агент запрашивает помощь человека.
+1. **Per-Repo Git Operations (Multi-Repo):** Run `commit`, `tag`, and `push` strictly inside the component subdirectory containing its own `.git` directory.
+2. **MANDATORY GIT WORKTREES FOR CODE:**
+   - **STRICT RULE:** All source code development and bugfixes MUST run inside an isolated Git Worktree (`ngpowers worktree spawn <branch-name>`).
+   - **FORBIDDEN:** Editing source code directly in the main working tree or on `git.target_branch` (`main`, `master`, `develop`).
 
 ---
 
-## 🚀 9. Управляющие указания: Протокол параллельной разработки (Parallel Dev)
+## 5. Cross-Platform Compatibility (Windows, Linux, macOS)
 
-1. **Автоматический спавн изолированного воркспейса:**
-   * Каждая новая задача должна стартовать с вызова:
-     `ngpowers worktree spawn <branch> --task-id <ID> --title <Title>`
-     *(или MCP `ngpowers_spawn_worktree`)*.
-2. **Детекция конфликтов между ворктри:**
-   * Перед внесением глубоких изменений агент проверяет пересечения:
-     `ngpowers worktree overlaps`
-     *(или MCP `ngpowers_check_worktree_conflicts`)*.
-3. **Завершающий мердж полного цикла:**
-   * После успешного прохождения Фазы 4 завершение фичи выполняется строго командой:
-     `ngpowers worktree merge <branch>`
-     *(или MCP `ngpowers_merge_worktree`)*.
+1. **OS-Agnostic Scripts:** Prefer cross-platform Python scripts or provide both Windows (PowerShell/cmd) and POSIX (bash/sh) variants.
+2. **Dependency Linking in Worktrees:** Use Directory Junctions (`mklink /j`) on Windows and symbolic links (`ln -s`) on Unix/macOS.
+3. **Forward Slashes:** Always use `/` in specs, configs, and code paths.
+4. **Environment Variables:** Resolve dynamically (`$HOME` on Unix, `%USERPROFILE%` on Windows).
+5. **POSIX Executability:** Always set `chmod +x` on newly created shell scripts on Unix.
 
 ---
 
-## ⚡ 10. Управляющие указания: Fast Track, API-контракты и Срочные Аварийные Заплаты (Hotfix)
+## 6. Onboarding & Spec Bootstrap Gate
 
-1. **Микро-правки и 1-строчные изменения (Fast Track Protocol):**
-   * Если пользователь запрашивает правку опечатки, цвета кнопки, конфига или 1 строки кода, агент ОБЯЗАН использовать быстрый протокол:
-     `ngpowers fast-track --desc "<description>" --file <file>`
-     *(или вызов MCP-инструмента `ngpowers_fast_track`)*.
-   * Выполнение происходит в 1 атомарный шаг без многостраничной бюрократии PRD.
-2. **Валидация API-контрактов (OpenAPI & Protobuf Contract Gate):**
-   * При добавлении или изменении REST API эндпоинта или gRPC Protobuf схемы агент ОБЯЗАН запустить валидацию контрактов:
-     `ngpowers validate-api-contract`
-     *(или вызов MCP-инструмента `ngpowers_validate_api_contract`)*.
-3. **Срочные аварийные заплаты и Постмортем (Config-Driven Hotfix Protocol):**
-   * При устранении критических сбоев агент ОБЯЗАН запустить аварийный протокол:
-     `ngpowers hotfix --desc "<bug>" --root-cause "<cause>" --resolution "<fix>"`
-     *(или вызов MCP-инструмента `ngpowers_hotfix`)*.
-   * Скрипт считывает стратегию ветвления и целевую ветку из `.ngpowers/config.yml` и автоматически генерирует постмортем-отчет в `docs/archive/`.
+- If initialized in a project or service lacking `service_spec.md`, the agent **MUST** stop and propose running `/ngpowers-bootstrap` (or `ngpowers_reverse_spec`).
+- Do NOT edit code or assume architecture for an undocumented service before generating a baseline spec.
 
 ---
 
-## 🛡️ 11. Управляющие указания: TDD Покрытие, OWASP Безопасность и Самоисправление (Self-Healing)
+## 7. Brownfield & Refactoring Protocol
 
-1. **Контроль покрытия unit-тестами (TDD Coverage Gate):**
-   * На Фазе 4 перед завершением задачи агент ОБЯЗАН запустить проверку покрытия:
-     `ngpowers enforce-coverage`
-     *(или вызов MCP `ngpowers_enforce_test_coverage`)*.
-   * При покрытии ниже 80% агент дописывает недостающие unit-тесты.
-2. **Сканер уязвимостей OWASP и утечек секретов (OWASP Security Scanner):**
-   * Перед слитием ветки агент ОБЯЗАН запустить сканирование безопасности:
-     `ngpowers owasp-scan`
-     *(или вызов MCP `ngpowers_security_owasp_scan`)*.
-3. **Автоматическая петля самоисправления (Self-Healing Loop):**
-   * При падении тестов или компиляции агент задействует петлю авто-восстановления:
-     `ngpowers self-heal --cmd "<test_command>"`
-     *(или вызов MCP `ngpowers_self_heal_loop`)*.
+1. **Brownfield Import:** On undocumented legacy projects, run `ngpowers reverse-spec --dir <path> --type <service|frontend>` (MCP: `ngpowers_reverse_spec`).
+2. **Refactor Impact Analysis:** Before changing existing types, interfaces, or functions, run `ngpowers check-refactor-impact --symbol <SymbolName>` (MCP: `ngpowers_check_refactor_impact`) and list all affected call sites under `[MODIFIED]` in `prd.md`.
+3. **Scope Creep Guard:** Phase 3 (`validate_coder.py`) runs `validate_delta_compliance.py`. Editing files undeclared in `prd.md` is **FORBIDDEN**.
 
 ---
 
-## 🧹 12. Фундаментальные стандарты кода, архитектуры и разрешения неясностей
+## 8. Token Efficiency Protocol
 
-1. **Ликвидация мертвого кода и legacy-мусора (Dead Code Elimination & No Legacy Cruft):**
-   * **Запрет на закомментированный код:** Категорически запрещено оставлять закомментированные фрагменты старой логики (`// legacy code`, `# old implementation`, unused code blocks).
-   * **Беспощадная очистка:** Если функция, метод, параметр или тип больше не используются в проекте, они должны быть полностью удалены, а не сохраняться «на всякий случай» или оборачиваться в костыли для невостребованной обратной совместимости.
-   * **Чистка зависимостей:** Удаляйте все неиспользуемые импорты, локальные переменные и служебные файлы в рамках затронутого контекста.
+1. **Phase Context Slicing:** Before reading task docs for a phase, request `ngpowers context-slice --task <TASK_ID> --phase <N>` (MCP: `ngpowers_get_phase_context`). Never dump full historical archives or unrelated logs into context.
+2. **AST Summarization:** For files >300 lines, inspect via `ngpowers repo-skeletonizer <path>` (MCP: `ngpowers_code_skeleton` / `ngpowers_compact_code`).
+3. **Circuit Breaker:** `track_token_budget.py` logs phase attempts in `state.db`. After 5 consecutive unresolved errors on a phase, halt automatically and escalate to the human.
 
-2. **Принципы KISS, SOLID и предотвращение God-файлов (Simplicity & Architecture Guard):**
-   * **KISS (Keep It Simple, Stupid):** Запрещен овер-инжиниринг. Не создавайте избыточные слои абстракций, фабрики фабрик или глубокие иерархии интерфейсов, если задача решается простым и прозрачным способом.
-   * **SOLID & Единая ответственность:** Каждая сущность (класс, модуль, компонент) должна иметь одну четко определенную область ответственности.
-   * **Запрет God-файлов (No Monolithic/God Files):** 
-     * Избегайте раздувания монолитных файлов. Разделяйте крупную бизнес-логику на сфокусированные модули и сервисы.
-     * **Backend best practices:** Разделение по слоям/доменам (Handlers/Controllers, Use Cases/Services, Repositories/Data Access, DTO/Entities). Бизнес-логика изолируется от транспортного слоя.
-     * **Frontend best practices:** Разделение компонентного слоя (UI), логики состояния (custom hooks, stores) и вызовов API. Запрещены супер-компоненты на 1000+ строк, совмещающие верстку, FSM, стили и сетевые запросы.
+---
 
-3. **Протокол разрешения неясностей (Ambiguity Resolution Gate):**
-   * При обнаружении неполноты, противоречий или двусмысленностей в требованиях пользователя или `prd.md`, ИИ-агент **ОБЯЗАН** заблокировать самостоятельное додумывание архитектуры и задать уточняющие вопросы пользователю перед началом генерации кода.
+## 9. Parallel Development & Multi-Role Orchestration (`ngpowers-agent-team`)
 
+1. **Orchestrator Mode & Role Separation:**
+   - For `M/L/XL` tasks, cross-stack work (Backend + Frontend + SQL), `[Parallel Subagent]` items in `task.md`, and Phase 4 Verify, the lead agent acts as **Orchestrator** following [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`.
+   - Run independent research, implementation (`ngpowers-backend-dev` + `ngpowers-frontend-dev` + `ngpowers-dba`), and verification (`ngpowers-qa` + `ngpowers-code-reviewer` + `ngpowers-security`) streams **in parallel** via native IDE subagents (`invoke_subagent`/`define_subagent` in Antigravity, `Agent`/`.claude/agents/` in Claude Code, Subagents in Cursor/OpenCode/Codex).
+   - Under `org_mode: solo` or IDEs without subagents, switch competence lenses explicitly (`Analyst -> Architect -> Dev -> QA -> Code Reviewer -> Security`) without conflating authoring and independent review.
+2. **Worktree Spawn:** Start every feature with `ngpowers worktree spawn <branch> --task-id <ID> --title <Title>` (MCP: `ngpowers_spawn_worktree`).
+3. **Overlap Detection:** Before deep edits, run `ngpowers worktree overlaps` (MCP: `ngpowers_check_worktree_conflicts`).
+4. **Full-Cycle Merge:** After Phase 4 passes, merge strictly via `ngpowers worktree merge <branch>` (MCP: `ngpowers_merge_worktree`).
 
+---
 
+## 10. Fast Track, API Contracts & Hotfix Protocols
 
+1. **Fast Track (Two-Phase 1-Line / Micro Edits):** For typos, UI constants, or config tweaks, run `ngpowers fast-track --action start --desc "<description>" --file <file> --task FAST-<N>`, apply the edit in the spawned worktree, and finish with `ngpowers fast-track --action close --task FAST-<N>` (MCP: `ngpowers_fast_track`) — atomic workflow without full PRD overhead.
+2. **API Contract Gate:** On any REST OpenAPI or gRPC Protobuf change, run `ngpowers validate-api-contract` (MCP: `ngpowers_validate_api_contract`).
+3. **Config-Driven Hotfix (Two-Phase):** For critical production bugs, run `ngpowers hotfix --action start --desc "<bug>" --task HOTFIX-<N>`, apply the fix in the spawned worktree, and close with `ngpowers hotfix --action close --task HOTFIX-<N> --root-cause "<cause>" --resolution "<fix>"` (MCP: `ngpowers_hotfix`), reading branch strategy from `.ngpowers/config.yml` and generating a postmortem in `docs/archive/`.
+
+---
+
+## 11. TDD Coverage, OWASP Security & Self-Healing
+
+1. **TDD Coverage Gate:** In Phase 4 before merge, run `ngpowers enforce-coverage` (MCP: `ngpowers_enforce_test_coverage`). If below 80%, add missing unit tests.
+2. **OWASP & Secret Scan:** Before merge, run `ngpowers owasp-scan` (MCP: `ngpowers_security_owasp_scan`).
+3. **Self-Healing Loop:** On build/test failures, run `ngpowers self-heal --cmd "<test_command>"` (MCP: `ngpowers_self_heal_loop`).
+
+---
+
+## 12. Code Cleanliness, Architecture & Ambiguity Gate
+
+1. **Dead Code Elimination & No Legacy Cruft:**
+   - **No commented-out code:** NEVER leave commented legacy blocks (`// legacy`, `# old`).
+   - **Ruthless cleanup:** Delete unused functions, types, parameters, and unrequested compatibility shims.
+   - **Clean imports:** Remove unused imports, locals, and dead helper files in touched scope.
+2. **KISS, SOLID & No God-Files:**
+   - **KISS:** No over-engineering, factory-of-factories, or unnecessary abstraction layers.
+   - **SOLID:** Single clear responsibility per module/class/component.
+   - **No God-Files:** Split backend by layers/domains (Handlers, Use Cases/Services, Repositories, DTO/Entities); split frontend into UI components, hooks/stores, and API clients (no 1000+ line mega-components).
+3. **Ambiguity Resolution Gate:** When requirements or `prd.md` are incomplete or contradictory, **HALT** architectural guessing and ask clarifying questions before writing code.
+
+---
+
+## 13. Testing Standard (Unit + Configurable API E2E / Playwright UI E2E)
+
+Every service, library, SDK, and frontend passes configured quality tiers (`verify.testing_tiers` in `.ngpowers/config.yml`) before merging into `git.target_branch` (or `components.<name>.target_branch` in multi-repo):
+
+1. **Tier 1 — Unit Tests (Mandatory, threshold `>= verify.min_test_coverage`, default 80%):**
+   - **Rust:** `cargo llvm-cov --fail-under-lines 80` (`#[cfg(test)]`, checked arithmetic, boundary cases).
+   - **Go:** `go test -race -coverprofile=coverage.out ./...` (table-driven `*_test.go`, `>= 80%`).
+   - **Python:** `pytest --cov=<package> --cov-fail-under=80` or `python -m unittest`.
+   - **C# / .NET:** `dotnet test` (`xUnit` / `NUnit` / `MSTest`) with coverage gate.
+   - **TypeScript / Web / SDK:** `vitest run --coverage` / `jest --coverage` (`>= 80%` lines/branches/functions); native SDKs via `gradle test` / `swift test`.
+2. **Tier 2 — Hermetic API E2E (`verify.testing_tiers.api_e2e.enabled: true`):**
+   - Mandatory only when an API E2E suite/repo exists and is enabled in `.ngpowers/config.yml` (discovered or confirmed during `/ngpowers-bootstrap` / `ngpowers init`). **NEVER fabricate nonexistent E2E repos or block on disabled tiers (`enabled: false`).**
+3. **Tier 3 — Playwright UI & Full-Stack E2E (`verify.testing_tiers.ui_e2e.enabled: true`):**
+   - Mandatory for frontends with UI E2E enabled (`tests/e2e/ui/`, `<frontend>/e2e/`, `playwright.config.ts`). Verifies all 4 UI states (`Loading`, `Empty`, `Error`, `Success`) and live backend integration. Skip if `enabled: false`.
+4. **Anti-Flake & Test Honesty Gate (`validate_test_honesty.py`):**
+   - **FORBIDDEN:** `sleep` / `page.waitForTimeout`, mocking business APIs with fake `200 OK` (`page.route` + `fulfill` allowed ONLY with `// @fault-injection` for 4xx/5xx Error UI), swallowing `expect` in empty `try/catch`, `defer func() { recover() }()` in Go, or assertionless tests.

@@ -29,8 +29,12 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 try:
-    from load_config import get_project_root, load_config
+    from load_config import AGENT_ENV_DIRS, get_project_root, load_config
 except ImportError:
+    AGENT_ENV_DIRS = frozenset({
+        ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
+        ".opencode", ".qwen", ".vscode", ".gigacode", ".worktrees",
+    })
     def get_project_root() -> str:
         curr = os.path.abspath(os.getcwd())
         while curr != os.path.dirname(curr):
@@ -195,7 +199,30 @@ class SpecParser:
             elif act in ("DEP", "DEPRECATED"):
                 diff_statuses[scn_id] = "DEPRECATED"
 
-        # 2. Parse scenarios
+        # 2. Parse section-level delta markers (e.g. `## [ADDED] Scenarios`)
+        is_delta_doc = file_path.endswith(".delta.md") or str(metadata.get("type", "")).lower() == "delta_spec"
+        section_ops: List[Tuple[int, Optional[str]]] = []
+        for hm in re.finditer(r"^##\s+([^\n]+)$", body, re.MULTILINE):
+            htxt = hm.group(1).upper()
+            op: Optional[str] = None
+            if "[ADDED]" in htxt or "[ADD]" in htxt:
+                op = "ADDED"
+            elif "[MODIFIED]" in htxt or "[MOD]" in htxt:
+                op = "MODIFIED"
+            elif "[DEPRECATED]" in htxt or "[DEP]" in htxt or "[REMOVED]" in htxt or "[DELETED]" in htxt:
+                op = "DEPRECATED"
+            section_ops.append((hm.start(), op))
+
+        def _enclosing_section_op(pos: int) -> Optional[str]:
+            found = None
+            for hpos, hop in section_ops:
+                if hpos < pos:
+                    found = hop
+                else:
+                    break
+            return found
+
+        # 3. Parse scenarios
         scenarios: List[Scenario] = []
         matches = list(cls.SCENARIO_HEADER_RE.finditer(body))
 
@@ -204,17 +231,25 @@ class SpecParser:
             title = match.group("title").strip()
             status_tag = (match.group("status") or "").upper()
 
-            # Determine scenario status
+            # Determine scenario status (explicit tag > diff table > enclosing ## section > delta default)
             if status_tag in ("ADD", "ADDED"):
                 status = "ADDED"
             elif status_tag in ("MOD", "MODIFIED"):
                 status = "MODIFIED"
-            elif status_tag in ("DEP", "DEPRECATED"):
+            elif status_tag in ("DEP", "DEPRECATED", "REMOVED", "DELETED"):
                 status = "DEPRECATED"
             elif status_tag in ("ACTIVE",):
                 status = "ACTIVE"
+            elif scn_id in diff_statuses:
+                status = diff_statuses[scn_id]
             else:
-                status = diff_statuses.get(scn_id, "ACTIVE")
+                sec_op = _enclosing_section_op(match.start())
+                if sec_op:
+                    status = sec_op
+                elif is_delta_doc:
+                    status = "ADDED"
+                else:
+                    status = "ACTIVE"
 
             # Scenario body slice
             start_pos = match.end()
@@ -271,9 +306,9 @@ class SpecParser:
 class TestScanner:
     """Scans test source code (TypeScript, JavaScript, Python, Go) for scenario annotations."""
 
-    TAG_SCENARIO_RE = re.compile(r"['\"`]?@scenario:(?P<id>[A-Z0-9_\-]+)['\"`]?", re.IGNORECASE)
-    TAG_SPEC_RE = re.compile(r"['\"`]?@spec:(?P<id>[A-Z0-9_\-]+)['\"`]?", re.IGNORECASE)
-    TAG_REV_RE = re.compile(r"['\"`]?@(rev|spec-rev):(?P<rev>[0-9\.]+)['\"`]?", re.IGNORECASE)
+    TAG_SCENARIO_RE = re.compile(r"['\"`]?@scenario:\s*(?P<id>[A-Z0-9_\-]+)['\"`]?", re.IGNORECASE)
+    TAG_SPEC_RE = re.compile(r"['\"`]?@spec:\s*(?P<id>[A-Z0-9_\-]+)['\"`]?", re.IGNORECASE)
+    TAG_REV_RE = re.compile(r"['\"`]?@(rev|spec-rev):\s*(?P<rev>[0-9\.]+)['\"`]?", re.IGNORECASE)
     PYTEST_MARK_RE = re.compile(r"@pytest\.mark\.scenario\(\s*['\"](?P<id>[A-Z0-9_\-]+)['\"]", re.IGNORECASE)
 
     # Matches test('title', ...) or it('title', ...)
@@ -283,18 +318,19 @@ class TestScanner:
     )
 
     IGNORED_DIRS = {
-        ".git", "node_modules", ".next", "dist", "build", "vendor",
-        "__pycache__", ".ngpowers", ".agents", "scratch", ".turbo", "templates"
-    }
+        ".git", "node_modules", ".next", "dist", "build", "vendor", "target", "target-linux",
+        "bin", "obj", ".vs", "TestResults", "packages",
+        "__pycache__", "scratch", ".turbo", "templates"
+    } | set(AGENT_ENV_DIRS)
 
     IGNORED_FILES = {
         "test_traceability_engine.py"
     }
 
-    TEST_EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".py", ".go"}
+    TEST_EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".rs", ".cs"}
 
     ASSERTION_PATTERN = re.compile(
-        r"(?:expect\s*\(|assert\s+|assert[A-Za-z0-9_.]*\s*\(|self\.assert[a-zA-Z0-9_]+|require\.[a-zA-Z0-9_]+|should\.[a-zA-Z0-9_]+|verify[A-Za-z0-9_]*\s*\(|must[A-Za-z0-9_]*\s*\(|check[A-Za-z0-9_]*\s*\(|pytest\.raises|t\.(?:Errorf?|Fatalf?|Fail))",
+        r"(?:expect\s*\(|assert\s+|assert(?:_eq|_ne|_matches)?!\s*\(|prop_assert(?:_eq|_ne)?!\s*\(|assert[A-Za-z0-9_.]*\s*\(|\.Should\s*\(\s*\)\.[A-Za-z0-9_]+|self\.assert[a-zA-Z0-9_]+|require\.[a-zA-Z0-9_]+|should\.[a-zA-Z0-9_]+|verify[A-Za-z0-9_]*\s*\(|must[A-Za-z0-9_]*\s*\(|check[A-Za-z0-9_]*\s*\(|pytest\.raises|t\.(?:Errorf?|Fatalf?|Fail))",
         re.IGNORECASE
     )
 
@@ -351,7 +387,7 @@ class TestScanner:
                 if found_body_brace and brace_depth <= 0:
                     break
 
-        elif framework in ("gotest", "generic"):
+        elif framework in ("gotest", "cargo_test", "xunit", "generic"):
             brace_depth = 0
             found_first_brace = False
             for i in range(start_idx, min(start_idx + 250, total_lines)):
@@ -395,6 +431,10 @@ class TestScanner:
             framework = "pytest"
         elif ext == ".go":
             framework = "gotest"
+        elif ext == ".rs":
+            framework = "cargo_test"
+        elif ext == ".cs":
+            framework = "xunit"
 
         try:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -554,23 +594,106 @@ class TestScanner:
                         preceding_comments = []
                 continue
 
+            # ----------------------------------------------------------
+            # Rust (cargo test / tokio::test / rstest)
+            # ----------------------------------------------------------
+            if framework == "cargo_test":
+                fn_m = re.match(r"^(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", trimmed)
+                if fn_m and any(
+                    re.search(r"#\[(?:tokio::)?test\b|#\[rstest\b", c) for c in preceding_comments
+                ):
+                    rs_func_name = fn_m.group(1)
+                    combined = "\n".join(preceding_comments + [trimmed])
+                    tags = cls._extract_tags_from_text(combined)
+                    scn_id = tags.get("scenario_id")
+                    if not scn_id:
+                        scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", rs_func_name, re.IGNORECASE)
+                        if scn_m:
+                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    if scn_id:
+                        asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
+                        refs.append(TestReference(
+                            scenario_id=scn_id,
+                            spec_id=tags.get("spec_id"),
+                            revision=tags.get("revision"),
+                            file_path=rel_path,
+                            test_name=rs_func_name,
+                            line_number=idx,
+                            framework=framework,
+                            assertions_count=asserts
+                        ))
+                    preceding_comments = []
+                else:
+                    if trimmed.startswith("//") or trimmed.startswith("#["):
+                        preceding_comments.append(trimmed)
+                        if len(preceding_comments) > 8:
+                            preceding_comments.pop(0)
+                    elif trimmed:
+                        preceding_comments = []
+                continue
+
+            # ----------------------------------------------------------
+            # C# (xUnit / NUnit / MSTest / VerifyHarness)
+            # ----------------------------------------------------------
+            if framework == "xunit":
+                cs_m = re.match(
+                    r"^(?:(?:public|internal|private|protected|static|async)\s+)+"
+                    r"(?:Task(?:<[^>]+>)?|ValueTask(?:<[^>]+>)?|void)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(",
+                    trimmed,
+                )
+                has_test_attr = any(
+                    re.search(r"\[\s*(?:Fact|Theory|Test|TestMethod)\b", c) for c in preceding_comments
+                )
+                has_scn_tag = any("@scenario:" in c.lower() for c in preceding_comments)
+                if cs_m and (has_test_attr or has_scn_tag or re.search(r"SCN[_\-]", cs_m.group(1), re.IGNORECASE)):
+                    cs_func_name = cs_m.group(1)
+                    combined = "\n".join(preceding_comments + [trimmed])
+                    tags = cls._extract_tags_from_text(combined)
+                    scn_id = tags.get("scenario_id")
+                    if not scn_id:
+                        scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", cs_func_name, re.IGNORECASE)
+                        if scn_m:
+                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    if scn_id:
+                        asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
+                        refs.append(TestReference(
+                            scenario_id=scn_id,
+                            spec_id=tags.get("spec_id"),
+                            revision=tags.get("revision"),
+                            file_path=rel_path,
+                            test_name=cs_func_name,
+                            line_number=idx,
+                            framework=framework,
+                            assertions_count=asserts
+                        ))
+                    preceding_comments = []
+                else:
+                    if trimmed.startswith("//") or (trimmed.startswith("[") and trimmed.endswith("]")):
+                        preceding_comments.append(trimmed)
+                        if len(preceding_comments) > 8:
+                            preceding_comments.pop(0)
+                    elif trimmed:
+                        preceding_comments = []
+                continue
+
         return refs
 
     @classmethod
     def scan_directory(cls, dir_path: str, project_root: str) -> List[TestReference]:
         all_refs: List[TestReference] = []
         for root, dirs, files in os.walk(dir_path):
-            dirs[:] = [d for d in dirs if d not in cls.IGNORED_DIRS]
+            dirs[:] = [d for d in dirs if d not in cls.IGNORED_DIRS and not d.startswith("target-")]
             for file in files:
                 if file in cls.IGNORED_FILES:
                     continue
                 ext = os.path.splitext(file)[1].lower()
                 if ext in cls.TEST_EXTENSIONS:
-                    # Check if file name indicates it's a test file
                     lower_f = file.lower()
                     if (
+                        ext == ".rs" or
                         "test" in lower_f or
                         "spec" in lower_f or
+                        "harness" in lower_f or
                         lower_f.endswith("_test.go") or
                         lower_f.startswith("test_")
                     ):
@@ -602,6 +725,7 @@ class TraceabilityEngine:
             os.path.join(self.project_root, "docs", "active"),
             os.path.join(self.project_root, "docs", "specs"),
             os.path.join(self.project_root, "services"),
+            os.path.join(self.project_root, "crates"),
             os.path.join(self.project_root, "apps"),
             os.path.join(self.project_root, "specs"),
         ]
@@ -641,6 +765,8 @@ class TraceabilityEngine:
             os.path.join(self.project_root, "tests", "e2e"),
             os.path.join(self.project_root, "tests", "integration"),
             os.path.join(self.project_root, "services"),
+            os.path.join(self.project_root, "crates"),
+            os.path.join(self.project_root, "src"),
             os.path.join(self.project_root, "web"),
             os.path.join(self.project_root, "tests"),
         ]

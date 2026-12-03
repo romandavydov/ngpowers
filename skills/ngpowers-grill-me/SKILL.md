@@ -1,39 +1,38 @@
 ---
 name: ngpowers-grill-me
-description: >
-  Запустить интерактивный опрос для уточнения бизнес-требований, архитектурных решений или локальных правил проекта (CodeStyle/GitFlow).
-  Активировать при запросах: «опрос», «grill me», «уточни требования», «уточни правила».
+description: 'Run a targeted interactive interview to clarify business requirements, architectural trade-offs, or local project rules (CodeStyle/GitFlow). Triggers: grill me, clarify requirements.'
 ---
 
-# Инструкция к проведению интерактивного опроса (Grill-Me Protocol)
+# Interactive Clarification Interview (Grill-Me Protocol)
 
-Этот навык координирует проведение точечного фасилитированного интервью с разработчиком для снятия неопределенности в требованиях, архитектуре или локальных правилах команды.
-
----
-
-## 1. Когда задействовать опрос
-
-1. **При онбординге в новый проект (`/ngpowers-bootstrap`):** Для уточнения отсутствующих данных о типе репозитория, формате коммитов, ветвлении и `CODESTYLE.md`.
-2. **На Фазе 0 (`/ngpowers-purpose`):** Для снятия бизнес-неопределенности в требованиях и User Stories.
-3. **На Фазе 1 (`/ngpowers-design`):** Для согласования архитектурных альтернатив (REST vs gRPC, выбора СУБД, механизмов кэширования).
+Facilitates a focused developer/product interview to eliminate ambiguity in requirements, architecture, or team conventions. Always ask questions in the user's language.
 
 ---
 
-## 2. Стандарты вопросов
+## 1. When to Trigger
 
-* **Количество вопросов:** От 3 до 8 вопросов за сессию.
-* **Формат вопросов:**
-  * **Конкретные и бинарные/выборные:** Предоставляйте готовые варианты ответа (A/B/C), где это возможно.
-  * **Не задавайте очевидное:** Если ответ можно узнать из кодовой базы или `git log`, запрашивать у пользователя запрещено.
-* **Пример хорошего вопроса по правилам:**
+1. **Onboarding (`/ngpowers-bootstrap`):** Clarify missing repo topology, commit format, branching strategy, or `CODESTYLE.md`.
+2. **AI-PSLC Runtime Onboarding (`ngpowers pslc onboard` / `/ngpowers-bootstrap`):** Resolve ambiguous runtime stacks (e.g., both Kubernetes and Docker Compose present), confirm `namespace`/`stack`/`compose_file` and `org_mode` (`solo` vs `small_team`), or decide for local-only/CLI/library projects whether to stay `pdlc`-only vs enable `pslc.runtime.mode: release_artifact`.
+3. **Phase 0 (`/ngpowers-purpose`):** Resolve ambiguous business goals and User Stories.
+4. **Phase 1 (`/ngpowers-design`):** Align architectural trade-offs (REST vs gRPC, DB choice, caching strategy).
+
+---
+
+## 2. Question Standards
+
+- **Count:** 3 to 8 questions per session.
+- **Format:**
+  - **Concrete & choice-based:** Provide explicit options (A/B/C) whenever possible, with a recommended default.
+  - **No obvious questions:** You MUST NOT ask anything already discoverable from the codebase or `git log`.
+- **Example (Russian user):**
   > *"В проекте не найден файл `CODESTYLE.md`. Какой формат именования коммитов принят у вас в команде?*
   > 1. `PROJ-123: Описание на русском` (Ticket-prefixed)
   > 2. `feat(scope): Description in English` (Conventional Commits)"
 
 ---
 
-## 3. Фиксация результатов
+## 3. Recording Outcomes
 
-По итогам опроса:
-* Правила проекта сохраняются в `.ngpowers/config.yml` и `CODESTYLE.md`.
-* Бизнес-требования фиксируются в `<active_dir>/<feature_id>_<short_desc>/purpose.md` (путь из `.ngpowers/config.yml`).
+Persist decisions into:
+- Project rules: `.ngpowers/config.yml` and `CODESTYLE.md`.
+- Business requirements: `<active_dir>/<feature_id>_<short_desc>/purpose.md` (path from `.ngpowers/config.yml`, written in Russian).

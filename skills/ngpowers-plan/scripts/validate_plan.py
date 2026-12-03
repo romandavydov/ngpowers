@@ -42,8 +42,15 @@ FORBIDDEN_PLACEHOLDERS = [
 ]
 
 PATH_PATTERNS = [
+    # Common source, crate, infrastructure, and automation directories
     r"internal/", r"src/", r"services/", r"apps/", r"db/", r"pkg/", r"cmd/", r"web/",
-    r"\.go", r"\.ts", r"\.tsx", r"\.js", r"\.jsx", r"\.py", r"\.sql", r"\.json"
+    r"crates/", r"deploy/", r"scripts/", r"infra/", r"k8s/", r"helm/", r"charts/", r"migrations/",
+    # Polyglot source, config, IaC, container, and shell file extensions/names
+    r"\.go\b", r"\.ts\b", r"\.tsx\b", r"\.js\b", r"\.jsx\b", r"\.py\b", r"\.sql\b", r"\.json\b",
+    r"\.rs\b", r"\.cs\b", r"\.csproj\b", r"\.sln\b", r"\.toml\b", r"\.ya?ml\b",
+    r"\.ps1\b", r"\.sh\b", r"\.css\b", r"\.scss\b", r"\.html\b", r"\.proto\b", r"\.tf\b",
+    r"\bDockerfile(?:\.[A-Za-z0-9._-]+)?\b",
+    r"(?<![A-Za-z0-9_])\.env(?:\.[A-Za-z0-9._-]+)?\b",
 ]
 
 def validate_plan(file_path):
@@ -96,7 +103,10 @@ def validate_plan(file_path):
     if found_placeholders:
         issues.append(f"Unreplaced template placeholders found: {', '.join(found_placeholders)}")
     if not has_file_paths:
-        issues.append("Phase 3 checklist lacks explicit target file paths (e.g. internal/..., src/..., db/... or file extensions)")
+        issues.append(
+            "Phase 3 checklist lacks explicit target file paths "
+            "(e.g. internal/..., src/..., crates/..., deploy/..., scripts/... or file extensions like .go, .rs, .cs, .ts, .py, .yaml, .ps1, Dockerfile)"
+        )
 
     if issues:
         return {

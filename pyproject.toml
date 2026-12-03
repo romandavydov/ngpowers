@@ -4,12 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ngpowers"
-version = "5.0.0"
-description = "NGPowers PSDD & Multi-Agent SDLC Orchestration Framework CLI"
+version = "2.0.0"
+description = "NGPowers v2.0 Modular PDLC, AI-PSLC & Multi-Agent SDLC Orchestration Framework CLI"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
     "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+mcp = [
+    "mcp>=1.0.0,<2.0.0",
 ]
 
 [project.scripts]
@@ -40,4 +45,34 @@ py-modules = [
     "self_heal_runner",
     "sync_delta_spec",
     "task_lifecycle",
+    "validate_test_honesty",
+    "profile_manager",
+    "validate_spec",
+    "spec_diff",
+    "spec_store",
+    "flow_engine",
+    "policy_engine",
+    "acp_gate",
+    "execution_backend",
+    "runbook_engine",
+    "ops_triage",
+    "pslc_bridge",
+    "drill_tracker",
+    "knowledge_mesh",
+    "service_lifecycle",
+    "change_risk",
+    "incident_manager",
+    "learn_context",
+    "metrics_exporter",
+    "semantic_context",
+    "portfolio_radar",
+    "event_config",
+    "event_store",
+    "event_dedup",
+    "event_doctor",
+    "event_connectors",
+    "event_daemon",
+    "event_analyzer",
+    "event_dashboard",
+    "event_cli",
 ]

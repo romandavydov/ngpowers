@@ -1,0 +1,23 @@
+# Discovery interview prompts for Phase 0 (ngpowers-purpose).
+# Note: Ask user-facing questions in the user's language (Russian by default for Russian-speaking users).
+version: "1.0"
+discovery_catalog:
+  product_feature:
+    title: "Product Hypothesis & UX/Business Impact"
+    questions:
+      - "Who is the single accountable_human responsible for post-release outcomes?"
+      - "Which measurable user or business metric must this feature improve?"
+      - "What is explicitly Out-of-Scope to prevent scope creep?"
+      - "What signal confirms outcome_verified after rollout?"
+  platform_refactor:
+    title: "Platform Refactoring & Technical Debt"
+    questions:
+      - "Which components and downstream consumers fall within blast_radius?"
+      - "How are contract backward compatibility and zero-downtime migrations verified?"
+      - "Is current behavior covered by BDD scenarios (SCN-*) before refactoring starts?"
+  ops_reliability:
+    title: "Reliability, SLO & Operational Readiness"
+    questions:
+      - "Which target SLIs/SLOs and critical paths are affected?"
+      - "What rollback_plan has been verified prior to release?"
+      - "Which Runbooks and alerts must be updated alongside the code?"

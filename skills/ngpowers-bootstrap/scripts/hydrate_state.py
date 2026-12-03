@@ -30,33 +30,96 @@ _bootstrap_ngpowers()
 from load_config import get_project_root, bootstrap_framework_paths
 
 try:
-    from state_db import resolve_db_path, StateDB
+    from state_db import (
+        INACTIVE_TASK_STATUSES,
+        StateDB,
+        extract_task_id_from_branch,
+        resolve_db_path,
+    )
 except ImportError:
     StateDB = None
     resolve_db_path = None
+    INACTIVE_TASK_STATUSES = ("completed", "archived", "closed", "merged", "cancelled")
+    extract_task_id_from_branch = None
+
+_BASE_BRANCH_NAMES = frozenset({"", "main", "master", "develop", "dev", "trunk", "head"})
+_UPPER_TASK_ID_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]*-\d+)(?![A-Za-z0-9])")
+_CI_TASK_ID_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]*-\d+)(?![A-Za-z0-9])", re.IGNORECASE)
+_UNSET = object()
 
 
 def find_git_root():
     return get_project_root()
 
 
+def _resolve_branch_repo_root(git_root):
+    """Resolve the enclosing Git repository/worktree root for branch detection."""
+    try:
+        git_root_abs = os.path.abspath(git_root)
+        cwd_abs = os.path.abspath(os.getcwd())
+        if os.path.commonpath([git_root_abs, cwd_abs]) != git_root_abs:
+            return git_root
+        res = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, cwd=cwd_abs
+        )
+        top = res.stdout.strip()
+        if top and os.path.isdir(top):
+            return os.path.abspath(top)
+    except Exception:
+        pass
+    return git_root
+
+
 def get_current_branch(git_root):
     try:
         res = subprocess.run(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True, text=True, check=True, cwd=git_root
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, cwd=git_root
         )
         return res.stdout.strip()
     except Exception:
-        return "main"
+        try:
+            from load_config import get_target_branch
+            return get_target_branch(git_root)
+        except Exception:
+            return "main"
+
+
+def _extract_branch_task_id(branch_name):
+    """Extract canonical task ID from a branch or folder string, returning None for base/non-task names."""
+    if extract_task_id_from_branch is not None:
+        return extract_task_id_from_branch(branch_name)
+    if not isinstance(branch_name, str):
+        return None
+    cleaned = branch_name.strip()
+    if cleaned.lower() in _BASE_BRANCH_NAMES:
+        return None
+    match = _UPPER_TASK_ID_RE.search(cleaned) or _CI_TASK_ID_RE.search(cleaned)
+    return match.group(1).upper() if match else None
 
 
 def extract_task_id(dir_name_or_branch):
-    """Extracts task ID (e.g., CIA-123 or PAY-100) from string."""
-    match = re.search(r"([A-Z0-9]+-\d+)", dir_name_or_branch, re.IGNORECASE)
-    if match:
-        return match.group(1).upper()
+    """Extracts task ID (e.g., TASK-123 or PROJ-100) from string."""
+    extracted = _extract_branch_task_id(dir_name_or_branch)
+    if extracted:
+        return extracted
     return dir_name_or_branch
+
+
+def _branch_matches_task(branch_name, task_id, branch_task_id=_UNSET):
+    """Return True only when branch_name unambiguously belongs to task_id."""
+    if not branch_name or not task_id:
+        return False
+    cleaned = branch_name.strip()
+    if cleaned.lower() in _BASE_BRANCH_NAMES:
+        return False
+    tid_upper = task_id.strip().upper()
+    resolved_branch_tid = _extract_branch_task_id(cleaned) if branch_task_id is _UNSET else branch_task_id
+    if resolved_branch_tid:
+        return resolved_branch_tid.upper() == tid_upper
+    tail = cleaned.rsplit("/", 1)[-1].upper()
+    return tail == tid_upper or tail.startswith(f"{tid_upper}_") or tail.startswith(f"{tid_upper}-")
 
 
 def parse_checklist_progress(task_md_path):
@@ -141,19 +204,23 @@ def ensure_db_schema(cursor):
 
 def hydrate_state():
     git_root = find_git_root()
-    branch_name = get_current_branch(git_root)
+    branch_repo_root = _resolve_branch_repo_root(git_root)
+    branch_name = get_current_branch(branch_repo_root)
+    branch_task_id = _extract_branch_task_id(branch_name)
     
     # Resolve SQLite database path
     if resolve_db_path:
-        db_path = resolve_db_path()
+        db_path = resolve_db_path(project_root=git_root)
     else:
         db_path = os.path.join(git_root, ".ngpowers", "state.db")
 
     os.makedirs(os.path.dirname(db_path), exist_ok=True)
     
     # Initialize DB connection
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn.execute("PRAGMA busy_timeout = 30000;")
     cursor = conn.cursor()
+    ensure_db_schema(cursor)
 
     # Scan active tasks directory dynamically
     try:
@@ -162,42 +229,113 @@ def hydrate_state():
     except Exception:
         docs_active = os.path.join(git_root, "docs", "active")
     updated_tasks = 0
+    inactive_statuses = tuple(INACTIVE_TASK_STATUSES)
+    inactive_placeholders = ", ".join("?" for _ in inactive_statuses)
 
-    if os.path.exists(docs_active):
-        for item in os.listdir(docs_active):
-            spec_dir = os.path.join(docs_active, item)
-            if not os.path.isdir(spec_dir):
-                continue
+    try:
+        if os.path.exists(docs_active):
+            for item in sorted(os.listdir(docs_active)):
+                spec_dir = os.path.join(docs_active, item)
+                if not os.path.isdir(spec_dir):
+                    continue
 
-            task_id = extract_task_id(item)
-            phase, status, completed, total = analyze_spec_directory(spec_dir)
+                task_id = extract_task_id(item)
+                phase, status, completed, total = analyze_spec_directory(spec_dir)
 
-            if phase >= 0:
-                cursor.execute("""
-                INSERT INTO tasks (task_id, branch_name, current_phase, status, completed_tasks, total_tasks, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(task_id) DO UPDATE SET
-                    branch_name = excluded.branch_name,
-                    current_phase = excluded.current_phase,
-                    status = excluded.status,
-                    completed_tasks = excluded.completed_tasks,
-                    total_tasks = excluded.total_tasks,
-                    updated_at = CURRENT_TIMESTAMP;
-                """, (task_id, branch_name, phase, status, completed, total))
+                if phase >= 0:
+                    # Only attach the current branch to the matching task so parallel worktrees
+                    # never overwrite or pollute other active/new tasks' branch_name.
+                    task_branch = (
+                        branch_name
+                        if _branch_matches_task(branch_name, task_id, branch_task_id)
+                        else ""
+                    )
+                    cursor.execute(
+                        f"""
+                        INSERT INTO tasks (task_id, branch_name, current_phase, status, completed_tasks, total_tasks, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                        ON CONFLICT(task_id) DO UPDATE SET
+                            branch_name = CASE
+                                WHEN LOWER(COALESCE(tasks.status, 'active')) IN ({inactive_placeholders})
+                                THEN tasks.branch_name
+                                WHEN excluded.branch_name NOT IN ('', 'main', 'master', 'develop')
+                                THEN excluded.branch_name
+                                ELSE tasks.branch_name
+                            END,
+                            current_phase = CASE
+                                WHEN LOWER(COALESCE(tasks.status, 'active')) IN ({inactive_placeholders})
+                                THEN tasks.current_phase
+                                ELSE MAX(COALESCE(tasks.current_phase, 0), excluded.current_phase)
+                            END,
+                            status = CASE
+                                WHEN LOWER(COALESCE(tasks.status, 'active')) IN ({inactive_placeholders})
+                                THEN tasks.status
+                                WHEN excluded.current_phase >= COALESCE(tasks.current_phase, 0)
+                                THEN excluded.status
+                                ELSE tasks.status
+                            END,
+                            completed_tasks = CASE
+                                WHEN LOWER(COALESCE(tasks.status, 'active')) IN ({inactive_placeholders})
+                                THEN tasks.completed_tasks
+                                ELSE excluded.completed_tasks
+                            END,
+                            total_tasks = CASE
+                                WHEN LOWER(COALESCE(tasks.status, 'active')) IN ({inactive_placeholders})
+                                THEN tasks.total_tasks
+                                ELSE excluded.total_tasks
+                            END,
+                            updated_at = CURRENT_TIMESTAMP;
+                        """,
+                        (
+                            task_id,
+                            task_branch,
+                            phase,
+                            status,
+                            completed,
+                            total,
+                            *inactive_statuses,
+                            *inactive_statuses,
+                            *inactive_statuses,
+                            *inactive_statuses,
+                            *inactive_statuses,
+                        ),
+                    )
 
-                cursor.execute("""
-                INSERT INTO task_artifacts (task_id, artifact_dir)
-                VALUES (?, ?)
-                ON CONFLICT(task_id) DO UPDATE SET
-                    artifact_dir = excluded.artifact_dir;
-                """, (task_id, spec_dir))
-                
-                updated_tasks += 1
+                    rel_spec_dir = os.path.relpath(spec_dir, git_root).replace("\\", "/")
+                    cursor.execute("""
+                    INSERT INTO task_artifacts (task_id, artifact_dir)
+                    VALUES (?, ?)
+                    ON CONFLICT(task_id) DO NOTHING;
+                    """, (task_id, rel_spec_dir))
 
-    conn.commit()
-    conn.close()
-    
-    print(f"[NGPowers Hydration] Synced {updated_tasks} task(s) from specs into {db_path}")
+                    updated_tasks += 1
+
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Also hydrate Git-as-Code AI-PSLC artifacts (.ngpowers/services/*.yml and .ngpowers/knowledge/*.yml)
+    synced_services = 0
+    synced_knowledge = 0
+    try:
+        if os.path.isdir(os.path.join(git_root, ".ngpowers", "services")):
+            from service_lifecycle import sync_all_service_passports
+            s_res = sync_all_service_passports(project_root=git_root, db_path=db_path)
+            synced_services = int(s_res.get("synced_count", 0))
+    except Exception:
+        pass
+    try:
+        if os.path.isdir(os.path.join(git_root, ".ngpowers", "knowledge")):
+            from knowledge_mesh import sync_seed_file
+            k_res = sync_seed_file(project_root=git_root, db_path=db_path)
+            synced_knowledge = int(k_res.get("synced_count", 0))
+    except Exception:
+        pass
+
+    print(
+        f"[NGPowers Hydration] Synced {updated_tasks} task(s), {synced_services} service(s), "
+        f"{synced_knowledge} knowledge node(s) into {db_path}"
+    )
     return updated_tasks
 
 

@@ -1,0 +1,32 @@
+name: "pslc-service-onboarding"
+version: "2.0"
+description: "Day 0 Service Onboarding: Git-as-Code passport sync, dependency/SLO check, deterministic ORR gate, human sign-off, and activation"
+initial_node: "passport_sync"
+nodes:
+  passport_sync:
+    type: "ai_executor"
+    skill: "ngpowers-pslc-service-readiness"
+    phase: 0
+    on_success: "orr_deterministic_gate"
+  orr_deterministic_gate:
+    type: "deterministic_gate"
+    phase: 1
+    on_success: "ops_signoff_gate"
+    on_rework:
+      target: "passport_sync"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Resolve all ORR blocking_gaps (owner, SLO, rollback_plan_ref, DR RPO/RTO, approved runbooks, observability) and re-sync passport."
+  ops_signoff_gate:
+    type: "human_gate"
+    phase: 2
+    on_success: "activate_service"
+    on_rework:
+      target: "passport_sync"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Adjust service tier, dependencies, or alerting thresholds per SRE review."
+  activate_service:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: null

@@ -1,55 +1,56 @@
 ---
 name: ngpowers-purpose
-description: >
-  [Phase 0] Сформулировать бизнес-цели и концепт фичи (без кода).
-  Активировать при запросах: «сформулируй цель», «purpose», «business purpose», «зачем это нужно».
+description: "[Phase 0] Define business goals, feature concept, and acceptance criteria in purpose.md without writing code. Triggers: purpose, business purpose, \"сформулируй цель\", \"зачем это нужно\"."
 ---
 
-Скилл для формулировки бизнес-целей, концепта фичи и критериев приёмки. Не генерирует код.
+# Phase 0: Business Purpose & Concept
 
-## Требования к идентификатору задачи (`feature_id`)
+Formulates business goals, feature concept, and acceptance criteria in `purpose.md` (written in Russian). MUST NOT generate source code.
 
-- **Обязателен идентификатор задачи** для коммитов, именования папки артефактов и отслеживания в SDLC
-- Если из запроса пользователя известен тикет в трекере (Jira, Redmine, YouTrack, GitHub Issues и т.п.) — используй его ключ (например, `CIA-5433` или `GH-12`)
-- Если тикет **не указан**:
-  - Выполни утилиту авто-расчета следующего свободного локального идентификатора:
+## Task Identifier (`feature_id`) Requirements
+
+- A `feature_id` is **mandatory** for commits, artifact directory naming, and SDLC tracking.
+- If the user provides an external tracker key (Jira, Redmine, YouTrack, GitHub Issues, etc.), use it (e.g., `PROJ-543`, `GH-12`).
+- If **no ticket key** is given:
+  - Compute the next free local ID:
     ```bash
     ngpowers state get-next-task-id
     ```
-  - Использовать полученное значение `TASK-<N>` (предложить пользователю для подтверждения)
+  - Use the returned `TASK-<N>` (present to the user for confirmation).
 
 ---
 
-## Процесс работы (Phase 0 Pipeline)
+## Phase 0 Pipeline
 
-1. **Анализ запроса и получение контекста задачи:**
-   - Извлечь исходную проблематику из текста запроса.
-   - Если указан ключ задачи в GitHub Issues, попробуй прочитать ее описание: `gh issue view <issue_id>`.
-2. **Уточняющее интервью (Grill-Me Protocol):**
-   - Если бизнес-цели, целевая аудитория или пользовательские истории недостаточно детализированы, **ОБЯЗАТЕЛЬНО активируй скилл [ngpowers-grill-me](file:///.ngpowers/skills/ngpowers-grill-me/SKILL.md)** для точечного опроса разработчика/продукта.
-3. **Вычисление пути `artifact_dir`:**
-   - Извлеки путь активных задач `<active_dir>` из `.ngpowers/config.yml` (параметр `documentation.active_dir` или `load_config.get_docs_path("active")`; по умолчанию `docs/active`).
-   - Сгенерируй `short_description` — краткая суть фичи на английском (3–5 слов, `snake_case`).
-   - Собери путь: `<active_dir>/<feature_id>_<short_description>/` относительно корня проекта.
-4. **Регистрация задачи в стейте `state.db`:**
+1. **Analyze Request & Context:**
+   - Extract the core problem statement from the prompt.
+   - If a GitHub Issue key is provided, inspect it via `gh issue view <issue_id>`.
+2. **Clarification Interview (Grill-Me Protocol):**
+   - Select relevant prompts from [references/discovery_catalog.yml](file:///.ngpowers/skills/ngpowers-purpose/references/discovery_catalog.yml) (product, platform, ops).
+   - If business goals, target audience, or user stories are under-specified, you **MUST activate [ngpowers-grill-me](file:///.ngpowers/skills/ngpowers-grill-me/SKILL.md)** to interview the user in their language.
+3. **Resolve `artifact_dir`:**
+   - Read `<active_dir>` from `.ngpowers/config.yml` (`documentation.active_dir` or `load_config.get_docs_path("active")`; default `docs/active`).
+   - Generate an English `short_description` (3–5 words, `snake_case`).
+   - Assemble `<active_dir>/<feature_id>_<short_description>/` relative to project root.
+4. **Register Task in `state.db`:**
    ```bash
    ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>
    ngpowers state update-phase --task <feature_id> --phase 0
    ```
-5. **Динамическое формирование `purpose.md`:**
-   - Создай каталог `<project_root>/<artifact_dir>/` (если не существует).
-   - Используй структуру из [templates/purpose.md](file:///.ngpowers/templates/purpose.md).
-   - **СТРОГИЙ ЗАПРЕТ:** Запрещено оставлять необработанные заполнители шаблона (`[роль пользователя]`, `[действие]`, `[результат]`, `[Название фичи]`). Все разделы заполняются конкретным содержанием.
-   - Обязательно сформулируй раздел **5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)**.
-6. **Проверка качества (Quality Gate):**
-   - Выполни скрипт-валидатор для подтверждения корректности артефакта:
+5. **Generate `purpose.md` (in Russian):**
+   - Create `<project_root>/<artifact_dir>/` if missing.
+   - Follow [templates/purpose.md](file:///.ngpowers/templates/purpose.md).
+   - **MUST NOT** leave raw template placeholders (`[роль пользователя]`, `[действие]`, `[результат]`, `[Название фичи]`). Populate every section with concrete content.
+   - MUST complete section **5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)**.
+6. **Quality Gate:**
+   - Validate the generated artifact:
      ```bash
      ngpowers validate-purpose --file <artifact_dir>/purpose.md
      ```
-   - Если валидатор вернул ошибку, устрани замечания до завершения фазы.
+   - Fix all validation errors before closing Phase 0.
 
 ---
 
-## Шаблон артефакта
+## Artifact Template
 
-Смотри эталонный шаблон: [templates/purpose.md](file:///.ngpowers/templates/purpose.md).
+Reference template: [templates/purpose.md](file:///.ngpowers/templates/purpose.md).

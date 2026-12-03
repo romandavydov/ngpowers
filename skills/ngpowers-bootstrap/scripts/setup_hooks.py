@@ -25,7 +25,7 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import get_project_root, get_framework_root
+from load_config import AGENT_ENV_DIRS, get_project_root, get_framework_root
 
 HOOK_TEMPLATE = """#!/bin/sh
 # NGPowers Git Hook: {hook_name}
@@ -75,7 +75,7 @@ def install_hook_file(hooks_dir, hook_name, target_script_path, cli_cmd):
         print(f"Failed to write hook {hook_name} in {hook_path}: {e}")
         return False
 
-def install_hooks_in_dir(git_dir):
+def install_hooks_in_dir(git_dir, include_pre_push=False):
     git_dir = os.path.abspath(git_dir)
     if os.path.basename(os.path.normpath(git_dir)) != ".git":
         candidate_git = os.path.join(git_dir, ".git")
@@ -91,36 +91,102 @@ def install_hooks_in_dir(git_dir):
     gate_script = os.path.abspath(os.path.join(fw_root, "scripts", "pre_commit_gate.py"))
     hydrate_script = os.path.abspath(os.path.join(fw_root, "skills", "ngpowers-bootstrap", "scripts", "hydrate_state.py"))
     
-    success_count = 0
+    installed_names = []
     if install_hook_file(hooks_dir, "pre-commit", gate_script, "pre-commit-gate"):
-        success_count += 1
+        installed_names.append("pre-commit")
     if install_hook_file(hooks_dir, "post-checkout", hydrate_script, "hydrate-state"):
-        success_count += 1
+        installed_names.append("post-checkout")
     if install_hook_file(hooks_dir, "post-merge", hydrate_script, "hydrate-state"):
-        success_count += 1
+        installed_names.append("post-merge")
 
-    if success_count == 3:
-        print(f"Successfully installed NGPowers hooks (pre-commit, post-checkout, post-merge) in: {hooks_dir}")
+    if include_pre_push:
+        src_pre_push = os.path.join(fw_root, ".githooks", "pre-push")
+        if os.path.isfile(src_pre_push):
+            dst_pre_push = os.path.join(hooks_dir, "pre-push")
+            try:
+                with open(src_pre_push, "r", encoding="utf-8") as sf:
+                    pp_content = sf.read()
+                with open(dst_pre_push, "w", newline="\n", encoding="utf-8") as df:
+                    df.write(pp_content)
+                if os.name != "nt":
+                    st = os.stat(dst_pre_push)
+                    os.chmod(dst_pre_push, st.st_mode | stat.S_IEXEC)
+                installed_names.append("pre-push")
+            except Exception as e:
+                print(f"Failed to write hook pre-push in {dst_pre_push}: {e}")
+
+    if len(installed_names) >= 3:
+        print(f"Successfully installed NGPowers hooks ({', '.join(installed_names)}) in: {hooks_dir}")
         return True
     return False
 
 def install_git_hook(git_dir):
-    return install_hooks_in_dir(git_dir)
+    git_dir = os.path.abspath(git_dir)
+    if install_hooks_in_dir(git_dir):
+        return True
+
+    # Support multi-repo workspaces (via config.yml components or *.code-workspace)
+    installed_any = False
+    candidate_repos = []
+
+    try:
+        from load_config import load_config
+        cfg = load_config(git_dir)
+        comps = cfg.get("components", {})
+        if isinstance(comps, dict):
+            for comp_info in comps.values():
+                if isinstance(comp_info, dict) and comp_info.get("path"):
+                    candidate_repos.append(os.path.abspath(os.path.join(git_dir, comp_info["path"])))
+        elif isinstance(comps, list):
+            for comp_info in comps:
+                if isinstance(comp_info, dict) and comp_info.get("path"):
+                    candidate_repos.append(os.path.abspath(os.path.join(git_dir, comp_info["path"])))
+    except Exception:
+        pass
+
+    try:
+        import json
+        for fname in os.listdir(git_dir):
+            if fname.endswith(".code-workspace"):
+                ws_path = os.path.join(git_dir, fname)
+                with open(ws_path, "r", encoding="utf-8") as f:
+                    ws_data = json.load(f)
+                for folder in ws_data.get("folders", []):
+                    if isinstance(folder, dict) and folder.get("path"):
+                        candidate_repos.append(os.path.abspath(os.path.join(git_dir, folder["path"])))
+    except Exception:
+        pass
+
+    seen = set()
+    for repo_path in candidate_repos:
+        norm = os.path.normcase(repo_path)
+        if norm not in seen and os.path.isdir(os.path.join(repo_path, ".git")):
+            seen.add(norm)
+            if install_hooks_in_dir(repo_path):
+                installed_any = True
+
+    return installed_any
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="Install NGPowers Git hooks across project repositories.")
+    parser.add_argument("--with-pre-push", action="store_true", help="Also install optional diff-mutation pre-push hook.")
+    args, _ = parser.parse_known_args()
+
     project_root = get_project_root()
     
     print(f"Installing NGPowers Git hooks recursively under: {project_root}")
     installed_count = 0
     
+    ignored_hook_dirs = {"node_modules", "vendor", ".git"} | set(AGENT_ENV_DIRS)
     for root, dirs, files in os.walk(project_root):
         has_git = '.git' in dirs
-        dirs[:] = [d for d in dirs if d not in ('.worktrees', '.ngpowers', '.agents', 'node_modules', 'vendor', '.git')]
+        dirs[:] = [d for d in dirs if d not in ignored_hook_dirs]
         
         if has_git:
             git_dir = os.path.join(root, '.git')
             if os.path.isdir(git_dir):
-                if install_hooks_in_dir(git_dir):
+                if install_hooks_in_dir(git_dir, include_pre_push=args.with_pre_push):
                     installed_count += 1
 
     print(f"\nFinished. Git hooks installed in {installed_count} repository/repositories.")

@@ -1,142 +1,84 @@
 ---
 name: ngpowers-security-ciso
-description: Стратегический аудит безопасности CISO (стандарт 2026): STRIDE, OWASP Top 10:2026, OWASP Agentic & MCP Security, Non-Human Identities (OAuth 2.1 / DPoP), Supply Chain Reachability (CISA KEV / EPSS), PQC/TLS 1.3 и LDAP/Kerberos.
+description: 'Adversarial CISO Security Auditor v3.0 (ASVS L3, OWASP Top 10/Agentic, 4-Hunter semantic audit, variant analysis, Anti-Rubber-Stamp gate). Triggers: security audit, CISO, OWASP, STRIDE.'
 ---
 
-# Инструкция к стратегическому аудиту безопасности (CISO Security Audit — Стандарт 2026)
+# Adversarial CISO Security Audit (v3.0 — Maximum by Default)
 
-Этот навык направляет действия ИИ-инженера по безопасности (`agent-security`) при проведении стратегического аудита архитектуры, кода, цепочки поставок, ИИ-агентов/MCP-интеграций и корпоративных протоколов защиты данных с учётом ландшафта угроз 2026 года (массовая генерация 0-day эксплойтов с помощью ИИ, атаки на цепочки поставок и агентные контуры).
+Directs **`ngpowers-security`** (`.ngpowers/agents/ngpowers-security.md`) through a rigorous, evidence-based 6-phase audit. Security strictness is **orthogonal to `pdlc_depth`** and defaults to **`security.strictness: maximum`** (`ASVS L3`) across all presets (`pdlc-lite` through `e2e-strict`) unless manually lowered in `.ngpowers/config.yml` (which is logged to SHA-256 `audit.jsonl`).
 
----
-
-## 1. Протокол моделирования угроз (STRIDE + Fail-Closed 2026)
-
-При проверке архитектуры и кода на Фазе 1 (PRD) и Фазе 4 (Verify) проводите аудит по расширенной модели STRIDE:
-
-* **Spoofing (Подделка личности и машинных идентификаторов):**
-  * Проверяйте аутентификацию всех сетевых эндпоинтов (кроме `/healthz` и `/readyz`, которые не должны раскрывать версии зависимостей и внутреннюю топологию).
-  * **JWT & OAuth 2.1:** Убедитесь, что токены валидируются со строгим белым списком алгоритмов (`RS256`, `ES256`, `EdDSA`), явным запретом `alg: none` и защитой от подмены `RS256 -> HS256`. Обязательна проверка `iss`, `aud`, `exp`, `nbf` и `jti`.
-  * **Защита от кражи Bearer-токенов (Token Binding):** Для критичных и финансовых операций требуйте привязку токена через **DPoP (Demonstrating Proof-of-Possession, RFC 9449)** или **mTLS**, а для привилегированных действий человека — **Passkeys / WebAuthn (FIDO2)**.
-  * **Non-Human Identities (OWASP NHI Top 10):** Запрещены бессрочные статические API-ключи и сервисные пароли в коде и конфигах. Используйте короткоживущие токены (OIDC Workload Identity / SPIFFE) с минимальной областью действия (`scope`).
-* **Tampering (Фальсификация данных и инъекции):**
-  * Строгая валидация схем входящих сообщений (Protobuf, JSON Schema, OpenAPI) до передачи в бизнес-слой.
-  * Использование параметризованных запросов (Prepared Statements / ORM) для полного исключения SQL-инъекций.
-  * **Защита от LDAP-инъекций:** Запрет конкатенации и `fmt.Sprintf` при формировании LDAP-фильтров; обязательное экранирование (`ldap.EscapeFilter`).
-  * **Защита от Command Injection и Path Traversal:** Запрет `shell=True` при вызове подпроцессов, нормализация путей (`filepath.Clean`) с обязательной проверкой префикса разрешённой песочницы.
-* **Repudiation (Отказ от авторства):**
-  * Наличие неизменяемых структурированных журналов аудита (Audit Logs) для всех административных операций, изменений прав доступа, доступа к PII и вызовов внешних инструментов ИИ-агентами.
-* **Information Disclosure (Утечка информации и криптография 2026):**
-  * Категорический запрет на вывод стектрейсов (stack traces), сырых ошибок СУБД, внутренних путей, секретов и токенов в HTTP/gRPC-ответах и логах.
-  * **Хеширование паролей:** Стандарт по умолчанию — **Argon2id**. При использовании legacy `bcrypt` обязательно контролировать лимит длины входа в 72 байта (предотвращение обрезки пароля и CPU DoS).
-  * **Шифрование данных (At-Rest & In-Transit):** `AES-256-GCM` или `ChaCha20-Poly1305` для PII и секретов в БД; генерация ключей, токенов и nonce исключительно через криптостойкий ГПСЧ (`crypto/rand`, Python `secrets`, Node `crypto.randomBytes` — категорический запрет `math/rand` и `Math.random()`).
-* **Denial of Service (Отказ в обслуживании и истощение ресурсов):**
-  * Rate Limiting (по IP, пользователю/тенанту и токену), а для ИИ/LLM-эндпоинтов — квоты на бюджет токенов и глубину рекурсии агентов.
-  * Ограничение `maxBodySize`, `ReadHeaderTimeout`, лимитов пагинации БД/LDAP (`pageSize` / `searchLimit`).
-  * **Обязательные таймауты контекста:** Категорический запрет использования бесконечного `context.Background()` в сетевых (`http`, `grpc`) и БД-запросах — обязательно оборачивание в `context.WithTimeout`.
-* **Elevation of Privilege & Exceptional Conditions (Повышение привилегий и `OWASP A10:2026`):**
-  * Проверка матриц доступа (RBAC / ABAC / ReBAC) и владения ресурсом (защита от **BOLA / IDOR** и **BFLA**) на уровне бизнес-логики (UseCase), а не только на API-шлюзе.
-  * **Принцип Fail-Closed (`OWASP A10:2026 Mishandling of Exceptional Conditions`):** При любой ошибке, таймауте или недоступности сервиса авторизации/БД система **обязана отказывать в доступе**, а не переходить в `fail-open`. Проглатывание ошибок (`_ = err`, пустые блоки `catch {}` / `except: pass`) категорически запрещено.
+> [!CAUTION]
+> ### ZERO-THEATER HARD RULES
+> 1. **NEVER treat `owasp-scan` (`PREFILTER_CLEAN`) as a completed audit.** Regex pre-filtering is completely blind to IDOR/BOLA, business logic, race conditions, multi-step taint, and removed auth checks.
+> 2. **NEVER hide missing scanners.** `triage-security auto` returns `exit 2` (`INCOMPLETE_COVERAGE`) when applicable binaries (`semgrep`, `gitleaks`, `osv-scanner`, `gosec`, `trivy`, etc.) are absent; under `maximum`, this blocks the gate unless installed or explicitly risk-accepted under `POL-SEC-001`.
+> 3. **ZERO TRUST TO COMMENTS & DOCS.** Never accept `// auth checked in gateway` or `// sanitized` without reading and verifying the exact guard implementation.
+> 4. **NO RUBBER-STAMPING.** `validate_security_audit.py` blocks reports with unreviewed ledger units, generic `"ok / looks fine"` notes, missing `attack_path`, or skipped `variant_search_done`.
 
 ---
 
-## 2. Безопасность ИИ-агентов, LLM и протокола MCP (OWASP Agentic Top 10 2026 & MCP Security)
+## Mandatory 6-Phase Adversarial Audit Pipeline
 
-При аудите сервисов с генеративным ИИ, RAG-конвейеров, MCP-серверов (`mcp_server.py`) и навыков (`SKILL.md`):
-
-1. **`ASI01: Agent Goal Hijack` (Защита от Indirect Prompt Injection):**
-   * Ненадежные данные (пользовательский ввод, внешние документы, веб-страницы, строки из БД, git-коммиты) должны быть строго отделены от системного промпта структурными разделителями и не должны напрямую управлять выбором вызываемых инструментов.
-   * Вывод LLM перед передачей в браузер, SQL, шелл или другие API считается **ненадежным пользовательским вводом** и подлежит строгой валидации по схеме и экранированию.
-2. **`ASI02: Tool Misuse & Excessive Agency` (Безопасность MCP и инструментов):**
-   * **Принцип наименьших привилегий (Least Privilege):** Каждый субагент и MCP-сервер получает доступ только к минимально необходимому списку инструментов (`Dynamic Tool Pruning`).
-   * **Песочница и запрет шелл-инъекций:** Инструменты MCP никогда не должны конкатенировать аргументы в шелл-строку (`shell=True`). Любые файловые операции агента должны проверяться на невыход за пределы корня проекта или изолированного `Git Worktree`.
-   * **Human-in-the-Loop (HITL):** Деструктивные действия, изменение продакшн-конфигураций, внешние сетевые вызовы к неизвестным хостам и финансовые транзакции требуют явного подтверждения человеком.
-3. **Защита от утечки AI/Cloud-секретов:**
-   * Обязательное сканирование кода и промптов на ключи провайдеров ИИ и облаков (`sk-proj-*`, `sk-ant-*`, `AKIA*`, `ghp_*`, `github_pat_*`, `glpat-*`, `xox[baprs]-*`).
-
----
-
-## 3. Цепочка поставок ПО (`OWASP A03:2026`) и триаж лавины 0-day уязвимостей
-
-В условиях автоматизированного обнаружения тысяч уязвимостей ИИ-моделями слепое реагирование на каждый CVE парализует разработку. Применяйте **контекстно-ориентированный триаж (Contextual Exposure Management)**:
-
-1. **Анализ достижимости (Reachability Analysis) + CISA KEV + EPSS:**
-   * Для Go-сервисов запускайте `govulncheck ./...` (через `triage_security.py govulncheck`), чтобы определить, вызывается ли уязвимая функция фактически в графе исполнения кода.
-   * **Блокирующий приоритет (CRITICAL/HIGH Gate):**
-     * Уязвимость входит в каталог **CISA KEV** (активно эксплуатируется в реальных атаках) ИЛИ имеет оценку **EPSS $> 0.10$** (вероятность эксплуатации в ближайшие 30 дней $> 10\%$).
-     * Уязвимый символ является **достижимым (Reachable)** из точек входа приложения.
-2. **Целостность сборки и зависимостей (SLSA / SBOM Hygiene):**
-   * Обязательное наличие и консистентность lock-файлов (`go.sum`, `package-lock.json`, `pnpm-lock.yaml`).
-   * В `Dockerfile` и CI-пайплайнах **запрещено** использовать плавающие теги `:latest` (`FROM image:latest`) и выполнять установку через `curl ... | sh` без проверки криптографического хеша (`sha256`).
-
----
-
-## 4. Корпоративная безопасность: LDAP, Kerberos, TLS 1.3 & Post-Quantum (PQC)
-
-1. **LDAP & Kerberos Hardening:**
-   * Категорический запрет прямой подстановки ввода в LDAP-фильтры:
-     * *ПЛОХО:* `fmt.Sprintf("(&(objectClass=user)(sAMAccountName=%s))", userInput)`
-     * *ХОРОШО:* `ldap.EscapeFilter(userInput)` и ограничение `SizeLimit` / `TimeLimit`.
-   * В Kerberos обязательно использование `AES-256-CTS-HMAC-SHA1-96`, полный запрет устаревшего `RC4-HMAC` (защита от Kerberoasting / AS-REP Roasting), проверка `SPN` и включение LDAP Channel Binding / Signing.
-2. **HTTPS / TLS 1.3 & Постквантовая готовность (PQC Readiness — NIST FIPS 203/204):**
-   * **Абсолютный запрет отключения проверки сертификатов:** `InsecureSkipVerify: true` (Go), `rejectUnauthorized: false` (Node.js), `verify=False` (Python), `NODE_TLS_REJECT_UNAUTHORIZED=0` запрещены.
-   * Минимальная версия — **TLS 1.2**, рекомендуемая — **TLS 1.3**.
-   * **Crypto-Agility & PQC (защита от атак *Harvest Now, Decrypt Later*):** Не хардкодьте параметры кривых в коде; для внешних и междатацентровых соединений TLS 1.3 используйте современные стеки (Go 1.24+ / OpenSSL 3.5+) с поддержкой гибридного постквантового обмена ключами **ML-KEM (`X25519MLKEM768`, NIST FIPS 203)**.
-
----
-
-## 5. Чек-лист и формат отчёта CISO (Стандарт 2026)
-
-По результатам аудита безопасности сформируйте отчёт:
-
-```markdown
-### Отчёт о стратегическом аудите безопасности (CISO Audit 2026)
-
-* **Целевой компонент**: [Название сервиса / модуля]
-* **Уровень риска**: [CRITICAL / HIGH / MEDIUM / LOW / PASSED]
-
-#### Результаты проверки
-- [ ] **Секреты и NHI (OWASP NHI Top 10)**: Отсутствие захардкоженных ключей (AI/Cloud/API/JWT), приватных ключей и PAN/CVV
-- [ ] **Инъекции и валидация (OWASP A05:2026)**: Параметризованный SQL, экранированный LDAP, защита от XSS, SSRF и Command Injection (`shell=False`)
-- [ ] **Доступ и токены (OWASP A01/A07:2026)**: Проверка RBAC/ABAC и объектных прав (BOLA) в бизнес-слое, строгая валидация JWT (`alg`, `iss`, `aud`, `exp`), DPoP/mTLS где применимо
-- [ ] **Отказоустойчивость и Fail-Closed (OWASP A10:2026)**: Отсутствие проглатывания ошибок (`_ = err`), явные таймауты контекста (`context.WithTimeout`), отказ в доступе при сбое зависимостей
-- [ ] **Цепочка поставок и 0-Day триаж (OWASP A03:2026)**: Фиксация версий (нет `:latest` и `curl | sh`), проверка достижимости уязвимостей (`govulncheck` / `npm audit` / `trivy`)
-- [ ] **AI / Agentic / MCP безопасность (OWASP ASI 2026)**: Изоляция промптов от ненадежных данных, песочница файловых путей, минимальные привилегии инструментов
-- [ ] **Криптография и TLS (OWASP A02/A04:2026)**: Нет `InsecureSkipVerify`, TLS 1.2+/1.3 (PQC-ready), `Argon2id` для паролей, `crypto/rand`
-
-#### Выявленные уязвимости
-* *[Укажите обнаруженные проблемы с файлом, строкой и категорией или напишите «Уязвимостей не обнаружено»]*
-
-#### Вердикт
-- **[ ] PASSED (Соответствует стандартам безопасности NGPowers 2026)**
-- **[ ] BLOCKED (Обнаружены критические/высокие уязвимости, слияние заблокировано)**
-```
-
----
-
-## 6. Автоматизированный сканер OWASP 2026 + Agentic/MCP + PCI-DSS
-
-Перед завершением Фазы 4 (Verify) или выполнением авто-мерджа запускайте автоматический сканер безопасности:
-
+### Tier 0: Honest Multi-Scanner Triage (All Applicable Scanners)
 ```bash
-# Базовый запуск по всему проекту
-ngpowers owasp-scan
+# Inspect installed vs missing scanners for this repository's real tech stack
+ngpowers triage-security check-tools --json
 
-# Запуск с автоматической записью CRITICAL/HIGH уязвимостей в state.db для активной задачи
-ngpowers owasp-scan --task <TASK_ID> --strict
-
-# Комплексный триаж зависимостей и достижимости уязвимостей (Go / NPM / Trivy / Govulncheck)
-ngpowers triage-security govulncheck
-ngpowers triage-security owasp-scan
+# Run owasp-scan (Tier-0 pre-filter) + ALL installed applicable scanners (semgrep, gitleaks, osv-scanner, trivy, stack SAST/SCA)
+ngpowers triage-security auto --json
 ```
+- Record `executed_scanners`, `missing_scanners`, and every raw finding to verify against real source code (never blindly copy scanner noise without verification).
 
-### 🔍 Категории автоматических проверок `security_owasp_scan.py`:
-* **`A01:2026 Broken Access Control & SSRF`**: Обходы аутентификации, `Access-Control-Allow-Origin: *`, SSRF через невалидированные параметры запроса.
-* **`A02:2026 Security Misconfiguration`**: Отключение проверки TLS (`InsecureSkipVerify: true`, `rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`), включённый Debug-режим, дефолтные пароли.
-* **`A03:2026 Software Supply Chain Failures`**: Нефиксированные образы `FROM ...:latest` в `Dockerfile`, выполнение удалённых скриптов `curl/wget ... | sh/bash`.
-* **`A04:2026 Cryptographic Failures, NHI & PCI-DSS`**: Ключи OpenAI (`sk-proj-`), Anthropic (`sk-ant-`), AWS (`AKIA...`), GitHub (`ghp_`, `github_pat_`), GitLab (`glpat-`), Slack (`xox...`), Stripe (`sk_live_`), приватные ключи RSA/EC/SSH, утечки банковских карт Visa/Mastercard (с проверкой алгоритмом Луна), слабые хеши и шифры (`MD5`, `SHA1`, `RC4`, `DES`), небезопасный ГПСЧ (`math/rand`).
-* **`A05:2026 Injection`**: Однострочные и многострочные SQL/LDAP-инъекции (`fmt.Sprintf`, конкатенация), Command Injection (`shell=True`), XSS (`dangerouslySetInnerHTML`, `innerHTML`, `v-html`), динамическое выполнение кода (`eval`, `exec`).
-* **`A07:2026 Authentication Failures`**: JWT `alg: "none"`, `jwt.ParseUnverified`, сравнение паролей в открытом виде.
-* **`A08:2026 Integrity Failures`**: Небезопасная десериализация (`pickle.loads`, `yaml.unsafe_load`).
-* **`A09:2026 Logging Failures`**: Вывод паролей, секретов, токенов и банковских карт в логи.
-* **`A10:2026 Mishandling of Exceptional Conditions`**: Подавление ошибок (`_ = err`, пустые `catch {}` / `except: pass`) и сетевые/БД вызовы с бесконечным `context.Background()`.
-* **`ASI01/ASI02:2026 Agentic AI & MCP Security`**: Отключение песочницы/проверок разрешений агентов и опасные вызовы шелла в скриптах инструментов.
+### Phase 1: Attack Surface Mapping, Differential Regressions & Coverage Ledger
+```bash
+ngpowers security-surface --output-dir .ngpowers/security --json
+# For full-repository audits (not just PR diff):
+ngpowers security-surface --full --output-dir .ngpowers/security --json
+```
+- Inspect `.ngpowers/security/attack_surface.json` and `.ngpowers/security/coverage_ledger.json`.
+- **Mandatory Differential Check:** Review every entry in `removed_security_controls` (deleted auth, role, owner, tenant, validation, timeout, or `if err != nil` lines in `git diff`).
+- Load the matching stack invariant cards from [`templates/security/INDEX.md`](../../templates/security/INDEX.md) (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`).
+
+### Phase 2: Coverage-Led Semantic Hunting (4 Adversarial Hunters)
+Audit **100% of `high_risk` and `medium_risk` units** in `coverage_ledger.json` (in `maximum`; `100% high_risk` in `balanced`) across all 4 attack classes — spawn parallel subagents when supported, or execute all 4 lenses sequentially in `org_mode=solo`. Detailed playbooks: [`references/hunting_playbooks.md`](references/hunting_playbooks.md).
+
+1. **`hunter_a_authz_idor` (Access Control, Identity & Multi-Tenant Isolation):**
+   - Build `Endpoint × Actor × Resource Owner × SQL Filter` matrix for every route/action.
+   - Hunt BOLA/IDOR, BFLA, mass assignment, missing `tenant_id` predicates, JWT `alg`/key confusion, OAuth 2.1 / DPoP / NHI leaks.
+2. **`hunter_b_taint_injection` (Multi-Step Source-to-Sink Taint):**
+   - Trace untrusted inputs across DTOs, services, repositories, and helpers to SQL/LDAP/Command/SSRF/Path (`os.OpenRoot`)/XSS/Deserialization sinks.
+   - Verify SSRF defenses block private/loopback/IMDS IPs **after DNS resolution and redirects**.
+3. **`hunter_c_business_logic_race` (Business Logic, FSM & Fail-Closed `A10:2026`):**
+   - Hunt TOCTOU / double-spend / missing `SELECT ... FOR UPDATE` / idempotency bypass, skipped FSM transitions, negative quantities/overflow, and `fail-open` error/timeout handling (`_ = err`, empty `catch`, unbounded `context.Background()`).
+4. **`hunter_d_supply_iac_ai` (Supply Chain, IaC, Crypto & Agentic/MCP Security):**
+   - Audit `Dockerfile`, K8s, Terraform, GitHub Actions (`pull_request_target`, unpinned actions), TLS 1.3 / PQC (`X25519MLKEM768`), Argon2id/CSPRNG, and **OWASP ASI01–ASI10** (indirect prompt injection, MCP Tool Poisoning, Agentic Workflow Injection). See [`references/asvs_and_agentic_security.md`](references/asvs_and_agentic_security.md).
+
+### Phase 3: Independent Adversarial Skeptic (`FP-Check`)
+Follow [`references/fp_check_and_variants.md`](references/fp_check_and_variants.md):
+- Challenge every candidate finding as a fresh skeptic trying to **disprove** exploitability.
+- Assign exactly one status: `confirmed`, `needs_validation`, or `rejected`.
+- Every `confirmed` finding MUST include a complete `attack_path` (`Source -> Transform -> Missing Guard -> Sink`) with exact `file:line`, `CWE`, `OWASP`, and concrete `remediation`.
+
+### Phase 4: Mandatory Variant Analysis
+- For **every** `confirmed` vulnerability, search the entire codebase for structurally similar patterns (sibling handlers, other services, similar SQL/HTTP/auth wrappers) and set `variant_search_done: true` only after checking all matches.
+
+### Phase 5: Negative Security Tests (`[SCN-SEC-*]`)
+- For every `CRITICAL`/`HIGH` STRIDE threat or `confirmed` bug, require a reproducible negative security test (e.g., User B attempting to access User A's resource asserts `403`/`404`; SSRF to `169.254.169.254` asserts rejection).
+
+### Phase 6: Anti-Rubber-Stamp Deterministic Gate & PO Backlog Sync
+Write `.ngpowers/security/security_audit.json` (schema in [`references/fp_check_and_variants.md`](references/fp_check_and_variants.md)) and validate:
+```bash
+ngpowers validate-security-audit \
+  --report .ngpowers/security/security_audit.json \
+  --ledger .ngpowers/security/coverage_ledger.json \
+  --task <TASK_ID> --strict --json
+```
+- **`CRITICAL`/`HIGH` confirmed:** recorded in `state.db -> vulnerabilities`, verdict **`BLOCKED`** (`POL-SEC-001`).
+- **`MEDIUM`/`LOW`, `needs_validation`, and `missing_scanners`:** automatically persisted to `state.db -> product_signals` (`source_type: ciso_audit`, `category: quality`) for Product Owner prioritization (`ngpowers backlog prioritize`).
+
+---
+
+## Progressive Disclosure References
+- 4-Hunter Playbooks (IDOR, Multi-Step Taint, Business Logic/Race, Differential): [`references/hunting_playbooks.md`](references/hunting_playbooks.md)
+- Skeptic FP-Check, Variant Analysis & `security_audit.json` Schema: [`references/fp_check_and_variants.md`](references/fp_check_and_variants.md)
+- OWASP ASVS 5.0 (L3 Default) & Agentic/MCP/Skill Supply-Chain Security: [`references/asvs_and_agentic_security.md`](references/asvs_and_agentic_security.md)
+- Stack-Specific Invariants (7 stacks, 96+ rules): [`templates/security/INDEX.md`](../../templates/security/INDEX.md)

@@ -1,0 +1,67 @@
+version: "2.0"
+policies:
+  - policy_id: "POL-SEC-001"
+    title: "Maximum-Default Adversarial Security Audit & Zero Secrets/PII"
+    owner: "security"
+    level: "org"
+    pep_points: ["design", "pre_commit", "merge", "runtime_tool"]
+    mode: "enforce"
+    environments: ["local", "stage", "prod"]
+    tracks: ["lite", "standard", "strict", "hotfix"]
+    version: "2.0"
+    guidance: "Security defaults to maximum strictness orthogonal to pdlc_depth. Never embed secrets/PII/PAN; run triage-security auto (no missing scanners masked), close 100% of coverage_ledger.json across all 4 Hunter lenses + Skeptic FP-Check + Variant Analysis, and pass validate-security-audit."
+
+  - policy_id: "POL-ARCH-001"
+    title: "Specification-First & Valid Ground Truth Links"
+    owner: "architecture"
+    level: "product"
+    pep_points: ["discovery", "design", "merge"]
+    mode: "prevent"
+    environments: ["local", "stage", "prod"]
+    tracks: ["standard", "strict"]
+    version: "1.0"
+    guidance: "Specs must pass validate-spec without broken file:/// links and preserve Living BDD Baseline sections."
+
+  - policy_id: "POL-QUAL-001"
+    title: "Honest Verification & Coverage Floor"
+    owner: "qa"
+    level: "product"
+    pep_points: ["pre_commit", "merge"]
+    mode: "detect"
+    environments: ["local", "stage", "prod"]
+    tracks: ["standard", "strict", "hotfix"]
+    version: "1.0"
+    guidance: "No fake test anti-patterns, empty catch blocks, or forced merges bypassing failing checks."
+
+  - policy_id: "POL-GOV-001"
+    title: "Accountable Human Ownership & Spec Approval"
+    owner: "delivery"
+    level: "product"
+    pep_points: ["discovery", "design", "merge"]
+    mode: "enforce"
+    environments: ["local", "stage", "prod"]
+    tracks: ["strict"]
+    version: "1.0"
+    guidance: "Every M/L/XL or Strict change requires a single accountable_human and explicit SPEC_APPROVED confirmation."
+
+  - policy_id: "POL-OPS-001"
+    title: "Production Readiness & Rollback Plan Required"
+    owner: "sre"
+    level: "service"
+    pep_points: ["merge", "runtime_tool"]
+    mode: "enforce"
+    environments: ["stage", "prod"]
+    tracks: ["standard", "strict", "hotfix"]
+    version: "1.0"
+    guidance: "Production changes and R2+ runtime actions must carry a documented rollback_plan and SLO targets."
+
+  - policy_id: "POL-PROD-001"
+    title: "Evidence-Based Backlog & Outcome Verification"
+    owner: "product"
+    level: "product"
+    pep_points: ["discovery"]
+    mode: "prevent"
+    environments: ["local", "stage", "prod"]
+    tracks: ["standard", "strict"]
+    version: "1.0"
+    guidance: "Backlog items promoted to standard/strict PDLC must cite concrete evidence signals (or carry explicit --allow-experiment HITL confirmation) and define a verifiable KPI for Post-Release Outcome Review."

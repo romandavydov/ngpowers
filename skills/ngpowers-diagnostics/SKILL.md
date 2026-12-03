@@ -1,70 +1,60 @@
 ---
 name: ngpowers-diagnostics
-description: Поиск проблем, классификация причин застревания задач, анализа незакрытых Git Worktrees и расхождений в SQLite DB state.db.
+description: 'Diagnose and repair stalled tasks, dirty/orphan Git worktrees, and SQLite state.db desynchronizations. Triggers: ngpowers diagnose, orphan worktree, state.db desync.'
 ---
 
 # NGPowers SDLC Diagnostics & Troubleshooting Engine
 
-## Обзор
+Automatically detect and classify repository desynchronizations across Git Worktrees, `.ngpowers/state.db`, and `docs/archive/`.
 
-Навык **`ngpowers-diagnostics`** предназначен для автоматической диагностики репозитория, выявления рассинхронизаций между Git Worktrees, SQLite БД `state.db` и архивом артефактов `docs/archive/`. 
+## Anomaly Classification
 
-Навык классифицирует проблемы по типу:
-1. **Прямые ошибки / Блокировки конвейера (BLOCKING_ERROR):**
-   - `ARCHIVED_WORKTREE_DIRTY`: Артефакты задачи заархивированы в `docs/archive/`, но папка worktree не удалилась из-за незакоммиченных изменений или заблокированных директорий.
-   - `CIRCUIT_BREAKER_TRIPPED`: Задача застряла на фазе из-за неисправленных дефектов или уязвимостей безопасности.
-   - `MERGED_BRANCH_ORPHAN`: Ветка слита в target branch напрямую через Git/GitHub, но `ngpowers_merge_worktree` не вызывался.
-2. **Поведенческий фактор пользователя (ABANDONED_USER):**
-   - `STALE_INACTIVE`: Чистый воркспейс без коммитов > 7 дней (пользователь забыл или забросил задачу).
-   - `STALE_UNCOMMITTED`: Есть локальные несохраненные правки, но нет активности > 7 дней.
-3. **Рассинхронизация инфраструктуры (DESYNC):**
-   - `ORPHAN_DB_RECORD`: В `state.db` статус `active`, но папка worktree физически удалена.
-   - `ORPHAN_WORKTREE_DIR`: Папка воркспейса существует, но отсутствует запись задачи в DB.
+1. **`BLOCKING_ERROR` (Pipeline Blockers):**
+   - `ARCHIVED_WORKTREE_DIRTY`: Task artifacts are archived in `docs/archive/`, but the worktree directory remains due to uncommitted changes or file locks.
+   - `CIRCUIT_BREAKER_TRIPPED`: Task is blocked on a phase due to unresolved defects or security findings.
+   - `MERGED_BRANCH_ORPHAN`: Branch was merged into target branch directly via Git/GitHub without calling `ngpowers_merge_worktree`.
+2. **`ABANDONED_USER` (Stale Workspaces):**
+   - `STALE_INACTIVE`: Clean workspace with no commits for `> 7` days.
+   - `STALE_UNCOMMITTED`: Uncommitted local edits with no activity for `> 7` days.
+3. **`DESYNC` (Infrastructure Desynchronization):**
+   - `ORPHAN_DB_RECORD`: `state.db` marks task `active`, but the worktree directory no longer exists.
+   - `ORPHAN_WORKTREE_DIR`: Worktree directory exists without a matching `state.db` record.
 
----
+## Commands
 
-## 🛠️ Команды диагностики и исправления
-
-### 1. Запуск полной диагностики
-Для получения отчета об аномалиях в консоли:
 ```bash
+# Full console diagnostics
 ngpowers diagnose
-```
 
-### 2. Вызов в формате JSON (для FastMCP / ИИ-агентов)
-```bash
+# JSON output (for FastMCP / AI agents)
 ngpowers diagnose --json
-```
 
-### 3. Диагностика конкретной задачи
-```bash
+# Diagnose a single task
 ngpowers diagnose --task TASK-105
-```
 
-### 4. Настройка порога неактивности (по умолчанию 7 дней)
-```bash
+# Override inactivity threshold (default: 7 days)
 ngpowers diagnose --stale-days 14
+
+# Safe auto-cleanup of orphan DB records and clean stale workspaces
+ngpowers diagnose --fix-all
+
+# Clean up a specific task
+ngpowers diagnose --fix-task TASK-105
+
+# Audit AI-PSLC Day 0/1/2 readiness completeness (pslc / e2e scopes)
+ngpowers pslc doctor --json
+
+# Auto-populate missing PSLC connectors, runtime runbooks, passports & Knowledge Mesh seeds
+ngpowers pslc onboard --apply --json
 ```
 
-### 5. Автоматическое безопасное исправление аномалий (`--fix-all` / `--fix-task`)
-* Для автоматической очистки всех осиротевших записей в БД и зависших чистых воркспейсов:
-  ```bash
-  ngpowers diagnose --fix-all
-  ```
-* Для очистки конкретной задачи:
-  ```bash
-  ngpowers diagnose --fix-task TASK-105
-  ```
+## Agent Instructions
 
----
+When the user reports stuck branches, unclosable worktrees, hollow PSLC setups, or out-of-sync task states:
 
-## 🤖 Инструкция для ИИ-ассистентов
-
-При обращении пользователя с вопросом о зависших ветках, не закрывающихся воркспейсах или несинхронизированных статусах задач:
-
-1. Запустите инструмент **`ngpowers_diagnose_system()`** через FastMCP или выполните `ngpowers diagnose --json`.
-2. Проанализируйте полученный массив `anomalies`.
-3. Для каждой обнаруженной аномалии объясните пользователю:
-   - **Тип проблемы** и её категорию (`BLOCKING_ERROR` / `ABANDONED_USER` / `DESYNC`).
-   - **Когда и почему** образовалась проблема (на основе даты последнего коммита, незакоммиченных файлов или незакрытых дефектов).
-   - **Готовое решение** (вызов `ngpowers diagnose --fix-task <id>` или `ngpowers worktree remove <branch> --force`).
+1. Call MCP tool **`ngpowers_diagnose_system()`** or run `ngpowers diagnose --json`.
+2. Parse the returned `anomalies` array (and `pslc_readiness` when `lifecycle_scope` is `pslc` or `e2e`, or call **`ngpowers_pslc_doctor()`** directly).
+3. For each anomaly or PSLC readiness gap, report:
+   - **Type & category** (`BLOCKING_ERROR` / `ABANDONED_USER` / `DESYNC` / `PSLC_GAP`).
+   - **Root cause & timestamp** (last commit date, dirty files, open defects, or missing runtime connector/runbook/seed).
+   - **Actionable fix** (`ngpowers diagnose --fix-task <id>`, `ngpowers worktree remove <branch> --force`, or `ngpowers pslc onboard --apply`).

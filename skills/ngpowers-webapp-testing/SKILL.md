@@ -1,51 +1,45 @@
 ---
 name: ngpowers-webapp-testing
-description: Инструменты для тестирования локальных веб-приложений с помощью Playwright. Поддерживает проверку фронтенда, отладку поведения UI, снятие скриншотов и просмотр логов.
+description: 'Test local web applications with Python Playwright scripts, server lifecycle helpers, DOM reconnaissance, screenshots, and QA triage. Triggers: webapp testing, playwright python.'
 license: Complete terms in LICENSE.txt
 ---
 
-# Тестирование веб-приложений (Web Application Testing)
+# Web Application Testing
 
-Для тестирования локальных веб-приложений пишите скрипты на Python с использованием Playwright.
+Write Python Playwright scripts to verify local web applications.
 
-**Доступные вспомогательные скрипты**:
-- `scripts/with_server.py` — Управляет жизненным циклом серверов (поддерживает одновременный запуск нескольких бэкендов/фронтендов).
+**Helper script:**
+- `scripts/with_server.py` — Manages one or multiple backend/frontend server lifecycles.
 
-**Всегда запускайте скрипты с флагом `--help` перед использованием**, чтобы увидеть параметры вызова. НЕ читайте исходный код скрипта в контекст чата без крайней необходимости. Эти скрипты могут быть большими и засорять окно контекста ИИ. Используйте их как «черные ящики».
+MUST run helper scripts with `--help` before invoking. MUST NOT read helper script source code into context unless strictly required; treat scripts as black boxes.
 
----
-
-## Дерево принятия решений: Выбор подхода к тестированию
+## Decision Tree
 
 ```
-Задача пользователя → Это статическая страница HTML?
-    ├─ Да → Прочитайте HTML-файл напрямую для поиска селекторов
-    │       ├─ Успех → Напишите скрипт Playwright с найденными селекторами
-    │       └─ Сбой/Динамика → Переходите к ветке динамического приложения (ниже)
-    │
-    └─ Нет (динамическое приложение) → Сервер уже запущен?
-        ├─ Нет → Запустите: ngpowers with-server --help
-        │        Используйте хелпер для старта серверов + напишите простой скрипт Playwright
-        │
-        └─ Да → Исследование и действия:
-            1. Перейдите на страницу и подождите networkidle
-            2. Сделайте скриншот или исследуйте DOM
-            3. Найдите селекторы на основе отрендеренного состояния
-            4. Выполните действия с найденными селекторами
+User task -> Static HTML file?
+    |- Yes -> Read HTML directly to locate selectors
+    |         |- Success -> Write Playwright script with discovered selectors
+    |         +- Dynamic/Failed -> Follow dynamic app branch below
+    |
+    +- No (dynamic app) -> Server already running?
+        |- No -> Run: ngpowers with-server --help
+        |        Launch servers via helper + run Playwright script
+        |
+        +- Yes -> Reconnaissance-Then-Action:
+            1. Navigate and wait for networkidle
+            2. Capture screenshot or inspect rendered DOM
+            3. Derive selectors from rendered state
+            4. Execute actions using discovered selectors
 ```
 
----
+## Using `with_server.py`
 
-## Пример использования `with_server.py`
-
-Для запуска серверов используйте хелпер:
-
-**Один сервер:**
+**Single server:**
 ```bash
 ngpowers with-server --server "npm run dev" --port 5173 -- python your_automation.py
 ```
 
-**Несколько серверов (например, бэкенд + фронтенд):**
+**Multiple servers (backend + frontend):**
 ```bash
 ngpowers with-server \
   --server "cd backend && python server.py" --port 3000 \
@@ -53,82 +47,69 @@ ngpowers with-server \
   -- python your_automation.py
 ```
 
-В самом скрипте автоматизации пишите только логику тестирования (запуском серверов управляет хелпер):
+Keep automation scripts focused purely on test logic (the helper manages servers):
 ```python
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True) # Всегда запускайте хром в headless режиме
+    browser = p.chromium.launch(headless=True)  # Always run Chromium headless
     page = browser.new_page()
-    page.goto('http://localhost:5173') # Сервер уже поднят и готов к работе
-    page.wait_for_load_state('networkidle') # КРИТИЧЕСКИ: Ждем выполнения JS
-    # ... логика автоматизации
+    page.goto('http://localhost:5173')          # Server is already ready
+    page.wait_for_load_state('networkidle')     # CRITICAL: wait for JS hydration
+    # ... automation logic
     browser.close()
 ```
 
----
+## Reconnaissance-Then-Action
 
-## Подход: Исследование и Действие (Reconnaissance-Then-Action)
-
-1. **Исследование отрендеренного DOM**:
+1. **Inspect rendered DOM:**
    ```python
    page.screenshot(path='/tmp/inspect.png', full_page=True)
    content = page.content()
    page.locator('button').all()
    ```
-2. **Определение селекторов** на основе полученного снимка состояния.
-3. **Выполнение действий** с использованием найденных селекторов.
+2. **Identify selectors** from the rendered snapshot.
+3. **Execute actions** using discovered selectors.
 
-### Типичная ошибка
-❌ **Не делайте** анализ DOM до ожидания `networkidle` в динамических JS-приложениях.
-✅ **Всегда** дожидайтесь `page.wait_for_load_state('networkidle')` перед проверкой DOM.
+- MUST NOT inspect dynamic JS DOM before `networkidle`.
+- MUST wait for `page.wait_for_load_state('networkidle')` prior to DOM queries.
 
----
+## Best Practices
 
-## Лучшие практики
+- Treat `scripts/` helpers as black boxes to conserve context.
+- Use `sync_playwright()` for synchronous automation scripts.
+- Always close the browser on exit.
+- Prefer descriptive locators: `text=`, `role=`, semantic CSS classes, or IDs.
 
-- **Используйте готовые скрипты как черные ящики** — Проверяйте файлы в папке `scripts/`, они решают сложные задачи без забивания контекста кодом.
-- Используйте `sync_playwright()` для синхронных скриптов автоматизации.
-- Всегда закрывайте браузер в конце работы скрипта.
-- Используйте понятные локаторы: `text=`, `role=`, CSS-классы или ID.
+## Test Quality, Triage Wrappers, and Linters
 
----
+To conserve tokens and avoid raw log dumps, MUST use triage wrappers:
 
-## Проверки качества тестов и линтеров
+- **Playwright E2E tests:** Run `ngpowers triage-qa playwright` instead of `npx playwright test`.
+- **Go integration tests:** Run `ngpowers triage-qa go-test` instead of `go test`.
 
-Для экономии токенов и исключения вывода сотен строк логов при сбоях тестов вы **должны** использовать скрипты-обертки триажа для запуска тестов:
+Wrappers suppress passing noise and emit compact JSON with the top 3 failures (or `{"status": "success"}` with exit code `0`).
 
-- **E2E-тесты Playwright**: Запустите `ngpowers triage-qa playwright` вместо вызова `npx playwright test`.
-- **Интеграционные тесты Go**: Запустите `ngpowers triage-qa go-test` вместо `go test`.
+### Local Acceleration & Parallelism
 
-Эти скрипты запускают тесты, фильтруют успешные прогоны и при ошибках выводят сжатый JSON с топ-3 ошибками. В случае успеха возвращается `{"status": "success"}` с кодом завершения 0.
-
----
-
-### Ускорение тестов и параллелизация на локальной машине
-
-1. **Обход лимитов (Rate Limiting)**:
-   По умолчанию бэкенд-сервисы включают защиту от частых запросов (rate limiting). При локальном запуске автотестов вы **должны** отключать эти лимиты во избежание ошибок `429 Too Many Requests`. Убедитесь, что переменные окружения `BYPASS_RATE_LIMIT=true` или `APP_ENV=local` экспортированы перед запуском тестов.
-   
-2. **Параллельные потоки (Playwright Workers)**:
-   Для ускорения локального прогона Playwright по умолчанию настроен на запуск **4 воркеров**. Вы можете явно задать количество потоков через переменную `PLAYWRIGHT_WORKERS`:
+1. **Rate limit bypass:** MUST disable local rate limits (`BYPASS_RATE_LIMIT=true` or `APP_ENV=local`) before running automated tests to prevent `429 Too Many Requests`.
+2. **Parallel Playwright workers:** Defaults to **4 workers** locally; override via `PLAYWRIGHT_WORKERS`:
    ```bash
    $env:PLAYWRIGHT_WORKERS=4
    ngpowers triage-qa playwright
    ```
-   Убедитесь, что ваши тесты генерируют изолированные данные (с префиксом воркера, например `user_w${workerIndex}_${uuid}@cardmate.local`) для исключения блокировок базы данных.
+   MUST isolate per-worker test data (e.g., `user_w${workerIndex}_${uuid}@test.local`) to avoid DB locks.
 
-* **Проверка линтеров**: Тестирование должно всегда запускать и проверять прохождение всех линтеров проекта (`golangci-lint` через `triage_go.py lint` для Go, `npm run lint` через `triage_frontend.py lint` для Next.js).
-* **Запрет на удаление/пропуск тестов**: Убедитесь, что существующие тесты не были удалены, закомментированы или помечены как пропущенные (`t.Skip()`, `describe.skip`, `it.skip`) в процессе ваших изменений.
-* **Запрет на скрытие предупреждений линтеров**: Убедитесь, что директивы игнорирования линтера (`nolint`, `eslint-disable`) не добавлялись без веского технического обоснования и явного одобрения пользователя.
-* **Адаптивность Mobile/PWA**: Любые визуальные изменения интерфейсов должны валидироваться на мобильных разрешениях (ширина экрана $\le 375\text{px}$). Убедитесь в отсутствии горизонтального скролла и корректности размеров зон касания (тач-таргетов) не менее 44px.
-* **Отчет о тестировании**: Подготовьте отчет о результатах тестирования. Изменения не должны сливаться в основную ветку разработки до одобрения этого отчета пользователем.
+- **Linters:** MUST run and pass all project linters (`ngpowers triage-go lint` for Go `golangci-lint`, `ngpowers triage-frontend lint` for Next.js `npm run lint`).
+- **No deleted/skipped tests:** MUST NOT delete, comment out, or skip (`t.Skip()`, `describe.skip`, `it.skip`) existing tests.
+- **No silent lint suppressions:** MUST NOT add `nolint` / `eslint-disable` without technical justification and explicit user approval.
+- **Mobile/PWA responsiveness:** Validate all UI changes at mobile width (`<= 375px`): zero horizontal scroll and touch targets `>= 44px`.
+- **Test report gate:** Produce a test results report; MUST NOT merge into the main branch until user approval.
 
----
+## Reference Files
 
-## Справочные файлы (Reference Files)
-
-- **examples/** — Примеры типовых паттернов автоматизации:
-  - `element_discovery.py` — Поиск кнопок, ссылок и полей на странице.
-  - `static_html_automation.py` — Автоматизация статических HTML страниц.
-  - `console_logging.py` — Перехват логов консоли браузера.
+- **`examples/`** — Common automation patterns:
+  - `element_discovery.py` — Discover buttons, links, and inputs on a page.
+  - `static_html_automation.py` — Automate static HTML pages.
+  - `console_logging.py` — Capture browser console logs.
+- **QA Security & AppSec Testing (2026 standard):** [`templates/security/qa.md`](../../templates/security/qa.md).

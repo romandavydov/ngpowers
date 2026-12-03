@@ -1,0 +1,490 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
+
+import install_agent_env
+import mcp_server
+import profile_manager
+import spec_diff
+import spec_store
+import state_db
+import validate_spec
+from archive_task import archive_task, get_current_year_quarter
+from load_config import get_docs_path, load_config
+
+
+class TestWave1InstallerAndSDD(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_w1_")
+        self.addCleanup(self.tmp.cleanup)
+        self.home_dir = os.path.join(self.tmp.name, "ngpowers_home")
+        self._old_home = os.environ.get("NGPOWERS_HOME")
+        os.environ["NGPOWERS_HOME"] = self.home_dir
+        self.addCleanup(self._restore_home)
+
+    def _restore_home(self):
+        if self._old_home is None:
+            os.environ.pop("NGPOWERS_HOME", None)
+        else:
+            os.environ["NGPOWERS_HOME"] = self._old_home
+
+    def test_catalog_covers_all_disk_skills_and_presets_resolve_cleanly(self):
+        catalog = profile_manager.load_skill_catalog(str(ROOT))
+        disk_skills = {
+            p.name for p in (ROOT / "skills").iterdir() if p.is_dir() and p.name.startswith("ngpowers-")
+        }
+        self.assertTrue(disk_skills.issubset(set(catalog.keys())))
+
+        lite_skills = set(profile_manager.resolve_enabled_skills(
+            profile_manager.apply_preset("pdlc-lite", {"stacks": ["go"]}),
+            str(ROOT),
+        ))
+        strict_skills = set(profile_manager.resolve_enabled_skills(
+            profile_manager.apply_preset("pdlc-strict", {"stacks": ["go"]}),
+            str(ROOT),
+        ))
+        self.assertIn("ngpowers-coder", lite_skills)
+        self.assertIn("ngpowers-go", lite_skills)
+        self.assertIn("ngpowers-security-ciso", lite_skills)
+        self.assertNotIn("ngpowers-architecture-resilience-audit", lite_skills)
+        self.assertIn("ngpowers-architecture-resilience-audit", strict_skills)
+        self.assertIn("ngpowers-security-ciso", strict_skills)
+        self.assertIn("ngpowers-pgo-performance", strict_skills)
+
+    def test_selective_junctions_auto_cleanup_and_global_scope(self):
+        proj = os.path.join(self.tmp.name, "sample_go_app")
+        os.makedirs(proj, exist_ok=True)
+        with open(os.path.join(proj, "go.mod"), "w", encoding="utf-8") as f:
+            f.write("module example.com/app\ngo 1.22\n")
+        with open(os.path.join(proj, "AGENTS.md"), "w", encoding="utf-8") as f:
+            f.write("# Custom Project Instructions\nDo not erase me.\n")
+
+        # Install in strict mode with opencode
+        res = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["opencode"],
+            install_cli=False,
+            preset="pdlc-strict",
+            profile={"stacks": ["go", "csharp"]},
+            quiet=True,
+        )
+        self.assertEqual(res["status"], "success")
+        self.assertEqual(res["mcp_profile"], "pdlc")
+        self.assertTrue(os.path.exists(os.path.join(proj, ".opencode", "skills", "ngpowers-security-ciso")))
+        self.assertTrue(os.path.exists(os.path.join(proj, ".opencode", "skills", "ngpowers-architecture-resilience-audit")))
+        self.assertTrue(os.path.exists(os.path.join(proj, ".opencode", "skills", "ngpowers-csharp")))
+
+        # Preserve custom user skill inside .opencode/skills
+        custom_dir = os.path.join(proj, ".opencode", "skills", "team-custom-skill")
+        os.makedirs(custom_dir, exist_ok=True)
+        with open(os.path.join(custom_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+            f.write("---\nname: team-custom-skill\ndescription: keep\n---\n")
+
+        # Check managed block in AGENTS.md preserved custom top lines
+        agents_md = Path(proj, "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("# Custom Project Instructions", agents_md)
+        self.assertIn(install_agent_env.MARKER_START, agents_md)
+        self.assertIn("ngpowers doctor --json", agents_md)
+
+        # Downgrade to lite -> update auto-cleans strict-only skills, keeps CISO & custom skill
+        upd = install_agent_env.update_ngpowers(proj, selected_envs=["opencode"], preset="pdlc-lite", quiet=True)
+        self.assertEqual(upd["status"], "success")
+        self.assertFalse(os.path.exists(os.path.join(proj, ".opencode", "skills", "ngpowers-architecture-resilience-audit")))
+        self.assertTrue(os.path.exists(os.path.join(proj, ".opencode", "skills", "ngpowers-security-ciso")))
+        self.assertTrue(os.path.exists(os.path.join(custom_dir, "SKILL.md")))
+
+        # Global scope test in separate repo
+        global_proj = os.path.join(self.tmp.name, "clean_global_repo")
+        os.makedirs(global_proj, exist_ok=True)
+        gres = install_agent_env.install_ngpowers(
+            global_proj,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            install_scope="global",
+            preset="e2e-standard",
+            quiet=True,
+        )
+        self.assertEqual(gres["install_scope"], "global")
+        self.assertEqual(gres["mcp_profile"], "e2e")
+        self.assertFalse(os.path.exists(os.path.join(global_proj, ".agents")))
+        self.assertTrue(os.path.exists(os.path.join(self.home_dir, "skills", "ngpowers-coder")))
+
+    def test_mcp_profile_filtering(self):
+        pdlc_tools = set(mcp_server.get_tools_for_profile("pdlc"))
+        pslc_tools = set(mcp_server.get_tools_for_profile("pslc"))
+        e2e_tools = set(mcp_server.get_tools_for_profile("e2e"))
+
+        self.assertIn("ngpowers_triage_go", pdlc_tools)
+        self.assertNotIn("ngpowers_ops_triage", pdlc_tools)
+        self.assertIn("ngpowers_ops_triage", pslc_tools)
+        self.assertNotIn("ngpowers_triage_go", pslc_tools)
+        self.assertTrue(pdlc_tools.issubset(e2e_tools))
+        self.assertTrue(pslc_tools.issubset(e2e_tools))
+        self.assertIn("ngpowers_pslc_emit_feedback", e2e_tools)
+
+    def test_validate_spec_diff_store_and_atomic_archival(self):
+        repo = os.path.join(self.tmp.name, "sdd_repo")
+        os.makedirs(os.path.join(repo, ".ngpowers"), exist_ok=True)
+        os.makedirs(os.path.join(repo, "services", "orders"), exist_ok=True)
+
+        # Register external spec store & verify resolve_store_path + get_docs_path
+        ext_store = os.path.join(self.tmp.name, "central_specs")
+        os.makedirs(os.path.join(ext_store, "docs", "active"), exist_ok=True)
+        spec_store.register_store("corp-specs", ext_store, "Central specs repo")
+        with open(os.path.join(ext_store, "shared_auth.spec.md"), "w", encoding="utf-8") as f:
+            f.write("---\nservice: auth\n---\n\n# Shared Auth Spec\n")
+
+        with open(os.path.join(repo, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                'specs:\n'
+                '  store:\n'
+                '    mode: "local"\n'
+                '    name: "corp-specs"\n'
+                '    references: ["corp-specs"]\n'
+            )
+        refs = spec_store.resolve_reference_specs(repo)
+        self.assertEqual(len(refs), 1)
+        self.assertEqual(refs[0]["store"], "corp-specs")
+
+        # Validate strict service_spec.md missing Section 6 catches error
+        svc_spec = os.path.join(repo, "services", "orders", "service_spec.md")
+        with open(svc_spec, "w", encoding="utf-8") as f:
+            f.write("---\nservice: orders\n---\n\n# Orders\n\n## 1. Overview\n\nOk\n")
+        bad_res = validate_spec.validate_spec_file(svc_spec, project_root=repo, strict=True)
+        self.assertFalse(bad_res["passed"])
+        self.assertTrue(any(i["rule"] == "MISSING_LIVING_BDD_SECTION" for i in bad_res["issues"]))
+
+        with open(svc_spec, "w", encoding="utf-8") as f:
+            f.write(
+                "---\nservice: orders\nrevision: 1.0.0\n---\n\n# Orders\n\n"
+                "## 6. Сценарии поведения системы (Living BDD Baseline)\n\n"
+            )
+        ok_res = validate_spec.validate_spec_file(svc_spec, project_root=repo, strict=True)
+        self.assertTrue(ok_res["passed"], f"Expected valid spec, got {ok_res['issues']}")
+
+        # Delta spec + preview diff + lock conflict + pre-flight archival
+        db_path = os.path.join(repo, ".ngpowers", "state.db")
+        db = state_db.StateDB(db_path)
+        db.init_task("TASK-10", "")
+        task_dir = os.path.join(repo, "docs", "active", "TASK-10")
+        os.makedirs(task_dir, exist_ok=True)
+        db.set_artifact_dir("TASK-10", "docs/active/TASK-10")
+
+        delta_file = os.path.join(task_dir, "orders.delta.md")
+        with open(delta_file, "w", encoding="utf-8") as f:
+            f.write(
+                "---\n"
+                "task_id: TASK-10\n"
+                "service: orders\n"
+                "capability: checkout\n"
+                "target_spec: services/orders/service_spec.md\n"
+                "---\n\n"
+                "### [SCN-ORD-1] Create Order [ADDED]\n\n"
+                "- **Type:** integration\n"
+                "- **Revision:** 1.0.0\n"
+                "- **Given** a valid cart\n"
+                "- **When** checkout MUST commit order\n"
+                "- **Then** order status is CREATED\n"
+            )
+
+        diff_res = spec_diff.diff_task("TASK-10", project_root=repo, db_path=db_path)
+        self.assertEqual(diff_res["delta_count"], 1)
+        self.assertIn("+### [SCN-ORD-1] Create Order [ACTIVE]", diff_res["deltas"][0]["unified_diff"])
+
+        bstat = spec_diff.batch_status(project_root=repo, db_path=db_path)
+        self.assertEqual(bstat["active_tasks"], 1)
+        self.assertEqual(bstat["tasks"][0]["delta_files"], ["orders.delta.md"])
+
+        # Pre-flight abort when archive target already exists -> service_spec.md MUST NOT be mutated!
+        year, quarter = get_current_year_quarter()
+        existing_archive = os.path.join(repo, "docs", "archive", year, quarter, "TASK-10")
+        os.makedirs(existing_archive, exist_ok=True)
+        fail_arch = archive_task("TASK-10", repo, db_path)
+        self.assertEqual(fail_arch["status"], "error")
+        self.assertNotIn("SCN-ORD-1", Path(svc_spec).read_text(encoding="utf-8"))
+
+        # Remove collision and acquire lock on TASK-10 -> archive succeeds cleanly and releases lock!
+        shutil.rmtree(existing_archive)
+        spec_store.acquire_lock("TASK-10", "checkout", service="orders", owner="alice", project_root=repo, db_path=db_path)
+        conflict = spec_store.acquire_lock("TASK-11", "checkout", service="orders", owner="bob", project_root=repo, db_path=db_path)
+        self.assertEqual(conflict["status"], "conflict")
+
+        ok_arch = archive_task("TASK-10", repo, db_path)
+        self.assertEqual(ok_arch["status"], "success")
+        self.assertIn("SCN-ORD-1", Path(svc_spec).read_text(encoding="utf-8"))
+        self.assertEqual(spec_store.list_locks(project_root=repo, db_path=db_path), [])
+
+    def test_antigravity_project_discovery_lifecycle_and_cleanup(self):
+        proj = os.path.join(self.tmp.name, "agy_proj")
+        os.makedirs(os.path.join(proj, ".git", "hooks"), exist_ok=True)
+        agents_dir = Path(proj, ".agents")
+        agents_dir.mkdir(parents=True, exist_ok=True)
+
+        # Pre-seed legacy NGPowers skills.json & legacy per-skill junction to test safe migration
+        legacy_skills_json = agents_dir / "skills.json"
+        legacy_skills_json.write_text(
+            json.dumps({
+                "entries": [{
+                    "path": str(ROOT / "skills").replace("\\", "/"),
+                    "include_only": ["ngpowers-coder", "ngpowers-verify"],
+                }]
+            }),
+            encoding="utf-8",
+        )
+        legacy_coder_dst = agents_dir / "skills" / "ngpowers-coder"
+        install_agent_env.create_symlink(str(ROOT / "skills" / "ngpowers-coder"), str(legacy_coder_dst), is_dir=True)
+
+        res = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["antigravity", "cursor"],
+            install_cli=False,
+            install_scope="project",
+            preset="e2e-standard",
+            quiet=True,
+        )
+        self.assertEqual(res["status"], "success")
+        self.assertEqual(res["mcp_profile"], "e2e")
+
+        plugin_dir = Path(proj, ".agents", "plugins", "ngpowers-mcp")
+        plugin_json_path = plugin_dir / "plugin.json"
+        mcp_cfg_path = plugin_dir / "mcp_config.json"
+
+        self.assertFalse(legacy_skills_json.exists())
+        self.assertTrue(plugin_json_path.is_file())
+        self.assertTrue(mcp_cfg_path.is_file())
+
+        # Verify source skill in NGPowers was untouched after migrating legacy junction
+        self.assertTrue((ROOT / "skills" / "ngpowers-coder" / "SKILL.md").is_file())
+
+        for sk_name in res["enabled_skills"]:
+            sk_dir = agents_dir / "skills" / sk_name
+            self.assertTrue(sk_dir.is_dir(), f"Missing skill dir: {sk_dir}")
+            self.assertTrue((sk_dir / "SKILL.md").is_file(), f"Missing SKILL.md in {sk_dir}")
+            if sys.platform == "win32":
+                self.assertFalse(
+                    install_agent_env.is_junction_or_symlink(str(sk_dir)),
+                    f"Antigravity skill must be materialized dir on Windows, not junction: {sk_dir}",
+                )
+                self.assertTrue(
+                    (sk_dir / install_agent_env.MANAGED_SKILL_MARKER).is_file(),
+                    f"Missing managed marker in {sk_dir}",
+                )
+
+        gitignore_txt = Path(proj, ".gitignore").read_text(encoding="utf-8")
+        self.assertNotIn(".agents/skills.json", gitignore_txt)
+        self.assertIn(".agents/plugins/ngpowers-mcp/", gitignore_txt)
+
+        expected_root_ver = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
+        plugin_meta = json.loads(plugin_json_path.read_text(encoding="utf-8"))
+        self.assertEqual(plugin_meta["name"], "ngpowers-mcp")
+        self.assertEqual(plugin_meta["version"], expected_root_ver)
+        self.assertTrue(plugin_meta.get("displayName"))
+        self.assertTrue(plugin_meta.get("description"))
+
+        mcp_cfg = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
+        srv = mcp_cfg["mcpServers"]["ngpowers-triage"]
+        self.assertNotIn("type", srv)
+        self.assertIn("e2e", srv["args"])
+        self.assertEqual(srv["env"]["NGPOWERS_MCP_PROFILE"], "e2e")
+
+        agy_bin = shutil.which("agy")
+        if agy_bin:
+            val_proc = subprocess.run(
+                [agy_bin, "plugin", "validate", str(plugin_dir), "--strict", "--json"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(val_proc.returncode, 0, f"agy validate failed: {val_proc.stdout}\n{val_proc.stderr}")
+            val_report = json.loads(val_proc.stdout)
+            bad_findings = [
+                f for f in val_report.get("findings", [])
+                if f.get("severity") in ("error", "warning")
+            ]
+            self.assertEqual(bad_findings, [], f"Unexpected plugin findings: {bad_findings}")
+
+        # External third-party skills.json MUST NOT be deleted by _remove_managed_skills_json
+        user_skills_proj = os.path.join(self.tmp.name, "user_skills_json_proj")
+        user_agents_dir = Path(user_skills_proj, ".agents")
+        user_agents_dir.mkdir(parents=True, exist_ok=True)
+        user_skills_json = user_agents_dir / "skills.json"
+        user_skills_payload = {"entries": [{"path": "D:/team-shared/custom-skills", "include_only": ["my-custom-skill"]}]}
+        user_skills_json.write_text(json.dumps(user_skills_payload), encoding="utf-8")
+        install_agent_env.install_ngpowers(
+            user_skills_proj,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            install_scope="project",
+            preset="pdlc-lite",
+            quiet=True,
+        )
+        self.assertTrue(user_skills_json.is_file())
+        self.assertEqual(json.loads(user_skills_json.read_text(encoding="utf-8")), user_skills_payload)
+
+        # Add custom user skill & custom plugin that must be preserved across updates/reconfigure/uninstall
+        custom_skill = Path(proj, ".agents", "skills", "team-custom-skill")
+        custom_skill.mkdir(parents=True, exist_ok=True)
+        (custom_skill / "SKILL.md").write_text("---\nname: team-custom-skill\ndescription: keep\n---\n", encoding="utf-8")
+        custom_plugin = Path(proj, ".agents", "plugins", "team-custom-plugin")
+        custom_plugin.mkdir(parents=True, exist_ok=True)
+        (custom_plugin / "plugin.json").write_text('{"name":"team-custom-plugin","version":"1.0.0"}', encoding="utf-8")
+
+        # Update preset -> removes disabled materialized skills, refreshes --profile, preserves custom skill & plugin
+        upd = install_agent_env.update_ngpowers(
+            proj,
+            selected_envs=["antigravity", "cursor"],
+            preset="pdlc-lite",
+            quiet=True,
+        )
+        self.assertEqual(upd["mcp_profile"], "pdlc")
+        self.assertFalse((agents_dir / "skills" / "ngpowers-pslc-triage").exists())
+        self.assertTrue((agents_dir / "skills" / "ngpowers-coder" / "SKILL.md").is_file())
+        upd_mcp = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
+        self.assertIn("pdlc", upd_mcp["mcpServers"]["ngpowers-triage"]["args"])
+        self.assertEqual(upd_mcp["mcpServers"]["ngpowers-triage"]["env"]["NGPOWERS_MCP_PROFILE"], "pdlc")
+        self.assertTrue((custom_skill / "SKILL.md").is_file())
+        self.assertTrue((custom_plugin / "plugin.json").is_file())
+
+        # Reconfigure deselecting antigravity -> cleans materialized skills & MCP plugin, preserves user skill & plugin
+        reconf = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["cursor"],
+            install_cli=False,
+            preset="pdlc-lite",
+            quiet=True,
+        )
+        self.assertEqual(reconf["status"], "success")
+        self.assertFalse(plugin_dir.exists())
+        self.assertFalse(os.path.exists(os.path.join(proj, ".agents", "skills", "ngpowers-coder")))
+        self.assertTrue((custom_skill / "SKILL.md").is_file())
+        self.assertTrue((custom_plugin / "plugin.json").is_file())
+        reconf_gitignore = Path(proj, ".gitignore").read_text(encoding="utf-8")
+        self.assertNotIn(".agents/skills.json", reconf_gitignore)
+        self.assertNotIn(".agents/plugins/ngpowers-mcp/", reconf_gitignore)
+
+        # Clean uninstall without custom files removes materialized skills and .agents/ completely
+        proj_clean = os.path.join(self.tmp.name, "agy_clean_uninstall")
+        os.makedirs(proj_clean, exist_ok=True)
+        install_agent_env.install_ngpowers(
+            proj_clean,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            install_scope="project",
+            preset="pdlc-standard",
+            quiet=True,
+        )
+        self.assertTrue(Path(proj_clean, ".agents", "skills", "ngpowers-coder", "SKILL.md").is_file())
+        self.assertTrue(Path(proj_clean, ".agents", "plugins", "ngpowers-mcp", "mcp_config.json").is_file())
+        install_agent_env.uninstall_ngpowers(proj_clean)
+        self.assertFalse(os.path.exists(os.path.join(proj_clean, ".agents")))
+
+        # Global scope never creates <target_dir>/.agents/
+        proj_global = os.path.join(self.tmp.name, "agy_global_scope")
+        os.makedirs(proj_global, exist_ok=True)
+        install_agent_env.install_ngpowers(
+            proj_global,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            install_scope="global",
+            preset="e2e-standard",
+            quiet=True,
+        )
+        self.assertFalse(os.path.exists(os.path.join(proj_global, ".agents")))
+
+    def test_always_on_orchestration_and_native_agent_profiles_lifecycle(self):
+        proj = os.path.join(self.tmp.name, "multi_ide_agents_proj")
+        os.makedirs(os.path.join(proj, ".git", "hooks"), exist_ok=True)
+
+        envs = ["claude", "cursor", "opencode", "antigravity", "windsurf"]
+        res = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=envs,
+            install_cli=False,
+            install_scope="project",
+            preset="pdlc-standard",
+            quiet=True,
+        )
+        self.assertEqual(res["status"], "success")
+        self.assertIn("ngpowers-agent-team", res["enabled_skills"])
+        self.assertIn("ngpowers-backend-dev.md", res["installed_agents"])
+        self.assertIn("ngpowers-qa.md", res["installed_agents"])
+        self.assertIn("ngpowers-code-reviewer.md", res["installed_agents"])
+        self.assertIn("ngpowers-security.md", res["installed_agents"])
+
+        # All IDE entry docs get the Always-On Multi-Role & Parallel Execution block
+        for doc_rel in ("CLAUDE.md", ".cursor/rules/ngpowers.mdc", "AGENTS.md", "GEMINI.md", ".windsurfrules"):
+            doc_txt = Path(proj, doc_rel).read_text(encoding="utf-8")
+            self.assertIn("Multi-Role & Parallel Execution Policy (Always-On)", doc_txt, f"Missing policy in {doc_rel}")
+            self.assertIn("org_mode=small_team", doc_txt, f"Missing org_mode in {doc_rel}")
+            self.assertIn("ngpowers-agent-team/SKILL.md", doc_txt, f"Missing team skill ref in {doc_rel}")
+
+        # Native agent profiles synced to .ngpowers/agents and all NATIVE_AGENT_ENVS
+        for rel_dir in (".ngpowers/agents", ".claude/agents", ".cursor/agents", ".opencode/agents", ".agents/agents"):
+            self.assertTrue(Path(proj, rel_dir, "ngpowers-backend-dev.md").is_file(), f"Missing agent in {rel_dir}")
+            self.assertTrue(Path(proj, rel_dir, "ngpowers-security.md").is_file(), f"Missing security agent in {rel_dir}")
+
+        # Managed gitignore ignores ngpowers-*.md without hiding user custom agent files
+        gitignore_txt = Path(proj, ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".ngpowers/agents/", gitignore_txt)
+        self.assertIn(".claude/agents/ngpowers-*.md", gitignore_txt)
+        self.assertIn(".cursor/agents/ngpowers-*.md", gitignore_txt)
+
+        # Custom user agent preserved while stale ngpowers-* agent is cleaned up on update
+        custom_agent = Path(proj, ".claude", "agents", "team-custom-role.md")
+        custom_agent.write_text("---\nname: team-custom-role\ndescription: keep\n---\n", encoding="utf-8")
+        stale_agent = Path(proj, ".claude", "agents", "ngpowers-obsolete.md")
+        stale_agent.write_text("---\nname: ngpowers-obsolete\ndescription: drop\n---\n", encoding="utf-8")
+
+        upd = install_agent_env.update_ngpowers(
+            proj,
+            selected_envs=envs,
+            preset="pdlc-lite",
+            quiet=True,
+        )
+        self.assertIn("ngpowers-agent-team", upd["enabled_skills"])
+        self.assertTrue(custom_agent.is_file())
+        self.assertFalse(stale_agent.exists())
+        claude_md = Path(proj, "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("org_mode=solo", claude_md)
+        self.assertIn("competence-lens switching", claude_md)
+
+        # Reconfigure deselecting claude removes managed agents but keeps user custom agent
+        install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["cursor"],
+            install_cli=False,
+            preset="pdlc-standard",
+            quiet=True,
+        )
+        self.assertFalse(Path(proj, ".claude", "agents", "ngpowers-backend-dev.md").exists())
+        self.assertTrue(custom_agent.is_file())
+
+        # Clean uninstall removes all managed agent dirs completely when no user files remain
+        proj_clean = os.path.join(self.tmp.name, "multi_ide_clean_uninstall")
+        os.makedirs(proj_clean, exist_ok=True)
+        install_agent_env.install_ngpowers(
+            proj_clean,
+            selected_envs=["claude", "cursor", "opencode", "antigravity"],
+            install_cli=False,
+            preset="pdlc-standard",
+            quiet=True,
+        )
+        install_agent_env.uninstall_ngpowers(proj_clean)
+        for env_dir in (".claude", ".cursor", ".opencode", ".agents"):
+            self.assertFalse(os.path.exists(os.path.join(proj_clean, env_dir)), f"Leftover dir after uninstall: {env_dir}")
+        self.assertFalse(os.path.exists(os.path.join(proj_clean, ".ngpowers", "agents")))
+
+
+if __name__ == "__main__":
+    unittest.main()

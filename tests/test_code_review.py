@@ -101,6 +101,102 @@ class TestCodeReview(unittest.TestCase):
         self.assertEqual(res.get("high_severity_count"), 0)
         self.assertEqual(res.get("total_findings"), 0)
 
+    def test_line_numbers_accurate_after_context_and_deleted_lines(self):
+        diff_text = """diff --git a/web/js/modules/handler.js b/web/js/modules/handler.js
+--- a/web/js/modules/handler.js
++++ b/web/js/modules/handler.js
+@@ -100,8 +100,8 @@ function run() {
+ const first = 1;
+ const second = 2;
+-const removed = 3;
+-const alsoRemoved = 4;
+ const third = 5;
++try { risky(); } catch (_) {}
+ const fourth = 6;
+diff --git a/crates/core/src/engine.rs b/crates/core/src/engine.rs
+--- a/crates/core/src/engine.rs
++++ b/crates/core/src/engine.rs
+@@ -200,4 +200,5 @@ fn tick() {
+     let a = 1;
+     let b = 2;
++    todo!("finish tick");
+     let c = 3;
+"""
+        res = self.reviewer.review_diff(diff_text)
+        self.assertEqual(res.get("verdict"), "CHANGES_REQUESTED")
+        self.assertEqual(res.get("total_findings"), 2)
+        by_file = {f["file"]: f for f in res["findings"]}
+        self.assertEqual(by_file["web/js/modules/handler.js"]["line"], 103)
+        self.assertEqual(by_file["crates/core/src/engine.rs"]["line"], 202)
+
+    def test_skips_auto_generated_bundles_while_scanning_source_modules(self):
+        # Simulate Myers-realigned legacy catch (_) {} inside generated bundles & dist/,
+        # while a real source module in web/js/modules/ must still be flagged.
+        bundle_diff = """diff --git a/web/js/dashboard.js b/web/js/dashboard.js
+--- a/web/js/dashboard.js
++++ b/web/js/dashboard.js
+@@ -14800,3 +14650,4 @@
+ // unchanged legacy block realigned by Myers diff
++try { legacyA(); } catch (_) {}
+diff --git a/web/css/app.css b/web/css/app.css
+--- a/web/css/app.css
++++ b/web/css/app.css
+@@ -10,1 +10,2 @@
++.x { --token: api_key="not-a-secret-bundle-artifact-123"; }
+diff --git a/dist/vendor.min.js b/dist/vendor.min.js
+--- a/dist/vendor.min.js
++++ b/dist/vendor.min.js
+@@ -1,1 +1,2 @@
++try { min(); } catch (_) {}
+"""
+        res_bundle = self.reviewer.review_diff(bundle_diff)
+        self.assertEqual(res_bundle.get("verdict"), "APPROVED")
+        self.assertEqual(res_bundle.get("total_findings"), 0)
+
+        # Arbitrary path with on-disk auto-generated header must also be skipped even for deep hunks
+        gen_rel = os.path.join("web", "js", "custom_generated.js")
+        gen_abs = os.path.join(self.temp_dir, gen_rel)
+        os.makedirs(os.path.dirname(gen_abs), exist_ok=True)
+        with open(gen_abs, "w", encoding="utf-8") as f:
+            f.write("// AUTO-GENERATED FILE - DO NOT EDIT DIRECTLY.\nexport const x = 1;\n")
+
+        disk_header_diff = """diff --git a/web/js/custom_generated.js b/web/js/custom_generated.js
+--- a/web/js/custom_generated.js
++++ b/web/js/custom_generated.js
+@@ -500,2 +500,3 @@
+ const ok = true;
++try { generatedCode(); } catch (_) {}
+"""
+        res_disk_hdr = self.reviewer.review_diff(disk_header_diff)
+        self.assertEqual(res_disk_hdr.get("verdict"), "APPROVED")
+        self.assertEqual(res_disk_hdr.get("total_findings"), 0)
+
+        # In-diff /* AUTO-GENERATED FILE banner (without file on disk) must be skipped
+        inline_hdr_diff = """diff --git a/web/js/generated_inline.js b/web/js/generated_inline.js
+--- /dev/null
++++ b/web/js/generated_inline.js
+@@ -0,0 +1,3 @@
++/* AUTO-GENERATED FILE - DO NOT EDIT DIRECTLY. */
++try { generatedInline(); } catch (_) {}
+"""
+        res_inline_hdr = self.reviewer.review_diff(inline_hdr_diff)
+        self.assertEqual(res_inline_hdr.get("verdict"), "APPROVED")
+        self.assertEqual(res_inline_hdr.get("total_findings"), 0)
+
+        # Source modules under web/js/modules/*.js must still be scanned
+        source_module_diff = """diff --git a/web/js/modules/22_indicators_xray_lab.js b/web/js/modules/22_indicators_xray_lab.js
+--- a/web/js/modules/22_indicators_xray_lab.js
++++ b/web/js/modules/22_indicators_xray_lab.js
+@@ -40,2 +40,3 @@
+ const chart = initChart();
++try { renderXray(); } catch (_) {}
+"""
+        res_src = self.reviewer.review_diff(source_module_diff)
+        self.assertEqual(res_src.get("verdict"), "CHANGES_REQUESTED")
+        self.assertEqual(res_src.get("high_severity_count"), 1)
+        self.assertEqual(res_src["findings"][0]["file"], "web/js/modules/22_indicators_xray_lab.js")
+        self.assertEqual(res_src["findings"][0]["line"], 41)
+
 
 if __name__ == "__main__":
     unittest.main()

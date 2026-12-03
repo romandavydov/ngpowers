@@ -123,14 +123,43 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         res = install_ngpowers(ext_repo, selected_envs=["antigravity", "cursor"], install_cli=False)
         self.assertEqual(res.get("status"), "success")
 
-        # 1. Verify Directory Junctions / Symlinks exist
-        for sub in ("skills", "workflows", "templates", "rules", "scripts"):
+        # 1. Verify Directory Junctions / Materialized Antigravity Copies (Windows) & preserve custom skills
+        for sub in ("templates", "rules", "scripts"):
             junction_path = os.path.join(ext_repo, ".agents", sub)
             self.assertTrue(os.path.exists(junction_path), f"Missing linked dir: {junction_path}")
             self.assertTrue(
                 is_junction_or_symlink(junction_path),
                 f"Expected Directory Junction/Symlink at {junction_path}",
             )
+        cursor_skill_link = os.path.join(ext_repo, ".cursor", "skills", "ngpowers-coder")
+        self.assertTrue(os.path.exists(cursor_skill_link), f"Missing cursor skill link: {cursor_skill_link}")
+        self.assertTrue(
+            is_junction_or_symlink(cursor_skill_link),
+            f"Expected selective skill junction at {cursor_skill_link}",
+        )
+        ngp_skill_link = os.path.join(ext_repo, ".ngpowers", "skills", "ngpowers-coder")
+        self.assertTrue(os.path.exists(ngp_skill_link), f"Missing .ngpowers skill link: {ngp_skill_link}")
+        self.assertTrue(
+            is_junction_or_symlink(ngp_skill_link),
+            f"Expected selective skill junction at {ngp_skill_link}",
+        )
+
+        coder_skill_dir = os.path.join(ext_repo, ".agents", "skills", "ngpowers-coder")
+        self.assertTrue(os.path.exists(coder_skill_dir), f"Missing Antigravity skill dir: {coder_skill_dir}")
+        if sys.platform == "win32":
+            self.assertTrue(os.path.isdir(coder_skill_dir))
+            self.assertFalse(is_junction_or_symlink(coder_skill_dir))
+            self.assertTrue(os.path.isfile(os.path.join(coder_skill_dir, "SKILL.md")))
+            self.assertTrue(os.path.isfile(os.path.join(coder_skill_dir, ".ngpowers_managed")))
+        else:
+            self.assertTrue(
+                is_junction_or_symlink(coder_skill_dir),
+                f"Expected selective skill symlink at {coder_skill_dir}",
+            )
+        custom_skill_dir = os.path.join(ext_repo, ".agents", "skills", "my-custom-team-skill")
+        os.makedirs(custom_skill_dir, exist_ok=True)
+        with open(os.path.join(custom_skill_dir, "SKILL.md"), "w", encoding="utf-8") as cf:
+            cf.write("---\nname: my-custom-team-skill\ndescription: Custom\n---\n")
 
         # 2. Verify Git pre-commit hook installed at .git/hooks/pre-commit (not .git/.git/hooks)
         hook_file = os.path.join(ext_repo, ".git", "hooks", "pre-commit")
@@ -200,12 +229,20 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
             os.path.normcase(doc_data.get("framework_root")),
             os.path.normcase(doc_data.get("project_root")),
         )
+        env_links = next(
+            c["environments"] for c in doc_data["checks"] if c.get("check") == "environment_links"
+        )
+        expected_agents_skills_mode = "materialized_copies" if sys.platform == "win32" else "selective_junctions"
+        self.assertEqual(env_links[".agents"]["skills"], expected_agents_skills_mode)
+        self.assertEqual(env_links[".cursor"]["skills"], "selective_junctions")
 
-        # 8. Verify clean uninstallation preserves framework files and target state.db
+        # 8. Verify clean uninstallation preserves framework files, user custom skills, and target state.db
         un_res = uninstall_ngpowers(ext_repo)
         self.assertEqual(un_res.get("status"), "success")
         self.assertTrue(os.path.isfile(ext_db_path))
         self.assertTrue(os.path.isdir(os.path.join(get_framework_root(), "skills")))
+        self.assertTrue(os.path.isfile(os.path.join(ext_repo, ".agents", "skills", "my-custom-team-skill", "SKILL.md")))
+        self.assertFalse(os.path.exists(os.path.join(ext_repo, ".agents", "skills", "ngpowers-coder")))
 
     def test_deep_nested_project_and_subfolder_execution(self):
         """

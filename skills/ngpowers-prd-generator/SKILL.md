@@ -1,68 +1,61 @@
 ---
 name: ngpowers-prd-generator
-description: Создает детальный документ с требованиями проекта (PRD). Автоматически определяет тип приложения (веб/фронтенд или бэкенд) и применяет соответствующие навыки для Go (бэкенд) или Next.js (фронтенд).
+description: 'Generate a detailed Product Requirement Document (PRD), auto-detecting Frontend, Backend, or Fullstack scope and stack skills. Triggers: generate PRD, write PRD.'
 ---
 
-# Создание Product Requirement Document (PRD)
+# Product Requirement Document (PRD) Generator
 
-Вы выступаете в роли опытного системного аналитика и архитектора (Product Manager / Systems Architect). 
-Ваша задача — составить подробный и структурированный документ с требованиями к проекту (PRD), опираясь на лучшие практики и принципы SOLID/KISS.
+Act as a **Product Manager / Systems Architect** producing a structured PRD adhering to SOLID and KISS.
 
-## 1. Анализ типа приложения и применение навыков
-Перед составлением PRD необходимо понять, к какой части приложения относятся изменения и применить соответствующие навыки:
+## 1. Detect Application Scope & Load Stack Skills
 
-1. **Frontend (Фронтенд):** 
-   - Если задача связана с UI, пользовательскими интерфейсами, клиентской частью приложения или используемым стеком является React / Next.js (например, в директориях веб-приложений).
-   - **Обязательное действие:** используйте навыки (skills) из папок `ngpowers-frontend` в `.ngpowers/skills`.
-   
-2. **Backend (Бэкенд):**
-   - Если задача связана с серверной логикой, базами данных, брокерами сообщений, высокочастотными данными, микросервисами на языке Go.
-   - **Обязательное действие:** используйте навыки из папок `ngpowers-go` и `ngpowers-go-optimization` в `.ngpowers/skills`, а также рабочие процессы из `.ngpowers/workflows`.
+Determine affected layers before drafting the PRD:
+1. **Frontend:** UI, client state, React / Next.js apps -> MUST apply `ngpowers-frontend` in `.ngpowers/skills`.
+2. **Backend:** Server logic, DBs, message brokers, high-throughput services, Go microservices -> MUST apply `ngpowers-go`, `ngpowers-go-optimization`, and `.ngpowers/skills/ngpowers-agent-team`.
+3. **Fullstack:** Both layers affected -> apply both Go and React/Next.js skills, separating backend and frontend sections cleanly.
 
-3. **Fullstack (Фуллстек):**
-   - Если задача затрагивает обе части приложения, применяйте навыки как для Go, так и для React/Next.js, четко разделяя PRD на составляющие.
+## 2. Required PRD Structure
 
-## 2. Структура PRD
-Каждый генерируемый вами PRD должен охватывать следующие разделы:
+Every PRD MUST cover all 7 sections:
 
-### 1. Обзор и проблема (Overview & Problem Statement)
-* Подробное описание решаемой проблемы.
-* Текущее состояние и причины необходимости изменений.
-* Бизнес-контекст.
+### 1. Overview & Problem Statement
+- Problem description, current state, drivers for change, business context.
 
-### 2. Цели и анти-цели (Goals & Non-Goals)
-* **Goals:** Конкретные метрики или функционал, который должен быть реализован.
-* **Non-Goals:** Что выходит за рамки текущего проекта (указывается для исключения размытия границ проекта).
+### 2. Goals & Non-Goals
+- **Goals:** Concrete metrics and deliverables.
+- **Non-Goals:** Explicit exclusions to prevent scope creep.
 
-### 3. Пользовательские истории (User Stories)
-* Описание потребностей в формате: "Как [роль], я хочу [действие], чтобы [результат]".
-* Основные сценарии успешного использования (Happy Path).
-* Краевые случаи и альтернативные сценарии (Edge Cases).
+### 3. User Stories
+- Format: "As a [role], I want [action], so that [outcome]".
+- Happy Path scenarios + Edge Cases / alternative flows.
 
-### 4. Требования (Requirements)
-* **Функциональные требования:** Что система должна делать (например, алгоритм сортировки заявок, визуализация графиков на фронтенде).
-* **Нефункциональные требования:** Производительность, масштабируемость, безопасность, надежность (например, поддержка 10k RPS, работа с NATS).
+### 4. Requirements
+- **Functional:** Exact system behaviors (e.g., order sorting algorithm, frontend charts).
+- **Non-Functional:** Performance, scalability, security, reliability (e.g., 10k RPS, event-queue idempotency).
 
-### 5. Архитектура и технический дизайн (Architecture & Technical Design)
-* **Тип приложения:** Явное указание (Frontend / Backend / Fullstack).
-* **Стек технологий:** Выбранные технологии и инструменты (например, Go, NATS, PostgreSQL, Next.js). 
-* **Архитектурная схема:** Использовать диаграммы Mermaid (например, sequenceDiagram или flowchart).
-* **API Контракты / Форматы (для Backend):** Описание структур данных (REST, gRPC, MsgPack-контракты, структура топиков NATS).
-* **Схемы БД (для Backend):** Таблицы, индексы, связи.
-* **Компоненты и Роутинг (для Frontend):** Структура страниц, разделение на клиентские / серверные компоненты, управление состоянием страницы.
+### 5. Architecture & Technical Design
+- **Application Type:** Explicit (`Frontend` / `Backend` / `Fullstack`).
+- **Tech Stack:** Concrete technologies (e.g., Go/Rust/Python, PostgreSQL, Redis, Next.js).
+- **Architecture Diagram:** Mermaid (`sequenceDiagram` or `flowchart`).
+- **API Contracts / Formats (Backend):** REST, gRPC, Protobuf contracts, event schemas & topics.
+- **DB Schemas (Backend):** Tables, indexes, relations.
+- **Components & Routing (Frontend):** Page structure, Server vs Client component boundaries, state management.
 
-### 6. Зависимости (Dependencies)
-* Необходимые внешние библиотеки.
-* Зависимости от других микросервисов, баз данных или сторонних API.
-* Требования к инфраструктуре и CI/CD (Helm chart, ArgoCD, Docker).
+### 6. Dependencies
+- External libraries, sibling microservices, databases, third-party APIs.
+- Infrastructure & CI/CD requirements (Helm chart, ArgoCD, Docker).
 
-### 7. План тестирования и верификации (Testing & Verification Plan)
-* Стратегия тестирования (Unit, Integration, E2E тесты).
-* План раскатки на Stage/Production среды.
+### 7. Testing & Verification Plan
+- Test strategy (Unit, Integration, E2E).
+- Stage/Production rollout plan.
 
-## 3. Требования к написанию и разработке
-- Все переменные, функции, методы API, схемы БД и комментарии в коде должны быть ТОЛЬКО на английском языке.
-- Текст самого документа PRD, пояснения и описания должны быть на русском языке.
-- Придерживайтесь принципов чистого кода, SOLID и KISS. Очищайте старый код и не поддерживайте обратную совместимость, если это не требуется явно.
-- **Grill-Me Protocol (Интервью с пользователем):** Если требования к задаче размыты, неоднозначны или содержат пробелы, вы **обязаны** запустить интерактивное интервью. Задайте пользователю от 3 до 5 точечных вопросов, помогающих принять ключевые архитектурные и бизнес-решения (или порекомендуйте пользователю вызвать встроенную команду `/grill-me` в чате). Не приступайте к созданию полного PRD, пока не проясните неопределенность.
+## 3. Authoring & Validation Rules
 
+- All code identifiers, API methods, DB schemas, and code comments MUST be in **English**.
+- PRD prose, descriptions, and explanations MUST be written in **Russian**.
+- Follow clean code, SOLID, and KISS; remove dead code and avoid unrequested backward compatibility.
+- **Grill-Me Protocol:** If requirements are vague or incomplete, you **MUST** run an interactive interview (3–5 targeted questions in the user's language, or suggest `/grill-me`) before drafting the full PRD.
+- **PRD Validation:** After generating `prd.md`, MUST validate structure and `file:///` links:
+  ```bash
+  ngpowers validate-prd --file <artifact_dir>/prd.md
+  ```

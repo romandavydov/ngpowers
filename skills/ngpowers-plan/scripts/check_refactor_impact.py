@@ -26,7 +26,7 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import get_project_root
+from load_config import AGENT_ENV_DIRS, get_project_root
 
 def analyze_refactor_impact(symbol_name, search_dir=None):
     project_root = get_project_root()
@@ -36,16 +36,20 @@ def analyze_refactor_impact(symbol_name, search_dir=None):
     pattern = re.compile(r'\b' + re.escape(symbol_name) + r'\b')
     impacted_files = {}
     total_occurrences = 0
+    ignored_dirs = {".git", "node_modules", "__pycache__", "vendor"} | set(AGENT_ENV_DIRS)
 
     for root, dirs, files in os.walk(search_dir):
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".ngpowers", ".agents", "__pycache__", "vendor")]
+        dirs[:] = [d for d in dirs if d not in ignored_dirs]
         for file in files:
             ext = os.path.splitext(file)[1].lower()
             if ext not in (".go", ".py", ".ts", ".js", ".sql", ".json", ".yaml", ".yml", ".md"):
                 continue
 
             full_path = os.path.join(root, file)
-            rel_path = os.path.relpath(full_path, project_root).replace("\\", "/")
+            try:
+                rel_path = os.path.relpath(full_path, project_root).replace("\\", "/")
+            except ValueError:
+                rel_path = os.path.relpath(full_path, search_dir).replace("\\", "/")
 
             try:
                 with open(full_path, "r", encoding="utf-8", errors="ignore") as f:

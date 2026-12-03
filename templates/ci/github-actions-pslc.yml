@@ -1,0 +1,57 @@
+# Opt-in NGPowers Day 1 PSLC Gate snippet for GitHub Actions (.github/workflows/)
+# Enable via repository variable vars.PSLC_GATE == 'true' or workflow_dispatch input.
+name: NGPowers PSLC Release Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      service_id:
+        description: "Target service ID"
+        required: true
+        type: string
+      target_env:
+        description: "Target environment"
+        default: "prod"
+        type: choice
+        options: [stage, prod]
+      pslc_gate:
+        description: "Enable NGPowers Day 1 PSLC gate"
+        default: true
+        type: boolean
+      allow_high_risk:
+        description: "Acknowledge HITL risk assessment"
+        default: false
+        type: boolean
+      task_id:
+        description: "Associated PDLC Task ID"
+        required: false
+        type: string
+
+jobs:
+  pslc-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pre-Deploy PSLC Change Risk Gate
+        if: ${{ inputs.pslc_gate || vars.PSLC_GATE == 'true' }}
+        run: |
+          FLAGS="--service ${{ inputs.service_id }} --env ${{ inputs.target_env }} --base origin/${{ github.event.repository.default_branch }} --json"
+          if [ -n "${{ inputs.task_id }}" ]; then FLAGS="$FLAGS --task ${{ inputs.task_id }}"; fi
+          if [ "${{ inputs.allow_high_risk }}" = "true" ]; then FLAGS="$FLAGS --allow-high-risk"; fi
+          ngpowers change pre-deploy $FLAGS
+
+      - name: Deploy Application
+        run: echo "Replace with your real deployment command"
+
+      - name: Post-Deploy PSLC Verification & ChangePassport
+        if: ${{ inputs.pslc_gate || vars.PSLC_GATE == 'true' }}
+        run: |
+          ngpowers change post-deploy \
+            --service "${{ inputs.service_id }}" \
+            --env "${{ inputs.target_env }}" \
+            --task "${{ inputs.task_id }}" \
+            --commit "${{ github.sha }}" \
+            --json

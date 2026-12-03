@@ -1,0 +1,30 @@
+# Opt-in NGPowers Day 1 PSLC Gate snippet for GitLab CI (.gitlab-ci.yml)
+# Enable with CI variable PSLC_GATE="true".
+
+.ngpowers_pslc_pre_deploy:
+  stage: test
+  rules:
+    - if: '$PSLC_GATE == "true"'
+  script:
+    - >
+      ngpowers change pre-deploy
+      --service "${SERVICE_ID}"
+      --env "${TARGET_ENV:-prod}"
+      --base "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}"
+      ${PSLC_TASK_ID:+--task "$PSLC_TASK_ID"}
+      ${PSLC_ALLOW_HIGH_RISK:+--allow-high-risk}
+      --json
+
+.ngpowers_pslc_post_deploy:
+  stage: deploy
+  rules:
+    - if: '$PSLC_GATE == "true"'
+  script:
+    - >
+      ngpowers change post-deploy
+      --service "${SERVICE_ID}"
+      --env "${TARGET_ENV:-prod}"
+      --commit "${CI_COMMIT_SHORT_SHA}"
+      ${PSLC_TASK_ID:+--task "$PSLC_TASK_ID"}
+      ${PSLC_VERIFY_CMD:+--verify-cmd "$PSLC_VERIFY_CMD"}
+      --json

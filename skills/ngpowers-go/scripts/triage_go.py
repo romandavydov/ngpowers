@@ -26,7 +26,7 @@ def run_command(cmd, cwd=None):
     try:
         env = os.environ.copy()
         env["PAGER"] = "cat"
-        res = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
+        res = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         return res.returncode, res.stdout, res.stderr
     except subprocess.TimeoutExpired as e:
         return -1, "", f"Timeout expired: {e}"
@@ -138,8 +138,11 @@ def parse_go_test(stdout, stderr):
     return errors
 
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] in ("-h", "--help"):
+        print("Usage: ngpowers triage-go [build|lint|test] [-- extra_args...]")
+        sys.exit(0)
     if len(sys.argv) < 2:
-        print("Usage: python triage_go.py [build|lint|test] [extra_args...]")
+        print("Usage: ngpowers triage-go [build|lint|test] [-- extra_args...]")
         sys.exit(1)
         
     mode = sys.argv[1].lower()

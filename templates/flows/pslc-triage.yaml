@@ -1,0 +1,41 @@
+name: "pslc-triage"
+version: "2.0"
+description: "Day 2 Full Incident Lifecycle: open -> multi-source triage -> ACP mitigation gate -> post-verify/rollback -> blameless postmortem -> PDLC regression feedback"
+initial_node: "open_and_ingest"
+nodes:
+  open_and_ingest:
+    type: "deterministic_gate"
+    phase: 0
+    on_success: "multi_source_triage"
+  multi_source_triage:
+    type: "ai_executor"
+    skill: "ngpowers-pslc-triage"
+    phase: 1
+    on_success: "acp_mitigation_gate"
+  acp_mitigation_gate:
+    type: "human_gate"
+    phase: 2
+    on_success: "post_verify_or_rollback"
+    on_rework:
+      target: "multi_source_triage"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Provide clearer blast radius, hypothesis ranking, or rollback plan before ACP HITL token approval."
+  post_verify_or_rollback:
+    type: "deterministic_gate"
+    phase: 3
+    on_success: "blameless_postmortem"
+    on_rework:
+      target: "multi_source_triage"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Mitigation verification failed or rolled back; re-triage with fresh telemetry."
+  blameless_postmortem:
+    type: "ai_executor"
+    skill: "ngpowers-pslc-incident"
+    phase: 4
+    on_success: "pslc_to_pdlc_feedback"
+  pslc_to_pdlc_feedback:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: null

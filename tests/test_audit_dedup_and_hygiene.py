@@ -1,0 +1,161 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-coder" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
+
+import context_slice
+import hygiene
+import learn_context
+import policy_engine
+import repo_skeletonizer
+import run_compact
+import service_lifecycle
+import state_db
+import task_lifecycle
+import validate_spec
+from archive_task import archive_task
+
+
+class TestAuditDedupAndHygiene(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_hyg_")
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = os.path.join(self.tmp.name, "repo")
+        os.makedirs(os.path.join(self.repo, ".ngpowers"), exist_ok=True)
+
+    def test_service_upsert_dedup_audit_event(self):
+        db_path = os.path.join(self.repo, ".ngpowers", "state.db")
+        service_lifecycle.upsert_service("orders", owner="team-a", tier="tier1_high", project_root=self.repo, db_path=db_path)
+        service_lifecycle.upsert_service("orders", owner="team-a", tier="tier1_high", project_root=self.repo, db_path=db_path)
+        service_lifecycle.upsert_service("orders", owner="team-a", tier="tier1_high", project_root=self.repo, db_path=db_path)
+
+        audit_file = os.path.join(self.repo, ".ngpowers", "audit.jsonl")
+        lines = [ln for ln in Path(audit_file).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 1)
+
+        # Updating a meaningful field appends exactly 1 new event
+        service_lifecycle.upsert_service("orders", owner="team-b", tier="tier1_high", project_root=self.repo, db_path=db_path)
+        lines2 = [ln for ln in Path(audit_file).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertEqual(len(lines2), 2)
+
+    def test_log_rotation_empty_worktree_prune_and_memory_bank_refresh(self):
+        # Log rotation preserves valid audit hash chain
+        audit_file = os.path.join(self.repo, ".ngpowers", "audit.jsonl")
+        with open(audit_file, "w", encoding="utf-8") as f:
+            f.write("x" * 2048)
+        gz = hygiene.rotate_jsonl_if_needed(audit_file, max_bytes=512)
+        self.assertIsNotNone(gz)
+        self.assertTrue(os.path.isfile(gz))
+        self.assertEqual(os.path.getsize(audit_file), 0)
+
+        policy_engine.append_audit_event("test_event", {"ok": True}, project_root=self.repo)
+        self.assertTrue(policy_engine.verify_audit_chain(project_root=self.repo)["valid"])
+
+        # Empty worktree dir pruning skips active git worktrees and build/cache trees
+        empty_wt = os.path.join(self.repo, ".ngpowers", "workspaces", "feat", "stale-empty")
+        non_empty_wt = os.path.join(self.repo, ".ngpowers", "workspaces", "feat", "active")
+        git_wt_out = os.path.join(self.repo, ".ngpowers", "workspaces", "TASK-15", "quant-sdk", "target", "debug", "out")
+        os.makedirs(empty_wt, exist_ok=True)
+        os.makedirs(non_empty_wt, exist_ok=True)
+        os.makedirs(git_wt_out, exist_ok=True)
+        Path(non_empty_wt, "file.txt").write_text("keep", encoding="utf-8")
+        Path(self.repo, ".ngpowers", "workspaces", "TASK-15", "quant-sdk", ".git").write_text("gitdir: ...\n", encoding="utf-8")
+
+        prune_res = hygiene.prune_empty_worktrees(self.repo)
+        self.assertGreaterEqual(prune_res["count"], 1)
+        self.assertFalse(os.path.exists(empty_wt))
+        self.assertTrue(os.path.isdir(non_empty_wt))
+        self.assertTrue(os.path.isdir(git_wt_out))
+
+        # Task transition & archive auto-refresh activeContext.md
+        db_path = os.path.join(self.repo, ".ngpowers", "state.db")
+        db = state_db.StateDB(db_path)
+        db.init_task("TASK-12", "feat/TASK-12")
+        task_dir = os.path.join(self.repo, "docs", "active", "TASK-12")
+        os.makedirs(task_dir, exist_ok=True)
+        db.set_artifact_dir("TASK-12", "docs/active/TASK-12")
+        db.close()
+
+        prev_root = os.environ.get("PROJECT_ROOT")
+        os.environ["PROJECT_ROOT"] = self.repo
+        try:
+            fsm = task_lifecycle.TaskLifecycleFSM(project_root=self.repo)
+            fsm.init_task("TASK-12", "Test")
+            fsm.transition("TASK-12", "SPEC_DRAFTED", note="Drafting PRD")
+            act_txt = Path(self.repo, ".ngpowers", "memory_bank", "activeContext.md").read_text(encoding="utf-8")
+            self.assertIn("TASK-12", act_txt)
+            self.assertIn("Drafting PRD", act_txt)
+
+            arch = archive_task("TASK-12", self.repo, db_path)
+            self.assertEqual(arch["status"], "success")
+            act_after = Path(self.repo, ".ngpowers", "memory_bank", "activeContext.md").read_text(encoding="utf-8")
+            self.assertIn("archived", act_after.lower())
+        finally:
+            if prev_root is None:
+                os.environ.pop("PROJECT_ROOT", None)
+            else:
+                os.environ["PROJECT_ROOT"] = prev_root
+
+    def test_code_map_oversized_spec_warning_memory_ttl_context_slice_and_run_compact(self):
+        # Code map + oversized service_spec.md warning
+        svc_dir = os.path.join(self.repo, "services", "billing")
+        os.makedirs(svc_dir, exist_ok=True)
+        Path(svc_dir, "AGENTS.md").write_text("# Billing Local Rules\nUse decimal math.\n", encoding="utf-8")
+        Path(svc_dir, "invoice.py").write_text("class Invoice:\n    def total(self) -> int:\n        return 1\n", encoding="utf-8")
+        with open(os.path.join(self.repo, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write("version: '2.0'\ncomponents:\n  billing:\n    path: services/billing\n")
+
+        cm = repo_skeletonizer.generate_code_map("billing", project_root=self.repo)
+        self.assertTrue(os.path.isfile(cm["output_path"]))
+        self.assertIn("Invoice", Path(cm["output_path"]).read_text(encoding="utf-8"))
+
+        big_spec = os.path.join(svc_dir, "service_spec.md")
+        Path(big_spec).write_text("---\nservice: billing\n---\n\n# Big\n" + ("word " * 7000), encoding="utf-8")
+        val = validate_spec.validate_spec_file(big_spec, project_root=self.repo, strict=False)
+        self.assertTrue(any(i["rule"] == "OVERSIZED_SERVICE_SPEC" for i in val["issues"]))
+
+        # Layered memory TTL
+        learn_context.record_lesson("Old Rule", "Verify cache keys.", scope="skill", last_verified="2020-01-01", project_root=self.repo)
+        learn_context.record_lesson("Fresh Rule", "Use strict types.", scope="repo", project_root=self.repo)
+        entries = learn_context.scan_memory_entries(self.repo, stale_days=30)
+        stale_titles = {e["title"] for e in entries if e["stale"]}
+        self.assertIn("Old Rule", stale_titles)
+        self.assertNotIn("Fresh Rule", stale_titles)
+
+        # Context slice local AGENTS.md + max_tokens cap
+        db_path = os.path.join(self.repo, ".ngpowers", "state.db")
+        db = state_db.StateDB(db_path)
+        db.init_task("TASK-20", "feat/TASK-20")
+        tdir = os.path.join(self.repo, "docs", "active", "TASK-20")
+        os.makedirs(tdir, exist_ok=True)
+        Path(tdir, "task.md").write_text("- [ ] item\n" * 500, encoding="utf-8")
+        Path(tdir, "prd.md").write_text("Delta Specs\n" + ("detail " * 500), encoding="utf-8")
+        db.set_artifact_dir("TASK-20", "docs/active/TASK-20")
+        db.close()
+
+        sl = context_slice.get_phase_context_payload("TASK-20", 3, service="billing", project_root=self.repo, db_path=db_path, max_tokens=200)
+        self.assertLessEqual(sl["estimated_tokens"], 200)
+        self.assertTrue(sl["truncated"])
+
+        sl_full = context_slice.get_phase_context_payload("TASK-20", 3, service="billing", project_root=self.repo, db_path=db_path, max_tokens=8000)
+        self.assertIn("Billing Local Rules", sl_full["payload"])
+
+        # run_compact
+        rc = run_compact.run_compact_command(
+            [sys.executable, "-c", "print('line1'); import sys; print('ERROR: boom', file=sys.stderr); sys.exit(2)"],
+            project_root=self.repo,
+        )
+        self.assertEqual(rc["exit_code"], 2)
+        self.assertTrue(os.path.isfile(rc["log_path"]))
+        self.assertTrue(any("ERROR: boom" in ln for ln in rc["tail_lines"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

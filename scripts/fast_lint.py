@@ -7,6 +7,7 @@ preventing token-wasteful test failures caused by simple syntax errors.
 """
 
 import os
+import re
 import sys
 import ast
 import json
@@ -58,6 +59,10 @@ class FastLinter:
             result = self._lint_python(abs_path)
         elif ext in (".go",):
             result = self._lint_go(abs_path)
+        elif ext in (".rs",):
+            result = self._lint_rust(abs_path)
+        elif ext in (".cs",):
+            result = self._lint_csharp(abs_path)
         elif ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"):
             result = self._lint_javascript_typescript(abs_path)
         elif ext in (".json",):
@@ -105,7 +110,9 @@ class FastLinter:
                 cwd=pkg_dir,
                 capture_output=True,
                 text=True,
-                shell=True if sys.platform == "win32" else False,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
                 timeout=10
             )
             if res.returncode != 0:
@@ -127,6 +134,54 @@ class FastLinter:
             "errors": errors
         }
 
+    def _lint_rust(self, file_path: str) -> Dict[str, Any]:
+        """Validates Rust syntax via rustfmt AST parser (<80ms) with lifetime-safe delimiter fallback."""
+        errors: List[str] = []
+        used_rustfmt = False
+        try:
+            import shutil
+            rustfmt_bin = shutil.which("rustfmt")
+            if rustfmt_bin:
+                used_rustfmt = True
+                res = subprocess.run(
+                    [rustfmt_bin, "--emit", "stdout", "--quiet", "--edition", "2021", file_path],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    shell=False,
+                    timeout=5,
+                )
+                if res.returncode != 0:
+                    for line in (res.stderr or "").splitlines():
+                        cleaned = line.strip()
+                        if cleaned and (cleaned.startswith("error") or cleaned.startswith("-->")):
+                            errors.append(cleaned)
+                    if not errors:
+                        errors.append("Rust syntax parse error detected by rustfmt.")
+        except subprocess.TimeoutExpired:
+            errors.append("Rust syntax check timed out after 5 seconds.")
+        except Exception:
+            used_rustfmt = False
+
+        if not used_rustfmt:
+            errors.extend(self._check_unbalanced_delimiters(file_path, is_rust=True))
+
+        return {
+            "status": "ok" if not errors else "syntax_error",
+            "language": "rust",
+            "errors": errors,
+        }
+
+    def _lint_csharp(self, file_path: str) -> Dict[str, Any]:
+        """Validates C# syntax via verbatim/raw-string-aware delimiter & structure check (<15ms)."""
+        errors = self._check_unbalanced_delimiters(file_path, is_csharp=True)
+        return {
+            "status": "ok" if not errors else "syntax_error",
+            "language": "csharp",
+            "errors": errors,
+        }
+
     def _lint_javascript_typescript(self, file_path: str) -> Dict[str, Any]:
         """Validates JS/TS syntax using node --check or bracket sanity fallback."""
         errors = []
@@ -136,7 +191,14 @@ class FastLinter:
         if ext in (".js", ".mjs", ".cjs"):
             try:
                 cmd = ["node", "--check", file_path]
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                res = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=5,
+                )
                 if res.returncode != 0:
                     raw_err = (res.stderr or "") + "\n" + (res.stdout or "")
                     for line in raw_err.splitlines():
@@ -191,7 +253,11 @@ class FastLinter:
         }
 
     @staticmethod
-    def _check_unbalanced_delimiters(file_path: str) -> List[str]:
+    def _check_unbalanced_delimiters(
+        file_path: str,
+        is_rust: bool = False,
+        is_csharp: bool = False,
+    ) -> List[str]:
         """Scans for unclosed braces/brackets/quotes across source code, ignoring strings and comments."""
         errors = []
         try:
@@ -201,12 +267,12 @@ class FastLinter:
             stack = []
             matching = {')': '(', '}': '{', ']': '['}
             in_block_comment = False
-            in_string = None  # "'", '"', or '`'
+            in_string = None  # "'", '"', '`', '@"', or '"""'
 
             for line_idx, line in enumerate(lines, start=1):
                 i = 0
                 n = len(line)
-                # Single-line strings (' and ") do not span across lines unless escaped
+                # Single-line strings (' and ") do not span across lines unless verbatim (@") or raw (""")
                 if in_string in ("'", '"'):
                     in_string = None
 
@@ -222,6 +288,23 @@ class FastLinter:
                         i += 1
                         continue
 
+                    if in_string == '"""':
+                        if line[i : i + 3] == '"""':
+                            in_string = None
+                            i += 3
+                            continue
+                        i += 1
+                        continue
+
+                    if in_string == '@"':
+                        if ch == '"' and nxt == '"':
+                            i += 2
+                            continue
+                        if ch == '"':
+                            in_string = None
+                        i += 1
+                        continue
+
                     if in_string:
                         if ch == "\\":
                             i += 2
@@ -231,18 +314,43 @@ class FastLinter:
                         i += 1
                         continue
 
-                    # Check start of comments
+                    # Check start of comments & preprocessor directives
                     if ch == "/" and nxt == "/":
                         break  # Rest of line is comment
-                    if ch == "#":
-                        break  # Rest of line is comment
+                    if ch == "#" and not is_rust:
+                        break  # Rest of line is comment / C# preprocessor (#region, #nullable)
                     if ch == "/" and nxt == "*":
                         in_block_comment = True
                         i += 2
                         continue
 
+                    # C# raw string literals (""") and verbatim strings (@"...", $@"...", @$"...")
+                    if is_csharp:
+                        if line[i : i + 3] == '"""':
+                            in_string = '"""'
+                            i += 3
+                            continue
+                        if ch == "@" and nxt == '"':
+                            in_string = '@"'
+                            i += 2
+                            continue
+                        if ch in ("@", "$") and nxt in ("@", "$") and (i + 2 < n and line[i + 2] == '"'):
+                            in_string = '@"'
+                            i += 3
+                            continue
+
+                    # In Rust, single quotes are used for lifetimes ('a, 'static) as well as char literals ('x', '\n')
+                    if is_rust and ch == "'":
+                        char_lit = re.match(r"^'(?:\\.|[^'\\])'", line[i:])
+                        if char_lit:
+                            i += len(char_lit.group(0))
+                            continue
+                        # Otherwise it is a Rust lifetime ('a, '_) -> skip quote without entering string mode
+                        i += 1
+                        continue
+
                     # Check start of string literal
-                    if ch in ("'", '"', "`"):
+                    if ch in ("'", '"') or (ch == "`" and not is_rust and not is_csharp):
                         in_string = ch
                         i += 1
                         continue

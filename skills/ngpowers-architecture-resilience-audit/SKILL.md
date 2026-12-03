@@ -1,59 +1,59 @@
 ---
 name: ngpowers-architecture-resilience-audit
-description: Проверяет соответствие Go-микросервисов паттернам отказоустойчивости (Circuit Breaker, Retries c Jitter, Deadlines).
+description: 'Audit Go microservices for resilience patterns: context propagation, deadlines, retries with jitter, circuit breakers, idempotency, and graceful shutdown. Triggers: resilience audit, circuit breaker.'
 ---
 
-# Инструкция к аудиту отказоустойчивости архитектуры (Architecture Resilience Audit)
+# Architecture Resilience Audit
 
-Этот навык направляет действия ИИ-архитектора (`agent-architect`) по проверке бэкенд-кода Go-микросервисов на соответствие стандартам надежности и отказоустойчивости.
+Audit checklist for `agent-architect` verifying Go microservice reliability and fault-tolerance standards.
 
----
+## 1. Resilience Patterns
 
-## 1. Проверка паттернов отказоустойчивости
+Every backend code change MUST satisfy the following invariants:
 
-Любое изменение кода бэкенд-сервисов должно проверяться на соответствие следующим базовым паттернам надежности:
+### A. Context Propagation & Deadlines
+- All network calls (HTTP, gRPC, message broker) and SQL queries MUST propagate `context.Context` with an explicit deadline.
+- Verify DB calls use `db.WithContext(ctx)`, HTTP calls use `http.NewRequestWithContext`, and `singleflight.Do` uses `context.WithoutCancel(r.Context())`.
+- Enforce bounded timeouts:
+  - Database queries: `<= 3s`
+  - External network calls: `<= 5s`
 
-### А. Проброс контекста (Context Propagation) и таймауты
-* **Правила**: Все сетевые операции (HTTP, gRPC, NATS) и SQL-запросы к БД должны использовать объект `context.Context` с ограничением по времени (deadline).
-* **Аудит кода**: Проверяйте, что запросы к БД вызываются с передачей контекста (`db.WithContext(ctx)`), а HTTP-запросы создаются через `http.NewRequestWithContext`.
-* **Значения таймаутов**: Убедитесь, что лимиты времени логичны:
-  * Запросы к базам данных: $\le 3\text{ сек}$.
-  * Внешние сетевые запросы: $\le 5\text{ сек}$.
+### B. Retries with Exponential Backoff & Jitter
+- MUST NOT implement unbounded or fixed-interval retry loops.
+- Verify retries use exponential backoff (e.g., `100ms -> 200ms -> 400ms`) with randomized jitter to prevent thundering-herd cascades.
 
-### Б. Повторные попытки (Retries) с экспоненциальной задержкой и Jitter
-* **Правила**: Запрещено реализовывать простые бесконечные циклы повторов сетевых запросов.
-* **Аудит кода**: Убедитесь, что повторные попытки используют экспоненциальную задержку (например, $100\text{мс} \to 200\text{мс} \to 400\text{мс}$) с добавлением случайного шума (jitter) для предотвращения лавинных нагрузок (thundering herd).
+### C. Circuit Breakers & Idempotency
+- Critical third-party integrations MUST be wrapped in a Circuit Breaker.
+- Message broker consumers and webhook handlers MUST be idempotent under *at-least-once* delivery.
+- Verify circuit breaker state thresholds and duplicate-execution guards (`processed_events`, `ON CONFLICT DO NOTHING`, status checks in `WHERE`).
 
-### В. Предохранители (Circuit Breakers)
-* **Правила**: Критически важные интеграции со сторонними внешними системами должны быть обернуты в предохранители (Circuit Breakers).
-* **Аудит кода**: Проверяйте настройки состояний предохранителя (лимиты ошибок, время остывания, запасные сценарии/fallbacks).
+### D. Honest Multi-Phase Graceful Shutdown
+- Catch termination signals (`SIGTERM`, `SIGINT`) in a **single** entrypoint (no duplicate `signal.Notify`).
+- MUST execute this exact **5-phase teardown order**:
+  1. Mark readiness probe unhealthy via `SetReady(false)` (stop new load-balancer traffic).
+  2. Stop accepting new HTTP/gRPC requests (`srv.Shutdown(ctx)` / `grpcServer.GracefulStop()`) and await in-flight requests.
+  3. Gracefully drain broker queues/subscriptions (`nc.Drain()`); MUST NOT drop connections mid-message.
+  4. Cancel contexts of all background workers, tickers (`time.NewTicker`), Outbox relays, and batch flushers (`workerCancel()`), await completion (`wg.Wait()` / `<-done`), and flush buffered batches.
+  5. Close DB pools (`sqlDB.Close()`, NoSQL, Redis) and telemetry exporters **strictly last** (after HTTP and background workers have exited).
 
-### Г. Плавное завершение (Graceful Shutdown)
-* **Правила**: Приложение должно корректно перехватывать системные сигналы завершения (`SIGTERM`, `SIGINT`) и закрывать ресурсы.
-* **Аудит кода**: Убедитесь, что HTTP/gRPC серверы вызывают метод `.Shutdown()`, подписчики NATS отключаются от шины, а пул соединений с базой данных закрывается без утечек памяти.
-
----
-
-## 2. Формат отчета по аудиту
-
-По результатам ревью изменений кода сформируйте отчет:
+## 2. Resilience Audit Report Format
 
 ```markdown
-### Отчет об аудите отказоустойчивости (Resilience Audit)
+### Resilience Audit Report
 
-* **Merge Request ID**: [Номер MR]
-* **Целевой сервис**: [Название сервиса]
+* **Merge Request ID**: [MR ID]
+* **Target Service**: [Service name]
 
-#### Чек-лист проверки
-- [ ] Наличие явных таймаутов для всех внешних вызовов
-- [ ] Проброс и обработка отмены контекста (Context Cancellation)
-- [ ] Сетевые повторы используют экспоненциальную задержку и jitter
-- [ ] Корректная обработка Graceful Shutdown при получении SIGTERM
+#### Checklist
+- [ ] Explicit timeouts on all external calls
+- [ ] Context propagation and cancellation handled
+- [ ] Network retries use exponential backoff and jitter
+- [ ] Honest 5-phase Graceful Shutdown (HTTP/gRPC + `nc.Drain()` + background workers/tickers `wg.Wait()` + DB pools closed last)
 
-#### Выявленные проблемы
-* *[Укажите обнаруженные дефекты или напишите «Замечаний нет»]*
+#### Findings
+* *[List defects or write "No issues found"]*
 
-#### Решение
-- **[ ] ОДОБРЕНО (APPROVED)**
-- **[ ] ОТКЛОНЕНО (REJECTED)** (Требуются доработки для предотвращения утечек ресурсов/каскадных сбоев)
+#### Verdict
+- **[ ] APPROVED**
+- **[ ] REJECTED** (Fixes required to prevent resource leaks or cascading failures)
 ```

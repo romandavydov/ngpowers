@@ -61,7 +61,7 @@ E2E_TEST_TEMPLATE = """  test('{scenario_id}: {title}', {{
 {gwt_comments}
 
     // TODO: Follow ngpowers-playwright-e2e standards:
-    // 1. Fast Auth / QAAPI data injection if required
+    // 1. Fast Auth / Test API data seeding if required
     // 2. Use accessibility-first locators: page.getByRole(), page.getByLabel(), page.getByTestId()
     // 3. Execute actions and verify expectations
   }});

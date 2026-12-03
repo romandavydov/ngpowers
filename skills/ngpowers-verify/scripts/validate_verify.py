@@ -62,10 +62,18 @@ def validate_verify(task_id, project_root, resolved_db):
     walkthrough_file = os.path.join(artifact_dir, "walkthrough.md")
 
     prereq_issues = []
-    if not os.path.exists(purpose_file):
-        prereq_issues.append("purpose.md (Phase 0) missing")
-    if not os.path.exists(prd_file):
-        prereq_issues.append("prd.md (Phase 1) missing")
+    task_track = "feature"
+    try:
+        task_track = db.get_task_track(task_id) or "feature"
+    except Exception:
+        task_track = "feature"
+
+    is_light_track = task_track.lower() in ("lite", "fast_track", "hotfix")
+    if not is_light_track:
+        if not os.path.exists(purpose_file):
+            prereq_issues.append("purpose.md (Phase 0) missing")
+        if not os.path.exists(prd_file):
+            prereq_issues.append("prd.md (Phase 1) missing")
     if not os.path.exists(task_file):
         prereq_issues.append("task.md (Phase 2) missing")
     if not os.path.exists(walkthrough_file):
@@ -94,24 +102,37 @@ def validate_verify(task_id, project_root, resolved_db):
     if open_vulns:
         issues.append(f"CISO Security Gate blocked: {len(open_vulns)} open vulnerabilities remain in state.db for task {task_id}")
 
-    # Check Architectural Spec Drift
+    # Check Architectural Spec Drift (scoped to current task components when resolvable)
     drift_info = None
     try:
         from detect_spec_drift import detect_all_spec_drift
-        drift_res = detect_all_spec_drift(project_root)
+        from load_config import resolve_task_components_and_repos
+        task_scope = resolve_task_components_and_repos(
+            project_root=project_root,
+            task_id=task_id,
+            artifact_dir=artifact_rel,
+            db_path=resolved_db,
+        )
+        scoped_components = task_scope.get("components") or None
+        drift_res = detect_all_spec_drift(project_root, components=scoped_components)
         if drift_res.get("has_drift"):
             drift_info = f"Spec Drift Warning: {drift_res.get('drifting_components_count')} component(s) have code modified after service_spec.md."
     except Exception as e:
         print(f"Warning: Spec drift check error: {e}", file=sys.stderr)
 
-    # Determine target branch from config.yml
+    # Load verification and git configuration once
     target_branch = "main"
+    strict_spec_drift = False
     try:
-        from load_config import load_config
+        from load_config import get_target_branch, load_config
         config = load_config(project_root)
-        target_branch = config.get("git", {}).get("target_branch") or config.get("target_branch") or "main"
+        target_branch = get_target_branch(project_root) or "main"
+        strict_spec_drift = bool(config.get("verify", {}).get("strict_spec_drift", False))
     except Exception:
         pass
+
+    if drift_info and strict_spec_drift:
+        issues.append(drift_info)
 
     if issues:
         return {
@@ -121,25 +142,36 @@ def validate_verify(task_id, project_root, resolved_db):
             "issues": issues
         }
 
-    return {
+    res_payload = {
         "status": "success",
         "passed": True,
+        "task_id": task_id,
+        "track": task_track,
         "message": f"Phase 4 Verification Gate PASSED for task {task_id}",
         "target_branch": target_branch,
         "next_steps": f"Task verified. Merge branch into '{target_branch}' and run 'ngpowers worktree prune'."
     }
+    if drift_info:
+        res_payload["drift_warning"] = drift_info
+        res_payload["warnings"] = [drift_info]
+    return res_payload
 
 def main():
     parser = argparse.ArgumentParser(description="Phase 4 Verification & Quality Gate Validator")
-    parser.add_argument("--task", required=True, help="Task ID to validate Phase 4")
+    parser.add_argument("pos_task", nargs="?", default=None, help="Task ID to validate Phase 4 (positional)")
+    parser.add_argument("--task", default=None, help="Task ID to validate Phase 4")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
 
     args = parser.parse_args()
+    task_id = args.task or args.pos_task
+    if not task_id:
+        print(json.dumps({"status": "error", "passed": False, "message": "Task ID is required (pass positional or --task)."}, indent=2, ensure_ascii=False))
+        sys.exit(1)
 
     resolved_db = resolve_db_path(args.db)
     project_root = resolve_project_root_from_db(resolved_db)
 
-    res = validate_verify(args.task, project_root, resolved_db)
+    res = validate_verify(task_id, project_root, resolved_db)
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if not res.get("passed"):
         sys.exit(1)

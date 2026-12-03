@@ -1,162 +1,119 @@
 ---
 name: ngpowers-go
-description: Руководство по разработке приложений, модулей и библиотек на Go. Всегда используйте этот навык при чтении или записи кода на Go.
+description: 'Go development standard for services, modules, and libraries (Clean Architecture, consumer interfaces, table-driven tests, triage). Triggers: go, golang, microservice.'
 license: MIT
 ---
 
-# Разработка на Go
+# Go Development (`ngpowers-go`)
 
-Это руководство по разработке приложений и модулей/библиотек на языке Go.
+Engineering standard for server applications, microservices, and libraries in **Go**.
 
-Некоторые разделы (например, работа с базами данных или запуск HTTP-сервера) применимы только к полноценным приложениям, а не к библиотечным Go-модулям.
+## Core Resources
 
-## Основные ресурсы
+Follow [Effective Go](https://go.dev/doc/effective_go) and the repository's existing style (`CODESTYLE.md`, `.golangci.yml`).
+For security audits and defensive invariants, consult [Go security invariants](../../templates/security/go.md).
 
-При написании Go-кода вы **должны** следовать принципам, описанным в [Effective Go](https://go.dev/doc/effective_go), и общему руководству по стилю кодирования (`go-code-style-guide.md`) проекта.
+## Performance & Optimization
 
-## Производительность и оптимизация
+For latency-critical paths or bottleneck investigations, use specialized skills:
+- **`ngpowers-go-optimization`**: Memory management, concurrency, and efficient I/O patterns.
+- **`ngpowers-pgo-performance`**: Profile-Guided Optimization (PGO) to cut CPU and memory usage.
 
-Если вы работаете над критическими с точки зрения производительности участками кода или исследуете узкие места (bottlenecks), вы **должны** обратиться к следующим специализированным навыкам:
-- **`go-optimization`**: Паттерны управления памятью, конкурентности и эффективного ввода-вывода (I/O).
-- **`pgo-performance`**: Применение оптимизации на основе профилирования (Profile-Guided Optimization, PGO) для снижения потребления CPU и памяти.
+MUST benchmark and profile (`pprof`) before introducing complex optimizations.
 
-Всегда проводите замеры (бенчмарки и профилирование через `pprof`) перед внедрением сложных оптимизаций.
+## Stack Selection (Read-Before-Assume)
 
-## Технологический стек
+Before writing code, MUST inspect `go.mod` and reuse existing repository libraries:
+- **HTTP / RPC transport:** stdlib `net/http` (Go 1.22+ ServeMux), `chi`, `gin`, `echo`, `fiber`, or `google.golang.org/grpc`.
+- **Database access:** `database/sql`, `pgx`, `sqlc`, `sqlx`, or `gorm` — match the existing project.
+- **Logging:** stdlib `log/slog`, `uber-go/zap`, `rs/zerolog`, or the project's internal logger.
+- **Config & validation:** env loaders (`caarlos0/env`, `cleanenv`, `viper`) and struct validation (`go-playground/validator/v10` or explicit `Validate()`).
+- **Utilities:** Avoid heavy utility libraries when stdlib `slices`, `maps`, and `cmp` suffice.
+- **Testing:** stdlib `testing`, `stretchr/testify/require` (if present in `go.mod`), mock generators (`mockery`, `gomock`), or compact functional stubs.
 
-Для Go-приложений строго используются следующие библиотеки и инструменты:
+## Clean Architecture & Package Layout
 
-- **Веб-фреймворк**: `github.com/gofiber/fiber/v3`
-- **ORM / База данных**: `gorm.io/gorm` (обычно с PostgreSQL)
-- **Логирование**: Внутренняя библиотека `util/logger` (не используйте сторонние логгеры напрямую в коде приложений).
-- **Конфигурация**: Переменные окружения, парсируемые через `github.com/caarlos0/env` и загружаемые через `github.com/joho/godotenv` (идеально для Docker/K8s).
-- **Валидация**: `github.com/go-playground/validator/v10` (через struct-теги).
-- **Утилиты**: Избегайте тяжелых библиотек утилит общего назначения (таких как `samber/lo`), если их использование не оправдано замерами производительности. Пишите простые оптимизированные хелперы локально.
-- **Тестирование**: `github.com/stretchr/testify/require` для проверок и `mockery/v3` (с использованием `EXPECT()`) для генерации моков.
+Standard microservice/application layout:
+- `cmd/<app>/main.go`: Entrypoint (config init, DI wiring, server startup, graceful shutdown).
+- `internal/domain` (or `internal/model`): Pure domain models, invariants, and domain errors (zero HTTP/gRPC/DB driver dependencies).
+- `internal/usecase` (or `internal/service`): Business logic and workflow orchestration.
+- `internal/repository` (or `internal/storage`): Data access layer (SQL, Redis, S3).
+- `internal/transport` (or `internal/handlers`, `internal/api`): HTTP/gRPC handlers and queue consumers.
 
-## Структура приложения
+## Coding Standards & Best Practices
 
-Типичная структура пакетов веб-приложения выглядит следующим образом:
+### Dependency Injection (Consumer-Side Interfaces)
+Define narrow unexported interfaces on the **consumer** side (the calling package), not the implementation package:
 
-- `main`: содержит точку входа в приложение (в каталоге `cmd/app`).
-- `model`: доменные модели, используемые во всех пакетах проекта.
-- `repository`: слой доступа к данным на базе **GORM** (`gorm.io/gorm`).
-- `s3`: логика работы с объектным хранилищем S3.
-- `llm`: клиенты интеграции с большими языковыми моделями.
-- `http`/`api`: обработчики запросов HTTP на базе фреймворка **Fiber v3** (`github.com/gofiber/fiber/v3`).
-
-## Стиль кодирования
-
-### Внедрение зависимостей (Dependency Injection)
-Активно используйте внедрение зависимостей между компонентами. На стороне получателя зависимости описываются через приватные интерфейсы.
-
-```go user.go
+```go
 package api
 
 import (
-	"errors"
-	"github.com/gofiber/fiber/v3"
-	"model"
+	"context"
+	"encoding/json"
+	"net/http"
 )
+
+type User struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 
 type userGetter interface {
-	GetUser(ctx context.Context, id model.ID) (model.User, error)
+	GetUser(ctx context.Context, id string) (User, error)
 }
 
-func SetupUserRoutes(app *fiber.App, db userGetter) {
-	app.Get("/user", func(c fiber.Ctx) error {
-		id := c.Query("id")
-		user, err := db.GetUser(c.Context(), model.ID(id))
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "error getting user"})
-		}
-		return c.JSON(fiber.Map{"name": user.Name})
-	})
+type UserHandler struct {
+	users userGetter
 }
-```
 
-### Тестирование и моки (Mocking)
-Пишите тесты для большинства функций и методов. Для проверок используйте `github.com/stretchr/testify/require` вместо `assert`, так как `require` прерывает выполнение теста при первой ошибке, предотвращая каскадные паники.
+func NewUserHandler(users userGetter) *UserHandler {
+	return &UserHandler{users: users}
+}
 
-Для внешних зависимостей (например, базы данных GORM) отдавайте приоритет **мокированию** вместо поднятия реальной БД в памяти, чтобы тесты оставались изолированными и выполнялись мгновенно.
-
-#### Использование Mockery v3
-Мы используем `vektra/mockery/v3`. Для генерации строго типизированных ожиданий настройте `mockery.yaml` с флагом `with-expecter: true`.
-
-**Всегда пишите `mock.EXPECT()` вместо `mock.On()`**. Метод `EXPECT()` генерирует строго типизированные вызовы, проверяемые на этапе компиляции, в отличие от `On()`, принимающего пустые интерфейсы `interface{}`.
-
-Пример теста:
-
-```go example_test.go
-package example_test
-
-import (
-	"context"
-	"testing"
-	"errors"
-
-	"github.com/stretchr/testify/require"
-	"example/mocks" // Сгенерировано mockery
-)
-
-func TestUserHandler_GetUser(t *testing.T) {
-	t.Run("should return user on success", func(t *testing.T) {
-		// 1. Arrange
-		mockDB := mocks.NewUserGetter(t)
-		
-		// Типизированные ожидания Mockery v3
-		mockDB.EXPECT().
-			GetUser(context.Background(), "user-123").
-			Return(model.User{Name: "Alice"}, nil).
-			Once()
-			
-		handler := NewUserHandler(mockDB)
-
-		// 2. Act
-		user, err := handler.ProcessUser(context.Background(), "user-123")
-
-		// 3. Assert
-		require.NoError(t, err) // выполнение остановится при ошибке
-		require.Equal(t, "Alice", user.Name)
-	})
+func (h *UserHandler) GetUser(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	user, err := h.users.GetUser(r.Context(), id)
+	if err != nil {
+		http.Error(w, `{"error":"failed to fetch user"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(user)
 }
 ```
 
-Всегда пишите независимые тесты (запускаются со случайным порядком `-shuffle on`). Вспомогательные функции тестирования должны вызывать `t.Helper()`.
+### Testing (Table-Driven Tests & Mocks)
+- Write deterministic table-driven tests (`*_test.go`) using `t.Run(...)`.
+- When using `testify`, prefer `require` for preconditions (halts immediately, preventing `nil` dereference panics) and `assert` for result field checks.
+- When `mockery` (`with-expecter: true`) is configured, use typed `mock.EXPECT()`. Without a generator, define a compact stub struct directly in `*_test.go` implementing the consumer interface.
+- All tests MUST be order-independent and pass under `-race -shuffle=on`. Test helpers MUST call `t.Helper()`.
 
-### Разное
-* Именование переменных: `req` для запросов (requests), `res`/`resp` для ответов (responses).
-* Используйте встроенный тип `any` вместо `interface{}`.
-* Все HTML-кнопки должны иметь CSS-класс `cursor-pointer`.
-* Формат времени SQLite — всегда строка, возвращаемая через `strftime('%Y-%m-%dT%H:%M:%fZ')`.
-* Документация в коде должна соответствовать стилю Go: имя идентификатора является первым словом предложения. Пример: `// SearchProducts using the given search query...` (ХОРОШО), а не `// SearchProducts searches products...` (ПЛОХО).
-* **Ограничение на размер файлов**: Держите файлы с исполняемым кодом в пределах 300-400 строк. Декомпозируйте файлы при превышении этого объема.
-* **Проектирование обработчиков (Handlers)**:
-  * Держите пакет `handlers` плоским внутри микросервиса для предотвращения циклических импортов.
-  * Разделяйте методы структуры обработчика по разным файлам одного пакета для логической группировки (например, `catalog_handler_filters.go` и `catalog_handler_checklist.go` реализуют методы структуры `*CatalogHandler`).
-  * Для предотвращения разрастания объектов-богов (God Objects) разделяйте крупные структуры обработчиков на мелкие и специализированные (например, `LoginHandler`, `SignupHandler`, `ProfileHandler`), принимающие только необходимые им зависимости через конструктор.
-  * **Маршрутизация (Routing)**: Обработчики не должны сами регистрировать свои роуты. Маппинг роутов должен находиться на уровне инициализации приложения (в файле `main.go` или `service.go`).
+### Architectural Guardrails & Code Hygiene
+- Naming: `req` for requests, `res`/`resp` for responses, `ctx context.Context` as the first function parameter.
+- Use `any` instead of `interface{}`.
+- MUST wrap errors with context via `fmt.Errorf("fetch user %s: %w", id, err)` and inspect via `errors.Is` / `errors.As`.
+- **File size limit:** Keep production files within **300–400 lines**. Decompose large files by domain responsibility.
+- **Handler design:**
+  - Keep the handler package flat to prevent circular imports.
+  - Split God handlers into focused domain handlers accepting only required constructor dependencies.
+  - Place route wiring at router initialization (`routes.go` / `server.go` / `main.go`).
 
 ---
 
-## Проверки, тестирование и линтинг
+## Verification, Testing & Linting
 
-Для экономии токенов и защиты контекста от сотен строк системного вывода, вы **должны** запускать проверки через локальный скрипт триажа вместо вызова сырых утилит:
+Run checks via NGPowers triage wrappers to keep context concise:
 
-- **Компиляция**: Запустите `ngpowers triage-go build` (или `python .ngpowers/skills/ngpowers-go/scripts/triage_go.py build`) вместо `go build`.
-- **Линтер**: Запустите `ngpowers triage-go lint` (или `python .ngpowers/skills/ngpowers-go/scripts/triage_go.py lint`) вместо `golangci-lint run`.
-- **Тесты**: Запустите `ngpowers triage-go test` (или `python .ngpowers/skills/ngpowers-go/scripts/triage_go.py test`) вместо `go test`.
+- **Build:** `ngpowers triage-go build` *(replaces raw `go build`)*
+- **Lint:** `ngpowers triage-go lint` *(replaces `golangci-lint run`)*
+- **Tests:** `ngpowers triage-go test` *(replaces `go test`)*
 
-Эти скрипты фильтруют системный вывод и при ошибках возвращают сжатый JSON с топ-3 критическими ошибками в формате `файл -> строка -> описание`. В случае успеха возвращается `{"status": "success"}` с кодом завершения 0.
+Wrappers filter noise and emit compact JSON with the top 3 critical errors (`file -> line -> description`), or `{"status": "success"}` (exit code 0).
 
-Параметры и флаги тестирования передаются в скрипт через разделитель `--`:
-`ngpowers triage-go test -- -shuffle on ./...`
+Pass extra flags after `--`:
+`ngpowers triage-go test -- -race -shuffle=on ./...`
 
-**Директивы игнорирования линтера (`//nolint`):**
-- **Используйте `nolint` только в крайних случаях.** Всегда отдавайте приоритет исправлению замечаний линтера в кодовой базе (рефакторинг, переименование, исправление безопасности), а не глушению предупреждений.
-- **Никогда не ставьте общий `//nolint`.** Всегда указывайте конкретный линтер (например, `//nolint:gosec`).
-- **Всегда пишите подробный комментарий с объяснением причины**, по которой предупреждение не может быть устранено правкой кода (это проверяется правилом `nolintlint` с опцией `require-explanation: true`).
-
-Для форматирования всего кода в проекте используйте утилиту `make fmt` или `goimports`.
-Для доступа к БД используйте CLI-утилиты `psql` или `sqlite3` непосредственно в консоли.
-Для просмотра документации модулей используйте `go doc` (например, `go doc net/http`).
+**Lint suppression (`//nolint`):**
+- Use `//nolint` only as a last resort; fix root causes first.
+- MUST NOT write bare `//nolint` — always specify the linter and reason: `//nolint:gosec // reason`.

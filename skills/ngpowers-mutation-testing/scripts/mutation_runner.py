@@ -1,0 +1,821 @@
+#!/usr/bin/env python3
+"""
+mutation_runner.py - Zero-dependency, cross-platform Python AST mutation testing runner.
+
+Supports:
+  - Diff-first mode (--diff, --staged, --since <git-ref>) for fast local and PR runs.
+  - Targeted file/directory mode (--target <path>).
+  - Config-driven critical core runs (--config .ngpowers/mutation.yml).
+  - Baseline ratcheting (--save-baseline / --check-baseline --tolerance <float>).
+  - Automatic test-to-module mapping, PYTHONDONTWRITEBYTECODE=1 safety, and
+    guaranteed original-source restoration on exit or interrupt.
+"""
+
+import argparse
+import ast
+import atexit
+import dataclasses
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+
+def _bootstrap_ngpowers() -> None:
+    for start in (
+        os.environ.get("FRAMEWORK_ROOT", ""),
+        os.path.realpath(__file__),
+        os.path.abspath(__file__),
+        os.getcwd(),
+    ):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths
+                    bootstrap_framework_paths()
+                    return
+            curr = os.path.dirname(curr)
+
+
+_bootstrap_ngpowers()
+
+try:
+    import yaml  # type: ignore
+except ImportError:
+    yaml = None
+
+
+DISABLE_MARKERS = ("mutate: disable", "pragma: no mutate", "no-mutate")
+NOISY_CALL_NAMES = frozenset({"print", "debug", "info", "warning", "warn", "error", "exception", "critical"})
+
+COMPARE_MUTATIONS = {
+    ast.Eq: ast.NotEq,
+    ast.NotEq: ast.Eq,
+    ast.Lt: ast.LtE,
+    ast.LtE: ast.Lt,
+    ast.Gt: ast.GtE,
+    ast.GtE: ast.Gt,
+    ast.In: ast.NotIn,
+    ast.NotIn: ast.In,
+    ast.Is: ast.IsNot,
+    ast.IsNot: ast.Is,
+}
+
+BOOLOP_MUTATIONS = {
+    ast.And: ast.Or,
+    ast.Or: ast.And,
+}
+
+BINOP_MUTATIONS = {
+    ast.Add: ast.Sub,
+    ast.Sub: ast.Add,
+    ast.Mult: ast.Div,
+    ast.Div: ast.Mult,
+    ast.FloorDiv: ast.Div,
+}
+
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+@dataclasses.dataclass(frozen=True)
+class Mutant:
+    """Single deterministic AST mutation site."""
+
+    mutant_id: str
+    file_path: str
+    lineno: int
+    end_lineno: int
+    col_offset: int
+    end_col_offset: int
+    kind: str
+    original_code: str
+    mutated_code: str
+
+
+@dataclasses.dataclass
+class MutantResult:
+    """Execution outcome for a single mutant."""
+
+    mutant: Mutant
+    status: str  # KILLED | SURVIVED | TIMEOUT | ERROR
+    duration_sec: float
+    details: str = ""
+
+
+@dataclasses.dataclass
+class TargetSummary:
+    """Aggregated mutation metrics for a single target file."""
+
+    file_path: str
+    total: int
+    killed: int
+    survived: int
+    timeout: int
+    errors: int
+    score: float
+    duration_sec: float
+    survived_mutants: List[Dict[str, object]]
+    file_hash: str
+
+
+def compute_score(killed: int, timeout: int, survived: int) -> float:
+    """Return mutation score percentage (timeouts count as killed)."""
+    effective_total = killed + timeout + survived
+    if effective_total == 0:
+        return 100.0
+    return round(((killed + timeout) / effective_total) * 100.0, 2)
+
+
+def _line_has_disable_marker(lines: Sequence[str], lineno: int) -> bool:
+    if lineno < 1 or lineno > len(lines):
+        return False
+    lowered = lines[lineno - 1].lower()
+    return any(marker in lowered for marker in DISABLE_MARKERS)
+
+
+def _is_main_guard(node: ast.If) -> bool:
+    test = node.test
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1 or len(test.comparators) != 1:
+        return False
+    if not isinstance(test.ops[0], ast.Eq):
+        return False
+    left, right = test.left, test.comparators[0]
+    return (
+        (isinstance(left, ast.Name) and left.id == "__name__" and isinstance(right, ast.Constant) and right.value == "__main__")
+        or (isinstance(right, ast.Name) and right.id == "__name__" and isinstance(left, ast.Constant) and left.value == "__main__")
+    )
+
+
+def _is_noisy_call(node: ast.Call) -> bool:
+    func = node.func
+    if isinstance(func, ast.Name) and func.id in NOISY_CALL_NAMES:
+        return True
+    if isinstance(func, ast.Attribute) and func.attr in NOISY_CALL_NAMES:
+        return True
+    return False
+
+
+def _is_string_concat(node: ast.BinOp) -> bool:
+    if not isinstance(node.op, ast.Add):
+        return False
+    return (
+        (isinstance(node.left, ast.Constant) and isinstance(node.left.value, str))
+        or (isinstance(node.right, ast.Constant) and isinstance(node.right.value, str))
+        or isinstance(node.left, ast.JoinedStr)
+        or isinstance(node.right, ast.JoinedStr)
+    )
+
+
+def _slice_source_span(source: str, lineno: int, col: int, end_lineno: int, end_col: int) -> Tuple[int, int, str]:
+    """Convert 1-based line + UTF-8 byte offsets into Python string character offsets."""
+    lines = source.splitlines(keepends=True)
+    if lineno < 1 or end_lineno > len(lines):
+        raise ValueError(f"Span out of bounds: {lineno}:{col}-{end_lineno}:{end_col}")
+
+    prefix_len = sum(len(lines[i]) for i in range(lineno - 1))
+    start_line_bytes = lines[lineno - 1].encode("utf-8")
+    start_char_in_line = len(start_line_bytes[:col].decode("utf-8"))
+    start_idx = prefix_len + start_char_in_line
+
+    end_prefix_len = sum(len(lines[i]) for i in range(end_lineno - 1))
+    end_line_bytes = lines[end_lineno - 1].encode("utf-8")
+    end_char_in_line = len(end_line_bytes[:end_col].decode("utf-8"))
+    end_idx = end_prefix_len + end_char_in_line
+
+    return start_idx, end_idx, source[start_idx:end_idx]
+
+
+def apply_mutant_to_source(source: str, mutant: Mutant) -> str:
+    """Apply a single Mutant span replacement to source code."""
+    start_idx, end_idx, _ = _slice_source_span(
+        source, mutant.lineno, mutant.col_offset, mutant.end_lineno, mutant.end_col_offset
+    )
+    return source[:start_idx] + mutant.mutated_code + source[end_idx:]
+
+
+def discover_mutants(
+    source: str,
+    file_path: str,
+    allowed_lines: Optional[Set[int]] = None,
+) -> List[Mutant]:
+    """Discover high-signal, syntactically valid AST mutants in Python source."""
+    tree = ast.parse(source, filename=file_path)
+    lines = source.splitlines()
+    mutants: List[Mutant] = []
+    seen_keys: Set[Tuple[int, int, int, int, str]] = set()
+
+    def _add(node: ast.AST, kind: str, mutated_expr: str) -> None:
+        lineno = getattr(node, "lineno", None)
+        end_lineno = getattr(node, "end_lineno", None)
+        col = getattr(node, "col_offset", None)
+        end_col = getattr(node, "end_col_offset", None)
+        if None in (lineno, end_lineno, col, end_col):
+            return
+        if allowed_lines is not None and not any(ln in allowed_lines for ln in range(lineno, end_lineno + 1)):
+            return
+        if _line_has_disable_marker(lines, lineno):
+            return
+
+        try:
+            _, _, orig = _slice_source_span(source, lineno, col, end_lineno, end_col)
+        except Exception:
+            return
+        if orig.strip() == mutated_expr.strip():
+            return
+
+        key = (lineno, col, end_lineno, end_col, mutated_expr)
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+
+        digest = hashlib.sha1(f"{file_path}:{lineno}:{col}:{kind}:{mutated_expr}".encode("utf-8")).hexdigest()[:10]
+        candidate = Mutant(
+            mutant_id=f"{Path(file_path).stem}:{lineno}:{digest}",
+            file_path=file_path,
+            lineno=lineno,
+            end_lineno=end_lineno,
+            col_offset=col,
+            end_col_offset=end_col,
+            kind=kind,
+            original_code=orig,
+            mutated_code=mutated_expr,
+        )
+        # Validate syntax before accepting mutant
+        try:
+            mutated_src = apply_mutant_to_source(source, candidate)
+            compile(mutated_src, file_path, "exec")
+        except SyntaxError:
+            return
+        mutants.append(candidate)
+
+    class _Visitor(ast.NodeVisitor):
+        def visit_If(self, node: ast.If) -> None:
+            if _is_main_guard(node):
+                return
+            self.generic_visit(node)
+
+        def visit_Call(self, node: ast.Call) -> None:
+            if _is_noisy_call(node):
+                return
+            self.generic_visit(node)
+
+        def visit_Compare(self, node: ast.Compare) -> None:
+            if len(node.ops) == 1 and len(node.comparators) == 1:
+                op_cls = type(node.ops[0])
+                if op_cls in COMPARE_MUTATIONS:
+                    mutated_node = ast.Compare(
+                        left=node.left,
+                        ops=[COMPARE_MUTATIONS[op_cls]()],
+                        comparators=node.comparators,
+                    )
+                    _add(node, "compare_op", f"({ast.unparse(mutated_node)})")
+            self.generic_visit(node)
+
+        def visit_BoolOp(self, node: ast.BoolOp) -> None:
+            op_cls = type(node.op)
+            if op_cls in BOOLOP_MUTATIONS:
+                mutated_node = ast.BoolOp(op=BOOLOP_MUTATIONS[op_cls](), values=node.values)
+                _add(node, "bool_op", f"({ast.unparse(mutated_node)})")
+            self.generic_visit(node)
+
+        def visit_UnaryOp(self, node: ast.UnaryOp) -> None:
+            if isinstance(node.op, ast.Not):
+                _add(node, "negate_not", f"({ast.unparse(node.operand)})")
+            self.generic_visit(node)
+
+        def visit_BinOp(self, node: ast.BinOp) -> None:
+            op_cls = type(node.op)
+            if op_cls in BINOP_MUTATIONS and not _is_string_concat(node):
+                mutated_node = ast.BinOp(left=node.left, op=BINOP_MUTATIONS[op_cls](), right=node.right)
+                _add(node, "bin_op", f"({ast.unparse(mutated_node)})")
+            self.generic_visit(node)
+
+        def visit_Constant(self, node: ast.Constant) -> None:
+            if isinstance(node.value, bool):
+                _add(node, "bool_const", "False" if node.value else "True")
+            self.generic_visit(node)
+
+    _Visitor().visit(tree)
+    return mutants
+
+
+def parse_git_diff_lines(diff_text: str) -> Dict[str, Set[int]]:
+    """Parse unified git diff (-U0) into {relative_posix_path: {changed_line_numbers}}."""
+    changed: Dict[str, Set[int]] = {}
+    current_file: Optional[str] = None
+    for line in diff_text.splitlines():
+        if line.startswith("+++ b/"):
+            current_file = line[6:].strip()
+            changed.setdefault(current_file, set())
+        elif line.startswith("+++ /dev/null"):
+            current_file = None
+        elif current_file and line.startswith("@@ "):
+            m = HUNK_RE.match(line)
+            if m:
+                start = int(m.group(1))
+                count = int(m.group(2)) if m.group(2) is not None else 1
+                if count > 0:
+                    changed[current_file].update(range(start, start + count))
+    return {k: v for k, v in changed.items() if v}
+
+
+def get_git_changed_lines(project_root: str, mode: str, since_ref: Optional[str] = None) -> Dict[str, Set[int]]:
+    """Query git for changed line numbers in working tree, staged index, or since ref."""
+    cmd = ["git", "diff", "-U0", "--no-color"]
+    if mode == "staged":
+        cmd.append("--cached")
+    elif mode == "since" and since_ref:
+        cmd.append(f"{since_ref}...HEAD")
+    # For mode == "diff", diff HEAD to catch both staged and unstaged changes
+    elif mode == "diff":
+        cmd.append("HEAD")
+
+    res = subprocess.run(
+        cmd,
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        shell=False,
+    )
+    if res.returncode != 0:
+        return {}
+    return parse_git_diff_lines(res.stdout)
+
+
+def discover_tests_for_target(project_root: str, target_rel: str, tests_dir: str = "tests") -> List[str]:
+    """Auto-map a Python target file to relevant test files by stem and import scan."""
+    root = Path(project_root)
+    tdir = root / tests_dir
+    if not tdir.is_dir():
+        return []
+
+    stem = Path(target_rel).stem
+    direct: List[str] = []
+    imported: List[str] = []
+    import_re = re.compile(rf"\b(?:import|from)\s+{re.escape(stem)}\b")
+
+    for test_file in sorted(tdir.glob("test_*.py")):
+        rel = test_file.relative_to(root).as_posix()
+        if test_file.stem == f"test_{stem}" or stem in test_file.stem:
+            direct.append(rel)
+            continue
+        try:
+            content = test_file.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if import_re.search(content):
+            imported.append(rel)
+
+    return direct + imported
+
+
+def _build_test_cmd(test_runner: str, test_files: Sequence[str], tests_dir: str = "tests") -> List[str]:
+    if test_runner == "pytest":
+        if test_files:
+            return [sys.executable, "-B", "-m", "pytest", "-x", "-q", *test_files]
+        return [sys.executable, "-B", "-m", "pytest", "-x", "-q", tests_dir]
+    # Default: stdlib unittest (zero extra deps)
+    if test_files:
+        return [sys.executable, "-B", "-m", "unittest", "-f", *test_files]
+    return [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests_dir, "-f"]
+
+
+def _run_test_suite(cmd: List[str], cwd: str, timeout_sec: float) -> Tuple[str, float, str]:
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec,
+            shell=False,
+        )
+        elapsed = time.monotonic() - start
+        if proc.returncode == 0:
+            return "PASS", elapsed, ""
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
+        return "FAIL", elapsed, " | ".join(tail)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", time.monotonic() - start, f"exceeded {timeout_sec:.1f}s"
+
+
+def _clear_pycache_for(file_path: Path) -> None:
+    pycache = file_path.parent / "__pycache__"
+    if not pycache.is_dir():
+        return
+    prefix = f"{file_path.stem}."
+    for pyc in pycache.iterdir():
+        if pyc.name.startswith(prefix) and pyc.suffix == ".pyc":
+            try:
+                pyc.unlink()
+            except OSError:
+                pass
+
+
+def run_mutations_for_file(
+    project_root: str,
+    target_rel: str,
+    test_files: Sequence[str],
+    allowed_lines: Optional[Set[int]] = None,
+    test_runner: str = "unittest",
+    timeout_factor: float = 3.0,
+    min_timeout: float = 5.0,
+    max_mutants: Optional[int] = None,
+    verbose: bool = False,
+) -> TargetSummary:
+    """Execute mutation testing on a single Python file with guaranteed source restoration."""
+    abs_path = Path(project_root) / target_rel
+    original_bytes = abs_path.read_bytes()
+    original_source = original_bytes.decode("utf-8")
+    file_hash = hashlib.sha256(original_bytes).hexdigest()[:16]
+
+    mutants = discover_mutants(original_source, target_rel, allowed_lines=allowed_lines)
+    if max_mutants is not None and max_mutants > 0 and len(mutants) > max_mutants:
+        mutants = mutants[:max_mutants]
+
+    if not mutants:
+        return TargetSummary(
+            file_path=target_rel,
+            total=0,
+            killed=0,
+            survived=0,
+            timeout=0,
+            errors=0,
+            score=100.0,
+            duration_sec=0.0,
+            survived_mutants=[],
+            file_hash=file_hash,
+        )
+
+    cmd = _build_test_cmd(test_runner, test_files)
+    _clear_pycache_for(abs_path)
+
+    # Sanity check: baseline tests must pass before mutating
+    base_status, base_dur, base_details = _run_test_suite(cmd, project_root, timeout_sec=max(min_timeout * 4, 60.0))
+    if base_status != "PASS":
+        raise RuntimeError(
+            f"Baseline tests failed for {target_rel} before mutation ({base_status}): {base_details}"
+        )
+
+    mutant_timeout = max(min_timeout, base_dur * timeout_factor)
+
+    restored = False
+
+    def _restore_original() -> None:
+        nonlocal restored
+        if not restored:
+            abs_path.write_bytes(original_bytes)
+            _clear_pycache_for(abs_path)
+            restored = True
+
+    atexit.register(_restore_original)
+    prev_sigint = signal.getsignal(signal.SIGINT)
+
+    def _handle_sigint(signum, frame):
+        _restore_original()
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, _handle_sigint)
+
+    killed = 0
+    survived = 0
+    timeout = 0
+    errors = 0
+    survived_details: List[Dict[str, object]] = []
+    t_start = time.monotonic()
+
+    try:
+        for idx, mutant in enumerate(mutants, 1):
+            mutated_src = apply_mutant_to_source(original_source, mutant)
+            abs_path.write_text(mutated_src, encoding="utf-8")
+            _clear_pycache_for(abs_path)
+
+            outcome, dur, _ = _run_test_suite(cmd, project_root, timeout_sec=mutant_timeout)
+            if outcome == "FAIL":
+                killed += 1
+                tag = "KILLED"
+            elif outcome == "TIMEOUT":
+                timeout += 1
+                tag = "TIMEOUT"
+            elif outcome == "PASS":
+                survived += 1
+                tag = "SURVIVED"
+                survived_details.append({
+                    "id": mutant.mutant_id,
+                    "line": mutant.lineno,
+                    "kind": mutant.kind,
+                    "original": mutant.original_code,
+                    "mutated": mutant.mutated_code,
+                })
+            else:
+                errors += 1
+                tag = "ERROR"
+
+            if verbose:
+                print(
+                    f"  [{idx}/{len(mutants)}] {tag:8s} {target_rel}:{mutant.lineno} "
+                    f"[{mutant.kind}] {mutant.original_code} -> {mutant.mutated_code} ({dur:.2f}s)"
+                )
+    finally:
+        _restore_original()
+        signal.signal(signal.SIGINT, prev_sigint)
+        atexit.unregister(_restore_original)
+
+    total_dur = round(time.monotonic() - t_start, 2)
+    return TargetSummary(
+        file_path=target_rel,
+        total=len(mutants),
+        killed=killed,
+        survived=survived,
+        timeout=timeout,
+        errors=errors,
+        score=compute_score(killed, timeout, survived),
+        duration_sec=total_dur,
+        survived_mutants=survived_details,
+        file_hash=file_hash,
+    )
+
+
+def load_mutation_config(config_path: str) -> Dict[str, object]:
+    """Load .ngpowers/mutation.yml configuration."""
+    p = Path(config_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Mutation config not found: {config_path}")
+    text = p.read_text(encoding="utf-8")
+    if p.suffix.lower() == ".json":
+        return json.loads(text)
+    if yaml is None:
+        raise RuntimeError("PyYAML is required to load YAML mutation config.")
+    return yaml.safe_load(text) or {}
+
+
+def is_excluded(rel_path: str, patterns: Sequence[str]) -> bool:
+    norm = rel_path.replace("\\", "/")
+    return any(fnmatch.fnmatch(norm, pat) for pat in patterns)
+
+
+def format_markdown_report(summaries: Sequence[TargetSummary], overall_score: float) -> str:
+    """Render a clean Markdown report of mutation testing results."""
+    lines = [
+        "# Mutation Testing Report",
+        "",
+        f"**Overall Mutation Score:** `{overall_score:.2f}%`",
+        "",
+        "| File | Total | Killed | Timeout | Survived | Score | Time |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for s in summaries:
+        lines.append(
+            f"| `{s.file_path}` | {s.total} | {s.killed} | {s.timeout} | {s.survived} | **{s.score:.2f}%** | {s.duration_sec:.1f}s |"
+        )
+
+    survived_all = [(s.file_path, m) for s in summaries for m in s.survived_mutants]
+    if survived_all:
+        lines.extend(["", "## Survived Mutants (Action Required)", ""])
+        for fpath, m in survived_all:
+            lines.append(
+                f"- `{fpath}:{m['line']}` (`{m['kind']}`): `{m['original']}` -> `{m['mutated']}`"
+            )
+    else:
+        lines.extend(["", "All generated mutants were killed!"])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def check_baseline_regressions(
+    summaries: Sequence[TargetSummary],
+    baseline_path: str,
+    tolerance: float = 0.0,
+) -> List[str]:
+    """Compare current summaries against saved baseline; return regression messages."""
+    bp = Path(baseline_path)
+    if not bp.is_file():
+        return [f"Baseline file not found: {baseline_path} (run with --save-baseline first)"]
+    baseline = json.loads(bp.read_text(encoding="utf-8"))
+    files_map = baseline.get("files", {})
+    regressions: List[str] = []
+    for s in summaries:
+        prev = files_map.get(s.file_path)
+        if not prev:
+            continue
+        prev_score = float(prev.get("score", 0.0))
+        if s.score + tolerance < prev_score:
+            regressions.append(
+                f"{s.file_path}: score regressed {prev_score:.2f}% -> {s.score:.2f}% (tolerance {tolerance:.2f}%)"
+            )
+    return regressions
+
+
+def save_baseline(summaries: Sequence[TargetSummary], baseline_path: str) -> None:
+    """Persist per-file mutation scores as a ratcheting baseline JSON."""
+    bp = Path(baseline_path)
+    bp.parent.mkdir(parents=True, exist_ok=True)
+    existing: Dict[str, object] = {}
+    if bp.is_file():
+        try:
+            existing = json.loads(bp.read_text(encoding="utf-8"))
+        except Exception:
+            existing = {}
+
+    files_map = dict(existing.get("files", {})) if isinstance(existing.get("files"), dict) else {}
+    for s in summaries:
+        files_map[s.file_path] = {
+            "score": s.score,
+            "killed": s.killed,
+            "timeout": s.timeout,
+            "survived": s.survived,
+            "total": s.total,
+            "file_hash": s.file_hash,
+        }
+
+    payload = {
+        "version": "1.0",
+        "files": dict(sorted(files_map.items())),
+    }
+    bp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="ngpowers mutate",
+        description="NGPowers zero-dependency Python AST mutation testing & diff/baseline runner.",
+    )
+    parser.add_argument("--project-root", default=os.getcwd(), help="Target project root directory.")
+    parser.add_argument("--config", help="Path to mutation YAML/JSON config (e.g. .ngpowers/mutation.yml).")
+    parser.add_argument("--target", action="append", default=[], help="Python file or directory to mutate (repeatable).")
+    parser.add_argument("--tests", nargs="*", default=None, help="Explicit test file(s) to run.")
+    parser.add_argument("--diff", action="store_true", help="Mutate only lines changed vs HEAD (staged + unstaged).")
+    parser.add_argument("--staged", action="store_true", help="Mutate only staged lines (git diff --cached).")
+    parser.add_argument("--since", help="Mutate only lines changed since given git ref (e.g. origin/main).")
+    parser.add_argument("--runner", choices=("unittest", "pytest"), default="unittest", help="Test runner to invoke.")
+    parser.add_argument("--min-score", type=float, default=None, help="Minimum required overall mutation score (%%).")
+    parser.add_argument("--max-mutants", type=int, default=None, help="Cap mutants per target file (for fast local runs).")
+    parser.add_argument("--timeout-factor", type=float, default=3.0, help="Mutant timeout multiplier over baseline.")
+    parser.add_argument("--min-timeout", type=float, default=5.0, help="Minimum timeout per mutant in seconds.")
+    parser.add_argument("--save-baseline", action="store_true", help="Save/update baseline JSON from this run.")
+    parser.add_argument("--check-baseline", action="store_true", help="Fail if any target regresses below baseline.")
+    parser.add_argument("--baseline-file", default=None, help="Path to baseline JSON (default: .ngpowers/mutation-baseline.json).")
+    parser.add_argument("--tolerance", type=float, default=0.5, help="Allowed score tolerance (%%) for baseline ratchet.")
+    parser.add_argument("--advisory", action="store_true", help="Report findings without failing exit code on low score.")
+    parser.add_argument("--report-json", help="Write full JSON report to this path.")
+    parser.add_argument("--report-md", help="Write Markdown report to this path.")
+    parser.add_argument("--verbose", action="store_true", help="Print outcome for every single mutant.")
+
+    args = parser.parse_args(argv)
+    project_root = os.path.abspath(args.project_root)
+
+    cfg: Dict[str, object] = {}
+    if args.config:
+        cfg_path = args.config if os.path.isabs(args.config) else os.path.join(project_root, args.config)
+        cfg = load_mutation_config(cfg_path)
+
+    exclude_patterns = list(cfg.get("exclude_patterns", ["*/__pycache__/*", "tests/*"]))
+    baseline_rel = args.baseline_file or str(cfg.get("baseline_file", ".ngpowers/mutation-baseline.json"))
+    baseline_path = baseline_rel if os.path.isabs(baseline_rel) else os.path.join(project_root, baseline_rel)
+    timeout_factor = float(cfg.get("timeout_factor", args.timeout_factor))
+    min_timeout = float(cfg.get("min_timeout_seconds", args.min_timeout))
+    test_runner = str(cfg.get("test_runner", args.runner))
+
+    # Build plan: list of (target_rel, test_files, allowed_lines, target_min_score)
+    plan: List[Tuple[str, List[str], Optional[Set[int]], Optional[float]]] = []
+
+    diff_mode = "staged" if args.staged else ("since" if args.since else ("diff" if args.diff else None))
+    if diff_mode:
+        changed_map = get_git_changed_lines(project_root, diff_mode, since_ref=args.since)
+        for rel_path, lines_set in sorted(changed_map.items()):
+            if not rel_path.endswith(".py") or is_excluded(rel_path, exclude_patterns):
+                continue
+            if not os.path.isfile(os.path.join(project_root, rel_path)):
+                continue
+            mapped_tests = list(args.tests) if args.tests else discover_tests_for_target(project_root, rel_path)
+            plan.append((rel_path, mapped_tests, lines_set, args.min_score))
+    elif args.target:
+        for raw_target in args.target:
+            tpath = Path(project_root) / raw_target
+            files = [tpath] if tpath.is_file() else sorted(tpath.rglob("*.py")) if tpath.is_dir() else []
+            for f in files:
+                rel = f.relative_to(project_root).as_posix()
+                if is_excluded(rel, exclude_patterns):
+                    continue
+                mapped_tests = list(args.tests) if args.tests else discover_tests_for_target(project_root, rel)
+                plan.append((rel, mapped_tests, None, args.min_score))
+    elif cfg.get("targets"):
+        for item in cfg["targets"]:
+            if not isinstance(item, dict) or not item.get("path"):
+                continue
+            rel = str(item["path"]).replace("\\", "/")
+            if not os.path.isfile(os.path.join(project_root, rel)):
+                continue
+            mapped_tests = list(item.get("tests") or []) or discover_tests_for_target(project_root, rel)
+            t_min = float(item["min_score"]) if item.get("min_score") is not None else args.min_score
+            plan.append((rel, mapped_tests, None, t_min))
+    else:
+        parser.print_help()
+        return 2
+
+    if not plan:
+        print("[NGPowers Mutate] No eligible Python targets/lines found to mutate.")
+        return 0
+
+    summaries: List[TargetSummary] = []
+    for rel, test_files, allowed_lines, _ in plan:
+        scope_label = f"{len(allowed_lines)} diff line(s)" if allowed_lines is not None else "full file"
+        tests_label = ", ".join(test_files) if test_files else "discover(tests/)"
+        print(f"[NGPowers Mutate] Target: {rel} ({scope_label}) | Tests: {tests_label}", flush=True)
+        summary = run_mutations_for_file(
+            project_root=project_root,
+            target_rel=rel,
+            test_files=test_files,
+            allowed_lines=allowed_lines,
+            test_runner=test_runner,
+            timeout_factor=timeout_factor,
+            min_timeout=min_timeout,
+            max_mutants=args.max_mutants,
+            verbose=args.verbose,
+        )
+        summaries.append(summary)
+        print(
+            f"  -> Score: {summary.score:.2f}% "
+            f"(killed={summary.killed}, timeout={summary.timeout}, survived={summary.survived}, "
+            f"total={summary.total}, {summary.duration_sec:.1f}s)",
+            flush=True,
+        )
+
+    tot_killed = sum(s.killed for s in summaries)
+    tot_timeout = sum(s.timeout for s in summaries)
+    tot_survived = sum(s.survived for s in summaries)
+    overall_score = compute_score(tot_killed, tot_timeout, tot_survived)
+
+    print(
+        f"\n[NGPowers Mutate] Overall Score: {overall_score:.2f}% "
+        f"(killed={tot_killed}, timeout={tot_timeout}, survived={tot_survived})"
+    )
+
+    for s in summaries:
+        for m in s.survived_mutants:
+            print(f"  SURVIVED {s.file_path}:{m['line']} [{m['kind']}] {m['original']} -> {m['mutated']}")
+
+    if args.report_json:
+        out_json = Path(args.report_json)
+        out_json.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "overall_score": overall_score,
+            "killed": tot_killed,
+            "timeout": tot_timeout,
+            "survived": tot_survived,
+            "targets": [dataclasses.asdict(s) for s in summaries],
+        }
+        out_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.report_md:
+        out_md = Path(args.report_md)
+        out_md.parent.mkdir(parents=True, exist_ok=True)
+        out_md.write_text(format_markdown_report(summaries, overall_score), encoding="utf-8")
+
+    if args.save_baseline:
+        save_baseline(summaries, baseline_path)
+        print(f"[NGPowers Mutate] Baseline saved to: {baseline_path}")
+
+    failures: List[str] = []
+    if args.check_baseline:
+        failures.extend(check_baseline_regressions(summaries, baseline_path, tolerance=args.tolerance))
+
+    if args.min_score is not None and overall_score < args.min_score:
+        failures.append(f"Overall score {overall_score:.2f}% < min_score {args.min_score:.2f}%")
+
+    for (rel, _, _, t_min), s in zip(plan, summaries):
+        if t_min is not None and s.total > 0 and s.score < t_min:
+            failures.append(f"{rel}: score {s.score:.2f}% < target min_score {t_min:.2f}%")
+
+    if failures:
+        print("\n[NGPowers Mutate] Quality Gate Findings:", file=sys.stderr)
+        for msg in failures:
+            print(f"  - {msg}", file=sys.stderr)
+        return 0 if args.advisory else 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

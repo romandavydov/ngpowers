@@ -1,20 +1,20 @@
 ---
 name: ngpowers-pgo-performance
-description: Оптимизация на основе профилирования (Profile-Guided Optimization, PGO) для Go-приложений.
+description: "Profile-Guided Optimization (PGO) workflow for Go applications using production pprof CPU profiles. Triggers: pgo, pprof, профилирование go, производительность."
 ---
 
-# Оптимизация на основе профилирования (PGO)
+# Profile-Guided Optimization (`ngpowers-pgo-performance`)
 
-Оптимизация на основе профилирования (Profile-Guided Optimization, PGO) — это метод оптимизации компилятора, использующий профили реального выполнения приложения для повышения его производительности. Данный навык описывает шаги по внедрению PGO в Go-приложениях.
+Workflow for applying Go compiler Profile-Guided Optimization (PGO) using production CPU profiles.
 
-## Требования
-- **Версия Go:** Приложение должно быть собрано с использованием Go v1.20 или выше.
-- **pprof:** Пакет `net/http/pprof` должен быть импортирован в сервисе для сбора профилей CPU.
+## Prerequisites
+- **Go version:** MUST be Go 1.20 or newer.
+- **pprof:** Service MUST expose `net/http/pprof` for CPU profile collection.
 
-## Пошаговое руководство
+## Step-by-Step Procedure
 
-### 1. Подключение pprof в сервисе
-Если pprof еще не подключен, импортируйте `net/http/pprof` и убедитесь, что HTTP-сервер отладки запущен (обычно на порту `6060`).
+### 1. Enable `pprof` in the Service
+Import `net/http/pprof` and start a debug HTTP server (typically on `localhost:6060`):
 
 ```go
 import _ "net/http/pprof"
@@ -23,32 +23,32 @@ func main() {
     go func() {
         log.Println(http.ListenAndServe("localhost:6060", nil))
     }()
-    // ... остальной код сервиса
+    // ... rest of service
 }
 ```
 
-### 2. Сбор профиля
-Снимите профиль CPU с работающего экземпляра сервиса (желательно под репрезентативной нагрузкой). Рекомендуется снимать профиль длительностью 6 минут (360 секунд).
+### 2. Collect CPU Profile
+Capture a CPU profile from a live instance under representative load. Recommended duration: **6 minutes (360 seconds)**:
 
 ```bash
 curl 'http://localhost:6060/debug/pprof/profile?seconds=360' -o default.pgo
 ```
 
-*Примечание: Если назвать файл `default.pgo` и положить его в директорию главного пакета (main), Go 1.21+ автоматически подхватит его при сборке.*
+*Note: Naming the file `default.pgo` inside the `main` package directory enables automatic PGO detection on Go 1.21+.*
 
-### 3. Сборка приложения с PGO
-Обновите команду сборки для использования собранного профиля. Вы можете явно передать путь к профилю через флаг `-pgo=./default.pgo`.
+### 3. Build with PGO
+Pass the profile explicitly via `-pgo=./default.pgo`:
 
 ```bash
 go build -pgo=./default.pgo -o my-service
 ```
 
-### 4. Обновление Dockerfile
-При контейнеризации приложения необходимо скопировать файл `.pgo` в контекст сборки Docker и передать флаг в команду `go build`.
+### 4. Update Dockerfile
+Copy the `.pgo` file into the Docker build context and pass `-pgo` to `go build`.
 
-*Пример реализации можно посмотреть в файле `.ngpowers/skills/ngpowers-pgo-performance/examples/Dockerfile`.*
+*Reference implementation: `.ngpowers/skills/ngpowers-pgo-performance/examples/Dockerfile`.*
 
-## Практические выводы и особенности применения
-- **Результаты:** PGO позволяет снизить потребление CPU примерно на 10% и до 30% сократить выделение памяти для высоконагруженных сервисов.
-- **Соотношение затрат и ценности:** Для некоторых простых микросервисов прирост производительности (~5%) может не окупать усложнения CI/CD-пайплайна по регулярному сбору профилей и пробросу их в Docker-сборки. Принимайте решение о внедрении PGO индивидуально для каждого сервиса.
-- **Длительность профиля:** Слишком короткие профили (например, 59 секунд) могут приводить к неточным метрикам и парадоксальному росту использования CPU. 6-минутный профиль дает наиболее стабильные и надежные результаты.
+## Operational Guidance
+- **Expected impact:** ~10% CPU reduction and up to 30% allocation reduction on high-load services.
+- **Cost-benefit trade-off:** For simple low-load microservices (~5% gain), recurring profile collection and CI/CD plumbing may not pay off; evaluate per service.
+- **Profile duration:** Short captures (e.g., 59s) yield noisy profiles and can paradoxically increase CPU usage. Use 6-minute captures for stable results.

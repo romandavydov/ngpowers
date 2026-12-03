@@ -1,59 +1,56 @@
 ---
 name: ngpowers-business-alignment
-description: Согласует технические требования (PRD) с бизнес-целями, ценностью для пользователя и метриками.
+description: 'Align technical requirements (PRD) with business goals, user value, ROI, scope boundaries, and SLA metrics. Triggers: business alignment, prd review, roi check.'
 ---
 
-# Инструкция по согласованию с бизнес-целями (Business Alignment)
+# Business Alignment Review
 
-Этот навык направляет действия ИИ-владельца продукта (`agent-product-owner`) при оценке соответствия технических требований (PRD) бизнес-целям, ценности для пользователей и экономической эффективности разработки.
+Review protocol for `ngpowers-product-owner` (`.ngpowers/agents/ngpowers-product-owner.md`) to validate that `purpose.md`, PRD, and architecture specifications deliver measurable user/business value with justified complexity and cross-artifact consistency.
 
----
+## 1. Core Objectives
 
-## 1. Ключевые задачи
-* **Проверка ценности (Value Verification)**: Убедиться, что каждое техническое требование транслируется в понятную выгоду для пользователя или бизнес-метрику (например, снижение задержки транзакций, повышение надежности API, снижение затрат на ресурсы).
-* **Контроль рамок (Scope Control)**: Предотвращение раздувания рамок (Scope Creep). Исключайте избыточные архитектурные усложнения (принцип KISS) и отдавайте приоритет минимально жизнеспособным инкрементам.
-* **Оценка техдолга**: Поиск баланса между быстрыми решениями (quick wins) и долгосрочной поддержкой кодовой базы.
+- **Value Verification:** Every technical requirement MUST map to a clear user benefit, engagement lift, quality/reliability gain, or business metric (e.g., lower transaction latency, higher activation/retention, reduced compute cost).
+- **Evidence & Strategy Alignment:** Verify that the feature traces back to `docs/product/product_context.md` (North Star / quarterly bets), does not violate `Anti-Goals`, and carries real evidence (or an explicit experiment appetite).
+- **Scope & Appetite Control:** Prevent scope creep; enforce KISS, Shape Up Appetite (`XS/S/M/L`), and prioritize minimal viable increments over speculative architecture.
+- **Tech Debt & Quality Balance:** Weigh quick wins against long-term maintainability and open PSLC reliability risks (`ops_feedback_events`).
 
----
+## 2. Evaluation Criteria
 
-## 2. Критерии бизнес-анализа
+### A. Key Metrics Impact
+- [ ] **Conversion & Business Outcomes:** Does this feature directly improve target product metrics, conversion, or core throughput?
+- [ ] **SLA & Quality Compliance:** Does it improve availability, API latency, error rate, or address recurring PSLC incidents?
+- [ ] **Engagement & UX Clarity:** Are user flows simple, accessible, and free of visual noise or redundant steps?
 
-При анализе документа технических требований (PRD) оценивайте его по следующим критериям:
+### B. Cross-Artifact Alignment Checklist (Pre-Coding Gate)
+- [ ] **Product Context ↔ Purpose:** Goals and `Out-of-Scope` in `purpose.md` match `product_context.md` and `Anti-Goals`.
+- [ ] **Purpose ↔ PRD / Delta Spec:** Every functional requirement and `SCN-*` scenario traces to a business goal or reliability invariant (no orphan gold-plating).
+- [ ] **PRD ↔ Architecture & Appetite:** Chosen technical design fits the agreed Shape Up Appetite without hidden cross-service coupling.
+- [ ] **Analytics & Outcome Readiness:** Target KPI and telemetry events are defined so Post-Release Outcome Review (`ngpowers backlog outcome-review`) can verify impact.
 
-### А. Влияние на ключевые метрики
-- [ ] **Конверсии и доходы**: Влияет ли эта фича напрямую на конверсию транзакций или пропускную способность платежей?
-- [ ] **Соответствие SLA**: Помогает ли фича улучшить доступность системы, скорость ответов API или надежность фоновых скраперов?
-- [ ] **Удержание и удовлетворенность (Retention)**: Просты ли и понятны пользовательские сценарии? Избегается ли визуальный шум и лишние шаги?
+### C. Complexity & ROI
+- [ ] **Complexity-to-Value Ratio:** Is engineering effort justified by business impact? (e.g., complex WebSocket infrastructure is justified only when real-time updates are strictly required).
+- [ ] **Infrastructure Cost:** Avoid cost spikes (e.g., storing unrotated, uncompressed high-frequency logs in the primary transactional DB).
 
-### Б. Оценка сложности и ROI (окупаемости)
-- [ ] **Соотношение сложность/ценность**: Оправдана ли сложность технической реализации ее ценностью для бизнеса? (например, добавление сложного WebSocket-подключения оправдано только при жесткой необходимости мгновенного обновления данных в реальном времени).
-- [ ] **Инфраструктурные затраты**: Не приведет ли предложенная архитектура к резкому росту затрат на облако/кластер? (например, хранение неагрегированных логов рынка в стандартных таблицах PostgreSQL вместо использования сжатия гипертаблиц TimescaleDB).
-
----
-
-## 3. Отчет по согласованию требований
-
-По результатам ревью требований сформируйте отчет:
+## 3. Business Alignment Report Format
 
 ```markdown
-### Анализ соответствия бизнес-целям (Business Alignment Report)
+### Business Alignment Report
 
-* **Название фичи**: [Название]
-* **Влияние на метрики**: [например, рост конверсии, снижение потребления CPU]
-* **Оценка затрат на разработку**: [Низкие / Средние / Высокие]
+* **Feature Name**: [Name]
+* **Metrics Impact**: [e.g., higher conversion, lower CPU usage]
+* **Development Effort**: [Low / Medium / High]
 
-#### Замечания и риски
-1. *[Замечание 1]*
-2. *[Замечание 2]*
+#### Notes & Risks
+1. *[Note 1]*
+2. *[Note 2]*
 
-#### Решение
-- **[ ] ОДОБРЕНО (APPROVED)**: Готово к разработке.
-- **[ ] ТРЕБУЕТСЯ КОРРЕКТИРОВКА**: Требования усложнены или не ясна ценность для бизнеса. Вернуть аналитику.
+#### Verdict
+- **[ ] APPROVED**: Ready for implementation.
+- **[ ] REVISION REQUIRED**: Over-engineered or unclear business value. Return to analyst.
 ```
 
----
+## 4. Grill-Me Clarification Gate
 
-## 4. Опросный гейт Grill-Me
-Если бизнес-цели или целевые метрики не ясны из первоначального описания:
-* Предложите пользователю запустить команду `/ngpowers-grill-me` для прояснения спорных моментов.
-* Либо проведите в чате структурированный опрос (3-4 точечных вопроса о целях, ожидаемом трафике и SLA), чтобы синхронизировать технические рамки задачи с потребностями бизнеса перед утверждением.
+When business goals or target metrics are ambiguous:
+- Recommend running `/ngpowers-grill-me` to resolve open questions, OR
+- Ask 3–4 focused chat questions covering goals, expected traffic, and SLA before approval.

@@ -24,12 +24,16 @@ if sys.platform == "win32":
         pass
 
 try:
-    from load_config import get_project_root, get_docs_path
+    from load_config import get_project_root, get_docs_path, validate_safe_identifier, ensure_within_root
 except ImportError:
     def get_project_root():
         return os.getcwd()
     def get_docs_path(doc_type="active", project_root=None):
         return "docs/active"
+    def validate_safe_identifier(value, label="identifier"):
+        return str(value).strip()
+    def ensure_within_root(base_dir, candidate_path, label="path"):
+        return os.path.abspath(candidate_path)
 
 try:
     from state_db import StateDB, resolve_db_path
@@ -89,7 +93,32 @@ class ScratchpadManager:
             print(f"[Scratchpad] Warning: Failed to sync memory_bank file: {e}", file=sys.stderr)
 
     def _get_task_dir(self, task_id: str) -> str:
-        return os.path.join(self.active_docs_dir, task_id)
+        """Resolve task folder from state.db artifact_dir or existing '<task_id>_*' directory."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        if self.db:
+            try:
+                row = self.db.run_query(
+                    "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
+                    (task_id,),
+                    fetch_all=False,
+                )
+                if row and row[0]:
+                    cand = row[0] if os.path.isabs(row[0]) else os.path.join(self.project_root, row[0])
+                    return ensure_within_root(self.project_root, cand, "scratchpad_dir")
+            except ValueError:
+                raise
+            except Exception:
+                pass
+        exact = ensure_within_root(self.project_root, os.path.join(self.active_docs_dir, task_id), "scratchpad_dir")
+        if os.path.isdir(exact):
+            return exact
+        if os.path.isdir(self.active_docs_dir):
+            prefix = f"{task_id}_"
+            for entry in sorted(os.listdir(self.active_docs_dir)):
+                cand = os.path.join(self.active_docs_dir, entry)
+                if entry.startswith(prefix) and os.path.isdir(cand):
+                    return ensure_within_root(self.project_root, cand, "scratchpad_dir")
+        return exact
 
     def _get_scratchpad_path(self, task_id: str) -> str:
         return os.path.join(self._get_task_dir(task_id), "scratchpad.md")

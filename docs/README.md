@@ -1,0 +1,73 @@
+# Документация NGPowers (`v2.0.0`)
+
+Этот раздел объединяет подробное описание архитектуры, доказанных инженерных преимуществ фреймворка, матрицу режимов внедрения (от минимального `PDLC Lite` до связки `PDLC + AI-PSLC`) и пошаговые практические кейсы с рабочими командами CLI и MCP.
+
+---
+
+## Навигатор: что открыть под вашу задачу
+
+| Ваша задача | Рекомендуемый документ | Подходящий пресет |
+| :--- | :--- | :--- |
+| Понять, **как устроен NGPowers внутри** и за счет чего экономятся токены, защищаются гейты и удерживается качество кода | [benefits-and-architecture.md](benefits-and-architecture.md) | — |
+| Решить, ставить **только PDLC**, **только PSLC** или **полный E2E**, выбрать `--scope project` или `--scope global` | [adoption-modes.md](adoption-modes.md) | Любой из `10` пресетов |
+| Стартап / пет-проект: минимум церемоний, быстрые правки `Fast Track` и `Hotfix` | [01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md) | `pdlc-lite` (`11` навыков) |
+| Разработать фичу по полному циклу **Фаз 0–4** с живыми и дельта-спеками SDD 2.0, TDD и изолированным worktree | [02-full-pdlc-feature-lifecycle.md](cases/02-full-pdlc-feature-lifecycle.md) | `pdlc-standard` / `pdlc-strict` |
+| Разбить крупный эпик на волны подзадач и запустить **параллельных субагентов** без конфликтов | [03-epic-decomposition-and-parallel-agents.md](cases/03-epic-decomposition-and-parallel-agents.md) | `pdlc-standard` + `Spec Store` |
+| Подключить NGPowers к **легаси-проекту без документации**: Reverse-SDD, поиск дрейфа и нечестных тестов | [04-legacy-onboarding-and-reverse-sdd.md](cases/04-legacy-onboarding-and-reverse-sdd.md) | `pdlc-standard` / `pdlc-delivery` |
+| Использовать **только AI-PSLC** для SRE / эксплуатации: триаж логов, YAML Runbooks, ACP `R0–R5`, Kill-Switch и No-AI учения | [05-pslc-only-ops-triage-and-runbooks.md](cases/05-pslc-only-ops-triage-and-runbooks.md) | `pslc-advisory` / `pslc-supervised` / `pslc-autonomous` |
+| Запустить **полный контур E2E**: мост `PDLC <-> PSLC`, Policy Engine, `ONTOLOGY.yml`, DORA/OTel и `Portfolio Radar` | [06-full-e2e-pdlc-pslc-bridge.md](cases/06-full-e2e-pdlc-pslc-bridge.md) | `e2e-standard` / `e2e-strict` |
+| Запустить **AI Product Owner (`Phase -1`)**: сбор сигналов Grafana/Prometheus/Loki/PSLC, OST, доказательный бэклог и Outcome Review | [07-ai-product-owner-continuous-discovery.md](cases/07-ai-product-owner-continuous-discovery.md) | `pdlc-discovery` / `e2e-standard` |
+| Провести **CISO v3.0 Adversarial Security Audit** (Maximum by Default, Zero Theater, Coverage Ledger, 4 Hunters, FP-Check, Variant Analysis) | [08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md) | Любой пресет (`security.strictness: maximum`) |
+| Подключить **Event-Driven Continuous AI (Pull-First Daemon, Dedup + Event Doctor, 3-канальный бэклог)** поверх PDLC/PSLC | [09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md) | Любой пресет + `--events on` (`addon: events`) |
+| Провести Security / Code Review с привязкой к стандартам **CWE / OWASP Top 10:2025 / AI AppSec 2026** | [../templates/security/INDEX.md](../templates/security/INDEX.md) | `triage-security auto` / `security-surface` |
+
+---
+
+## Карта архитектуры и документации
+
+```mermaid
+flowchart LR
+    HUB["docs/README.md"] --> ARCH["benefits-and-architecture.md<br/>Механика и плюсы в деталях"]
+    HUB --> MODES["adoption-modes.md<br/>Частичное vs Полное внедрение"]
+    HUB --> SEC["../templates/security/INDEX.md<br/>Агентные инварианты безопасности (7 стеков)"]
+
+    MODES -->|"Частичный PDLC"| C1["01: Solo & PDLC Lite"]
+    MODES -->|"Полный PDLC"| C2["02: Фича (Фазы 0-4)"]
+    MODES -->|"Эпики & Store"| C3["03: Параллельные агенты"]
+    MODES -->|"Brownfield"| C4["04: Легаси & Reverse-SDD"]
+    MODES -->|"Только AI-PSLC"| C5["05: Ops Triage, Runbooks, ACP"]
+    MODES -->|"Полный E2E"| C6["06: PDLC <-> PSLC Bridge & Policy"]
+    MODES -->|"AI Product Owner"| C7["07: Continuous Discovery & Backlog"]
+    MODES -->|"CISO v3.0"| C8["08: Adversarial Security Audit"]
+    MODES -->|"Addon --events on"| C9["09: Event-Driven Daemon & Dedup"]
+```
+
+---
+
+## Структура разделов `docs/`
+
+### Базовые руководства
+* **[benefits-and-architecture.md](benefits-and-architecture.md)** — подробный разбор 8 ключевых инженерных механизмов NGPowers:
+  1. 4-уровневая фильтрация контекста и экономия токенов (`70–85%` сокращения на больших файлах и логах).
+  2. Живые спецификации SDD 2.0, `.delta.md` и защита от рассинхронизации с кодом.
+  3. Изоляция параллельных задач в Git Worktrees + `--sparse` и поиск пересечений.
+  4. Детерминированные гейты качества (`Test Honesty`, `Traceability`, `Code Review`, `OWASP`, Circuit Breaker).
+  5. `Flow Engine` + декларативный `Policy Engine` + `Agent Control Plane (ACP R0–R5)`.
+  6. Двусторонний контракт `PDLC <-> AI-PSLC` и защита от деградации навыков (`No-AI Drills`).
+  7. Внутренняя безопасность фреймворка (Guardrails, Kill-Switch, защита от Path Traversal и Command Injection, SQLite `WAL`, non-editable wheel).
+  8. Наблюдаемость (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
+* **[adoption-modes.md](adoption-modes.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`12–34` навыков), сравнение `--scope project` и `--scope global`, профилирование FastMCP (`pdlc=53`, `pslc=34`, `e2e=76` с опциональным модулем `events`), сценарии постепенного апгрейда через `ngpowers reconfigure` и безопасного отключения через `ngpowers uninstall`.
+
+### Практические кейсы использования
+1. **[01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md)** — минимизация рутины в маленькой команде: `pdlc-lite`, `Intent-Lite`, двухфазный `Fast Track` и экстренный `Hotfix` с автопостмортемом.
+2. **[02-full-pdlc-feature-lifecycle.md](cases/02-full-pdlc-feature-lifecycle.md)** — сквозная разработка фичи по Фазам `0 -> 4` в режиме `pdlc-standard` с валидаторами, `scratchpad`, `Micro-ADR` и вливанием `.delta.md`.
+3. **[03-epic-decomposition-and-parallel-agents.md](cases/03-epic-decomposition-and-parallel-agents.md)** — декомпозиция эпика на волны (`Wave 0..N`), нарезка подзадач через `ngpowers activate-subtask`, блокировки возможностей в `Spec Store` и контроль пересечений `overlaps`.
+4. **[04-legacy-onboarding-and-reverse-sdd.md](cases/04-legacy-onboarding-and-reverse-sdd.md)** — быстрое введение в legacy-репозиторий: автоопределение стека, `reverse-spec`, поиск дрейфа документации (`detect-spec-drift`), AST-карты кода (`repo-skeletonizer`) и отлов фейковых тестов (`test-honesty`).
+5. **[05-pslc-only-ops-triage-and-runbooks.md](cases/05-pslc-only-ops-triage-and-runbooks.md)** — изолированный эксплуатационный контур без PDLC: сжатие логов (`ops-triage`), цикл динамических runbook (`CANDIDATE -> dry-run -> approve -> exec`), защита критических процессов (`protected_processes`), матрица `ACP` и экстренный Kill-Switch.
+6. **[06-full-e2e-pdlc-pslc-bridge.md](cases/06-full-e2e-pdlc-pslc-bridge.md)** — полный замкнутый контур `e2e-strict`: политики с криптографическим аудитом, передача `OpsReadinessPackage` на релизе, обратная связь инцидентов в `[ADDED] SCN-OPS-*` дельты, `ONTOLOGY.yml`, экспорт метрик и портфельный радар.
+7. **[07-ai-product-owner-continuous-discovery.md](cases/07-ai-product-owner-continuous-discovery.md)** — контур AI Product Owner (`Phase -1`): read-only сбор сигналов из Grafana/Prometheus/Loki/логов и AI-PSLC, дерево возможностей OST, доказательный скоринг RICE/WSJF с Evidence Gate (`POL-PROD-001`), HITL-промоция в PDLC и Post-Release Outcome Review.
+8. **[08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md)** — контур CISO v3.0 (Maximum Security by Default, Zero Theater): честный мульти-сканер `triage-security auto`, карта поверхности атаки и удалённых проверок `security-surface`, 4 Hunters + Skeptic FP-Check + Variant Analysis, Anti-Rubber-Stamp гейт `validate-security-audit` и мост в PO-бэклог.
+9. **[09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md)** — ортогональный модуль Event-Driven Continuous AI (`--events on`): Pull-First демон без ОС-автозапуска (`auto_respawn_on_ide`), 2-уровневая дедупликация с `Event Doctor`, 3-канальный бэклог рекомендаций (`Cockpit`/`CLI`/`MCP`), L1–L5 политики и строгое правило `NO SYNTHETIC IN PROD`.
+
+### Агентные инварианты безопасности (Стандарт 2026)
+* **[../templates/security/INDEX.md](../templates/security/INDEX.md)** — компактные проверочные карточки инвариантов безопасности для ИИ-агентов (**Go**, **JS/TS/React**, **Python**, **Rust**, **C#**, **DevOps/CI/K8s** и **QA/AppSec**).

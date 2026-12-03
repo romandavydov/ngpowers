@@ -1,87 +1,104 @@
 ---
 name: ngpowers-git
-description: Динамический воркфлоу Git, управление ветками и шаблонами коммитов на основе .ngpowers/config.yml.
+description: 'Dynamic Git workflow, one-commit-per-SDLC-gate policy, Hotfix/Fast-Track protocols, branch integration, and Pre-Archival Safety Gate. Triggers: git commit, branch, merge, hotfix.'
 ---
 
-# Воркфлоу Git и динамическая политика коммитов
+# Dynamic Git Workflow & Phase-Gate Commit Policy
 
-Данный стандарт определяет правила оформления коммитов Git, именования веток и пуша с учётом настроек конкретного проекта из `.ngpowers/config.yml`.
-
----
-
-## 1. Динамическое чтение конфигурации Git
-
-Перед выполнением любых Git-операций прочитайте манифест `.ngpowers/config.yml` (если он есть):
-* **Основая ветка (`git.mainBranch`):** Узнайте целевую ветку для слияния (например, `master`, `main` или `develop`).
-* **Формат именования веток (`git.branchPattern`):**
-  * По умолчанию (Ticket-prefixed): `{issueKey}_{shortDescription}` (например, `CIA-123_auth_refactoring`).
-  * Conventional/Feature-prefixed: `feature/{shortDescription}` или `fix/{shortDescription}`.
-* **Формат коммитов (`git.commitPattern`):**
-  * По умолчанию: `{issueKey}: Краткое описание на русском языке`.
-  * Conventional Commits: `feat({scope}): Description in English`.
+Enforces project-specific Git conventions read from `.ngpowers/config.yml` for all commits, branches, and merges.
 
 ---
 
-## 2. Шаблон сообщения коммита
+## 1. Read Git & Worktree Configuration
 
-Коммит оформляется в соответствии с `git.commitPattern` проекта.
-
-- **Формат по умолчанию:**
-  `TRACKER-ID: Краткое описание изменений на русском языке`
-  *Пример:* `CIA-123: Добавлен компонент `html.UserPage` и валидация`
-
-- **Финальный коммит Фазы 4 (Описание PR):**
-  Финальный коммит должен содержать заголовок, пустую строку и оформленный Changelog / Verification:
-  ```
-  TRACKER-ID: Краткое описание изменений
-  
-  ### Changelog / Список изменений:
-  - [Изменение 1]
-  - [Изменение 2]
-  
-  ### Verification / Результаты проверки:
-  - [Результат проверки, например: Пройдены Playwright тесты, статус: OK]
-  ```
+Inspect `.ngpowers/config.yml` (if present) before any Git operation:
+- **Mandatory Git Worktrees:** All feature branches MUST be created via `ngpowers worktree spawn <branch_name>`. Direct code edits in the main repository working tree are forbidden.
+- **Target Branch (`git.mainBranch` / `git.target_branch`):** Resolve base/merge branch (e.g., `master`, `main`, `develop`).
+- **Branch Naming (`git.branchPattern` / `git.branch_template`):**
+  - Default (Ticket-prefixed): `{issueKey}_{shortDescription}` / `TRACKER-ID_short_description` (e.g., `PROJ-123_user_validation_fix`, `TASK-987_add_order_events`).
+  - Conventional/Feature-prefixed: `feature/{shortDescription}` or `fix/{shortDescription}`.
+- **Commit Format (`git.commitPattern` / `git.commit_template`):**
+  - Default: `{issueKey}: Краткое описание на русском языке`.
+  - Conventional Commits: `feat({scope}): Description in English`.
 
 ---
 
-## 3. Срочные аварийные заплаты и Fast Track
+## 2. Commit Format & One-Commit-Per-Gate Policy
 
-1. **Аварийные заплаты (Hotfix Protocol):**
-   * При устранении критических сбоев запускай конфигурируемый аварийный заплат:
-     ```bash
-     ngpowers hotfix --desc "<bug_desc>" --root-cause "<cause>" --resolution "<fix>"
-     ```
-     *(или MCP: `ngpowers_hotfix`)*.
-   * Скрипт подтянет стратегию ветвления и целевую ветку из `config.yml` и сгенерирует постмортем-отчет.
+Format every commit (phase docs `purpose`, `prd`, `tasks`, `walkthrough`, and code) per project config:
+- **Default format:** `TRACKER-ID: Описание сделанных изменений на русском языке`
+  - Example: `JIRA-123: Добавлена валидация email на клиенте`
+  - Example: `TASK-987: Отрефакторен клиент брокера событий`
 
-2. **Микро-правки (Fast Track Protocol):**
-   * Для 1-строчных правок вызывай атомарный протокол:
-     ```bash
-     ngpowers fast-track --desc "<description>" --file <file>
+### One Commit per Completed SDLC Gate
+Make exactly one commit per passed phase gate for clean history and rollback:
+1. **Phase 0 Commit:** Stage and commit `purpose.md` after business goal approval.
+2. **Phase 1 Commit:** Stage and commit `prd.md` and API contracts after architecture approval.
+3. **Phase 2 Commit:** Stage and commit `task.md` after checklist creation.
+4. **Phase 3 Commit:** Stage and commit source code changes (backend, frontend, DB migrations) and updated `service_spec.md` (if new packages/modules were added).
+5. **Phase 4 Commit (Final Release & PR Body):** Stage and commit `walkthrough.md`, `task.md` with all checkboxes closed, and updated `service_spec.md`.
+   - **CRITICAL:** The Phase 4 commit message MUST include subject, blank line, Markdown `Changelog`, and `Verification` body (auto-used by GitLab / Bitbucket / GitHub for MR/PR descriptions):
+     ```text
+     TRACKER-ID: Краткое описание реализованной фичи на русском языке
+
+     ### Changelog / Список изменений:
+     - [Изменение 1, например: Реализована клиентская валидация ввода]
+     - [Изменение 2, например: Отрефакторен API-эндпоинт авторизации]
+
+     ### Verification / Результаты проверки:
+     - [Результат проверки, например: Пройдены линтинг и тесты сборки, статус: OK]
      ```
 
+### Pre-Commit Hook Validation
+`git commit` triggers `.ngpowers/scripts/pre_commit_gate.py`, which inspects staged files and blocks the commit if corresponding phase checkboxes in `task.md` are not marked `[x]`.
+
 ---
 
-## 4. Процесс слияния и интеграции (Интеграция веток)
+## 3. Hotfix & Fast-Track Protocols
 
-1. **Гейт локальной проверки**: Перед коммитом закоммиченный код проверяется пре-коммит хуком ([pre_commit_gate.py](file:///.ngpowers/scripts/pre_commit_gate.py)).
-2. **Интеграция веток по конфигурации `config.yml`:**
-   * Прочитайте целевую ветку `target_branch` (например, `main`, `develop`, `master`) и стратегию ветвления из `.ngpowers/config.yml`.
-   * **Режим с Pull Request / Merge Request (`tracker_based`, `github_flow`, `gitflow`):** Отправьте фича-ветку в удаленный репозиторий и создайте PR/MR в `target_branch`:
+1. **Hotfix Protocol (two-phase critical incidents):**
+   ```bash
+   ngpowers hotfix --action start --desc "<bug_desc>" --task HOTFIX-<N>
+   # Apply patch inside spawned worktree, then test, merge & generate postmortem:
+   ngpowers hotfix --action close --task HOTFIX-<N> --test-cmd "<cmd>" --root-cause "<cause>" --resolution "<fix>"
+   ```
+   *(or MCP: `ngpowers_hotfix`)* — reads branching strategy/`target_branch` from `config.yml` and generates a postmortem report.
+
+2. **Fast Track Protocol (two-phase 1-line micro-edits):**
+   ```bash
+   ngpowers fast-track --action start --desc "<description>" --file <file> --task FAST-<N>
+   # Apply edit inside spawned worktree, then lint, commit & merge:
+   ngpowers fast-track --action close --task FAST-<N>
+   ```
+
+---
+
+## 4. Branch Integration
+
+1. Read `target_branch` and branching strategy from `.ngpowers/config.yml`:
+   - **PR/MR Workflow (`tracker_based`, `github_flow`, `gitflow`):** Push feature branch and open PR/MR into `target_branch`:
      ```bash
      git push origin <feature_branch>
-     # Создать PR/MR в целевую ветку <target_branch>
+     # Open PR/MR into <target_branch>
      ```
-   * **Режим без MR (`single_branch` или прямое слияние):** Если в проекте явно настроена стратегия `single_branch` или вы работаете без PR/MR:
+   - **Direct Merge Workflow (`single_branch` / no-MR mode):** Merge locally into `target_branch` and push:
      ```bash
      git checkout <target_branch>
      git merge <feature_branch>
      git branch -d <feature_branch>
      git push origin <target_branch>
      ```
-3. **Настройка имени и email агента**:
+2. **Agent Identity:**
    ```bash
-   git config --local user.name "<Имя Агента>"
+   git config --local user.name "<Agent Name>"
    git config --local user.email "<agent@domain.com>"
    ```
+
+---
+
+## 5. Pre-Archival Safety Gate
+
+Before removing a worktree or archiving a task, `verify_pre_archival_gate` MUST pass:
+1. **Dirty Check:** Block if uncommitted changes exist in the `worktree`.
+2. **Local Merge:** Merge task branch into `target_branch` (from `.ngpowers/config.yml`).
+3. **Remote Sync (`origin`):** If `origin` is configured, push `target_branch` (`git push origin <target_branch>`); otherwise preserve local merge on disk.

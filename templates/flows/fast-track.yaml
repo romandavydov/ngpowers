@@ -1,0 +1,22 @@
+name: "fast-track"
+version: "2.0"
+description: "Atomic micro-change flow for trivial single-file edits"
+initial_node: "spawn_micro"
+nodes:
+  spawn_micro:
+    type: "deterministic_gate"
+    phase: 3
+    on_success: "apply_and_check"
+  apply_and_check:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: "merge_micro"
+    on_rework:
+      target: "apply_and_check"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Ensure workspace has non-empty clean syntax diff before merging."
+  merge_micro:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: null

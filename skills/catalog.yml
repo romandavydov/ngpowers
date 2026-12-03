@@ -1,0 +1,314 @@
+version: "1.0"
+skills:
+  ngpowers-agent-installer:
+    pack: admin
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-diagnostics:
+    pack: admin
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-git:
+    pack: core
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-update:
+    pack: admin
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-skill-creator:
+    pack: admin
+    subscope: all
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-learn:
+    pack: core
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-agent-team:
+    pack: core
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-bootstrap:
+    pack: admin
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-grill-me:
+    pack: admin
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+
+  ngpowers-purpose:
+    pack: pdlc
+    subscope: discovery
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-product-discovery:
+    pack: pdlc
+    subscope: discovery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-business-alignment:
+    pack: pdlc
+    subscope: discovery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-decompose:
+    pack: pdlc
+    subscope: discovery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-prd-generator:
+    pack: pdlc
+    subscope: discovery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-design:
+    pack: pdlc
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-api-specs-builder:
+    pack: pdlc
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-architecture-resilience-audit:
+    pack: pdlc
+    subscope: delivery
+    min_depth: strict
+    stack: go
+    addon: null
+  ngpowers-plan:
+    pack: pdlc
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-coder:
+    pack: pdlc
+    subscope: delivery
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-verify:
+    pack: pdlc
+    subscope: delivery
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-code-review:
+    pack: pdlc
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-mutation-testing:
+    pack: pdlc
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-security-ciso:
+    pack: pdlc
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
+  ngpowers-worktrees:
+    pack: pdlc
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-artifact-reverse-generator:
+    pack: admin
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+  ngpowers-changelog-generator:
+    pack: admin
+    subscope: delivery
+    min_depth: standard
+    stack: null
+    addon: null
+
+  ngpowers-sdlc-analytics:
+    pack: admin
+    subscope: all
+    min_depth: standard
+    stack: null
+    addon: null
+
+  ngpowers-go:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: go
+    addon: null
+  ngpowers-go-optimization:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: go
+    addon: null
+  ngpowers-go-security-scanner:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: go
+    addon: null
+  ngpowers-pgo-performance:
+    pack: stacks
+    subscope: delivery
+    min_depth: strict
+    stack: go
+    addon: null
+  ngpowers-rust:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: rust
+    addon: null
+  ngpowers-csharp:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: csharp
+    addon: null
+  ngpowers-frontend:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: frontend
+    addon: null
+  ngpowers-bundle-optimizer:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: frontend
+    addon: null
+  ngpowers-js-security-scanner:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: frontend
+    addon: null
+  ngpowers-ui-ux-brandbook-testing:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: frontend
+    addon: null
+  ngpowers-webapp-testing:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: frontend
+    addon: null
+  ngpowers-playwright-e2e:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: playwright-e2e
+    addon: null
+  ngpowers-sql:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: sql
+    addon: null
+  ngpowers-db-migration-verifier:
+    pack: stacks
+    subscope: delivery
+    min_depth: standard
+    stack: sql
+    addon: null
+
+  ngpowers-pslc-service-readiness:
+    pack: pslc
+    subscope: ops
+    min_depth: lite
+    min_autonomy: R0
+    stack: null
+    addon: null
+  ngpowers-pslc-change-risk:
+    pack: pslc
+    subscope: ops
+    min_depth: lite
+    min_autonomy: R0
+    stack: null
+    addon: null
+  ngpowers-pslc-triage:
+    pack: pslc
+    subscope: ops
+    min_depth: lite
+    min_autonomy: R0
+    stack: null
+    addon: null
+  ngpowers-pslc-runbooks:
+    pack: pslc
+    subscope: ops
+    min_depth: lite
+    min_autonomy: R2
+    stack: null
+    addon: null
+  ngpowers-pslc-incident:
+    pack: pslc
+    subscope: ops
+    min_depth: lite
+    min_autonomy: R1
+    stack: null
+    addon: null
+  ngpowers-pslc-knowledge:
+    pack: pslc
+    subscope: ops
+    min_depth: lite
+    min_autonomy: R0
+    stack: null
+    addon: null
+  ngpowers-pslc-drills:
+    pack: pslc
+    subscope: ops
+    min_depth: lite
+    min_autonomy: R0
+    stack: null
+    addon: null
+
+  ngpowers-events-setup:
+    pack: addons
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: events
+  ngpowers-events-ops:
+    pack: addons
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: events

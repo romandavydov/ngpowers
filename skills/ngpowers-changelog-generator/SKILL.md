@@ -1,90 +1,58 @@
 ---
 name: ngpowers-changelog-generator
-description: Автоматически создает ориентированные на пользователя чейнджлоги (списки изменений) из git-коммитов путем анализа истории изменений, группировки и перевода технических коммитов в понятные описания релизов.
+description: 'Generate user-facing changelogs and release notes from Git commit history by grouping and filtering internal noise. Triggers: changelog, release notes.'
 ---
 
-# Генератор чейнджлогов (Changelog Generator)
+# Changelog Generator
 
-Этот навык преобразует технические git-коммиты в аккуратные, понятные пользователям списки изменений (changelogs), которые действительно будут читать и ценить ваши клиенты.
+Transform technical Git commit history into concise, customer-facing changelogs and release notes.
 
-## Когда использовать данный навык
+## When to Use
 
-- Подготовка описания изменений (release notes) для новой версии.
-- Создание еженедельных или ежемесячных сводок обновлений продукта.
-- Документирование изменений для клиентов.
-- Написание текстов обновлений для публикации в магазинах приложений (App Store / Google Play).
-- Создание внутренних отчетов о релизах.
-- Поддержка публичной страницы обновлений продукта.
+- Preparing release notes for a new version or app store submission (App Store / Google Play).
+- Generating weekly/monthly product update digests or internal release summaries.
+- Updating `CHANGELOG.md` or a public product changelog page.
 
-## Что делает этот навык
+## Execution Steps
 
-1. **Сканирует историю Git**: Анализирует коммиты за определенный период времени или между версиями (тегами).
-2. **Категоризирует изменения**: Группирует коммиты по логическим разделам (новые фичи, улучшения, исправления багов, критические изменения, безопасность).
-3. **Переводит с технического на пользовательский**: Переводит сленг разработчиков и детали реализации на понятный клиентам язык преимуществ.
-4. **Форматирует профессионально**: Создает структурированный markdown-текст.
-5. **Фильтрует лишний шум**: Исключает чисто технические коммиты (рефакторинг, обновление тестов, CI/CD-скрипты).
-6. **Следует правилам**: Применяет стандарты ведения чейнджлогов и tone of voice вашего бренда.
+1. **Scan Git history:** Inspect commits across a date range or between tags/refs from the repository root.
+2. **Filter internal noise:** Exclude internal-only commits (refactors, test-only updates, CI/CD plumbing, formatting).
+3. **Categorize changes:** Group into logical user-facing sections (New Features, Improvements, Bug Fixes, Breaking Changes, Security).
+4. **Translate to user impact:** Rewrite developer jargon and implementation details into clear customer benefits.
+5. **Apply formatting & style:** Produce clean Markdown; follow `CHANGELOG_STYLE.md` if present in the repository.
 
-## Как использовать
+## Usage Prompt Examples
 
-### Простые примеры запросов
+- `"Create a changelog from commits since the last release"`
+- `"Generate a changelog for all commits in the past week"`
+- `"Create release notes for version 2.5.0"`
+- `"Create a changelog for commits between March 1 and March 15"`
+- `"Create a changelog since v2.4.0 using rules from CHANGELOG_STYLE.md"`
 
-Запустите команду в терминале вашего проекта:
+## Example Output
 
-```
-Создай чейнджлог на основе коммитов с момента последнего релиза
-```
-
-```
-Сгенерируй чейнджлог для всех коммитов за последнюю неделю
-```
-
-```
-Создай описание релиза для версии 2.5.0
-```
-
-### Запрос с диапазоном дат
-
-```
-Создай чейнджлог для всех коммитов в период с 1 по 15 марта
-```
-
-### Запрос с кастомным стилем
-
-```
-Создай чейнджлог для коммитов после v2.4.0, используя стили из файла CHANGELOG_STYLE.md
-```
-
-## Пример работы
-
-**Запрос пользователя**: "Создай чейнджлог по коммитам за последние 7 дней"
-
-**Результат**:
 ```markdown
-# Обновления — Неделя от 10 марта 2024 г.
+# Updates — Week of March 10, 2024
 
-## ✨ Новые функции
+## New Features
 
-- **Рабочие пространства команд**: Создавайте отдельные пространства для разных проектов. Приглашайте коллег и держите задачи в порядке.
+- **Team Workspaces**: Create dedicated spaces per project, invite teammates, and keep tasks organized.
+- **Keyboard Shortcuts**: Press `?` to view available shortcuts and navigate without a mouse.
 
-- **Горячие клавиши**: Нажмите ? для просмотра списка быстрых клавиш. Перемещайтесь по интерфейсу быстрее без использования мыши.
+## Improvements
 
-## 🔧 Улучшения
+- **Faster Sync**: Cross-device file sync is now 2x faster.
+- **Full-Text Search**: Search now indexes file contents in addition to filenames.
 
-- **Быстрая синхронизация**: Скорость синхронизации файлов между устройствами выросла в 2 раза.
-- **Улучшенный поиск**: Поиск теперь ищет не только по названиям, но и по содержимому файлов.
+## Bug Fixes
 
-## 🐛 Исправленные ошибки
-
-- Исправлена проблема, из-за которой не загружались изображения большого размера.
-- Устранена путаница с часовыми поясами в запланированных публикациях.
-- Скорректирован счетчик уведомлений на иконке приложения.
+- Fixed upload failures for large images.
+- Resolved timezone mismatches in scheduled posts.
+- Fixed notification badge counts on the app icon.
 ```
 
-## Полезные советы
+## Guidelines
 
-- Запускайте инструмент из корня Git-репозитория.
-- Указывайте диапазоны дат для точности результатов.
-- Поддерживайте файл `CHANGELOG_STYLE.md` для сохранения единого форматирования.
-- Обязательно проверяйте и корректируйте сгенерированный текст перед публикацией.
-- Сохраняйте результаты напрямую в `CHANGELOG.md`.
+- Run from the Git repository root.
+- Specify explicit tag or date ranges for deterministic output.
+- Review and edit generated notes before publishing or committing to `CHANGELOG.md`.

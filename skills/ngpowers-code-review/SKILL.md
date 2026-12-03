@@ -1,68 +1,61 @@
 ---
 name: ngpowers-code-review
-description: >
-  Комплексный аудит и ревью кода (Code Review) по Git Diff или Pull Request.
-  Активировать при запросах: «проведи ревью диффа», «code review», «проверь PR», «проведи аудит кода», «сделай ревью».
+description: 'Run comprehensive code review and audit on a Git diff or Pull Request covering quality, CISO security, resilience, and test coverage. Triggers: code review, review diff, check PR.'
 ---
 
-# Инструкция к комплексному ревью кода (Comprehensive Code Review)
+# Comprehensive Code Review
 
-Этот навык определяет порядок проведения независимого комплексного ревью кода по `git diff`, измененным файлам или Pull/Merge Request.
+Standard procedure for independent code review of a `git diff`, modified files, or Pull/Merge Request.
 
----
+## 1. Review Workflow
 
-## 1. Процесс проведения ревью
+1. **Automated 1-click diff audit:**
+   Audit `git diff` against `target_branch` (from `.ngpowers/config.yml`, e.g., `main`, `master`, or `develop`) and persist findings to `state.db`:
+   ```bash
+   ngpowers code-review --diff-target <target_branch>...HEAD --task <feature_id>
+   ```
+2. **Audit across 4 dimensions:**
+   - **A. Code Quality & Best Practices:**
+     - Enforce SOLID, KISS, and DRY.
+     - MUST flag swallowed errors (silent `try/catch`, ignored error returns, commented-out tests).
+     - Enforce stack conventions (Go: `ngpowers-go`, TS/Next.js: `ngpowers-frontend`, SQL: `ngpowers-sql`).
+   - **B. CISO Security Audit:**
+     - Apply [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md) and load the stack-specific security card from [security index](../../templates/security/INDEX.md).
+     - Verify zero hardcoded secrets, tokens, or keys.
+     - Verify protection against SQLi, LDAP injection (LDAPi), and XSS.
+     - Prohibit TLS verification bypass flags (e.g., `InsecureSkipVerify: true`).
+     - Verify PII protection and RBAC authorization checks.
+   - **C. Resilience & Performance:**
+     - Apply [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
+     - Verify `context.Context` propagation and explicit network/DB timeouts.
+     - Verify absence of memory/resource leaks and compliant Graceful Shutdown.
+   - **D. QA Coverage:**
+     - Verify unit/integration tests cover modified logic.
+     - Prohibit skipped tests (`t.Skip()`, `describe.skip`).
+3. **Emit the final Code Review Report.**
 
-1. **Автоматический запуск ревью (1-Click Automation):**
-   - Для автоматического аудита `git diff` и записи найдов в `state.db` выполните:
-     ```bash
-     ngpowers code-review --diff-target main...HEAD --task <feature_id>
-     ```
-2. **Проведение аудита по 4 ключевым направлениям:**
-   * **А. Качество кода и лучшие практики (Code Quality & Best Practices):**
-     * Соблюдение SOLID, KISS, DRY.
-     * Отсутствие маскировки ошибок (проглатывания exceptions, silent try/catch, закомментированных тестов).
-     * Соблюдение конвенций языка (Go: `ngpowers-go`, TS/Next.js: `ngpowers-frontend`, SQL: `ngpowers-sql`).
-   * **Б. Аудит безопасности CISO (CISO Security Audit):**
-     * Вызов правил [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md).
-     * Отсутствие жестко закодированных секретов, токенов, ключей.
-     * Защита от SQLi, LDAP-инъекций (LDAPi) и XSS.
-     * Отсутствие флагов отключения TLS-валидации (например `InsecureSkipVerify: true`).
-     * Защита PII-данных и соблюдение правил авторизации (RBAC).
-   * **В. Надежность и производительность (Resilience & Performance):**
-     * Вызов правил [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
-     * Передача и обработка `context.Context`, наличие явных таймаутов на сетевые вызовы и БД.
-     * Отсутствие потенциальных утечек памяти или ресурсов (Graceful Shutdown).
-   * **Г. Покрытие тестами (QA Coverage):**
-     * Проверка наличия unit/integration тестов для измененной логики.
-     * Запрет на пропуск тестов (`t.Skip()`, `describe.skip`).
-
-3. **Формирование итогового отчета Code Review Report.**
-
----
-
-## 2. Шаблон отчета Code Review Report
+## 2. Code Review Report Template
 
 ```markdown
-# Отчёт об аудите кода (Code Review Report)
+# Code Review Report
 
-* **Источник изменений:** [Ветка / Git Diff / PR]
-* **Статус проверки:** [🟢 APPROVED / 🔴 CHANGES_REQUESTED]
-
----
-
-### 🚨 Блокирующие замечания (Critical & Security Issues)
-* *[Указать уязвимости CISO, SQLi/LDAPi, утечки секретов или критические баги. Если нет — написать «Отсутствуют»]*
-
-### ⚠️ Рекомендации по улучшению (Warnings & Code Style)
-* *[Указать замечания по SOLID/KISS, читаемости, отсутствию таймаутов]*
-
-### 💡 Положительные моменты (Highlights)
-* *[Отметить хорошо написанный код или качественные тесты]*
+* **Change Source:** [Branch / Git Diff / PR]
+* **Review Status:** [APPROVED / CHANGES_REQUESTED]
 
 ---
 
-### 🏁 Итоговый вердикт:
-- **[ ] 🟢 APPROVED** — Код готов к слиянию.
-- **[ ] 🔴 CHANGES_REQUESTED** — Требуется устранить блокирующие замечания перед коммитом.
+### Blocking Issues (Critical & Security)
+* *[List CISO vulnerabilities, SQLi/LDAPi, secret leaks, or critical bugs; write "None" if clear]*
+
+### Warnings & Recommendations (Code Style & Resilience)
+* *[List SOLID/KISS issues, readability concerns, or missing timeouts]*
+
+### Highlights
+* *[Call out strong design or test quality]*
+
+---
+
+### Final Verdict
+- **[ ] APPROVED** — Ready to merge.
+- **[ ] CHANGES_REQUESTED** — Resolve all blocking issues before merging.
 ```

@@ -1,48 +1,52 @@
 ---
 name: ngpowers-update
-description: >
-  Актуализировать и обогатить конфигурацию NGPowers, Git-хуки и спецификации проекта до последней версии фреймворка.
-  Активировать при запросах: «обнови ngpowers», «update ngpowers», «дообнови проект», «ngpowers update», «актуализируй окружение».
+description: 'Non-destructively update and re-sync NGPowers configuration, Git hooks, worktrees, CISO rules, and PSDD specs to the latest framework version. Triggers: ngpowers update, sync environment.'
 ---
 
-# Скилл актуализации, аудит здоровья и обновления NGPowers (Update & Re-Sync Engine)
+# NGPowers Update & Re-Sync Engine
 
-Этот навык выполняет комплексное неразрушающее обогащение проекта до актуальных стандартов фреймворка NGPowers: неразрушающий аудит конфигурации, обновление Git-хуков, очистка заброшенных ворктри, проверка CISO-безопасности и актуализация спецификаций PSDD.
+Perform a non-destructive upgrade of a project workspace to current NGPowers standards: config schema audit, worktree pruning, Git hooks sync, CISO checks, and PSDD spec refresh.
 
----
+## Update Pipeline
 
-## 🚀 Пошаговый пайплайн актуализации (Update Pipeline)
+### 1. Config Schema Drift Audit (`config.yml`)
+- Load `.ngpowers/config.yml`. If missing, delegate to [ngpowers-bootstrap](file:///.ngpowers/skills/ngpowers-bootstrap/SKILL.md).
+- Verify required keys (`git.target_branch: main/master`, `worktrees.mandatory`, `circuit_breaker`, `ciso_audit`, `governance`, `packs`, and for `pslc`/`e2e`: `pslc.runtime`, `pslc.orr`, `pslc.context_connectors`).
+- Append missing keys with safe defaults; MUST NOT overwrite custom user settings.
 
-### 1. Аудит схемы конфигурации и параметров (`config.yml` Schema Drift)
-- Загрузить настройки из `.ngpowers/config.yml`. При отсутствии — передать управление [ngpowers-bootstrap](file:///.ngpowers/skills/ngpowers-bootstrap/SKILL.md).
-- Проверить наличие обязательных параметров (`git.target_branch: master`, `worktrees.mandatory`, `circuit_breaker`, `ciso_audit`).
-- Дописать отсутствующие ключи с безопасными дефолтными значениями, **не перезаписывая кастомные правила пользователя**.
+### 2. Stale Worktree Pruning & `state.db` Cleanup
+- Remove orphaned directories in `.ngpowers/workspaces/*` whose branches were merged or deleted via `ngpowers diagnose --fix-all` and `git worktree prune`.
+- Clean stale `.ngpowers/state.db` entries for tasks closed outside `archive_task.py`.
 
-### 2. Прунинг заброшенных ворктри и очистка `state.db` (Garbage Collector)
-- Найти осиротевшие директории в `.ngpowers/workspaces/*`, чьи ветки замержены в целевую ветку (`master`/`main`) или удалены из Git, через `ngpowers diagnose --fix-all` и `git worktree prune`.
-- Очистить устаревшие записи в `.ngpowers/state.db` для задач, закрытых мимо `archive_task.py`.
-
-### 3. Синхронизация Git-хуков и скриптов автоматизации
-- Обновить Python-модули в `scripts/` (`manage_worktree.py`, `load_config.py`, `state_db.py`, `pre_commit_gate.py`, `traceability_engine.py`, `task_lifecycle.py`).
-- Переустановить пре-коммит хуки во всех репозиториях воркспейса:
+### 3. Sync Git Hooks & Automation Scripts
+- Update Python scripts in `scripts/` (`manage_worktree.py`, `load_config.py`, `state_db.py`, `pre_commit_gate.py`, `traceability_engine.py`, `task_lifecycle.py`).
+- Reinstall pre-commit hooks across workspace repositories and verify health:
   ```bash
   ngpowers setup-hooks
-  ngpowers
+  ngpowers doctor --json
   ```
 
-### 4. Контроль Git-игноров и CISO-защита секретов (`.gitignore` & Secret Leaks)
-- Проверить наличие служебных папок (`.ngpowers/workspaces/`, `.ngpowers/state.db`, `.ngpowers/telemetry.jsonl`, `bin/`, `tmp/`) в `.gitignore` каждого репозитория.
-- Актуализировать правила CISO-сканера (`security_owasp_scan.py` и `run_code_review.py`) для предотвращения утечек API-ключей, JWT и приватных токенов.
+### 4. `.gitignore` Hygiene & CISO Secret Protection
+- Verify each repository's `.gitignore` excludes internal artifacts (`.ngpowers/workspaces/`, `.ngpowers/state.db`, `.ngpowers/telemetry.jsonl`, `bin/`, `tmp/`).
+- Refresh CISO scanner rules (`security_owasp_scan.py` and `run_code_review.py`) to block API key, JWT, and private token leaks.
 
-### 5. Аудит здоровья зависимостей и рантаймов (Dependency & Tooling Health)
-- **Go**: Запустить `go mod tidy` и валидацию `go.mod` во всех обнаруженных Go-сервисах (`services/*`, `cmd/*`).
-- **Frontend**: Выполнить аудит `package.json` и проверок безопасности во фронтенд-приложениях (`apps/*`, `web/*`).
-- **POSIX Flags**: Выставить права на исполнение (`chmod +x`) на служебные скрипты для Linux/macOS.
+### 5. Dependency & Runtime Health Audit
+- **Go:** Run `go mod tidy` and validate `go.mod` across detected Go services (`services/*`, `cmd/*`).
+- **Frontend:** Audit `package.json` and security checks across frontend apps (`apps/*`, `web/*`).
+- **POSIX permissions:** Ensure executable bits (`chmod +x`) on utility scripts for Linux/macOS.
 
-### 6. Инкрементальный PSDD-скан кодовой базы и Мастер-индекса
-- Сканировать папки `services/*`, `apps/*`, `pkg/*` на появление новых подмодулей или файлов точек входа (`main.go`, `config.go`, `handler.go`) через `ngpowers detect-spec-drift`.
-- Актуализировать/создать живые спецификации `<service_path>/service_spec.md` и capability-спецификации `<service_path>/specs/<capability>.spec.md`.
-- Обновить корневой Мастер-индекс воркспейса `service_spec.md` и отметку даты последнего обновления.
+### 6. Incremental PSDD Codebase & Master Index Scan
+- Scan `services/*`, `apps/*`, `pkg/*` for new submodules or entrypoints (`main.go`, `config.go`, `handler.go`) via `ngpowers detect-spec-drift`.
+- Create or refresh living specs `<service_path>/service_spec.md` and capability specs `<service_path>/specs/<capability>.spec.md`.
+- Update the root Master Index `service_spec.md` and its last-updated timestamp.
 
-### 7. Executive Summary & Health Report
-- Выдать пользователю наглядный отчёт с перечисленными обновленными элементами, статусом чистки ворктри и целевых веток (`master`/`main`).
+### 7. AI-PSLC Completeness Audit & Hydration (`pslc` / `e2e` scopes)
+- If `lifecycle_scope` is `pslc` or `e2e`, hydrate Git-as-Code passports and Knowledge Mesh seeds, then audit Day 0/1/2 completeness:
+  ```bash
+  ngpowers hydrate-state
+  ngpowers pslc doctor --json
+  ```
+- If gaps are detected (empty `local_commands`, empty Knowledge Mesh, `tier0`/`tier1` services bound only to `base-*` stub runbooks, or unintegrated deploy scripts), offer to run `ngpowers pslc onboard --apply --json` and propose opt-in Day 1 gate snippets from `templates/ci/`.
+
+### 8. Executive Summary & Health Report
+- Present a concise report listing updated components, pruned worktrees, verified target branches (`master`/`main`), and AI-PSLC readiness status.

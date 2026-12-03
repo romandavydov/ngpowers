@@ -29,7 +29,42 @@ bootstrap_framework_paths()
 # Canonical command aliases mapping to script filenames
 COMMAND_ALIASES: Dict[str, str] = {
     "state-db": "state_db.py",
+    "state": "state_db.py",
     "db": "state_db.py",
+    "init": "install_agent_env.py",
+    "reconfigure": "install_agent_env.py",
+    "profile": "profile_manager.py",
+    "validate-spec": "validate_spec.py",
+    "spec-diff": "spec_diff.py",
+    "status": "spec_diff.py",
+    "store": "spec_store.py",
+    "spec-store": "spec_store.py",
+    "flow": "flow_engine.py",
+    "policy": "policy_engine.py",
+    "acp": "acp_gate.py",
+    "runbook": "runbook_engine.py",
+    "ops-triage": "ops_triage.py",
+    "service": "service_lifecycle.py",
+    "change": "change_risk.py",
+    "incident": "incident_manager.py",
+    "problem": "incident_manager.py",
+    "knowledge": "knowledge_mesh.py",
+    "bridge": "pslc_bridge.py",
+    "pslc-bridge": "pslc_bridge.py",
+    "pslc": "pslc_onboard.py",
+    "pslc-onboard": "pslc_onboard.py",
+    "pslc-doctor": "pslc_onboard.py",
+    "backlog": "backlog_engine.py",
+    "observe": "observability_connectors.py",
+    "signals": "observability_connectors.py",
+    "events": "event_cli.py",
+    "daemon": "event_daemon.py",
+    "event-doctor": "event_doctor.py",
+    "event-dashboard": "event_dashboard.py",
+    "drill": "drill_tracker.py",
+    "metrics": "metrics_exporter.py",
+    "ontology": "semantic_context.py",
+    "portfolio": "portfolio_radar.py",
     "worktree": "manage_worktree.py",
     "manage-worktree": "manage_worktree.py",
     "worktree-dashboard": "worktree_dashboard.py",
@@ -53,6 +88,7 @@ COMMAND_ALIASES: Dict[str, str] = {
     "token-budget": "track_token_budget.py",
     "track-token-budget": "track_token_budget.py",
     "compact-context": "compact_code_context.py",
+    "compact-code": "repo_skeletonizer.py",
     "validate-purpose": "validate_purpose.py",
     "validate-prd": "validate_prd.py",
     "validate-plan": "validate_plan.py",
@@ -61,24 +97,37 @@ COMMAND_ALIASES: Dict[str, str] = {
     "validate-delta-compliance": "validate_delta_compliance.py",
     "validate-verify": "validate_verify.py",
     "validate-api": "validate_api_contract.py",
+    "api-contract": "validate_api_contract.py",
     "archive-task": "archive_task.py",
     "archive": "archive_task.py",
     "detect-drift": "detect_spec_drift.py",
     "detect-spec-drift": "detect_spec_drift.py",
     "coverage": "enforce_test_coverage.py",
+    "enforce-coverage": "enforce_test_coverage.py",
     "enforce-test-coverage": "enforce_test_coverage.py",
+    "test-honesty": "validate_test_honesty.py",
+    "mutate": "mutation_runner.py",
+    "mutation-test": "mutation_runner.py",
     "self-heal": "self_heal_loop.py",
     "code-review": "run_code_review.py",
     "run-code-review": "run_code_review.py",
     "security-scan": "security_owasp_scan.py",
+    "owasp-scan": "security_owasp_scan.py",
     "security-owasp-scan": "security_owasp_scan.py",
+    "security-surface": "security_surface_mapper.py",
+    "validate-security-audit": "validate_security_audit.py",
     "reverse-spec": "reverse_spec_gen.py",
     "sync-spec": "sync_service_spec.py",
     "fast-track": "fast_track_change.py",
     "hotfix": "hotfix_gate.py",
     "refactor-impact": "check_refactor_impact.py",
+    "check-refactor-impact": "check_refactor_impact.py",
+    "validate-api-contract": "validate_api_contract.py",
     "e2e-gen": "e2e_generator.py",
     "triage-go": "triage_go.py",
+    "triage-rust": "triage_rust.py",
+    "triage-csharp": "triage_csharp.py",
+    "triage-dotnet": "triage_csharp.py",
     "triage-frontend": "triage_frontend.py",
     "triage-db": "triage_db.py",
     "triage-security": "triage_security.py",
@@ -98,7 +147,15 @@ COMMAND_ALIASES: Dict[str, str] = {
     "init-skill": "init_skill.py",
     "package-skill": "package_skill.py",
     "quick-validate": "quick_validate.py",
+    "learn-context": "learn_context.py",
     "with-server": "with_server.py",
+    "hygiene": "hygiene.py",
+    "context-audit": "context_audit.py",
+    "prune-context": "context_audit.py",
+    "code-map": "repo_skeletonizer.py",
+    "run-compact": "run_compact.py",
+    "harness-eval": "harness_eval.py",
+    "agy-hooks": "agy_hooks.py",
 }
 
 
@@ -107,13 +164,24 @@ def discover_all_scripts(framework_root: Optional[str] = None) -> Dict[str, str]
     Returns a dictionary mapping script basename (e.g. 'context_slice.py')
     and normalized stem (e.g. 'context-slice', 'context_slice') to its absolute path
     in the NGPowers framework.
-    Priority: skills/*/scripts/*.py first, then scripts/*.py (so canonical implementations win
-    unless explicitly requested).
+    Priority: scripts/*.py loaded first, then skills/*/scripts/*.py (so canonical
+    skill implementations win over compatibility wrappers unless explicitly requested).
     """
     if not framework_root:
         framework_root = get_framework_root()
 
     registry: Dict[str, str] = {}
+
+    core_scripts_dir = os.path.join(framework_root, "scripts")
+    if os.path.isdir(core_scripts_dir):
+        for fname in sorted(os.listdir(core_scripts_dir)):
+            if fname.endswith(".py") and not fname.startswith("__"):
+                full_path = os.path.join(core_scripts_dir, fname)
+                stem = fname[:-3]
+                registry[fname] = full_path
+                registry[stem] = full_path
+                registry[stem.replace("_", "-")] = full_path
+                registry[f"scripts/{fname}"] = full_path
 
     skills_dir = os.path.join(framework_root, "skills")
     if os.path.isdir(skills_dir):
@@ -128,17 +196,6 @@ def discover_all_scripts(framework_root: Optional[str] = None) -> Dict[str, str]
                         registry[stem] = full_path
                         registry[stem.replace("_", "-")] = full_path
                         registry[f"skills/{skill_name}/scripts/{fname}"] = full_path
-
-    core_scripts_dir = os.path.join(framework_root, "scripts")
-    if os.path.isdir(core_scripts_dir):
-        for fname in sorted(os.listdir(core_scripts_dir)):
-            if fname.endswith(".py") and not fname.startswith("__"):
-                full_path = os.path.join(core_scripts_dir, fname)
-                stem = fname[:-3]
-                registry[fname] = full_path
-                registry[stem] = full_path
-                registry[stem.replace("_", "-")] = full_path
-                registry[f"scripts/{fname}"] = full_path
 
     return registry
 
@@ -190,13 +247,33 @@ def _is_junction_or_symlink(path: str) -> bool:
     return False
 
 
-def run_doctor(target_dir: Optional[str] = None, as_json: bool = False) -> int:
-    """Verifies NGPowers framework linkage, path isolation, and target project state."""
+def run_doctor(target_dir: Optional[str] = None, as_json: bool = False, fix: bool = False) -> int:
+    """Verifies NGPowers framework linkage, config schema drift, security scanners, PO/PSLC readiness, and isolation."""
     framework_root = get_framework_root()
     project_root = get_project_root(target_dir)
     is_external = os.path.normcase(framework_root) != os.path.normcase(project_root)
 
     checks = []
+    agent_actions_required = []
+
+    if fix:
+        try:
+            from load_config import migrate_project_config
+            mig_res = migrate_project_config(project_root)
+            checks.append({
+                "check": "config_auto_migration",
+                "status": "ok",
+                "detail": f"Config migration ({mig_res['status']}): added_sections={mig_res['added_sections']}",
+                "added_sections": mig_res["added_sections"],
+                "added_keys": mig_res["added_keys"],
+            })
+        except Exception as exc:
+            checks.append({"check": "config_auto_migration", "status": "error", "detail": str(exc)})
+        try:
+            from state_db import StateDB, resolve_db_path
+            StateDB(resolve_db_path(project_root=project_root)).close()
+        except Exception:
+            pass
 
     # 1. Framework Root Check
     fw_ok = os.path.isdir(os.path.join(framework_root, "scripts")) and os.path.isdir(
@@ -241,22 +318,141 @@ def run_doctor(target_dir: Optional[str] = None, as_json: bool = False) -> int:
     })
 
     # 4. Check Directory Junctions / Links in Target Project
-    linked_Status = {}
-    for folder in (".ngpowers", ".agents", ".cursor", ".claude", ".windsurf", ".kilocode"):
+    linked_status = {}
+    supported_folders = (
+        ".ngpowers", ".agents", ".cursor", ".claude",
+        ".windsurf", ".qwen", ".vscode", ".gigacode", ".opencode",
+    )
+    for folder in supported_folders:
         f_path = os.path.join(project_root, folder)
         if os.path.exists(f_path):
             sub_info = {}
-            for sub in ("skills", "workflows", "templates", "rules", "scripts"):
+            for sub in ("skills", "templates", "rules", "scripts"):
                 s_path = os.path.join(f_path, sub)
                 if os.path.exists(s_path):
-                    sub_info[sub] = "junction/symlink" if _is_junction_or_symlink(s_path) else "directory"
-            linked_Status[folder] = sub_info
+                    if _is_junction_or_symlink(s_path):
+                        sub_info[sub] = "junction/symlink"
+                    elif sub == "skills" and os.path.isdir(s_path):
+                        children = [os.path.join(s_path, child) for child in os.listdir(s_path)]
+                        has_managed_copy = any(
+                            os.path.isdir(child_p)
+                            and not _is_junction_or_symlink(child_p)
+                            and os.path.isfile(os.path.join(child_p, ".ngpowers_managed"))
+                            for child_p in children
+                        )
+                        has_linked_child = any(_is_junction_or_symlink(child_p) for child_p in children)
+                        if has_managed_copy:
+                            sub_info[sub] = "materialized_copies"
+                        elif has_linked_child:
+                            sub_info[sub] = "selective_junctions"
+                        else:
+                            sub_info[sub] = "directory"
+                    else:
+                        sub_info[sub] = "directory"
+            linked_status[folder] = sub_info
 
     checks.append({
         "check": "environment_links",
-        "status": "ok" if linked_Status else "warning",
-        "environments": linked_Status,
+        "status": "ok" if linked_status else "warning",
+        "environments": linked_status,
     })
+
+    # 5. Optional AI-PSLC Readiness Check (advisory when lifecycle_scope is pslc or e2e)
+    pslc_summary = None
+    try:
+        from load_config import load_profile
+        prof = load_profile(project_root)
+        if str(prof.get("lifecycle_scope", "pdlc")).lower() in ("pslc", "e2e"):
+            from pslc_onboard import check_pslc_completeness
+            pslc_summary = check_pslc_completeness(project_root=project_root, db_path=resolved_db)
+            checks.append({
+                "check": "pslc_readiness",
+                "status": "ok" if pslc_summary.get("healthy") else "warning",
+                "runtime_mode": pslc_summary.get("runtime_mode"),
+                "gaps_count": pslc_summary.get("gaps_count", 0),
+                "gaps": pslc_summary.get("gaps", []),
+            })
+            if not pslc_summary.get("healthy"):
+                agent_actions_required.append(
+                    f"AI-PSLC has {pslc_summary.get('gaps_count', 0)} onboarding gap(s). Run 'ngpowers pslc onboard --apply'."
+                )
+    except Exception:
+        pass
+
+    # 6. Config Schema Sync Check (detects missing sections/fields after framework updates)
+    try:
+        from load_config import find_missing_config_keys
+        drift = find_missing_config_keys(project_root)
+        has_drift = bool(drift.get("missing_keys")) or not drift.get("config_exists")
+        checks.append({
+            "check": "config_schema_sync",
+            "status": "warning" if has_drift else "ok",
+            "config_exists": drift.get("config_exists"),
+            "missing_sections": drift.get("missing_sections", []),
+            "missing_keys_count": len(drift.get("missing_keys", [])),
+            "missing_keys_sample": drift.get("missing_keys", [])[:15],
+            "action_hint": (
+                "Run 'ngpowers doctor --fix' (or 'ngpowers update') to non-destructively backfill missing config sections."
+                if has_drift else "All framework config sections are present."
+            ),
+        })
+        if has_drift:
+            agent_actions_required.append(
+                f"Config schema drift detected (missing sections: {', '.join(drift.get('missing_sections', []) or ['config.yml'])}). "
+                "Run 'ngpowers doctor --fix' or 'ngpowers update' to sync .ngpowers/config.yml."
+            )
+    except Exception:
+        pass
+
+    # 7. Security Readiness (strictness + applicable scanners under Zero Theater)
+    try:
+        from load_config import get_security_config
+        from triage_security import check_installed_tools
+        sec_cfg = get_security_config(project_root) or {}
+        tool_info = check_installed_tools(project_root=project_root)
+        missing_sc = tool_info.get("missing_scanners", [])
+        strictness = str(sec_cfg.get("strictness", "maximum")).lower()
+        checks.append({
+            "check": "security_readiness",
+            "status": "warning" if missing_sc else "ok",
+            "strictness": strictness,
+            "asvs_level": sec_cfg.get("asvs_level", "L3"),
+            "installed_scanners": tool_info.get("installed_scanners", []),
+            "missing_scanners": [m["tool"] for m in missing_sc],
+            "install_hints": {m["tool"]: m["install_hint"] for m in missing_sc},
+        })
+        if missing_sc:
+            names = ", ".join(m["tool"] for m in missing_sc)
+            agent_actions_required.append(
+                f"Security strictness='{strictness}': missing applicable scanners ({names}). "
+                "Run 'ngpowers triage-security check-tools' for install hints."
+            )
+    except Exception:
+        pass
+
+    # 8. Product Owner & Observability Readiness (Phase -1)
+    try:
+        from backlog_engine import setup_product_and_observability
+        po_det = setup_product_and_observability(detect_only=True, project_root=project_root)
+        po_needs = bool(po_det.get("needs_setup"))
+        checks.append({
+            "check": "product_discovery_readiness",
+            "status": "warning" if po_needs else "ok",
+            "product_context_exists": po_det.get("product_context_exists"),
+            "observability_configured": po_det.get("observability_configured"),
+            "needs_setup": po_needs,
+            "action_hint": (
+                "Run 'ngpowers backlog setup' (or grill-me onboarding) to create docs/product/product_context.md and optional observability."
+                if po_needs else "Product context and observability setup completed."
+            ),
+        })
+        if po_needs:
+            agent_actions_required.append(
+                "Product Discovery onboarding pending (product_context.md or observability section not configured). "
+                "Ask user via grill-me and run 'ngpowers backlog setup'."
+            )
+    except Exception:
+        pass
 
     all_ok = all(c["status"] != "error" for c in checks)
     report = {
@@ -264,6 +460,7 @@ def run_doctor(target_dir: Optional[str] = None, as_json: bool = False) -> int:
         "framework_root": framework_root,
         "project_root": project_root,
         "checks": checks,
+        "agent_actions_required": agent_actions_required,
     }
 
     if as_json:
@@ -276,28 +473,57 @@ def run_doctor(target_dir: Optional[str] = None, as_json: bool = False) -> int:
         print(f"  Project Root   : {project_root} ({'External Project' if is_external else 'Framework Repo'})")
         print(f"  State DB Path  : {resolved_db} ({'Isolated OK' if db_inside_project else 'LEAK DETECTED!'})")
         print("-" * 65)
-        if linked_Status:
+        if linked_status:
             print("  Detected Agent Environments:")
-            for env_name, subs in linked_Status.items():
+            for env_name, subs in linked_status.items():
                 subs_str = ", ".join(f"{k}:{v}" for k, v in subs.items()) or "base only"
                 print(f"    - {env_name:12s} -> {subs_str}")
         else:
             print("  [!] No agent environment folders (.ngpowers / .agents) found in project root.")
+        if pslc_summary is not None:
+            print("-" * 65)
+            print(f"  AI-PSLC Readiness : {pslc_summary.get('status', 'unknown').upper()} (runtime={pslc_summary.get('runtime_mode')}, gaps={pslc_summary.get('gaps_count', 0)})")
+            for g in pslc_summary.get("gaps", []):
+                print(f"    - [{g['code']}] {g['message']}")
+        if agent_actions_required:
+            print("-" * 65)
+            print("  Recommended Sync / Readiness Actions:")
+            for act in agent_actions_required:
+                print(f"    * {act}")
         print("=" * 65)
         print(f"  Result: {'HEALTHY' if all_ok else 'ISSUES DETECTED'}")
 
     return 0 if all_ok else 1
 
 
+def get_framework_version() -> str:
+    """Return NGPowers CLI version from plugin.json or package metadata."""
+    manifest_path = os.path.join(get_framework_root(), "plugin.json")
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                ver = json.load(f).get("version")
+            if ver:
+                return str(ver)
+        except (OSError, json.JSONDecodeError):
+            pass
+    try:
+        from importlib.metadata import version
+        return version("ngpowers")
+    except Exception:
+        return "2.0.0"
+
+
 def print_help() -> None:
     framework_root = get_framework_root()
     project_root = get_project_root()
-    print("NGPowers Unified CLI (ngpowers / ngp)")
+    print(f"NGPowers Unified CLI v{get_framework_version()} (ngpowers / ngp)")
     print(f"  Framework Root : {framework_root}")
     print(f"  Project Root   : {project_root}")
     print("\nUsage:")
     print("  ngpowers <command> [args...]")
     print("  ngpowers run <script_name_or_path> [args...]")
+    print("  ngpowers --version | -V                      Show CLI version")
     print("\nEnvironment Commands:")
     print("  install   [--target <dir>] [--agent <ide>]   Install NGPowers into a project (Junctions + Editable CLI)")
     print("  update    [--target <dir>] [--agent <ide>]   Refresh NGPowers directory junctions & hooks")
@@ -311,6 +537,7 @@ def print_help() -> None:
 
 def execute_script(script_path: str, script_args: list) -> None:
     """Executes a resolved NGPowers Python script in the context of the current PROJECT_ROOT and FRAMEWORK_ROOT."""
+    import time
     framework_root = get_framework_root()
     project_root = get_project_root()
     os.environ["FRAMEWORK_ROOT"] = framework_root
@@ -321,8 +548,35 @@ def execute_script(script_path: str, script_args: list) -> None:
     if script_dir not in sys.path:
         sys.path.insert(0, script_dir)
 
-    sys.argv = [script_path] + script_args
-    runpy.run_path(script_path, run_name="__main__")
+    t0 = time.perf_counter()
+    status = "OK"
+    err_msg = ""
+    try:
+        sys.argv = [script_path] + script_args
+        runpy.run_path(script_path, run_name="__main__")
+    except SystemExit as exc:
+        if exc.code not in (None, 0):
+            status = "ERROR"
+            err_msg = f"exit={exc.code}"
+        raise
+    except Exception as exc:
+        status = "ERROR"
+        err_msg = str(exc)
+        raise
+    finally:
+        try:
+            if os.path.isdir(os.path.join(project_root, ".ngpowers")):
+                from agent_telemetry import AgentTelemetry
+                duration_ms = round((time.perf_counter() - t0) * 1000)
+                AgentTelemetry(project_root).record_span(
+                    name=f"cli.{os.path.basename(script_path)}",
+                    duration_ms=duration_ms,
+                    status=status,
+                    attributes={"args": [str(a) for a in script_args[:5]]},
+                    error_message=err_msg or None,
+                )
+        except Exception:
+            pass
 
 
 def main() -> None:
@@ -330,28 +584,64 @@ def main() -> None:
     if not args or args[0] in ("-h", "--help", "help"):
         print_help()
         sys.exit(0)
+    if args[0] in ("-V", "--version"):
+        print(f"ngpowers {get_framework_version()}")
+        sys.exit(0)
 
     cmd = args[0]
     rest = args[1:]
 
     # Built-in environment lifecycle commands
-    if cmd in ("install", "update", "uninstall"):
+    if cmd in ("init", "reconfigure", "install", "update", "uninstall"):
         install_script = os.path.join(get_framework_root(), "scripts", "install_agent_env.py")
         forwarded = list(rest)
         if cmd == "update" and "--update" not in forwarded:
             forwarded.insert(0, "--update")
         elif cmd == "uninstall" and "--uninstall" not in forwarded:
             forwarded.insert(0, "--uninstall")
+        elif cmd == "init" and "--init" not in forwarded:
+            forwarded.insert(0, "--init")
+        elif cmd == "reconfigure" and "--reconfigure" not in forwarded:
+            forwarded.insert(0, "--reconfigure")
         execute_script(install_script, forwarded)
         return
 
+    if cmd in ("pslc-onboard", "pslc-doctor"):
+        pslc_script = os.path.join(get_framework_root(), "scripts", "pslc_onboard.py")
+        subcmd = "onboard" if cmd == "pslc-onboard" else "doctor"
+        forwarded = list(rest)
+        if not forwarded or forwarded[0] not in ("onboard", "doctor", "seed-knowledge", "detect-runtime"):
+            forwarded.insert(0, subcmd)
+        execute_script(pslc_script, forwarded)
+        return
+
+    if cmd == "prune-context":
+        audit_script = os.path.join(get_framework_root(), "scripts", "context_audit.py")
+        forwarded = list(rest)
+        if not forwarded or forwarded[0] not in ("audit", "prune"):
+            forwarded.insert(0, "prune")
+        execute_script(audit_script, forwarded)
+        return
+
+    if cmd == "code-map":
+        skel_script = os.path.join(get_framework_root(), "scripts", "repo_skeletonizer.py")
+        forwarded = list(rest)
+        if "--code-map" not in forwarded:
+            forwarded.insert(0, "--code-map")
+        execute_script(skel_script, forwarded)
+        return
+
     if cmd == "doctor":
+        if "-h" in rest or "--help" in rest:
+            print("usage: ngpowers doctor [--dir DIR] [--target DIR] [--fix] [--json]\n\nCheck NGPowers links, State DB isolation, config schema sync, security scanners, and PO/PSLC readiness.")
+            sys.exit(0)
         as_json = "--json" in rest
+        do_fix = "--fix" in rest or "--migrate-config" in rest
         target_dir = None
         for i, arg in enumerate(rest):
-            if arg == "--target" and i + 1 < len(rest):
+            if arg in ("--target", "--dir") and i + 1 < len(rest):
                 target_dir = rest[i + 1]
-        rc = run_doctor(target_dir=target_dir, as_json=as_json)
+        rc = run_doctor(target_dir=target_dir, as_json=as_json, fix=do_fix)
         sys.exit(rc)
 
     if cmd == "list":
@@ -368,6 +658,9 @@ def main() -> None:
         if not rest:
             print("[Error] 'ngpowers run' requires a script name or path.", file=sys.stderr)
             sys.exit(1)
+        if rest[0] in ("-h", "--help"):
+            print("usage: ngpowers run <script_name_or_path> [args...]\n\nRun any NGPowers script by alias, filename, or relative path.")
+            sys.exit(0)
         target_spec = rest[0]
         script_args = rest[1:]
     else:

@@ -1,0 +1,82 @@
+# NGPowers Events Addon Reference Template (copy/merge under `events:` in .ngpowers/config.yml)
+# Enable cleanly via: ngpowers reconfigure --events on  (or: ngpowers events init)
+
+events:
+  enabled: true
+  mode: "daemon"                      # off | hooks | ci | daemon | broker
+  shadow_mode: true                   # P6: Start with 0 external mutations for 3-7 days
+  workspace_isolation: "worktree"     # Mandatory: never touch developer main checkout
+
+  daemon:
+    wake_policy: "auto_respawn_on_ide"   # auto_respawn_on_ide | notify_only | manual (ZERO OS autostart!)
+    poll_interval_sec: 30
+    heartbeat_interval_sec: 10
+    startup_grace_sec: 45
+    local_webhook_bind: null          # Optional loopback-only e.g. "127.0.0.1:8787"
+    dashboard_host: "127.0.0.1"
+    dashboard_port: 8788
+    max_concurrent_jobs: 2
+    pause_on_battery: true
+    clean_retry_worktree: false
+    quiet_hours:
+      enabled: true
+      window: "23:00-08:00"
+      timezone: "UTC"
+      max_action_tier: "L3_solve"     # Night ceiling: Draft PR max, never auto-deploy
+    budgets:
+      max_llm_runs_per_hour: 10
+      max_daily_cost_usd: 5.0
+      p0_reserve_pct: 0.30            # P1: 30% daily budget reserved strictly for P0/CRITICAL
+      hard_job_timeout_sec: 900
+    retention:
+      worktree_ttl_hours: 48
+      raw_payload_ttl_days: 14
+      backup_interval_hours: 24
+      max_backups: 3
+
+  executors:
+    default: "builtin_analyzer"
+    l3_strategy: "ide_inbox"          # ide_inbox | builtin_analyzer | custom_cli_cmd
+    builtin_analyzer:
+      provider: "openai_compatible"   # openai_compatible (Ollama/vLLM/OpenAI) | anthropic
+      base_url: "http://127.0.0.1:11434/v1"
+      api_key_env: "NGP_LLM_API_KEY"
+      model_fast: "qwen2.5-coder:14b"
+      model_strong: ""
+      max_turns: 15
+      timeout_sec: 60
+    ide_inbox:
+      dir: ".ngpowers/inbox"
+      precreate_worktree: false
+    custom_cli_cmd: []                # Optional single custom slot, e.g. ["claude", "-p", "{brief_file}"]
+
+  dedup:
+    burst_window_sec: 20
+    cooldown_sec: 900
+    global_storm_threshold: 25
+    global_storm_window_sec: 300
+    upstream_deploy_window_sec: 180   # P2: Upstream deploy noise suppression
+    reservoir_sample_size: 20
+    rule_approval_policy: "human_approve_only"
+    doctor:
+      enabled: true
+      interval_minutes: 60
+      post_deploy_grace_minutes: 10
+      stale_pending_deploy_hours: 24
+      entropy_split_threshold: 3
+      volume_spike_multiplier: 10.0
+      flap_threshold_24h: 3
+
+  sources:
+    - id: "local-inbox-drop"
+      type: "local_inbox"
+      dir: ".ngpowers/inbox_drop"
+      service_id: "core"
+      trust_level: "semi_trusted"
+      catchup_mode: "batch_digest"
+
+  rules:
+    - id: "default-triage"
+      sources: ["local-inbox-drop"]
+      action_tier: "L2_analyze"       # L1_register | L2_analyze | L3_solve | L4_deploy_nonprod | L5_deploy_prod
+      require_repro_test: true

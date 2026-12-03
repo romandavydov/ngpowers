@@ -1,0 +1,273 @@
+"""
+Regression tests for all 9 defects discovered during E2E validation (DEF-01 .. DEF-09):
+- DEF-01: manage_worktree CLI returns non-zero exit code when merge/remove gate blocks.
+- DEF-02: worktree_dashboard.check_worktree_modified_files preserves first char of git status --porcelain paths and ignores .ngpowers_task.json.
+- DEF-03: validate-purpose auto-detects intent_lite.md / type: intent_lite without requiring --mode product.
+- DEF-04: validate_delta_compliance parses backtick-wrapped paths and trailing descriptions in prd.md.
+- DEF-05: SpecParser inherits [ADDED]/[MODIFIED]/[DEPRECATED] from enclosing ## section headers and .delta.md defaults so spec-diff and sync-delta-spec actually merge scenarios.
+- DEF-06: state_db.init_task does not let post-merge hydration on main/master clobber a task's feature branch_name, and merge_worktree does not mask archival errors with [OK].
+- DEF-07: reverse_spec_gen generates SDD 2.0 compliant service_spec.md (YAML frontmatter + Living BDD Baseline) passing validate-spec --strict.
+- DEF-08: state_db.init_task accepts --artifact-dir and get_artifact_dir auto-heals missing default docs/active/<TASK> to existing docs/active/<TASK>_<slug>.
+- DEF-09: README.md and docs/adoption-modes.md stay in sync with actual disk skill count and MCP tool counts.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CLI = [sys.executable, str(ROOT / "scripts" / "ngpowers.py")]
+
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-coder" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-worktrees" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-purpose" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-artifact-reverse-generator" / "scripts"))
+
+import mcp_server
+import profile_manager
+import reverse_spec_gen
+import state_db
+import sync_delta_spec
+import traceability_engine
+import validate_delta_compliance
+import validate_spec
+import worktree_dashboard
+
+
+def _init_git(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=path, check=True)
+
+
+def _cli_env() -> dict:
+    env = os.environ.copy()
+    env["FRAMEWORK_ROOT"] = str(ROOT)
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
+class TestE2EAuditRegressions(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="ngp_reg_fixes_"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_def01_worktree_merge_returns_nonzero_when_phase4_gate_blocks(self):
+        repo = self.tmp / "def01_repo"
+        _init_git(repo)
+        (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+        subprocess.run(
+            CLI + ["install", "--dir", ".", "--preset", "pdlc-standard", "--env", "cursor", "--non-interactive"],
+            cwd=repo, env=_cli_env(), check=True, capture_output=True,
+        )
+        subprocess.run(
+            CLI + ["worktree", "spawn", "feat/DEF01", "--task-id", "DEF-01", "--title", "Gate test"],
+            cwd=repo, env=_cli_env(), check=True, capture_output=True,
+        )
+        # Missing Phase 0/1/2/4 artifacts -> Phase 4 Verification Gate MUST fail with rc != 0
+        res = subprocess.run(
+            CLI + ["worktree", "merge", "feat/DEF01", "--local-merge"],
+            cwd=repo, env=_cli_env(), capture_output=True, text=True,
+        )
+        self.assertNotEqual(res.returncode, 0, "worktree merge must exit non-zero when Phase 4 gate blocks")
+        self.assertIn("Phase 4 Verification Gate failed", res.stderr)
+
+    def test_def02_worktree_overlaps_preserves_full_filename_and_ignores_task_manifest(self):
+        repo = self.tmp / "def02_repo"
+        _init_git(repo)
+        (repo / "shared.py").write_text("A = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+        subprocess.run(
+            CLI + ["install", "--dir", ".", "--preset", "pdlc-lite", "--env", "cursor", "--non-interactive"],
+            cwd=repo, env=_cli_env(), check=True, capture_output=True,
+        )
+        subprocess.run(
+            CLI + ["worktree", "spawn", "feat/W1", "--task-id", "W-1", "--title", "W1"],
+            cwd=repo, env=_cli_env(), check=True, capture_output=True,
+        )
+        subprocess.run(
+            CLI + ["worktree", "spawn", "feat/W2", "--task-id", "W-2", "--title", "W2"],
+            cwd=repo, env=_cli_env(), check=True, capture_output=True,
+        )
+        wt1 = repo / ".ngpowers" / "workspaces" / "feat" / "W1"
+        wt2 = repo / ".ngpowers" / "workspaces" / "feat" / "W2"
+        # Clean worktrees must NOT report .ngpowers_task.json as an overlap
+        clean_overlaps = worktree_dashboard.get_cross_worktree_overlaps(str(repo))
+        self.assertNotIn(".ngpowers_task.json", clean_overlaps)
+
+        # Uncommitted edit to shared.py in both worktrees produces ' M shared.py' in git status --porcelain
+        (wt1 / "shared.py").write_text("A = 2\n", encoding="utf-8")
+        (wt2 / "shared.py").write_text("A = 3\n", encoding="utf-8")
+        overlaps = worktree_dashboard.get_cross_worktree_overlaps(str(repo))
+        self.assertIn("shared.py", overlaps, f"Expected full 'shared.py', got {overlaps}")
+        self.assertNotIn("hared.py", overlaps)
+        self.assertNotIn(".ngpowers_task.json", overlaps)
+
+    def test_def03_validate_purpose_autodetects_intent_lite(self):
+        intent_file = self.tmp / "intent_lite.md"
+        intent_file.write_text(
+            "---\ntype: intent_lite\noutcome_verified: false\n---\n"
+            "# Intent-Lite: Fast Feature\n"
+            "* **Ответственный владелец (Accountable Human):** alice\n"
+            "## Гипотеза и проблема\nReduce latency.\n"
+            "## Метрики (KPI)\np99 < 100ms.\n"
+            "## Acceptance Criteria\nGiven request, When served, Then < 100ms.\n",
+            encoding="utf-8",
+        )
+        res = subprocess.run(
+            CLI + ["validate-purpose", "--file", str(intent_file)],
+            cwd=self.tmp, env=_cli_env(), capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, f"Intent-Lite should pass without --mode product: {res.stdout} {res.stderr}")
+        payload = json.loads(res.stdout)
+        self.assertTrue(payload["passed"])
+        self.assertEqual(payload.get("mode"), "product")
+
+    def test_def04_validate_delta_compliance_parses_backtick_paths(self):
+        prd = self.tmp / "prd.md"
+        prd.write_text(
+            "## 1.1. Delta Specs\n"
+            "- **[ADDED]** `services/orders/internal/usecase/promo.py` — promo engine\n"
+            "- **[MODIFIED]** `services/orders/internal/usecase/order.py` (hook promo)\n"
+            "- **[MODIFIED]** [handler.py](file:///services/orders/handler.py)\n",
+            encoding="utf-8",
+        )
+        declared = validate_delta_compliance.parse_declared_files_from_prd(str(prd))
+        self.assertIn("services/orders/internal/usecase/promo.py", declared)
+        self.assertIn("services/orders/internal/usecase/order.py", declared)
+        self.assertIn("services/orders/handler.py", declared)
+        for item in declared:
+            self.assertNotIn("`", item)
+
+    def test_def05_delta_spec_section_headers_sync_into_baseline(self):
+        proj = self.tmp / "def05_proj"
+        (proj / "services" / "orders").mkdir(parents=True)
+        (proj / "docs" / "active" / "T5").mkdir(parents=True)
+
+        baseline = proj / "services" / "orders" / "service_spec.md"
+        baseline.write_text(
+            "---\nid: orders-svc\ntype: service_spec\nversion: 1.0.0\nowner: team\nstatus: active\n---\n"
+            "# Orders\n\n## 🧪 6. Сценарии поведения системы (Living BDD Baseline)\n\n"
+            "### [SCN-ORD-BASE-01] Base\n- **Given** a\n- **When** b\n- **Then** c\n",
+            encoding="utf-8",
+        )
+        delta = proj / "docs" / "active" / "T5" / "promo.delta.md"
+        delta.write_text(
+            "---\nid: T5-promo\ntype: delta_spec\ntask_id: T5\ntarget_spec: services/orders/service_spec.md\nstatus: proposed\n---\n"
+            "# Delta\n\n## [ADDED] Scenarios\n\n"
+            "### [SCN-ORD-PROMO-01] Promo cap 90%\n"
+            "- **Given** total 100\n- **When** 95% promo\n- **Then** System MUST cap total at 10\n",
+            encoding="utf-8",
+        )
+        parsed = traceability_engine.SpecParser.parse_spec_file(str(delta), str(proj))
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0].status, "ADDED")
+
+        syncer = sync_delta_spec.DeltaSpecSyncer(project_root=str(proj))
+        sync_res = syncer.sync_scenarios(str(delta))
+        self.assertEqual(sync_res["added_count"], 1)
+        self.assertIn("SCN-ORD-PROMO-01", sync_res["added_scenarios"])
+        self.assertIn("SCN-ORD-PROMO-01", baseline.read_text(encoding="utf-8"))
+
+    def test_def06_and_def08_state_db_preserves_feature_branch_and_autoheals_artifact_dir(self):
+        proj = self.tmp / "def06_proj"
+        (proj / ".ngpowers").mkdir(parents=True)
+        slug_dir = proj / "docs" / "active" / "TASK-42_promo_codes"
+        slug_dir.mkdir(parents=True)
+
+        db_path = str(proj / ".ngpowers" / "state.db")
+        db = state_db.StateDB(db_path)
+
+        # DEF-06: feature branch MUST NOT be clobbered by subsequent hydration on 'main'
+        db.init_task("TASK-42", "feat/TASK-42", track="standard")
+        db.init_task("TASK-42", "main", track="standard")
+        self.assertEqual(db.get_task_branch("TASK-42"), "feat/TASK-42")
+
+        # DEF-08a: explicit artifact_dir on init_task
+        db.init_task("TASK-43", "feat/TASK-43", track="standard", artifact_dir="docs/active/TASK-43_custom")
+        self.assertEqual(db.get_artifact_dir("TASK-43")["artifact_dir"], "docs/active/TASK-43_custom")
+
+        # DEF-08b: stale non-existent docs/active/TASK-42 auto-heals to existing docs/active/TASK-42_promo_codes
+        db.set_artifact_dir("TASK-42", "docs/active/TASK-42", overwrite=True)
+        resolved = db.get_artifact_dir("TASK-42")
+        self.assertEqual(resolved["artifact_dir"], "docs/active/TASK-42_promo_codes")
+
+    def test_def07_reverse_spec_passes_strict_validate_spec(self):
+        proj = self.tmp / "def07_proj"
+        svc = proj / "services" / "payments"
+        svc.mkdir(parents=True)
+        (proj / ".ngpowers").mkdir()
+        (svc / "processor.go").write_text("package payments\nfunc ProcessPayment() error { return nil }\n", encoding="utf-8")
+
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(proj)
+            res = reverse_spec_gen.generate_baseline_spec(str(svc), spec_type="service")
+        finally:
+            os.chdir(old_cwd)
+
+        spec_path = Path(res["output_path"])
+        self.assertTrue(spec_path.is_file())
+        val = validate_spec.validate_spec_file(str(spec_path), project_root=str(proj), strict=True)
+        self.assertTrue(val["passed"], f"reverse-spec output failed strict validate-spec: {val['issues']}")
+
+    def test_def09_readme_and_adoption_modes_counts_match_codebase(self):
+        disk_skills = len([d for d in (ROOT / "skills").iterdir() if d.is_dir() and d.name.startswith("ngpowers-")])
+        mcp_e2e = len(mcp_server.apply_mcp_profile("e2e"))
+        mcp_pdlc = len(mcp_server.apply_mcp_profile("pdlc"))
+        mcp_pslc = len(mcp_server.apply_mcp_profile("pslc"))
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        adoption = (ROOT / "docs" / "adoption-modes.md").read_text(encoding="utf-8")
+
+        self.assertIn(f"`{disk_skills}`", readme)
+        self.assertIn(f"`{mcp_e2e}`", readme)
+        self.assertIn(f"`pdlc` ({mcp_pdlc})", readme)
+        self.assertIn(f"`pslc` ({mcp_pslc})", readme)
+        self.assertIn(f"`e2e` ({mcp_e2e})", readme)
+        self.assertIn(f"из {disk_skills}", adoption)
+
+        for preset_name in profile_manager.PRESETS:
+            expected_n = len(profile_manager.resolve_enabled_skills(
+                profile_manager.apply_preset(preset_name, {"stacks": []}),
+                str(ROOT),
+            ))
+            self.assertIn(
+                f"| **`{preset_name}`**",
+                adoption,
+                f"Preset {preset_name} missing from docs/adoption-modes.md",
+            )
+            self.assertIn(f"| **{expected_n}** |", adoption)
+
+    def test_packaging_hygiene_and_new_readonly_pslc_mcp_tools(self):
+        # No stray .ngpowers runtime dir inside skills/
+        self.assertFalse((ROOT / "skills" / "ngpowers-coder" / ".ngpowers").exists())
+        setup_txt = (ROOT / "setup.py").read_text(encoding="utf-8")
+        self.assertIn('".ngpowers"', setup_txt)
+
+        # 3 new read-only PSLC/Bridge MCP tools are registered and properly scoped
+        pslc_tools = set(mcp_server.get_tools_for_profile("pslc"))
+        for tool_name in (
+            "ngpowers_service_slo_status",
+            "ngpowers_change_verify_deploy",
+            "ngpowers_bridge_warnings",
+        ):
+            self.assertIn(tool_name, pslc_tools)
+            self.assertTrue(callable(getattr(mcp_server, tool_name, None)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,81 +1,85 @@
 ---
 name: ngpowers-ui-ux-brandbook-testing
-description: Регламенты и лучшие практики для валидации UI/UX, верстки веб-страниц, контрастности темной/светлой тем и соответствия дизайн-системе (геометрия, токены, CSS-переменные).
+description: 'Validate UI/UX, responsive layouts, WCAG AA/AAA theme contrast, and design-system token/CSS compliance. Triggers: ui ux testing, brandbook, design tokens, wcag contrast.'
 ---
 
-# Инструкция к тестированию соответствия UI/UX и дизайн-системе (UI/UX & Brandbook Testing)
+# UI/UX & Design-System Compliance Testing
 
-Этот навык определяет процедуры тестирования и чек-лист для инженеров по качеству (`qa_tester` и `qa_reviewer`) для проверки визуального отображения, корректности верстки, доступности (accessibility) и соответствия дизайн-системе приложения.
+Verification procedures and checklist for `agent-qa` and `agent-ui-ux-designer` covering visual rendering, responsive layout integrity, accessibility (a11y), and design-system adherence.
 
----
+## 1. Design System Discovery (Read-Before-Check)
 
-## 1. Соответствие дизайн-системе и дизайн-токенам
+Before auditing UI/UX, the agent MUST locate and read the repository's design-token sources:
+- Design-system docs (e.g., `BRANDBOOK.md`, `DESIGN_SYSTEM.md`, `docs/design/`).
+- Theme and CSS variable files (`globals.css`, `variables.css`, `theme.css`, `tailwind.config.*`, component tokens).
 
-* **Чек-лист проверки визуального стиля:**
-  * **Скругленная геометрия (Premium Gallery):** Убедитесь, что контейнеры, модальные окна и основные панели имеют скругление углов 16px (`rounded-2xl`). Кнопки, поля ввода и формы должны использовать скругления 12px (`rounded-xl`) или 8px (`rounded-lg`). Карточки товаров и коллекций — 8px (`rounded-lg`) или 12px (`rounded-xl`). Острые прямые углы (0-4px) запрещены.
-  * **Мягкие тени и границы (Silk Design):** Проверяйте, что компоненты используют мягкие, элегантные тени вместо жестких черных теней. Рамки и разделители должны быть тонкими, полупрозрачными линиями (1px с легким opacity) вместо контрастных жирных обводок.
-  * **Палитра цветов:** Убедитесь, что все компоненты используют CSS-переменные из файлов дизайн-токенов (например, `var(--background-dark)`, `var(--accent-primary)`). Использование жестко прописанных hex-кодов цветов (hardcoded hex) в стилях компонентов запрещено.
+### Design-Token Checklist
+- **Tokenized colors:** Components MUST use semantic CSS variables or theme utility classes (e.g., `var(--bg-surface)`, `var(--text-primary)`, `var(--accent-primary)` / `bg-background`, `text-foreground`). Arbitrary hardcoded `hex`/`rgb` colors bypassing design tokens are PROHIBITED.
+- **Geometry & radius consistency:** Card, modal, button, and input radii MUST follow the project scale (`--radius-*`) without mixing incompatible styles on a single screen.
+- **Elevation, borders, typography:** Use only approved shadow levels, border widths, and type scales (`font-family`, `font-size`, `line-height`).
 
----
+## 2. Contrast, Themes, and Accessibility (WCAG AA)
 
-## 2. Контрастность и доступность тем оформления
+- **Theme coverage (Dark / Light Mode):**
+  - If the app supports theme switching, verify every new screen in both modes.
+  - For single-theme apps (e.g., dark-first terminal), verify no unstyled white native inputs, scrollbars, or modals leak through.
+- **Contrast ratios (WCAG 2.1/2.2 AA):**
+  - Normal text: `>= 4.5:1` against background.
+  - Large text (`>= 18pt` or `>= 14pt bold`) and active UI boundaries: `>= 3:1`.
+  - `hover`, `focus-visible`, `active`, and `disabled` states MUST be visually distinguishable.
 
-* **Проверка контрастности и тем:**
-  * Тестируйте приложение как в **Темной теме (Dark Mode)**, так и в **Светлой теме (Light Mode)**.
-  * Убедитесь, что все текстовые элементы читаемы и соответствуют минимальным коэффициентам контрастности: `4.5:1` для обычного текста и `3:1` для крупного текста (стандарты WCAG AA).
-  * Проверяйте динамическое переключение цветов текста и рамок при смене темы. Темный текст не должен отображаться на темном фоне, а светлый — на светлом.
-  * Убедитесь, что состояния кнопок при наведении (hover) и нажатии (active) сохраняют видимый контраст.
+## 3. Responsive Layout & Overflow Integrity
 
----
+- **Target viewports:**
+  - Mobile: `375px x 667px` (and narrow screens down to `320px`)
+  - Tablet: `768px x 1024px`
+  - Desktop: `1440px x 900px` (and ultrawide `1920px+`)
+- **Zero horizontal scroll & touch targets:**
+  - At `375px`, `document.documentElement.scrollWidth` MUST NOT exceed `document.documentElement.clientWidth`.
+  - Touch controls MUST have tap areas `>= 44x44px` and respect `safe-area-inset-*` for PWA.
+- **Content overflow protection:**
+  - Long names, emails, and localized strings MUST NOT break cards or overflow containers (`text-overflow: ellipsis`, `overflow-wrap: break-word`, `min-w-0` on flex/grid children).
+  - Numeric table columns, timers, and live metrics MUST use `font-variant-numeric: tabular-nums` to prevent layout jitter.
 
-## 3. Веб-верстка и лучшие практики CSS
+## 4. Playwright UI/UX Verification Templates
 
-* **Адаптивность (Fluid Grid Layouts):**
-  * Проверяйте верстку в трех основных разрешениях экрана:
-    * Мобильные устройства: `375px x 667px`
-    * Планшеты: `768px x 1024px`
-    * Десктопы: `1440px x 900px`
-  * Верстка должна быть плавной и адаптивной. Появление горизонтальной прокрутки на мобильных экранах запрещено.
-  * **Проверка PWA-режима:** Убедитесь, что UI-компоненты и страницы корректно вписываются в контейнер мобильного PWA. Кнопки, диалоги и нижние панели не должны перекрываться системными элементами ОС (например, «челкой» или системной полосой навигации). Интерактивные элементы должны иметь размер тач-зоны не менее **44x44px**.
-  * **Иерархия мобильного макета:** Убедитесь, что ключевая информация (статистика, основные кнопки действий) выносится наверх на мобильных экранах (например, через класс Tailwind `order-` на экранах меньше `lg`), чтобы пользователям не приходилось прокручивать длинные списки для совершения базового действия.
-
-* **Целостность макета:**
-  * **Отсутствие переполнения текста (Text Overflow):** Длинные заголовки, имена пользователей или описания должны плавно сокращаться многоточием (`text-overflow: ellipsis`) или аккуратно переноситься, не ломая сетку верстки.
-  * **Согласованность отступов:** Проверяйте одинаковые правила отступов (padding/margin) на основе токенов сетки. Элементы не должны накладываться друг на друга.
-  * **Табличные цифры:** Таблицы администратора и числовые значения (цены, проценты) должны использовать моноширинное начертание цифр (`font-variant-numeric: tabular-nums`) для ровного вертикального выравнивания.
-
----
-
-## 4. Сценарии визуальных E2E-тестов Playwright
-При написании тестов автотестирования верстки и тем оформления используйте следующие шаблоны проверок:
-
-### Проверка переключения тем и контрастности
+### Mobile Overflow & Touch Target Check
 ```typescript
-test("Verify theme toggle visibility and contrast", async ({ page }) => {
-  await page.goto("/catalog");
-  
-  // 1. Проверяем тему по умолчанию (Премиальная темная)
-  await page.locator("body").toHaveCSS("background-color", "rgb(18, 17, 19)"); // var(--background-dark: #121113)
-  const text = page.locator("[data-testid='card-title']").first();
-  await expect(text).toBeVisible();
-  
-  // 2. Переключаем тему в Светлый режим
-  const themeToggle = page.locator("[data-testid='theme-toggle']");
-  await themeToggle.click();
-  
-  // 3. Проверяем стили Светлой темы
-  await page.locator("body").toHaveCSS("background-color", "rgb(248, 247, 244)"); // var(--background-light: #F8F7F4)
-  await expect(text).toBeVisible();
+import { test, expect } from "@playwright/test";
+
+test.describe("Responsive Layout & Design Token Compliance", () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test("mobile viewport has no horizontal overflow and keeps primary actions accessible", async ({ page }) => {
+    await page.goto("/");
+
+    const hasHorizontalOverflow = await page.evaluate(() => {
+      return document.documentElement.scrollWidth > document.documentElement.clientWidth;
+    });
+    expect(hasHorizontalOverflow).toBe(false);
+
+    const primaryBtn = page.getByRole("button").first();
+    if (await primaryBtn.isVisible()) {
+      const box = await primaryBtn.boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(40);
+    }
+  });
 });
 ```
 
-### Проверка мобильной верстки
+### Theme Toggle Token Verification
 ```typescript
-test.use({ viewport: { width: 375, height: 667 } });
-test("Verify responsive layout on mobile viewports", async ({ page }) => {
+test("theme toggle updates root computed background and foreground tokens", async ({ page }) => {
   await page.goto("/");
-  // Проверяем отображение кнопки мобильного меню и скрытие десктопного сайдбара
-  await expect(page.locator("[data-testid='mobile-menu-btn']")).toBeVisible();
-  await expect(page.locator("[data-testid='desktop-sidebar']")).toBeHidden();
+
+  const initialBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const themeToggle = page.getByTestId("theme-toggle");
+
+  if (await themeToggle.isVisible()) {
+    await themeToggle.click();
+    await expect
+      .poll(async () => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .not.toBe(initialBg);
+  }
 });
 ```

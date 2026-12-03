@@ -1,56 +1,57 @@
 ---
 name: ngpowers-design
-description: >
-  [Phase 1] Спроектировать техническую архитектуру, API-контракты и prd.md.
-  Активировать при запросах: «спроектируй», «design», «архитектура», «API spec».
+description: "[Phase 1] Design technical architecture, data models, FSM, API contracts, and prd.md with Ground Truth file links. Triggers: design, architecture, API spec, \"спроектируй\", \"архитектура\"."
 ---
 
-Скилл для проектирования технической архитектуры, моделей данных, FSM и API-контрактов.
+# Phase 1: Technical Architecture & PRD Design
 
-## Процесс работы (Phase 1 Pipeline)
+Designs technical architecture, data models, FSM, and API contracts in `prd.md` (written in Russian).
 
-1. **Проверка зависимости Фазы 0 (Prerequisite Check):**
-   - Получи `artifact_dir` из базы данных состояний:
+## Phase 1 Pipeline
+
+1. **Phase 0 Prerequisite Check:**
+   - Retrieve `artifact_dir` from `state.db`:
      ```bash
      ngpowers state get-artifact-dir --task <feature_id>
      ```
-   - Проверь наличие и полноту `purpose.md` в `<project_root>/<artifact_dir>/purpose.md`.
-   - Если `purpose.md` отсутствует — запусти навык [ngpowers-purpose](file:///.ngpowers/skills/ngpowers-purpose/SKILL.md) для выполнения Фазы 0.
+   - Verify `<project_root>/<artifact_dir>/purpose.md` exists and is complete.
+   - If missing, run [ngpowers-purpose](file:///.ngpowers/skills/ngpowers-purpose/SKILL.md) first.
 
-2. **Регистрация перехода Фазы 1 в `state.db`:**
+2. **Advance Phase to 1 in `state.db`:**
    ```bash
    ngpowers state update-phase --task <feature_id> --phase 1
    ```
 
-3. **Интеграция CISO и Аудит Архитектуры:**
-   - Для построения модели угроз безопасности ориентируйся на принципы из [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md).
-   - Для проектирования отказоустойчивости (Circuit Breaker, Retries, Rate Limiting) опирайся на [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
+3. **CISO Security & Resilience Integration (Shift-Left):**
+   - Build the threat model (Trust Boundaries + STRIDE) per [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md).
+   - **Mandatory Negative Security Scenarios (`[SCN-SEC-*]`):** For every `CRITICAL`/`HIGH` STRIDE threat (IDOR/BOLA, auth bypass, SSRF, race condition, injection), define an explicit verifiable negative BDD scenario `[SCN-SEC-*]` in `prd.md` so Coder and QA implement automated proof tests.
+   - Design resilience controls (Circuit Breaker, Retries, Rate Limiting) per [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
 
-4. **Формирование `prd.md` (Принцип Zero Spec Drift):**
-   - Используй шаблон [templates/prd.md](file:///.ngpowers/templates/prd.md).
-   - **СТРОГИЙ ЗАПРЕТ:** Не копируй в PRD дубликаты исходного кода, DDL или Protobuf-схем.
-   - Обязательно указывай **Ground Truth Markdown-ссылки** вида `[Файл](file:///path/to/file)` на реально существующие файлы кодовой базы.
-   - Сформируй валидную визуальную диаграмму топологии **Mermaid C4 (Container Diagram)**:
+4. **Generate `prd.md` (Zero Spec Drift — in Russian):**
+   - Use [templates/prd.md](file:///.ngpowers/templates/prd.md).
+   - **MUST NOT** duplicate raw source code, DDL, or Protobuf definitions inside `prd.md`.
+   - MUST include **Ground Truth Markdown links** `[File](file:///path/to/file)` pointing to real codebase files.
+   - Include a valid **Mermaid C4 Container Diagram**:
      ```mermaid
      graph TD
          Client[Web Client / Mobile] -->|REST / HTTP| API[API Gateway]
          API -->|gRPC| Svc[Catalog Service]
          Svc -->|SQL| DB[(PostgreSQL)]
-         Svc -->|Events| Queue[NATS JetStream]
+         Svc -->|Events| Queue[Message Broker / Events]
      ```
-   - Пропиши схемы API, таблицы/индексы БД, Конечный автомат (FSM), Модель угроз и QA-инварианты.
-   - Сохрани документ как `<project_root>/<artifact_dir>/prd.md`.
+   - Specify API schemas, DB tables/indexes, FSM, Threat Model, and QA invariants.
+   - Save to `<project_root>/<artifact_dir>/prd.md`.
 
-5. **Проверка качества (Quality Gate):**
-   - Выполни скрипт-валидатор для подтверждения корректности PRD-документа и всех Ground Truth ссылок:
+5. **Quality Gate:**
+   - Validate PRD structure and all Ground Truth links:
      ```bash
      ngpowers validate-prd --file <artifact_dir>/prd.md
      ```
-   - Если валидатор вернул ошибку или нашел битые ссылки, исправь замечания до завершения фазы.
+   - Resolve all errors and broken links before closing Phase 1.
 
 ---
 
-## Ресурсы
+## Resources
 
-- Шаблон: [templates/prd.md](file:///.ngpowers/templates/prd.md)
-- Используй conventions из `service_spec.md` и существующую кодовую базу как единственные источники правды (Ground Truth).
+- Template: [templates/prd.md](file:///.ngpowers/templates/prd.md)
+- Treat `service_spec.md` and the actual codebase as the sole Ground Truth.

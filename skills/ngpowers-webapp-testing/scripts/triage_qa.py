@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
+import shutil
 import subprocess
 import json
 
@@ -23,13 +24,17 @@ _bootstrap_ngpowers()
 
 def triage_qa(command):
     if command == "playwright":
-        cmd = ["npx", "playwright", "test", "--reporter=json"]
+        cmd = [shutil.which("npx") or "npx", "playwright", "test", "--reporter=json"]
     elif command == "go-test":
-        cmd = ["go", "test", "-json", "./..."]
+        cmd = [shutil.which("go") or "go", "test", "-json", "./..."]
     else:
-        cmd = ["npm", "test"]
+        cmd = [shutil.which("npm") or "npm", "test"]
 
-    res = subprocess.run(cmd, capture_output=True, text=True, shell=True)
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", shell=False)
+    except FileNotFoundError as exc:
+        print(json.dumps({"status": "error", "command": command, "message": f"Executable not found: {exc}"}, indent=2, ensure_ascii=False))
+        sys.exit(1)
     if res.returncode == 0:
         print(json.dumps({"status": "success", "message": f"QA test suite ({command}) passed successfully."}))
         sys.exit(0)
@@ -45,5 +50,8 @@ def triage_qa(command):
     sys.exit(1)
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print("Usage: ngpowers triage-qa [playwright|go-test|npm]")
+        sys.exit(0)
     cmd = sys.argv[1] if len(sys.argv) > 1 else "playwright"
     triage_qa(cmd)

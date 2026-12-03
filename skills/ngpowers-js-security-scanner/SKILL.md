@@ -1,61 +1,66 @@
 ---
 name: ngpowers-js-security-scanner
-description: Проверяет зависимости JavaScript/TypeScript (npm audit) и безопасность клиентского кода фронтенда.
+description: "Audits JavaScript/TypeScript dependencies (npm audit, OWASP) and React/Next.js client code for XSS, token storage, and open redirects. Triggers: npm audit, xss, безопасность js, аудит фронтенда."
 ---
 
-# Инструкция к сканированию безопасности JS/Фронтенда (JS Security Scanner)
+# JS / Frontend Security Scanner (`ngpowers-js-security-scanner`)
 
-Этот навык координирует действия ИИ-инженера по безопасности фронтенда (`agent-frontend-sec`) при проверке веб-клиентов React/Next.js на наличие уязвимостей на стороне клиента, небезопасных пакетов зависимостей и угроз межсайтового скриптинга.
+Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`) audits of React/Next.js web clients for client-side vulnerabilities, SSRF/Server Actions authZ bypasses, vulnerable dependencies, and XSS risks under **Maximum Security by Default (Zero Theater)**.
+
+## Deep-Dive References (Progressive Disclosure)
+- **JS/TS & React agent security invariants (2026 standard):** [`templates/security/js-ts-react.md`](../../templates/security/js-ts-react.md)
+- **6-Phase Adversarial CISO Pipeline:** [`skills/ngpowers-security-ciso/SKILL.md`](../ngpowers-security-ciso/SKILL.md)
 
 ---
 
-## 1. Аудит уязвимостей зависимостей
+## 1. Honest Dependency & SAST Audit (Zero Theater)
 
-* **Команда выполнения**: Проверяйте конфигурации пакетов на наличие известных уязвимостей:
+- **Scanner invocation:** MUST audit packages and source via NGPowers triage wrappers (never treat `owasp-scan` alone as a complete audit):
   ```bash
-  npm audit --json
+  ngpowers triage-security auto --json
+  ngpowers security-surface --output-dir .ngpowers/security --json
   ```
-* **Регистрация уязвимостей в `state.db`:**
-  - При обнаружении критических/высоких уязвимостей в зависимостях или XSS занесите их в SQLite для блокировки гейта:
+- **Record vulnerabilities in `state.db`:**
+  - MUST log High/Critical dependency or XSS findings in SQLite to enforce the release gate:
     ```bash
     ngpowers state add-vulnerability --task <feature_id> --severity high --file <file_path> --line <line_num> --desc "<vulnerability_desc>"
     ```
 
 ---
 
-## 2. Аудит клиентского кода
+## 2. Client-Side Code Audit
 
-Сканируйте компоненты Next.js и React на наличие типичных уязвимостей фронтенда:
+Inspect React and Next.js components for common frontend vulnerabilities:
 
-### А. Межсайтовый скриптинг (XSS)
-* **Правила**: Запрещено использовать свойство `dangerouslySetInnerHTML` с сырыми строками, полученными от пользователя.
-* **Аудит кода**: Если рендеринг HTML/Markdown необходим, убедитесь, что строка предварительно очищается с помощью проверенных библиотек (например, `dompurify` или `isomorphic-dompurify`).
+### A. Cross-Site Scripting (XSS)
+- **Rule:** MUST NOT pass raw user-controlled strings to `dangerouslySetInnerHTML`.
+- **Audit check:** When HTML/Markdown rendering is required, verify sanitization via a vetted library (`dompurify` or `isomorphic-dompurify`).
 
-### Б. Небезопасное хранение токенов
-* **Правила**: Токены JWT и ключи API не должны храниться в `localStorage` или `sessionStorage` браузера, если они чувствительны к краже через XSS.
-* **Аудит кода**: Для хранения состояния авторизации отдавайте приоритет кукам с флагами `HttpOnly`, `Secure` и `SameSite=Strict`.
+### B. Insecure Token Storage
+- **Rule:** MUST NOT store XSS-sensitive JWTs or API keys in `localStorage` or `sessionStorage`.
+- **Audit check:** Prefer `HttpOnly`, `Secure`, `SameSite=Strict` cookies for auth session state.
 
-### В. Открытые перенаправления (Open Redirects)
-* **Правила**: Предотвращайте уязвимости открытых редиректов.
-* **Аудит кода**: Убедитесь, что переходы роутера (`router.push`) валидируют конечные адреса, разрешая только локальные относительные пути или проверенные доменные имена.
+### C. Open Redirects
+- **Rule:** Prevent open redirect vulnerabilities.
+- **Audit check:** Verify router navigations (`router.push`) validate target URLs, allowing only local relative paths or allow-listed domains.
 
 ---
 
-## 3. Отчет по аудиту безопасности JS/Фронтенда
+## 3. JS / Frontend Security Report Template
 
 ```markdown
-### Отчет безопасности JS-фронтенда (JS Security Report)
+### JS Security Report
 
-* **Приложение**: [<путь_к_приложению>]
-* **Статус NPM Audit**: [Уязвимостей не найдено / Чисто / Требуется действие]
+* **Application**: [<app_path>]
+* **NPM Audit Status**: [Clean / Action Required]
 
-#### Детали уязвимостей пакетов
-* *[Пакет / Критичность / Путь / Способ устранения]*
+#### Package Vulnerability Details
+* *[Package / Severity / Path / Remediation]*
 
-#### Проблемы в клиентском коде
-* *[Файл / Строка / Описание проблемы / Способ устранения]*
+#### Client Code Issues
+* *[File / Line / Issue Description / Remediation]*
 
-#### Решение
-- **[ ] ОДОБРЕНО (APPROVED)**
-- **[ ] ОТКЛОНЕНО (REJECTED)**
+#### Decision
+- **[ ] APPROVED**
+- **[ ] REJECTED**
 ```

@@ -1,0 +1,28 @@
+name: "pslc-change-release"
+version: "2.0"
+description: "Day 1 Change Lifecycle: 6-factor Change Risk Assessment, HITL/CAB gate, deployment recording, and post-deploy SLO verification or rollback"
+initial_node: "change_risk_assess"
+nodes:
+  change_risk_assess:
+    type: "ai_executor"
+    skill: "ngpowers-pslc-change-risk"
+    phase: 0
+    on_success: "release_approval_gate"
+  release_approval_gate:
+    type: "human_gate"
+    phase: 2
+    on_success: "post_deploy_verify"
+    on_rework:
+      target: "change_risk_assess"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Attach verified rollback plan, mitigate hotspot risks, or resolve Error Budget freeze before release."
+  post_deploy_verify:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: null
+    on_rework:
+      target: "release_approval_gate"
+      keep_changes: true
+      max_retries: 1
+      rework_instruction: "Post-deploy verification DEGRADED: execute base-release-rollback and open an incident."

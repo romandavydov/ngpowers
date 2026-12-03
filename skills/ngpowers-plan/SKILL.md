@@ -1,52 +1,52 @@
 ---
 name: ngpowers-plan
-description: >
-  [Phase 2] Составить пошаговый технический план и чек-лист task.md.
-  Активировать при запросах: «составь план», «plan», «task list», «чек-лист задач».
+description: "[Phase 2] Create a step-by-step technical implementation plan and checklist in task.md with parallel subagent markers and rollback plan. Triggers: plan, task list, \"составь план\", \"чек-лист задач\"."
 ---
 
-Скилл для составления детализированного пошагового плана разработки и чек-листа подзадач.
+# Phase 2: Technical Implementation Plan (`task.md`)
 
-## Процесс работы (Phase 2 Pipeline)
+Produces a step-by-step implementation checklist in `task.md` (written in Russian).
 
-1. **Проверка зависимостей Фаз 0 и 1 (Prerequisites Check):**
-   - Получи `artifact_dir` из базы данных состояний:
+## Phase 2 Pipeline
+
+1. **Phases 0 & 1 Prerequisites Check:**
+   - Retrieve `artifact_dir` from `state.db`:
      ```bash
      ngpowers state get-artifact-dir --task <feature_id>
      ```
-   - Проверь наличие и полноту `purpose.md` (Фаза 0) и `prd.md` (Фаза 1) в `<project_root>/<artifact_dir>/`.
-   - Если предфазы не завершены, предложи сначала выполнить [ngpowers-purpose](file:///.ngpowers/skills/ngpowers-purpose/SKILL.md) или [ngpowers-design](file:///.ngpowers/skills/ngpowers-design/SKILL.md).
+   - Verify `purpose.md` (Phase 0) and `prd.md` (Phase 1) exist and are complete in `<project_root>/<artifact_dir>/`.
+   - If incomplete, direct execution of [ngpowers-purpose](file:///.ngpowers/skills/ngpowers-purpose/SKILL.md) or [ngpowers-design](file:///.ngpowers/skills/ngpowers-design/SKILL.md) first.
 
-2. **Регистрация перехода Фазы 2 в `state.db` и памяти:**
+2. **Update State & Memory Bank:**
    ```bash
    ngpowers state update-phase --task <feature_id> --phase 2
    ngpowers memory-bank update --task <feature_id> --focus "Planning & task decomposition" --phase 2
    ```
 
-3. **Анализ области поражения при рефакторинге:**
-   - Если задача включает рефакторинг существующих функций/структур, определи все места вызовов в проекте:
+3. **Refactor Blast-Radius Analysis:**
+   - If refactoring existing functions/types, map all call sites first:
      ```bash
      ngpowers check-refactor-impact --symbol <SymbolName>
      ```
-     *(или MCP: `ngpowers_check_refactor_impact`)*.
+     *(or MCP: `ngpowers_check_refactor_impact`)*.
 
-4. **Формирование пошагового чек-листа `task.md`:**
-   - Используй шаблон [templates/task.md](file:///.ngpowers/templates/task.md).
-   - В разделе подзадач Фазы 3 указывай **конкретные целевые файлы и методы** (например, `internal/transport/http/user_handler.go:GetUserProfile`).
-   - Для независимых задач добавляй маркер `[Parallel Subagent]` (например, `- [ ] [Parallel Subagent] Разработать UI-компонент...`), чтобы агент кодинга мог распараллелить работу.
-   - Заполни стратегию отката (Rollback strategy), список затронутых сервисов и тестовые команды для Фазы 4.
-   - Сохрани как `<project_root>/<artifact_dir>/task.md`.
+4. **Generate `task.md` Checklist (in Russian):**
+   - Use [templates/task.md](file:///.ngpowers/templates/task.md).
+   - For Phase 3 subtasks, MUST specify **exact target files and symbols** (e.g., `internal/transport/http/user_handler.go:GetUserProfile`).
+   - Tag independent parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) / `.ngpowers/agents/ngpowers-*.md` (e.g., `- [ ] [Parallel Subagent][ngpowers-frontend-dev] Разработать UI-компонент...`, `- [ ] [Parallel Subagent][ngpowers-backend-dev] Реализовать REST-хэндлер...`) so Phase 3 executes without file conflicts.
+   - Include Rollback strategy, affected services list, and Phase 4 test commands.
+   - Save as `<project_root>/<artifact_dir>/task.md`.
 
-5. **Проверка качества (Quality Gate):**
-   - Выполни скрипт-валидатор для подтверждения корректности плана и наличия путей к файлам:
+5. **Quality Gate:**
+   - Validate plan structure and file paths:
      ```bash
      ngpowers validate-plan --file <artifact_dir>/task.md
      ```
-   - Если валидатор вернул ошибку, устрани замечания до завершения фазы.
+   - Fix all validation issues before closing Phase 2.
 
 ---
 
-## Git Workflow & Контроль коммитов
+## Git Workflow & Commit Enforcement
 
-- Помни, что `task.md` используется скриптом [scripts/pre_commit_gate.py](file:///.ngpowers/scripts/pre_commit_gate.py), который автоматически блокирует коммиты невыполненных задач.
-- Следуй правилам ветвления из `workflows/git.md`.
+- `task.md` is enforced by [scripts/pre_commit_gate.py](file:///.ngpowers/scripts/pre_commit_gate.py), which blocks commits for incomplete phase tasks.
+- Follow branching rules in [ngpowers-git](file:///.ngpowers/skills/ngpowers-git/SKILL.md).

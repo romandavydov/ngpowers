@@ -1,0 +1,40 @@
+# NGPowers AI-PSLC v2.0 Service Passport (Release-Artifact / Local-Dev / CLI / Library Mode)
+# Sync into .ngpowers/state.db via: ngpowers service sync --file .ngpowers/services/<service>.yml
+
+service_id: "example-cli"
+owner: "maintainer"
+lifecycle_stage: "incubating" # incubating | ready | active | degraded | deprecated | decommissioned
+tier: "tier2_standard" # tier0_critical | tier1_high | tier2_standard | tier3_internal
+criticality: "medium"
+min_bus_factor: 1
+
+slo:
+  availability_pct: 99.5
+  error_rate_pct: 0.5
+
+error_budget_policy:
+  window_days: 30
+  slo_availability_pct: 99.5
+  burn_freeze_threshold_pct: 100
+
+dependencies:
+  upstream: []
+  downstream_consumers: []
+
+protected_processes: []
+
+runbook_refs:
+  - "example-cli-verify"
+  - "example-cli-rollback"
+
+rollback_plan_ref: "docs/runbooks/rollback.md"
+
+observability:
+  verify_cmd: "ngpowers doctor --json"
+  release_verify_cmd: ""
+
+disaster_recovery:
+  rpo_minutes: null
+  rto_minutes: null
+
+sunset_plan_ref: ""

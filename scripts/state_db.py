@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import re
 import sys
 import sqlite3
 import json
@@ -9,7 +10,60 @@ _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-from load_config import get_project_root, resolve_project_root_from_db
+from load_config import (
+    ensure_within_root,
+    get_project_root,
+    resolve_project_root_from_db,
+    validate_safe_identifier,
+)
+
+INACTIVE_TASK_STATUSES = ("completed", "archived", "closed", "merged", "cancelled")
+
+VALID_TASK_STATUSES = (
+    "active",
+    "in_progress",
+    "purpose_done",
+    "design_done",
+    "plan_done",
+    "code_done",
+    "verify_done",
+    "blocked",
+    "completed",
+    "archived",
+    "closed",
+    "merged",
+    "cancelled",
+)
+
+VALID_VULNERABILITY_STATUSES = ("open", "mitigated", "false_positive")
+
+
+def is_task_active(status) -> bool:
+    """Return True when a task status denotes an active (non-terminal) task."""
+    raw = str(status if status is not None else "active").strip().lower()
+    norm = raw or "active"
+    return norm not in INACTIVE_TASK_STATUSES
+
+
+BASE_BRANCH_NAMES = frozenset({"", "main", "master", "develop", "dev", "trunk", "head"})
+_UPPER_TASK_ID_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]*-\d+)(?![A-Za-z0-9])")
+_CI_TASK_ID_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]*-\d+)(?![A-Za-z0-9])", re.IGNORECASE)
+
+
+def extract_task_id_from_branch(branch_name):
+    """Extract a canonical task ID (e.g. TASK-20) from a Git branch name, or return None."""
+    if not isinstance(branch_name, str):
+        return None
+    cleaned = branch_name.strip()
+    if cleaned.lower() in BASE_BRANCH_NAMES:
+        return None
+    upper_match = _UPPER_TASK_ID_RE.search(cleaned)
+    if upper_match:
+        return upper_match.group(1).upper()
+    ci_match = _CI_TASK_ID_RE.search(cleaned)
+    if ci_match:
+        return ci_match.group(1).upper()
+    return None
 
 
 def resolve_db_path(db_arg=None, project_root=None):
@@ -54,7 +108,7 @@ class StateDB:
         if self.conn:
             try:
                 self.conn.close()
-            except Exception:
+            except sqlite3.Error:
                 pass
             self.conn = None
 
@@ -65,15 +119,42 @@ class StateDB:
             
         self.connect()
         cursor = self.conn.cursor()
-        
+        cursor.execute("PRAGMA journal_mode = WAL;")
+
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS tasks (
             task_id TEXT PRIMARY KEY,
             branch_name TEXT,
             current_phase INTEGER DEFAULT 0,
             status TEXT DEFAULT 'active',
+            track TEXT DEFAULT 'full',
+            accountable_human TEXT DEFAULT '',
+            owner_role TEXT DEFAULT '',
+            sdd_spec_id TEXT DEFAULT '',
+            effort_mode TEXT DEFAULT 'mixed',
+            completed_tasks INTEGER DEFAULT 0,
+            total_tasks INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            deployed_at DATETIME,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );""")
+
+        # Idempotent schema migration for existing v1.0/v5.0 state.db databases
+        existing_cols = {row[1] for row in cursor.execute("PRAGMA table_info(tasks);").fetchall()}
+        migrations = [
+            ("track", "TEXT DEFAULT 'full'"),
+            ("accountable_human", "TEXT DEFAULT ''"),
+            ("owner_role", "TEXT DEFAULT ''"),
+            ("sdd_spec_id", "TEXT DEFAULT ''"),
+            ("effort_mode", "TEXT DEFAULT 'mixed'"),
+            ("completed_tasks", "INTEGER DEFAULT 0"),
+            ("total_tasks", "INTEGER DEFAULT 0"),
+            ("created_at", "DATETIME"),
+            ("deployed_at", "DATETIME"),
+        ]
+        for col_name, col_def in migrations:
+            if col_name not in existing_cols:
+                cursor.execute(f"ALTER TABLE tasks ADD COLUMN {col_name} {col_def};")
         
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS handoffs (
@@ -142,8 +223,669 @@ class StateDB:
             FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
         );""")
 
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS change_capability_locks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL,
+            service TEXT DEFAULT '',
+            capability TEXT NOT NULL,
+            status TEXT DEFAULT 'active',
+            owner TEXT DEFAULT '',
+            locked_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(service, capability, task_id)
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS flow_runs (
+            run_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            flow_name TEXT NOT NULL,
+            flow_version TEXT DEFAULT '2.0',
+            current_node TEXT NOT NULL,
+            status TEXT DEFAULT 'RUNNING',
+            retries_json TEXT DEFAULT '{}',
+            context_json TEXT DEFAULT '{}',
+            started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS flow_node_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            node_id TEXT NOT NULL,
+            node_type TEXT NOT NULL,
+            actor TEXT DEFAULT 'agent',
+            status TEXT NOT NULL,
+            summary TEXT DEFAULT '',
+            artifacts_json TEXT DEFAULT '{}',
+            entered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            exited_at DATETIME,
+            FOREIGN KEY(run_id) REFERENCES flow_runs(run_id) ON DELETE CASCADE
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS risk_acceptances (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            policy_id TEXT NOT NULL,
+            task_id TEXT DEFAULT '',
+            risk_owner TEXT NOT NULL,
+            justification TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            status TEXT DEFAULT 'active',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS policy_violations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            policy_id TEXT NOT NULL,
+            task_id TEXT DEFAULT '',
+            stage TEXT DEFAULT '',
+            severity TEXT DEFAULT 'medium',
+            resolution_fork TEXT DEFAULT 'open',
+            details TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            resolved_at DATETIME
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS acp_audit_log (
+            action_id TEXT PRIMARY KEY,
+            actor_role TEXT NOT NULL,
+            action_name TEXT NOT NULL,
+            target_resource TEXT NOT NULL,
+            target_env TEXT NOT NULL,
+            reversibility TEXT DEFAULT 'reversible',
+            decision TEXT NOT NULL,
+            approval_token TEXT DEFAULT '',
+            approved_by TEXT DEFAULT '',
+            rollback_plan TEXT DEFAULT '',
+            post_verify_status TEXT DEFAULT 'pending',
+            details_json TEXT DEFAULT '{}',
+            service_tier TEXT DEFAULT 'tier2_standard',
+            token_expires_at DATETIME,
+            token_consumed_at DATETIME,
+            rollback_status TEXT DEFAULT '',
+            reasoning_summary TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS acp_kill_switch (
+            scope TEXT PRIMARY KEY,
+            revoked INTEGER DEFAULT 1,
+            reason TEXT DEFAULT '',
+            revoked_by TEXT DEFAULT 'human',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS service_catalog (
+            service_id TEXT PRIMARY KEY,
+            owner TEXT DEFAULT '',
+            criticality TEXT DEFAULT 'medium',
+            slo_json TEXT DEFAULT '{}',
+            protected_processes_json TEXT DEFAULT '[]',
+            runbook_refs_json TEXT DEFAULT '[]',
+            rollback_plan_ref TEXT DEFAULT '',
+            lifecycle_stage TEXT DEFAULT 'incubating',
+            tier TEXT DEFAULT 'tier2_standard',
+            upstream_deps_json TEXT DEFAULT '[]',
+            downstream_consumers_json TEXT DEFAULT '[]',
+            error_budget_policy_json TEXT DEFAULT '{}',
+            observability_json TEXT DEFAULT '{}',
+            dr_json TEXT DEFAULT '{}',
+            orr_status TEXT DEFAULT 'pending',
+            orr_score INTEGER DEFAULT 0,
+            orr_checked_at DATETIME,
+            sunset_plan_ref TEXT DEFAULT '',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS change_passports (
+            passport_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            service_id TEXT NOT NULL,
+            commit_sha TEXT DEFAULT '',
+            changed_files_json TEXT DEFAULT '[]',
+            delta_spec_path TEXT DEFAULT '',
+            blast_radius_json TEXT DEFAULT '{}',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS change_assessments (
+            assessment_id TEXT PRIMARY KEY,
+            service_id TEXT NOT NULL,
+            task_id TEXT DEFAULT '',
+            target_env TEXT DEFAULT 'prod',
+            risk_score INTEGER DEFAULT 0,
+            risk_level TEXT DEFAULT 'LOW',
+            recommended_mode TEXT DEFAULT 'AUTO_ALLOW',
+            factors_json TEXT DEFAULT '[]',
+            changed_files_json TEXT DEFAULT '[]',
+            rollback_plan_ref TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS incidents (
+            incident_id TEXT PRIMARY KEY,
+            service_id TEXT NOT NULL,
+            severity TEXT DEFAULT 'high',
+            title TEXT DEFAULT '',
+            root_cause TEXT DEFAULT '',
+            suspected_passport_id TEXT DEFAULT '',
+            status TEXT DEFAULT 'open',
+            env TEXT DEFAULT 'prod',
+            alert_source TEXT DEFAULT '',
+            impact_summary TEXT DEFAULT '',
+            timeline_json TEXT DEFAULT '[]',
+            affected_files_json TEXT DEFAULT '[]',
+            signatures_json TEXT DEFAULT '[]',
+            problem_id TEXT DEFAULT '',
+            mitigation_runbook_id TEXT DEFAULT '',
+            postmortem_path TEXT DEFAULT '',
+            postmortem_approved_at DATETIME,
+            commander TEXT DEFAULT '',
+            triaged_at DATETIME,
+            mitigated_at DATETIME,
+            closed_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            resolved_at DATETIME
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS problems (
+            problem_id TEXT PRIMARY KEY,
+            service_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            signature_hash TEXT DEFAULT '',
+            root_cause_hypothesis TEXT DEFAULT '',
+            status TEXT DEFAULT 'open',
+            recurrence_count INTEGER DEFAULT 1,
+            linked_incidents_json TEXT DEFAULT '[]',
+            linked_pdlc_task_id TEXT DEFAULT '',
+            workaround_runbook_id TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            resolved_at DATETIME
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ops_feedback_events (
+            event_id TEXT PRIMARY KEY,
+            incident_id TEXT DEFAULT '',
+            service_id TEXT NOT NULL,
+            category TEXT NOT NULL,
+            affected_files_json TEXT DEFAULT '[]',
+            generated_delta_path TEXT DEFAULT '',
+            scenario_id TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            status TEXT DEFAULT 'open',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS knowledge_mesh_nodes (
+            node_id TEXT PRIMARY KEY,
+            node_type TEXT NOT NULL,
+            service_id TEXT DEFAULT '',
+            title TEXT NOT NULL,
+            lineage_json TEXT DEFAULT '{}',
+            review_sla_days INTEGER DEFAULT 30,
+            last_reviewed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            status TEXT DEFAULT 'active',
+            file_path TEXT DEFAULT '',
+            tags_json TEXT DEFAULT '[]',
+            summary TEXT DEFAULT '',
+            reviewed_by TEXT DEFAULT ''
+        );""")
+
+        # Idempotent column migrations for existing PSLC v1 state.db databases
+        pslc_migrations = {
+            "acp_audit_log": [
+                ("service_tier", "TEXT DEFAULT 'tier2_standard'"),
+                ("token_expires_at", "DATETIME"),
+                ("token_consumed_at", "DATETIME"),
+                ("rollback_status", "TEXT DEFAULT ''"),
+                ("reasoning_summary", "TEXT DEFAULT ''"),
+            ],
+            "service_catalog": [
+                ("lifecycle_stage", "TEXT DEFAULT 'incubating'"),
+                ("tier", "TEXT DEFAULT 'tier2_standard'"),
+                ("upstream_deps_json", "TEXT DEFAULT '[]'"),
+                ("downstream_consumers_json", "TEXT DEFAULT '[]'"),
+                ("error_budget_policy_json", "TEXT DEFAULT '{}'"),
+                ("observability_json", "TEXT DEFAULT '{}'"),
+                ("dr_json", "TEXT DEFAULT '{}'"),
+                ("orr_status", "TEXT DEFAULT 'pending'"),
+                ("orr_score", "INTEGER DEFAULT 0"),
+                ("orr_checked_at", "DATETIME"),
+                ("sunset_plan_ref", "TEXT DEFAULT ''"),
+            ],
+            "incidents": [
+                ("env", "TEXT DEFAULT 'prod'"),
+                ("alert_source", "TEXT DEFAULT ''"),
+                ("impact_summary", "TEXT DEFAULT ''"),
+                ("timeline_json", "TEXT DEFAULT '[]'"),
+                ("affected_files_json", "TEXT DEFAULT '[]'"),
+                ("signatures_json", "TEXT DEFAULT '[]'"),
+                ("problem_id", "TEXT DEFAULT ''"),
+                ("mitigation_runbook_id", "TEXT DEFAULT ''"),
+                ("postmortem_path", "TEXT DEFAULT ''"),
+                ("postmortem_approved_at", "DATETIME"),
+                ("commander", "TEXT DEFAULT ''"),
+                ("triaged_at", "DATETIME"),
+                ("mitigated_at", "DATETIME"),
+                ("closed_at", "DATETIME"),
+            ],
+            "knowledge_mesh_nodes": [
+                ("file_path", "TEXT DEFAULT ''"),
+                ("tags_json", "TEXT DEFAULT '[]'"),
+                ("summary", "TEXT DEFAULT ''"),
+                ("reviewed_by", "TEXT DEFAULT ''"),
+            ],
+        }
+        for tbl_name, col_defs in pslc_migrations.items():
+            existing_tbl_cols = {row[1] for row in cursor.execute(f"PRAGMA table_info({tbl_name});").fetchall()}
+            for col_name, col_def in col_defs:
+                if col_name not in existing_tbl_cols:
+                    cursor.execute(f"ALTER TABLE {tbl_name} ADD COLUMN {col_name} {col_def};")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS manual_drill_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            drill_type TEXT NOT NULL,
+            engineer TEXT NOT NULL,
+            service_id TEXT DEFAULT '',
+            scenario TEXT DEFAULT '',
+            outcome TEXT DEFAULT 'passed',
+            notes TEXT DEFAULT '',
+            conducted_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS deployments (
+            deployment_id TEXT PRIMARY KEY,
+            task_id TEXT DEFAULT '',
+            service_id TEXT NOT NULL,
+            environment TEXT DEFAULT 'prod',
+            status TEXT DEFAULT 'succeeded',
+            deployed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS competency_matrix (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            component TEXT NOT NULL,
+            engineer TEXT NOT NULL,
+            competency_level TEXT DEFAULT 'primary',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(component, engineer)
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS phase_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL,
+            phase INTEGER NOT NULL,
+            attempt_count INTEGER DEFAULT 1,
+            last_error TEXT,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(task_id, phase)
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS product_signals (
+            signal_id TEXT PRIMARY KEY,
+            source_type TEXT NOT NULL,
+            service_id TEXT DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'value',
+            severity TEXT DEFAULT 'medium',
+            metric_name TEXT DEFAULT '',
+            metric_value TEXT DEFAULT '',
+            summary TEXT NOT NULL,
+            evidence_ref TEXT DEFAULT '',
+            raw_hash TEXT UNIQUE,
+            status TEXT DEFAULT 'open',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS product_opportunities (
+            opportunity_id TEXT PRIMARY KEY,
+            outcome_metric TEXT NOT NULL,
+            title TEXT NOT NULL,
+            problem_statement TEXT DEFAULT '',
+            target_segment TEXT DEFAULT '',
+            service_id TEXT DEFAULT '',
+            linked_signal_ids_json TEXT DEFAULT '[]',
+            evidence_gap TEXT DEFAULT '',
+            confidence REAL DEFAULT 0.5,
+            status TEXT DEFAULT 'open',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS backlog_items (
+            item_id TEXT PRIMARY KEY,
+            opportunity_id TEXT DEFAULT '',
+            service_id TEXT DEFAULT '',
+            title TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'value',
+            hypothesis TEXT DEFAULT '',
+            appetite TEXT DEFAULT 'S',
+            evidence_refs_json TEXT DEFAULT '[]',
+            evidence_count INTEGER DEFAULT 0,
+            unvalidated_hypothesis INTEGER DEFAULT 1,
+            reach REAL DEFAULT 100.0,
+            impact REAL DEFAULT 1.0,
+            confidence REAL DEFAULT 0.5,
+            effort REAL DEFAULT 1.0,
+            value_lift REAL DEFAULT 5.0,
+            engagement_lift REAL DEFAULT 5.0,
+            quality_lift REAL DEFAULT 5.0,
+            rice_score REAL DEFAULT 0.0,
+            wsjf_score REAL DEFAULT 0.0,
+            composite_score REAL DEFAULT 0.0,
+            quadrant TEXT DEFAULT 'fill_in',
+            scoring_rationale TEXT DEFAULT '',
+            target_kpi TEXT DEFAULT '',
+            out_of_scope TEXT DEFAULT '',
+            status TEXT DEFAULT 'proposed',
+            approved_by TEXT DEFAULT '',
+            promoted_task_id TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS outcome_reviews (
+            review_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            backlog_item_id TEXT DEFAULT '',
+            service_id TEXT DEFAULT '',
+            target_kpi_json TEXT DEFAULT '{}',
+            observed_kpi_json TEXT DEFAULT '{}',
+            verdict TEXT NOT NULL DEFAULT 'inconclusive',
+            notes TEXT DEFAULT '',
+            follow_up_item_id TEXT DEFAULT '',
+            reviewed_by TEXT DEFAULT '',
+            reviewed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        # Idempotent deployments migrations for release/rollback provenance (ngpowers-events P3)
+        dep_cols = {row[1] for row in cursor.execute("PRAGMA table_info(deployments);").fetchall()}
+        for col_name, col_def in (
+            ("commit_sha", "TEXT DEFAULT ''"),
+            ("release_version", "TEXT DEFAULT ''"),
+            ("rolled_back_at", "DATETIME"),
+            ("rollback_reason", "TEXT DEFAULT ''"),
+        ):
+            if col_name not in dep_cols:
+                cursor.execute(f"ALTER TABLE deployments ADD COLUMN {col_name} {col_def};")
+
+        # ngpowers-events tables (zero-infra event log, dedup groups, proposals, feedback, crash recovery)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS event_watermarks (
+            source_id TEXT PRIMARY KEY,
+            connector_type TEXT NOT NULL DEFAULT '',
+            cursor_json TEXT DEFAULT '{}',
+            last_poll_at DATETIME,
+            last_event_at DATETIME,
+            avg_interval_sec REAL DEFAULT 0.0,
+            consecutive_errors INTEGER DEFAULT 0,
+            last_error TEXT DEFAULT '',
+            status TEXT DEFAULT 'ok',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS domain_events (
+            event_id TEXT PRIMARY KEY,
+            idempotency_key TEXT UNIQUE NOT NULL,
+            source_id TEXT NOT NULL DEFAULT '',
+            service_id TEXT DEFAULT '',
+            event_type TEXT NOT NULL DEFAULT 'ops.error',
+            trust_level TEXT NOT NULL DEFAULT 'semi_trusted',
+            severity TEXT DEFAULT 'error',
+            release_sha TEXT DEFAULT '',
+            strict_fp TEXT DEFAULT '',
+            coarse_fp TEXT DEFAULT '',
+            group_id TEXT DEFAULT '',
+            correlation_id TEXT DEFAULT '',
+            causation_id TEXT DEFAULT '',
+            chain_depth INTEGER DEFAULT 0,
+            actor TEXT DEFAULT 'external',
+            payload_redacted_json TEXT DEFAULT '{}',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_domain_events_source_time ON domain_events(source_id, created_at);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_domain_events_group ON domain_events(group_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_domain_events_fp ON domain_events(strict_fp);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS error_groups (
+            group_id TEXT PRIMARY KEY,
+            service_id TEXT DEFAULT '',
+            strict_fp TEXT UNIQUE NOT NULL,
+            coarse_fp TEXT DEFAULT '',
+            title TEXT DEFAULT '',
+            status TEXT DEFAULT 'NEW',
+            severity TEXT DEFAULT 'error',
+            priority_score REAL DEFAULT 0.0,
+            occurrence_count INTEGER DEFAULT 1,
+            suppressed_pending_deploy_count INTEGER DEFAULT 0,
+            attempts_count INTEGER DEFAULT 0,
+            first_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            cooldown_until DATETIME,
+            linked_task_id TEXT DEFAULT '',
+            parent_group_id TEXT DEFAULT '',
+            fix_commit_sha TEXT DEFAULT '',
+            fix_merged_at DATETIME,
+            prod_deployed_at DATETIME,
+            reservoir_samples_json TEXT DEFAULT '[]',
+            entropy_score REAL DEFAULT 0.0,
+            ema_rate_per_hour REAL DEFAULT 0.0,
+            flap_count INTEGER DEFAULT 0,
+            last_status_change_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_error_groups_priority ON error_groups(status, priority_score DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_error_groups_service ON error_groups(service_id, status);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS dedup_rules (
+            rule_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL DEFAULT '',
+            origin TEXT NOT NULL DEFAULT 'user',
+            rule_type TEXT NOT NULL DEFAULT 'token_normalizer',
+            pattern_spec_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'SHADOW',
+            proposed_by_proposal_id TEXT DEFAULT '',
+            collision_count INTEGER DEFAULT 0,
+            shadow_hits INTEGER DEFAULT 0,
+            active_hits INTEGER DEFAULT 0,
+            rolled_back_reason TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS agent_proposals (
+            proposal_id TEXT PRIMARY KEY,
+            target_type TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            recommended_action TEXT NOT NULL,
+            recommended_value TEXT DEFAULT '',
+            confidence REAL DEFAULT 0.5,
+            rationale TEXT DEFAULT '',
+            evidence_json TEXT DEFAULT '[]',
+            blast_radius_json TEXT DEFAULT '{}',
+            companion_rule_id TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            decided_by TEXT DEFAULT '',
+            decided_value TEXT DEFAULT '',
+            decided_reason TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            decided_at DATETIME
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_agent_proposals_status ON agent_proposals(status, created_at DESC);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS proposal_feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            proposal_id TEXT NOT NULL,
+            target_type TEXT NOT NULL,
+            recommended_action TEXT NOT NULL,
+            decision TEXT NOT NULL,
+            human_override TEXT DEFAULT '',
+            reason TEXT DEFAULT '',
+            service_id TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS event_inbox (
+            inbox_id TEXT PRIMARY KEY,
+            group_id TEXT DEFAULT '',
+            rule_id TEXT DEFAULT '',
+            action_tier TEXT NOT NULL DEFAULT 'L1_register',
+            executor_used TEXT DEFAULT 'deterministic',
+            shadow_simulated INTEGER DEFAULT 0,
+            worktree_path TEXT DEFAULT '',
+            brief_path TEXT DEFAULT '',
+            pr_url TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'QUEUED',
+            crash_retries INTEGER DEFAULT 0,
+            owner_instance_uuid TEXT DEFAULT '',
+            token_input INTEGER DEFAULT 0,
+            token_output INTEGER DEFAULT 0,
+            cost_usd REAL DEFAULT 0.0,
+            started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            finished_at DATETIME,
+            error_summary TEXT DEFAULT ''
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS event_budget_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bucket TEXT NOT NULL DEFAULT 'general',
+            severity TEXT NOT NULL DEFAULT 'error',
+            inbox_id TEXT DEFAULT '',
+            rule_id TEXT DEFAULT '',
+            token_input INTEGER DEFAULT 0,
+            token_output INTEGER DEFAULT 0,
+            cost_usd REAL DEFAULT 0.0,
+            recorded_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_event_budget_time ON event_budget_ledger(recorded_at);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS daemon_runtime_state (
+            singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+            desired_state TEXT NOT NULL DEFAULT 'STOPPED',
+            instance_uuid TEXT DEFAULT '',
+            pid INTEGER DEFAULT 0,
+            process_create_time REAL DEFAULT 0.0,
+            os_boot_id TEXT DEFAULT '',
+            heartbeat_at DATETIME,
+            started_at DATETIME,
+            stopped_reason TEXT DEFAULT '',
+            last_backup_at DATETIME,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS outbox_intents (
+            intent_id TEXT PRIMARY KEY,
+            inbox_id TEXT DEFAULT '',
+            group_id TEXT DEFAULT '',
+            strict_fp TEXT DEFAULT '',
+            intent_type TEXT NOT NULL,
+            external_ref TEXT DEFAULT '',
+            payload_json TEXT DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS task_worktrees (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL,
+            repo_dir TEXT NOT NULL,
+            component TEXT NOT NULL DEFAULT '',
+            branch_name TEXT NOT NULL,
+            worktree_path TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(task_id, repo_dir, branch_name)
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_task_worktrees_task ON task_worktrees(task_id, status);")
+
         self.conn.commit()
         self.close()
+
+    def quick_check(self):
+        """Run SQLite PRAGMA quick_check and return (is_ok, detail)."""
+        self.connect()
+        try:
+            rows = self.conn.cursor().execute("PRAGMA quick_check;").fetchall()
+            messages = [str(r[0]) for r in rows] if rows else []
+            ok = len(messages) == 1 and messages[0].lower() == "ok"
+            return ok, "; ".join(messages) if messages else "empty result"
+        except sqlite3.Error as exc:
+            return False, str(exc)
+        finally:
+            self.close()
+
+    def backup_to_file(self, backup_dir=None, max_backups=3):
+        """Create an atomic online SQLite backup with rotation (used for crash recovery)."""
+        from datetime import datetime, timezone
+
+        db_dir = os.path.dirname(os.path.abspath(self.db_path))
+        target_dir = os.path.abspath(backup_dir or os.path.join(db_dir, "backups"))
+        os.makedirs(target_dir, exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        dest_path = os.path.join(target_dir, f"state_{ts}.db.bak")
+
+        self.connect()
+        dst_conn = None
+        try:
+            dst_conn = sqlite3.connect(dest_path, timeout=30.0)
+            self.conn.backup(dst_conn)
+        finally:
+            if dst_conn is not None:
+                try:
+                    dst_conn.close()
+                except sqlite3.Error:
+                    pass
+            self.close()
+
+        # Rotate older backups beyond max_backups
+        keep = max(1, int(max_backups))
+        existing = sorted(
+            [
+                os.path.join(target_dir, name)
+                for name in os.listdir(target_dir)
+                if name.startswith("state_") and name.endswith(".db.bak")
+            ]
+        )
+        removed = []
+        while len(existing) > keep:
+            old_path = existing.pop(0)
+            try:
+                os.remove(old_path)
+                removed.append(old_path)
+            except OSError:
+                pass
+        return {"backup_path": dest_path, "retained": len(existing), "removed": removed}
 
     def run_query(self, query, params=(), commit=False, fetch_all=True):
         self.connect()
@@ -159,20 +901,347 @@ class StateDB:
         finally:
             self.close()
 
-    def init_task(self, task_id, branch_name):
+    def init_task(self, task_id, branch_name, track="full", accountable_human="", owner_role="", sdd_spec_id="", artifact_dir=""):
+        existing_row = self.run_query(
+            "SELECT task_id FROM tasks WHERE task_id = ? LIMIT 1;",
+            (task_id,),
+            fetch_all=False,
+        )
+        existed = existing_row is not None
         query = """
-        INSERT INTO tasks (task_id, branch_name, updated_at)
-        VALUES (?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO tasks (
+            task_id, branch_name, track, accountable_human, owner_role, sdd_spec_id, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(task_id) DO UPDATE SET
-            branch_name = excluded.branch_name,
+            branch_name = CASE
+                WHEN LOWER(COALESCE(tasks.branch_name, '')) IN ('', 'main', 'master', 'develop', 'dev', 'trunk', 'head')
+                     AND LOWER(COALESCE(excluded.branch_name, '')) NOT IN ('', 'main', 'master', 'develop', 'dev', 'trunk', 'head')
+                THEN excluded.branch_name
+                ELSE tasks.branch_name
+            END,
+            track = CASE WHEN excluded.track != '' THEN excluded.track ELSE tasks.track END,
+            accountable_human = CASE WHEN excluded.accountable_human != '' THEN excluded.accountable_human ELSE tasks.accountable_human END,
+            owner_role = CASE WHEN excluded.owner_role != '' THEN excluded.owner_role ELSE tasks.owner_role END,
+            sdd_spec_id = CASE WHEN excluded.sdd_spec_id != '' THEN excluded.sdd_spec_id ELSE tasks.sdd_spec_id END,
             updated_at = CURRENT_TIMESTAMP;
         """
-        self.run_query(query, (task_id, branch_name), commit=True)
-        return {"status": "success", "message": f"Task {task_id} initialized in DB: {self.db_path}"}
+        self.run_query(query, (task_id, branch_name, track, accountable_human, owner_role, sdd_spec_id), commit=True)
+        if artifact_dir:
+            self.set_artifact_dir(task_id, artifact_dir, overwrite=not existed)
+        if not existed:
+            self._record_phase_entry(task_id, 0)
+        return {"status": "success", "message": f"Task {task_id} initialized in DB: {self.db_path}", "track": track}
 
-    def update_phase(self, task_id, phase):
+    @staticmethod
+    def _normalize_worktree_path_field(path_value: str) -> str:
+        """Normalize a repository or worktree path string for consistent storage."""
+        raw = str(path_value or "").strip()
+        if not raw:
+            return "."
+        return os.path.normpath(raw).replace("\\", "/")
+
+    def register_task_worktree(
+        self,
+        task_id: str,
+        repo_dir: str,
+        branch_name: str,
+        worktree_path: str,
+        component: str = "",
+        status: str = "active",
+    ) -> dict:
+        """Register or update an isolated worktree entry for a task in task_worktrees."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        norm_repo = self._normalize_worktree_path_field(repo_dir)
+        norm_wt = self._normalize_worktree_path_field(worktree_path)
+        comp_val = str(component or "").strip()
+        branch_val = str(branch_name or "").strip()
+        status_val = str(status or "active").strip().lower() or "active"
+
+        query = """
+        INSERT INTO task_worktrees (
+            task_id, repo_dir, component, branch_name, worktree_path, status, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON CONFLICT(task_id, repo_dir, branch_name) DO UPDATE SET
+            component = CASE WHEN excluded.component != '' THEN excluded.component ELSE task_worktrees.component END,
+            worktree_path = excluded.worktree_path,
+            status = excluded.status,
+            updated_at = CURRENT_TIMESTAMP;
+        """
+        self.run_query(query, (task_id, norm_repo, comp_val, branch_val, norm_wt, status_val), commit=True)
+        return {
+            "status": "success",
+            "task_id": task_id,
+            "repo_dir": norm_repo,
+            "component": comp_val,
+            "branch_name": branch_val,
+            "worktree_path": norm_wt,
+            "worktree_status": status_val,
+        }
+
+    def get_task_worktrees(self, task_id: str, active_only: bool = False) -> list:
+        """Return registered worktrees for task_id, optionally filtered to status == 'active'."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        if active_only:
+            rows = self.run_query(
+                "SELECT id, task_id, repo_dir, component, branch_name, worktree_path, status, created_at, updated_at "
+                "FROM task_worktrees WHERE task_id = ? AND status = 'active' ORDER BY id ASC;",
+                (task_id,),
+            ) or []
+        else:
+            rows = self.run_query(
+                "SELECT id, task_id, repo_dir, component, branch_name, worktree_path, status, created_at, updated_at "
+                "FROM task_worktrees WHERE task_id = ? ORDER BY id ASC;",
+                (task_id,),
+            ) or []
+        return [
+            {
+                "id": r[0],
+                "task_id": r[1],
+                "repo_dir": r[2],
+                "component": r[3],
+                "branch_name": r[4],
+                "worktree_path": r[5],
+                "status": r[6],
+                "created_at": r[7],
+                "updated_at": r[8],
+            }
+            for r in rows
+        ]
+
+    def update_task_worktree_status(
+        self,
+        task_id: str,
+        branch_name: str,
+        status: str,
+        repo_dir: str = None,
+    ) -> dict:
+        """Update status of registered worktree record(s) for task_id and branch_name."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        status_val = str(status or "").strip().lower()
+        branch_val = str(branch_name or "").strip()
+
+        self.connect()
+        try:
+            cur = self.conn.cursor()
+            if repo_dir is not None:
+                norm_repo = self._normalize_worktree_path_field(repo_dir)
+                cur.execute(
+                    "UPDATE task_worktrees SET status = ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE task_id = ? AND branch_name = ? AND repo_dir = ?;",
+                    (status_val, task_id, branch_val, norm_repo),
+                )
+                updated = cur.rowcount
+                if updated == 0:
+                    # Fallback matching relative vs absolute repo_dir paths
+                    project_root = resolve_project_root_from_db(self.db_path)
+                    target_abs = os.path.normcase(
+                        os.path.abspath(repo_dir if os.path.isabs(repo_dir) else os.path.join(project_root, repo_dir))
+                    )
+                    cand_rows = cur.execute(
+                        "SELECT id, repo_dir FROM task_worktrees WHERE task_id = ? AND branch_name = ?;",
+                        (task_id, branch_val),
+                    ).fetchall() or []
+                    matched_ids = []
+                    for row_id, stored_repo in cand_rows:
+                        stored_abs = os.path.normcase(
+                            os.path.abspath(
+                                stored_repo if os.path.isabs(stored_repo) else os.path.join(project_root, stored_repo)
+                            )
+                        )
+                        if stored_abs == target_abs:
+                            matched_ids.append(row_id)
+                    for row_id in matched_ids:
+                        cur.execute(
+                            "UPDATE task_worktrees SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;",
+                            (status_val, row_id),
+                        )
+                        updated += cur.rowcount
+            else:
+                cur.execute(
+                    "UPDATE task_worktrees SET status = ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE task_id = ? AND branch_name = ?;",
+                    (status_val, task_id, branch_val),
+                )
+                updated = cur.rowcount
+            self.conn.commit()
+            return {"status": "success", "updated": updated}
+        finally:
+            self.close()
+
+    def reconcile_task_worktrees(self, project_root: str = None, task_id: str = None) -> dict:
+        """
+        Reconcile active task_worktrees rows against filesystem and Git worktree state.
+        Relocates rows when the same (repo_dir, branch_name) moved to another existing worktree,
+        and marks missing non-existent entries as 'removed'.
+        """
+        resolved_root = os.path.abspath(project_root or resolve_project_root_from_db(self.db_path))
+        if task_id:
+            task_id = validate_safe_identifier(task_id, "task_id")
+
+        from load_config import list_repo_worktrees
+
+        self.connect()
+        pruned = []
+        relocated = []
+        try:
+            cur = self.conn.cursor()
+            if task_id:
+                rows = cur.execute(
+                    "SELECT id, task_id, repo_dir, component, branch_name, worktree_path "
+                    "FROM task_worktrees WHERE task_id = ? AND status = 'active' ORDER BY id ASC;",
+                    (task_id,),
+                ).fetchall() or []
+            else:
+                rows = cur.execute(
+                    "SELECT id, task_id, repo_dir, component, branch_name, worktree_path "
+                    "FROM task_worktrees WHERE status = 'active' ORDER BY id ASC;"
+                ).fetchall() or []
+
+            repo_wt_cache = {}
+            for row_id, r_tid, r_repo, r_comp, r_branch, r_wt in rows:
+                wt_raw = str(r_wt or "").strip()
+                wt_abs = (
+                    os.path.abspath(wt_raw if os.path.isabs(wt_raw) else os.path.join(resolved_root, wt_raw))
+                    if wt_raw
+                    else ""
+                )
+                if wt_abs and os.path.isdir(wt_abs):
+                    continue
+
+                repo_raw = str(r_repo or "").strip()
+                repo_abs = (
+                    os.path.abspath(repo_raw if os.path.isabs(repo_raw) else os.path.join(resolved_root, repo_raw))
+                    if repo_raw
+                    else ""
+                )
+                live_wt_path = None
+                if repo_abs and os.path.exists(os.path.join(repo_abs, ".git")) and r_branch:
+                    norm_repo = os.path.normcase(repo_abs)
+                    if norm_repo not in repo_wt_cache:
+                        repo_wt_cache[norm_repo] = list_repo_worktrees(repo_abs)
+                    for wt in repo_wt_cache[norm_repo]:
+                        if wt.get("is_main"):
+                            continue
+                        if wt.get("branch") == r_branch and os.path.isdir(wt.get("path", "")):
+                            live_wt_path = os.path.abspath(wt["path"])
+                            break
+
+                if live_wt_path:
+                    norm_live = self._normalize_worktree_path_field(live_wt_path)
+                    cur.execute(
+                        "UPDATE task_worktrees SET worktree_path = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;",
+                        (norm_live, row_id),
+                    )
+                    relocated.append({
+                        "id": row_id,
+                        "task_id": r_tid,
+                        "repo_dir": r_repo,
+                        "branch_name": r_branch,
+                        "old_path": wt_raw,
+                        "new_path": norm_live,
+                    })
+                else:
+                    cur.execute(
+                        "UPDATE task_worktrees SET status = 'removed', updated_at = CURRENT_TIMESTAMP WHERE id = ?;",
+                        (row_id,),
+                    )
+                    pruned.append({
+                        "id": row_id,
+                        "task_id": r_tid,
+                        "repo_dir": r_repo,
+                        "branch_name": r_branch,
+                        "worktree_path": wt_raw,
+                    })
+
+            if pruned or relocated:
+                self.conn.commit()
+            return {
+                "status": "success",
+                "pruned_count": len(pruned),
+                "relocated_count": len(relocated),
+                "pruned": pruned,
+                "relocated": relocated,
+            }
+        finally:
+            self.close()
+
+    def _record_phase_entry(self, task_id, phase):
+        """Closes any open phase history record and logs entry into the target phase."""
+        self.connect()
+        try:
+            cur = self.conn.cursor()
+            open_row = cur.execute(
+                "SELECT id, phase FROM task_phase_history WHERE task_id = ? AND exited_at IS NULL ORDER BY id DESC LIMIT 1;",
+                (task_id,),
+            ).fetchone()
+            if open_row and open_row[1] == phase:
+                return
+            if open_row:
+                cur.execute(
+                    "UPDATE task_phase_history SET exited_at = CURRENT_TIMESTAMP WHERE id = ?;",
+                    (open_row[0],),
+                )
+            cur.execute(
+                "INSERT INTO task_phase_history (task_id, phase, entered_at) VALUES (?, ?, CURRENT_TIMESTAMP);",
+                (task_id, phase),
+            )
+            self.conn.commit()
+        finally:
+            self.close()
+
+    def get_task_branch(self, task_id):
+        """Returns the registered Git branch for a task, or None if not found."""
+        row = self.run_query("SELECT branch_name FROM tasks WHERE task_id = ? LIMIT 1;", (task_id,), fetch_all=False)
+        return row[0] if row and row[0] else None
+
+    def get_task_track(self, task_id):
+        """Returns the process track for a task ('full', 'lite', 'fast_track', 'hotfix')."""
+        row = self.run_query("SELECT track FROM tasks WHERE task_id = ? LIMIT 1;", (task_id,), fetch_all=False)
+        return (row[0] if row and row[0] else "full")
+
+    def get_circuit_breaker_status(self, task_id):
+        """Returns defect/vulnerability circuit breaker status with configured thresholds."""
+        open_def = self.run_query("SELECT COUNT(*) FROM defects WHERE task_id = ? AND status = 'open';", (task_id,), fetch_all=False)[0]
+        open_vuln = self.run_query("SELECT COUNT(*) FROM vulnerabilities WHERE task_id = ? AND status = 'open';", (task_id,), fetch_all=False)[0]
+        max_edits = 5
+        max_errors = 5
+        try:
+            from load_config import load_config
+            project_root = resolve_project_root_from_db(self.db_path)
+            cb_cfg = load_config(project_root).get("circuit_breaker", {}) or {}
+            max_edits = int(cb_cfg.get("max_file_edits_without_check", 5))
+            max_errors = int(cb_cfg.get("max_triage_errors", 5))
+        except (ImportError, OSError, ValueError):
+            pass
+        return {
+            "open_defects": open_def,
+            "open_vulnerabilities": open_vuln,
+            "max_file_edits_without_check": max_edits,
+            "max_triage_errors": max_errors,
+            "tripped": (open_def + open_vuln) >= max_errors,
+        }
+
+    def update_phase(self, task_id, phase, status=None):
+        if status is not None:
+            norm_status = str(status).strip().lower()
+            if norm_status not in VALID_TASK_STATUSES:
+                raise ValueError(
+                    f"Invalid task status '{status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}"
+                )
+            query = "UPDATE tasks SET current_phase = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;"
+            self.run_query(query, (phase, norm_status, task_id), commit=True)
+            self._record_phase_entry(task_id, phase)
+            return {
+                "status": "success",
+                "message": f"Task {task_id} moved to phase {phase} (status={norm_status}).",
+                "phase": phase,
+                "task_status": norm_status,
+            }
         query = "UPDATE tasks SET current_phase = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;"
         self.run_query(query, (phase, task_id), commit=True)
+        self._record_phase_entry(task_id, phase)
         return {"status": "success", "message": f"Task {task_id} moved to phase {phase}."}
 
     def write_handoff(self, task_id, sender, recipient, action, payload_data):
@@ -205,10 +1274,18 @@ class StateDB:
         self.run_query(query, (task_id, severity, file_path, line_number, description), commit=True)
         return {"status": "success", "message": "Vulnerability added."}
 
-    def mitigate_vulnerability(self, vuln_id):
-        query = "UPDATE vulnerabilities SET status = 'mitigated', mitigated_at = CURRENT_TIMESTAMP WHERE id = ?;"
-        self.run_query(query, (vuln_id,), commit=True)
-        return {"status": "success", "message": f"Vulnerability {vuln_id} marked as mitigated."}
+    def mitigate_vulnerability(self, vuln_id, status="mitigated"):
+        norm_status = str(status or "mitigated").strip().lower()
+        if norm_status not in ("mitigated", "false_positive"):
+            raise ValueError(
+                f"Invalid mitigation status '{status}'. Expected 'mitigated' or 'false_positive'."
+            )
+        query = "UPDATE vulnerabilities SET status = ?, mitigated_at = CURRENT_TIMESTAMP WHERE id = ?;"
+        self.run_query(query, (norm_status, vuln_id), commit=True)
+        return {"status": "success", "message": f"Vulnerability {vuln_id} marked as {norm_status}."}
+
+    def mark_vulnerability_false_positive(self, vuln_id):
+        return self.mitigate_vulnerability(vuln_id, status="false_positive")
 
     def upsert_episodic_memory(self, task_id, objective="", facts=None, hypotheses=None, next_action=""):
         """Stores or updates episodic scratchpad memory in SQLite."""
@@ -256,11 +1333,11 @@ class StateDB:
             }
         try:
             facts = json.loads(row[1]) if row[1] else []
-        except Exception:
+        except (TypeError, json.JSONDecodeError):
             facts = []
         try:
             hypo = json.loads(row[2]) if row[2] else []
-        except Exception:
+        except (TypeError, json.JSONDecodeError):
             hypo = []
 
         return {
@@ -317,6 +1394,7 @@ class StateDB:
 
         open_vulns = [v for v in vulnerabilities if v["status"] == "open"]
         mitigated_vulns = [v for v in vulnerabilities if v["status"] == "mitigated"]
+        fp_vulns = [v for v in vulnerabilities if v["status"] == "false_positive"]
         open_defects = [d for d in defects if d["status"] == "open"]
         resolved_defects = [d for d in defects if d["status"] == "resolved"]
 
@@ -333,6 +1411,7 @@ class StateDB:
                 "ciso_vulnerabilities": {
                     "open_count": len(open_vulns),
                     "mitigated_count": len(mitigated_vulns),
+                    "false_positive_count": len(fp_vulns),
                     "details": vulnerabilities
                 },
                 "qa_defects": {
@@ -524,10 +1603,44 @@ class StateDB:
             "timestamp": r[5]
         } for r in rows]
 
-    def set_artifact_dir(self, task_id, artifact_dir):
-        """Save artifact directory for a task."""
+    @staticmethod
+    def _find_existing_task_dir(project_root, active_base, task_id):
+        """Find existing active task directory by exact task_id or '<task_id>_*' prefix."""
+        if not project_root or not task_id:
+            return None
+        base_abs = active_base if os.path.isabs(active_base) else os.path.join(project_root, active_base)
+        if not os.path.isdir(base_abs):
+            return None
+        exact = os.path.join(base_abs, task_id)
+        if os.path.isdir(exact):
+            return f"{active_base}/{task_id}"
+        prefix = f"{task_id}_"
+        for entry in sorted(os.listdir(base_abs)):
+            if entry.startswith(prefix) and os.path.isdir(os.path.join(base_abs, entry)):
+                return f"{active_base}/{entry}"
+        return None
+
+    def set_artifact_dir(self, task_id, artifact_dir, overwrite=True):
+        """Save artifact directory for a task. When overwrite=False, keep existing non-empty entry."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        project_root = resolve_project_root_from_db(self.db_path)
+        if project_root:
+            cand = artifact_dir if os.path.isabs(artifact_dir) else os.path.join(project_root, artifact_dir)
+            ensure_within_root(project_root, cand, "artifact_dir")
+        if not overwrite:
+            existing = self.run_query(
+                "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
+                (task_id,),
+                fetch_all=False
+            )
+            if existing and existing[0]:
+                return {
+                    "status": "preserved",
+                    "message": f"Preserved artifact dir for {task_id}: {existing[0]}",
+                    "artifact_dir": existing[0],
+                }
         self.run_query(
-            "INSERT INTO task_artifacts (task_id, artifact_dir) VALUES (?, ?) " 
+            "INSERT INTO task_artifacts (task_id, artifact_dir) VALUES (?, ?) "
             "ON CONFLICT(task_id) DO UPDATE SET artifact_dir = excluded.artifact_dir;",
             (task_id, artifact_dir),
             commit=True
@@ -535,29 +1648,48 @@ class StateDB:
         return {"status": "success", "message": f"Artifact dir for {task_id}: {artifact_dir}"}
 
     def get_artifact_dir(self, task_id):
-        """Get artifact directory for a task with automatic fallback to docs/active/<task_id>."""
+        """Get artifact directory for a task, checking existing '<task_id>_*' folders before fallback."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        project_root = None
+        active_base = "docs/active"
+        try:
+            from load_config import get_docs_config
+            project_root = resolve_project_root_from_db(self.db_path)
+            active_base = get_docs_config(project_root).get("active_dir", "docs/active").replace("\\", "/").rstrip("/")
+        except (ImportError, OSError):
+            try:
+                project_root = resolve_project_root_from_db(self.db_path)
+            except (ImportError, OSError):
+                project_root = None
+
         row = self.run_query(
             "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
             (task_id,),
             fetch_all=False
         )
         if row and row[0]:
+            if project_root:
+                cand = row[0] if os.path.isabs(row[0]) else os.path.join(project_root, row[0])
+                ensure_within_root(project_root, cand, "artifact_dir")
+                if not os.path.isdir(cand):
+                    discovered = self._find_existing_task_dir(project_root, active_base, task_id)
+                    if discovered:
+                        ensure_within_root(project_root, os.path.join(project_root, discovered), "artifact_dir")
+                        try:
+                            self.set_artifact_dir(task_id, discovered, overwrite=True)
+                        except sqlite3.Error:
+                            pass
+                        return {"status": "success", "artifact_dir": discovered}
             return {"status": "success", "artifact_dir": row[0]}
 
-        # Fallback to configured active docs convention
-        active_base = "docs/active"
-        try:
-            from load_config import get_docs_config
-            project_root = resolve_project_root_from_db(self.db_path)
-            active_base = get_docs_config(project_root).get("active_dir", "docs/active").replace("\\", "/").rstrip("/")
-        except Exception:
-            pass
-        fallback_dir = f"{active_base}/{task_id}"
+        fallback_dir = self._find_existing_task_dir(project_root, active_base, task_id) or f"{active_base}/{task_id}"
+        if project_root:
+            ensure_within_root(project_root, os.path.join(project_root, fallback_dir), "artifact_dir")
         # Auto-heal database record
         try:
-            self.set_artifact_dir(task_id, fallback_dir)
-        except Exception:
-            pass
+            self.set_artifact_dir(task_id, fallback_dir, overwrite=False)
+        except sqlite3.Error as exc:
+            print(f"Warning: Could not auto-heal artifact_dir for {task_id}: {exc}", file=sys.stderr)
         return {"status": "success", "artifact_dir": fallback_dir}
 
     def update_task_state(self, task_id, phase=None, status=None):
@@ -579,34 +1711,38 @@ class StateDB:
         return {"status": "success", "message": f"Updated task {task_id} state"}
 
     def get_next_task_id(self):
-        """Calculate the next free TASK-<N> identifier scanning SQLite DB and docs/active/ filesystem."""
+        """Calculate the next free <PREFIX>-<N> identifier scanning SQLite DB and active tasks directory."""
         import re
+        project_root = resolve_project_root_from_db(self.db_path)
+        prefix = "TASK"
+        try:
+            from load_config import get_docs_path, load_config
+            cfg = load_config(project_root)
+            prefix = str(cfg.get("git", {}).get("tracker_prefix") or "TASK").strip() or "TASK"
+            active_docs_dir = get_docs_path("active", project_root)
+        except (ImportError, OSError, ValueError):
+            active_docs_dir = os.path.join(project_root, "docs", "active")
+
         max_num = 0
-        
+        id_rx = re.compile(rf"{re.escape(prefix)}[-_](\d+)", re.IGNORECASE)
+
         # 1. Scan DB tasks and task_artifacts
         rows_db = self.run_query("SELECT task_id FROM tasks UNION SELECT task_id FROM task_artifacts;")
         for r in rows_db:
             if r[0]:
-                match = re.search(r'TASK[-_](\d+)', r[0], re.IGNORECASE)
+                match = id_rx.search(r[0])
                 if match:
                     max_num = max(max_num, int(match.group(1)))
-                    
+
         # 2. Scan active tasks filesystem dynamically
-        project_root = resolve_project_root_from_db(self.db_path)
-        try:
-            from load_config import get_docs_path
-            active_docs_dir = get_docs_path("active", project_root)
-        except Exception:
-            active_docs_dir = os.path.join(project_root, "docs", "active")
-        
         if os.path.exists(active_docs_dir):
             for folder in os.listdir(active_docs_dir):
-                match = re.search(r'TASK[-_](\d+)', folder, re.IGNORECASE)
+                match = id_rx.search(folder)
                 if match:
                     max_num = max(max_num, int(match.group(1)))
-                    
+
         next_num = max_num + 1
-        next_id = f"TASK-{next_num}"
+        next_id = f"{prefix}-{next_num}"
         return {"status": "success", "next_task_id": next_id, "next_number": next_num}
 
     def get_analytics_stats(self):
@@ -691,6 +1827,19 @@ class StateDB:
         
         tasks_data_serialized = json.dumps(all_tasks_json, ensure_ascii=False)
         hotspots_serialized = json.dumps(stats["hotspot_files"], ensure_ascii=False)
+
+        dora_stats = {"lead_time_hours": 0.0, "deployment_frequency_per_week": 0.0, "change_failure_rate_pct": 0.0, "mttr_hours": 0.0}
+        sdd_stats = {"sdd_task_ratio_pct": 100.0}
+        spof_count = 0
+        try:
+            from metrics_exporter import compute_metrics
+            proj_dir = os.path.dirname(os.path.dirname(os.path.abspath(self.db_path)))
+            m_data = compute_metrics(project_root=proj_dir, db_path=self.db_path)
+            dora_stats = m_data.get("dora", dora_stats)
+            sdd_stats = m_data.get("sdd", sdd_stats)
+            spof_count = m_data.get("competency", {}).get("spof_count", 0)
+        except (ImportError, OSError, sqlite3.Error) as exc:
+            print(f"Warning: Could not compute dashboard metrics: {exc}", file=sys.stderr)
 
         html_content = f"""<!DOCTYPE html>
 <html lang="ru">
@@ -871,6 +2020,18 @@ class StateDB:
         <div class="card">
             <div class="card-title">Передачи Handoffs</div>
             <div class="card-value val-yellow">{stats['total_agent_handoffs']}</div>
+        </div>
+        <div class="card">
+            <div class="card-title">DORA Lead Time / MTTR</div>
+            <div class="card-value val-blue">{dora_stats['lead_time_hours']}h / {dora_stats['mttr_hours']}h</div>
+        </div>
+        <div class="card">
+            <div class="card-title">Deploy Freq / CFR</div>
+            <div class="card-value val-green">{dora_stats['deployment_frequency_per_week']}/wk ({dora_stats['change_failure_rate_pct']}%)</div>
+        </div>
+        <div class="card">
+            <div class="card-title">SDD Coverage / SPOF</div>
+            <div class="card-value val-purple">{sdd_stats['sdd_task_ratio_pct']}% / <span style="color: var(--accent-red);">{spof_count}</span></div>
         </div>
     </div>
 
@@ -1071,10 +2232,15 @@ def main():
     p_init = subparsers.add_parser("init-task")
     p_init.add_argument("--task", required=True)
     p_init.add_argument("--branch", default=None)
+    p_init.add_argument("--track", default="full")
+    p_init.add_argument("--owner", default="")
+    p_init.add_argument("--role", default="")
+    p_init.add_argument("--artifact-dir", default="")
     
     p_phase = subparsers.add_parser("update-phase")
     p_phase.add_argument("--task", required=True)
     p_phase.add_argument("--phase", type=int, required=True)
+    p_phase.add_argument("--status", default=None, choices=list(VALID_TASK_STATUSES), help="Optional task status (e.g. in_progress, plan_done, verify_done, completed)")
     
     p_hand = subparsers.add_parser("write-handoff")
     p_hand.add_argument("--task", required=True)
@@ -1094,7 +2260,7 @@ def main():
 
     p_vuln = subparsers.add_parser("add-vulnerability")
     p_vuln.add_argument("--task", required=True)
-    p_vuln.add_argument("--severity", choices=["high", "medium", "low"], default="medium")
+    p_vuln.add_argument("--severity", choices=["critical", "high", "medium", "low"], default="medium")
     p_vuln.add_argument("--file", required=True)
     p_vuln.add_argument("--line", type=int, required=True)
     p_vuln.add_argument("--desc", required=True)
@@ -1108,7 +2274,7 @@ def main():
 
     p_getvuln = subparsers.add_parser("get-vulnerabilities")
     p_getvuln.add_argument("--task", required=True)
-    p_getvuln.add_argument("--status", choices=["open", "mitigated"])
+    p_getvuln.add_argument("--status", choices=list(VALID_VULNERABILITY_STATUSES))
 
     p_gethand = subparsers.add_parser("get-handoffs")
     p_gethand.add_argument("--task", required=True)
@@ -1131,6 +2297,7 @@ def main():
     
     p_mitvuln = subparsers.add_parser("mitigate-vulnerability")
     p_mitvuln.add_argument("--id", type=int, required=True)
+    p_mitvuln.add_argument("--status", choices=["mitigated", "false_positive"], default="mitigated")
     
     p_stats = subparsers.add_parser("stats")
     
@@ -1150,9 +2317,16 @@ def main():
                     branch = get_target_branch()
                 except Exception:
                     branch = "main"
-            res = db.init_task(args.task, branch)
+            res = db.init_task(
+                args.task,
+                branch,
+                track=args.track,
+                accountable_human=args.owner,
+                owner_role=args.role,
+                artifact_dir=getattr(args, "artifact_dir", ""),
+            )
         elif args.command == "update-phase":
-            res = db.update_phase(args.task, args.phase)
+            res = db.update_phase(args.task, args.phase, status=args.status)
         elif args.command == "write-handoff":
             if os.path.exists(args.payload):
                 with open(args.payload, 'r', encoding='utf-8') as f:
@@ -1167,7 +2341,7 @@ def main():
         elif args.command == "add-vulnerability":
             res = db.add_vulnerability(args.task, args.severity, args.file, args.line, args.desc)
         elif args.command == "mitigate-vulnerability":
-            res = db.mitigate_vulnerability(args.id)
+            res = db.mitigate_vulnerability(args.id, status=args.status)
         elif args.command == "get-status":
             res = db.get_task_status(args.task)
         elif args.command == "get-defects":

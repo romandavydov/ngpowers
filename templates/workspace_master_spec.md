@@ -1,3 +1,10 @@
+---
+id: SPEC-WORKSPACE-001
+type: workspace_index
+version: 1.0.0
+status: active
+---
+
 # Мастер-спецификация платформы: [Название Проекта / Воркспейса]
 
 > [!IMPORTANT]
@@ -19,13 +26,13 @@ graph TD
     end
     
     subgraph Frontend ["💻 Пользовательские интерфейсы"]
-        UI["CardMate UI"]
+        UI["Frontend Web App"]
     end
     
     subgraph Storage ["🗄️ Базы данных & Инфраструктура"]
         PG[(PostgreSQL)]
-        NATS[(NATS JetStream & KV)]
-        S3[(S3 Storage)]
+        MQ[(Message Bus & KV)]
+        S3[(Object Storage)]
     end
     
     Root --> Backend
@@ -34,8 +41,8 @@ graph TD
     UI -->|REST/WS| Auth
     UI -->|REST| Catalog
     Auth -->|SQL| PG
-    Auth -->|KV| NATS
-    Auth -->|Avatars| S3
+    Auth -->|KV| MQ
+    Auth -->|Assets| S3
 ```
 
 ---
@@ -44,19 +51,19 @@ graph TD
 
 * 🏠 **[Workspace Master Index](file:///service_spec.md)**
   ├─ 🛠️ **Бэкенд микросервисы**
-  │  ├─ 🔹 **[Auth Service](file:///<service_path>/service_spec.md)** — Регистрация, аутентификация, JWT, 2FA, сессии NATS KV.
-  │  └─ 🔹 **[Catalog Service](file:///<service_path>/service_spec.md)** — Каталоги карточек, коллекции, ревизии чеклистов.
+  │  ├─ 🔹 **[Auth Service](file:///<service_path>/service_spec.md)** — Регистрация, аутентификация, JWT/mTLS, 2FA, распределенные сессии.
+  │  └─ 🔹 **[Catalog Service](file:///<service_path>/service_spec.md)** — Доменные каталоги, коллекции, ревизии.
   ├─ 💻 **Пользовательские интерфейсы (Frontend)**
-  │  └─ 🔹 **[CardMate UI](file:///<frontend_path>/service_spec.md)** — Пользовательский интерфейс (Next.js / FSD).
+  │  └─ 🔹 **[Frontend Web App](file:///<frontend_path>/service_spec.md)** — Пользовательский интерфейс (React / Next.js / FSD).
   └─ 📚 **Переиспользуемые библиотеки**
-     └─ 🔹 **[Go Util](file:///<library_path>/service_spec.md)** — Общие утилиты, логгирование, метрики.
+     └─ 🔹 **[Shared Util](file:///<library_path>/service_spec.md)** — Общие утилиты, логгирование, метрики.
 
 ---
 
 ## 🎯 Архитектурный стиль и платформенные стандарты
 
 - **Архитектурный шаблон:** Clean Architecture / Microservices / Feature-Sliced Design (Frontend)
-- **Межсервисный транспорт:** NATS JetStream / gRPC / REST API
-- **Основная СУБД:** PostgreSQL, ScyllaDB, TimescaleDB
-- **Кэширование & KV:** NATS JetStream KV / Redis
-- **Поисковый движок:** Typesense
+- **Межсервисный транспорт:** gRPC / REST API / Event Bus (Kafka / NATS / RabbitMQ)
+- **Основная СУБД:** PostgreSQL / NoSQL / Time-Series DB
+- **Кэширование & KV:** Redis / JetStream KV
+- **Поисковый движок:** Full-Text / Vector Search (при наличии)

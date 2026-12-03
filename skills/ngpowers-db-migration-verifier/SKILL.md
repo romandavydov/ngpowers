@@ -1,67 +1,61 @@
 ---
 name: ngpowers-db-migration-verifier
-description: Валидирует файлы миграций баз данных, индексы и SQL-запросы с помощью планов выполнения EXPLAIN.
+description: 'Validate database migrations, indexes, and SQL queries for Zero-Downtime DDL, reversibility, and EXPLAIN plans. Triggers: db migration, zero-downtime ddl, explain analyze.'
 ---
 
-# Инструкция по проверке миграций БД (DB Migration Verifier)
+# DB Migration Verifier
 
-Этот навык координирует действия ИИ-администратора баз данных (`agent-dba`) по валидации SQL-миграций и проверке производительности базы данных с целью предотвращения блокировок таблиц, медленных запросов и ошибок индексации в PostgreSQL/TimescaleDB.
+Guide for `agent-dba` to audit SQL migrations and query performance, preventing table locks, data loss, and indexing defects across relational and time-series databases (PostgreSQL, MySQL, SQLite, TimescaleDB, ClickHouse).
 
----
+## 1. Zero-Downtime DDL & Migration Safety
 
-## 1. Правила безопасности при миграциях
-
-* **Отсутствие блокирующих DDL**: Добавление колонок со значениями по умолчанию или изменение типов колонок может заблокировать большие таблицы. Убедитесь, что колонки добавляются сначала без значений по умолчанию, либо заполнение дефолтных значений выполняется пакетами.
-* **Индексы внешних ключей (Foreign Keys)**: Каждое ограничение внешнего ключа ДОЛЖНО сопровождаться индексом на соответствующей ссылающейся колонке для предотвращения полного сканирования таблиц (Full Table Scan) при удалении записей.
-* **Идемпотентность**: Все миграции должны быть строго идемпотентными. Используйте конструкции `CREATE TABLE IF NOT EXISTS`, `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, и `DROP TABLE IF EXISTS`.
-* **Откат миграций (Down scripts)**: Для каждого файла прямой миграции (Up) должен быть создан соответствующий скрипт отката (Down), полностью восстанавливающий схему данных.
-* **Статический анализ Zero-Downtime**: Перед принятием миграций выполните статический триаж на опасные операции:
+- **No blocking DDL on large tables:**
+  - PostgreSQL: MUST create indexes on live tables using `CREATE INDEX CONCURRENTLY`.
+  - Column type changes, renames of active columns, or full-scan `NOT NULL` additions MUST follow **Expand-and-Contract** (`ADD COLUMN nullable` -> batched backfill -> `NOT NULL CHECK (...) NOT VALID` -> `VALIDATE CONSTRAINT`).
+- **Foreign key indexes:** Every Foreign Key constraint MUST have a corresponding index on the referencing column to prevent `Full Table Scan` during parent updates/deletes.
+- **Idempotency:** Migrations MUST be safe to re-run (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `DROP TABLE IF EXISTS`).
+- **Rollback scripts (Down):** When the migration tool (`golang-migrate`, `goose`, `flyway`, `alembic`, `sqlx`, `prisma`, `ef-core`) uses paired migrations, every `Up` migration MUST include a valid `Down` rollback script.
+- **Automated static triage:** MUST run before approving migrations:
   ```bash
   ngpowers triage-db .
   ```
-* **Статический анализ Atlas**: Конвейер использует Atlas CLI (`atlas migrate lint`) для подтверждения обратной совместимости DDL и исключения блокировок:
-* **Регистрация дефектов в `state.db`:**
-  - При обнаружении опасных блокирующих DDL или отсутствии индексов внешних ключей занесите их в SQLite для блокировки гейта:
-    ```bash
-    ngpowers state add-defect --task <feature_id> --file <file_path> --line <line_num> --desc "<blocking_ddl_error>"
-    ```
+  *(Also run any project-configured schema linter such as `atlas migrate lint` or `squawk`.)*
+- **Defect registration in `state.db`:** Record blocking DDL or missing FK indexes in SQLite to block the gate:
+  ```bash
+  ngpowers state add-defect --task <feature_id> --file <file_path> --line <line_num> --desc "<blocking_ddl_error>"
+  ```
 
----
+## 2. Query Performance Audit
 
-## 2. Аудит производительности запросов
+Audit ORM-generated and raw SQL queries for execution efficiency:
 
-При анализе кода, содержащего SQL-запросы (через ORM/GORM или в сыром виде), проверяйте эффективность их выполнения:
+### A. Index Usage
+- Inspect `EXPLAIN (ANALYZE, BUFFERS)` plans for critical queries.
+- Verify `WHERE` filters and `JOIN`s avoid unintended `Seq Scan` on large tables.
+- Verify composite indexes match `WHERE` and `ORDER BY` column order (leftmost prefix rule).
 
-### А. Использование индексов
-* Запускайте `EXPLAIN (ANALYZE, BUFFERS)` для критически важных запросов.
-* Убедитесь, что запросы не вызывают полное сканирование таблицы (`Seq Scan`) на больших объемах данных.
-* Проверяйте, что составные индексы соответствуют порядку полей в условиях `WHERE` и `ORDER BY` (правило левого префикса).
+### B. Partitioned & Time-Series Tables (PostgreSQL Partitions / TimescaleDB / ClickHouse)
+- Operational queries against time- or tenant-partitioned tables MUST include the partition key in `WHERE` to enable *Partition / Chunk Exclusion*.
 
-### Б. Специфика TimescaleDB
-* Запросы к гипертаблицам должны обязательно содержать ограничения по времени в условии `WHERE` для возможности исключения чанков (chunk exclusion).
-* Проверяйте политики сжатия и убедитесь, что сжатые чанки не затрагиваются запросами на запись.
-
----
-
-## 3. Формат отчета по проверке БД
+## 3. DBA Review Report Format
 
 ```markdown
-### Анализ миграций и запросов базы данных (DBA Review)
+### Database Migration & Query Review (DBA Review)
 
-* **Файлы миграций**: [имена файлов]
-* **Целевая СУБД**: [PostgreSQL / TimescaleDB]
+* **Migration Files**: [filenames]
+* **Target DBMS**: [PostgreSQL / MySQL / SQLite / ClickHouse]
 
-#### Чек-лист проверки
-- [ ] Миграция идемпотентна и содержит скрипт отката (Down)
-- [ ] Автоматическая проверка Atlas DDL пройдена успешно
-- [ ] Блокирующие DDL-операции отсутствуют
-- [ ] Индексы для всех внешних ключей (FK) добавлены
-- [ ] Планы выполнения запросов проверены через EXPLAIN (нет медленных сканирований)
+#### Checklist
+- [ ] Idempotent migration with rollback strategy (Down / Expand-Contract)
+- [ ] `ngpowers triage-db` passes with zero errors
+- [ ] Zero blocking DDL operations
+- [ ] Indexes present for all Foreign Keys (FK) and frequent `WHERE`/`ORDER BY` predicates
+- [ ] Critical query plans verified (no unintended `Seq Scan`)
 
-#### Рекомендации DBA
-* *[Замечания DBA или «Замечаний нет»]*
+#### DBA Notes
+* *[Findings or "No issues found"]*
 
-#### Решение
-- **[ ] ОДОБРЕНО (APPROVED)**
-- **[ ] ОТКЛОНЕНО (REJECTED)**
+#### Verdict
+- **[ ] APPROVED**
+- **[ ] REJECTED**
 ```

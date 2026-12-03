@@ -1,104 +1,80 @@
 ---
 name: ngpowers-frontend
-description: Руководство по разработке фронтенда на React 19 / Next.js 15+, включая App Router, SPA-приложения, Zustand и ShadCN.
+description: 'Frontend development standard for React 19 and Next.js 15/16+ (App Router SSR), instant navigation, state management, a11y, and responsiveness. Triggers: react, nextjs, frontend.'
 ---
 
-# Руководство по разработке фронтенда на React 19 и Next.js 15+
+# React 19 & Next.js 15/16+ Frontend Development (`ngpowers-frontend`)
 
-Этот навык предоставляет исчерпывающие инструкции по работе с React 19, Next.js App Router, SPA-приложениями на базе Vite, TypeScript, Zustand и библиотекой компонентов ShadCN.
+Engineering standard for TypeScript web applications on **pure React (Vite / Webpack SPA)** and **Next.js 15/16+ (App Router)**.
 
----
-
-## 1. Базовые принципы React и TypeScript
-
-- **Минимизация состояния**: Держите локальное состояние компонентов минимальным. Поднимайте состояние (lift state up) только при реальной необходимости. Для легковесного глобального стейта используйте Zustand.
-- **Валидация форм с Zod и react-hook-form**: Всегда оборачивайте поля ввода в `react-hook-form` и выполняйте валидацию схем на стороне клиента перед отправкой данных на сервер.
-  ```typescript
-  import { useForm } from 'react-hook-form'
-  import { zodResolver } from '@hookform/resolvers/zod'
-  import { z } from 'zod'
-
-  const schema = z.object({
-    email: z.string().email(),
-  })
-
-  export function Form() {
-    const { register, handleSubmit, formState: { errors } } = useForm({
-      resolver: zodResolver(schema),
-    })
-    const onSubmit = (data) => console.log(data)
-    return (
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <input {...register('email')} />
-        {errors.email && <span>{errors.email.message}</span>}
-      </form>
-    )
-  }
-  ```
+> **Security (Progressive Disclosure):** For Server Actions, RSC props, CSP, auth (BFF/DPoP), and XSS defenses, MUST follow [JS/TS React security invariants](../../templates/security/js-ts-react.md).
 
 ---
 
-## 2. Стандарты для Next.js 15+ (SSR / App Router)
-*Эти правила применяются строго при работе внутри приложений Next.js (определяется наличием `next.config.js` или зависимостей в `package.json`).*
+## 1. Core React & TypeScript Principles (Read-Before-Assume)
 
-- **RSC по умолчанию**: Проектируйте компоненты как React Server Components (RSC) для минимизации размера клиентской сборки. Используйте клиентские компоненты (`'use client'`) только при необходимости интерактивности (обработчики событий, стейт-хуки, браузерные API).
-- **Типизированные Server Actions**: Для мутаций данных используйте Server Actions, обернутые в `next-safe-action` и валидируемые через схемы Zod.
-  ```typescript
-  'use server'
-  import { createSafeActionClient } from 'next-safe-action'
-  import { z } from 'zod'
-
-  const client = createSafeActionClient()
-  export const updateAction = client
-    .schema(z.object({ id: z.string() }))
-    .action(async ({ parsedInput }) => {
-      return { success: true }
-    })
-  ```
+- **Respect existing stack:** Inspect `package.json` before writing components (router, UI kit, form library, state manager: Zustand / Redux Toolkit / Jotai / TanStack Query, Tailwind / CSS Modules / ShadCN / MUI). MUST NOT install duplicate libraries without user approval.
+- **Minimal state:** Keep local state minimal; lift state only when required. Compute derived values during render (or `useMemo` for heavy collections); MUST NOT sync derived state via `useEffect`.
+- **4 mandatory async UI states:** Every async screen/widget MUST handle:
+  1. `Loading` (structural skeleton or non-blocking indicator without CLS);
+  2. `Empty` (clear empty state with primary action);
+  3. `Error` (error message with `Retry` action);
+  4. `Success` (validated data view).
+- **Typed form validation (`react-hook-form` + `zod`):** MUST validate user input against a schema before sending network requests.
 
 ---
 
-## 3. Стандарты для чистых React SPA (Client-Side Rendering)
-*Эти правила применяются строго при работе внутри React Single Page Applications (определяется наличием `vite.config.ts` или Webpack конфигурации).*
+## 2. Pure React SPA Standards (Vite / Webpack / CSR)
+*Applies inside React SPAs (`vite.config.ts`, `webpack.config.js`, `rspack.config.js`).*
 
-- **Роутинг**: Используйте `react-router-dom` для роутинга на клиенте. Группируйте страницы логически и используйте ленивую загрузку (`React.lazy`) для роутов для уменьшения размеров чанков.
-- **Запросы на стороне клиента**: Используйте TanStack Query (React Query) или типизированные fetch-клиенты для асинхронного получения данных. Кэшируйте результаты и избегайте дублирования сетевых запросов.
-- **Конфигурация Vite**: Убедитесь, что пути настроены через псевдонимы (например, `@/*` указывает на `src/*`) как в `vite.config.ts`, так и в `tsconfig.json`.
-
----
-
-## 4. Глобальное состояние с Zustand
-
-Используйте Zustand для глобального состояния на клиенте. Делайте хранилища (stores) модульными и сфокусированными.
-```typescript
-import { create } from 'zustand'
-
-interface Store {
-  count: number
-  inc: () => void
-}
-
-export const useStore = create<Store>((set) => ({
-  count: 0,
-  inc: () => set((state) => ({ count: state.count + 1 })),
-}))
-```
+- **Routing & Code Splitting:** Use the project's router (`react-router-dom` / `@tanstack/react-router`). Lazy-load routes and heavy modals/charts via `React.lazy` + `<Suspense>` (see `ngpowers-bundle-optimizer`).
+- **Server state & caching:** Use `TanStack Query (React Query)` / `SWR` / `RTK Query` or typed API clients with `AbortController`. Configure `staleTime`, avoid duplicate fetches on child mount, and prefetch on `onMouseEnter`.
+- **Layer isolation:** Keep HTTP clients (`src/shared/api/` or `src/services/`), business hooks, and global stores outside view JSX. Decompose components exceeding 300–350 lines into subcomponents and custom hooks.
 
 ---
 
-## 5. Сборка и верификация качества
+## 3. Next.js 15/16+ Standards (SSR / App Router — 2026 Best Practices)
+*Applies strictly inside Next.js apps (`next.config.ts` / `next.config.mjs`).*
 
-Для экономии токенов и исключения чтения огромных логов компиляции и линтинга, вы **должны** выполнять сборку и линтинг через локальные обертки триажа:
-- **Компиляция проекта**: Запустите `python .ngpowers/skills/ngpowers-frontend/scripts/triage_frontend.py build` (или из папки `.agents/` соответственно).
-- **ESLint и TS Линтинг**: Запустите `python .ngpowers/skills/ngpowers-frontend/scripts/triage_frontend.py lint`.
+### 3.1. React Server Components (RSC) & `'use client'` Boundaries
+- **RSC by default:** Build pages and layouts as Server Components to minimize client JS. Place `'use client'` strictly on leaf interactive components (handlers, forms, dropdowns, client hooks).
+- **No blocking `<ClientOnly>` wrappers on Layout/Page:** MUST NOT wrap entire layouts or pages in components returning `null` until `useEffect` (destroys SSR markup, triggers double remounts and flicker).
 
-Эти скрипты выполняют проверки, отфильтровывают предупреждения и возвращают ИИ лаконичный JSON-отчет с топ-3 ошибками в случае сбоя.
+### 3.2. Instant Navigation & App Shell (< 50ms)
+- **Mandatory `loading.tsx` in dynamic route segments:**
+  - When a parent `layout.tsx` calls dynamic APIs (`headers()`, `cookies()`), child routes switch to **Dynamic Rendering (SSR)**.
+  - Next.js 15/16 `<Link>` prefetches dynamic routes only up to the nearest `loading.tsx`. Every major dynamic route directory (`orders/`, `orders/[id]/`, `users/[id]/`, `dashboard/`) MUST provide a lightweight structural `loading.tsx` skeleton.
+- **0ms click feedback:** Every route transition MUST provide immediate frame-0 feedback via a navigation indicator, `useLinkStatus`, or `useTransition`.
+
+### 3.3. Prefetch & Localized Routing (i18n) Hygiene
+- **Localized links:** In locale-prefixed i18n apps (`next-intl` or `[locale]` segment), all internal links MUST use the localized `Link` / `useRouter` to avoid `307 Temporary Redirect` middleware hops on every click and prefetch.
+- **Prefetch budget:** Keep prefetch enabled for primary `Header` navigation; set `prefetch={false}` on secondary `Footer` links (`/terms`, `/privacy`, `/faq`) to prevent background RSC request storms.
+
+### 3.4. Zero Server-to-Client Waterfalls
+- **Deduplicate server fetches with `React.cache()`:** Wrap data loaders shared between `generateMetadata()` and `Page` in `React.cache()`.
+- **Pass `initialData` from Server to Client:**
+  - **Anti-Pattern (FORBIDDEN):** Fetching in server `generateMetadata()`, ignoring the result in `Page` (`return <DetailClient />`), and re-fetching in client `useEffect`.
+  - **Standard:** Fetch in server `Page`, pass `initialData` (`<DetailClient initialData={entity} />`), and run independent fetches in parallel via `Promise.all`.
+
+### 3.5. Hardened Server Actions
+- Every `'use server'` Action MUST verify the user session, enforce object-level authorization (BOLA/IDOR), and validate input payloads with a schema (`zod` or `next-safe-action`).
 
 ---
 
-## 6. Адаптивность Mobile-First и PWA
+## 4. Build & Quality Verification
 
-При любых изменениях во фронтенде (HTML-разметка, React-компоненты, стили Tailwind) вы ДОЛЖНЫ гарантировать полную адаптивность под мобильные экраны и PWA-интерфейсы:
-- **Оптимизация под мобильные экраны**: Всегда проектируйте интерфейсы по принципу Mobile-First. Элементы должны аккуратно перестраиваться на узких экранах (начиная от 320px-375px) без горизонтальной прокрутки.
-- **Удобство касаний**: Интерактивные элементы (кнопки, ссылки, поля ввода) на мобильных экранах должны иметь размер интерактивной зоны не менее **44x44px** (стандартный размер зоны касания) для удобства пальцевого ввода.
-- **Динамический поток контента**: Выстраивайте сетки Grid и Flex-контейнеры так, чтобы элементы корректно переносились на узких экранах, а ключевые целевые действия оставались видны без прокрутки.
+Run checks through NGPowers triage wrappers to avoid raw build/lint log noise:
+- **Build:** `ngpowers triage-frontend build` (or MCP `ngpowers_triage_frontend("build")`).
+- **TypeScript typecheck:** `ngpowers triage-frontend typecheck`.
+- **ESLint & TS lint:** `ngpowers triage-frontend lint` (or MCP `ngpowers_triage_frontend("lint")`).
+
+Wrappers filter noise and emit compact JSON with the top 3 errors on failure.
+
+---
+
+## 5. Mobile-First Responsiveness, Accessibility (a11y) & PWA
+
+Every frontend change MUST preserve responsiveness and accessibility:
+- **Mobile-First & zero horizontal overflow:** Layouts MUST adapt down to `320px–375px` with no `overflow-x` scroll.
+- **Touch targets:** Mobile interactive elements (buttons, links, inputs) MUST have a minimum **44x44px** hit area.
+- **Semantics & keyboard navigation:** Use semantic HTML (`<button>`, `<nav>`, `<main>`, `<dialog>`), `aria-label` on icon buttons, and visible `:focus-visible` outlines.

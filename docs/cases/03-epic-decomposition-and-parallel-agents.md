@@ -1,0 +1,86 @@
+# Кейс 3 (Крупный эпик и параллельные агенты): Decompose, волны, Worktrees и Spec Store
+
+**Контекст команды:** кросс-сервисный эпик `EPIC-10` — добавление подписки с биллингом на Go (`billing-svc`), личным кабинетом на React (`web-portal`) и SQL-миграцией. Над эпиком одновременно работают несколько ИИ-субагентов (Backend, Frontend, QA).
+
+**Выбранный режим:** `pdlc-standard` + централизованный реестр `Spec Store` для общих блокировок возможностей.
+
+---
+
+## Шаг 1. Мультиролевая декомпозиция эпика (`/ngpowers-decompose` + `/ngpowers-grill-me`)
+
+1. В чате запускается `/ngpowers-grill-me` и `/ngpowers-decompose`: агент анализирует ТЗ с 5 перспектив (PO, BA, Architect, Backend/Frontend Lead, Team Lead) и создаёт **двухуровневую** структуру без дублирования:
+   * `docs/epics/EPIC-10_subscriptions/epic_decomposition.md` — единая матрица волн (`Wave 0`: SQL + API-контракт; `Wave 1`: Go backend + React UI; `Wave 2`: E2E).
+   * `docs/epics/EPIC-10_subscriptions/tasks/TASK-101_billing_api.md`
+   * `docs/epics/EPIC-10_subscriptions/tasks/TASK-102_portal_ui.md`
+   * `docs/epics/EPIC-10_subscriptions/tasks/TASK-103_e2e_suite.md`
+
+2. Активируем подзадачи волны 1 одной командой — NGPowers сам подготовит артефакты Фаз 0–2 в `docs/active/`:
+
+```bash
+ngpowers activate-subtask --epic EPIC-10_subscriptions --wave 1 --json
+```
+
+---
+
+## Шаг 2. Изолированный запуск агентов со Sparse-Checkout
+
+Backend- и Frontend-агенты работают параллельно в разных worktree, видя только свои директории в монорепозитории:
+
+```bash
+# Терминал / Агент 1 (Backend Go)
+ngpowers worktree spawn feat/TASK-101 --task-id TASK-101 --title "Billing subscription API" --service services/billing-svc --sparse
+
+# Терминал / Агент 2 (Frontend React)
+ngpowers worktree spawn feat/TASK-102 --task-id TASK-102 --title "Portal subscription UI" --service apps/web-portal --sparse
+```
+
+Внутри `.ngpowers/workspaces/feat/TASK-102` автоматически создаётся Junction на `node_modules`, а в `.env` смещается `PORT`, чтобы оба сервиса можно было поднять одновременно без конфликта портов.
+
+---
+
+## Шаг 3. Предотвращение коллизий через `Spec Store` Locks и `Overlaps`
+
+Чтобы Агент 1 и Агент 2 (или соседний репозиторий) не начали менять общую бизнес-возможность `subscription-checkout` одновременно:
+
+```bash
+# Регистрация общего хранилища спецификаций (один раз на команду/монорепо)
+ngpowers store register --name central --path ../platform-specs --desc "Shared SDD Store"
+
+# Агент 1 захватывает эксклюзивный lock на capability
+ngpowers store acquire-lock --task TASK-101 --service billing-svc --capability subscription-checkout --owner backend-agent --store central --json
+
+# Попытка другого агента взять ту же capability вернёт status=conflict!
+ngpowers store list-locks --store central --json
+```
+
+Параллельно тимлид или координатор (`ngpowers-agent-team`) контролирует реальные изменения по Git diff:
+
+```bash
+# Живая матрица всех активных веток и фаз
+ngpowers worktree dashboard
+
+# Ранняя детекция редактирования одного файла в двух worktree до merge
+ngpowers worktree overlaps --json
+```
+
+---
+
+## Шаг 4. Скоординированное слияние, освобождение блокировок и диагностика
+
+После закрытия подзадач `TASK-101` и `TASK-102`:
+
+```bash
+ngpowers worktree merge feat/TASK-101 --local-merge
+ngpowers worktree merge feat/TASK-102 --local-merge
+
+# При архивации блокировки release-lock снимаются автоматически (или вручную):
+ngpowers store release-lock --task TASK-101 --store central
+
+# Проверка отсутствия зависших worktree или рассинхронизаций в state.db
+ngpowers diagnose --fix-all --json
+```
+
+**Что даёт NGPowers в этом кейсе:**
+* Параллельные субагенты не перезаписывают друг другу файлы и не ломают текущую ветку.
+* Sparse-checkout и Junction-проброс `node_modules` экономят место и время сборки.
+* Радар пересечений `overlaps` + `change_capability_locks` устраняют дорогостоящие merge-конфликты на этапе кода, а не в PR.

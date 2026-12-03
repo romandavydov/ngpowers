@@ -27,12 +27,14 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import get_project_root
+from load_config import AGENT_ENV_DIRS, get_project_root
+
+_IGNORED_CONTRACT_DIRS = {".git", "node_modules", "vendor", "__pycache__"} | set(AGENT_ENV_DIRS)
 
 def find_api_specs(project_root):
     spec_files = []
     for root, dirs, files in os.walk(project_root):
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".ngpowers", ".agents", "vendor", "__pycache__")]
+        dirs[:] = [d for d in dirs if d not in _IGNORED_CONTRACT_DIRS]
         for file in files:
             ext = os.path.splitext(file)[1].lower()
             if ext in (".json", ".yaml", ".yml") and any(kw in file.lower() for kw in ("openapi", "swagger", "api_spec", "contract")):
@@ -73,7 +75,7 @@ def parse_openapi_routes(spec_file):
 def scan_actual_code_routes(project_root):
     code_routes = []
     for root, dirs, files in os.walk(project_root):
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".ngpowers", ".agents", "vendor", "__pycache__")]
+        dirs[:] = [d for d in dirs if d not in _IGNORED_CONTRACT_DIRS]
         for file in files:
             ext = os.path.splitext(file)[1].lower()
             if ext not in (".go", ".py", ".ts", ".js"):

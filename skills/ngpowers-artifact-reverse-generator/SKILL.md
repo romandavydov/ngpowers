@@ -1,66 +1,64 @@
 ---
 name: ngpowers-artifact-reverse-generator
-description: Инструмент обратного SDD и SDLC. Восстанавливает документы purpose.md, prd.md и task.md на основе диффа кода или описания задачи в Jira.
+description: 'Reverse-document existing code, Git diffs, or tracker tickets into SDLC artifacts (purpose.md, prd.md, task.md, walkthrough.md, service_spec.md). Triggers: reverse sdd, generate prd from code.'
 ---
 
-# Обратный генератор артефактов (Reverse SDD)
+# Artifact Reverse Generator (Reverse SDD)
 
-## Обзор
+Retrospectively reconstruct NGPowers SDLC artifacts (`purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md`) from existing code/diffs or bootstrap draft specs from a Jira/tracker ticket.
 
-Этот навык позволяет ИИ-агенту ретроспективно генерировать стандартную документацию жизненного цикла разработки (SDLC) (`purpose.md`, `prd.md`, `task.md`), если код фичи уже написан, либо инициализировать рабочий процесс на основе описания задачи (тикетов Jira/трекера).
+## When to Use
 
----
+- User asks to reverse-document current changes or legacy code.
+- User supplies a Jira/tracker ticket and asks to scaffold SDLC specs.
+- Legacy modifications must be brought under NGPowers phase gates.
 
-## Когда использовать данный навык
+## Workflow A: Git Diff to Specifications
 
-* Пользователь просит: *"Сделай обратное документирование"*, *"Задокументируй текущие изменения"*.
-* Пользователь указывает номер или описание задачи из Jira/трекера и говорит: *"Создай спеки под эту задачу"*.
-* Необходимо привести изменения в легаси-коде в соответствие с требованиями качества и фазовыми гейтами NGPowers.
-
----
-
-## Процесс: от диффа кода к спецификациям
-
-Если изменения в кодовой базе уже сделаны локально:
-
-### 1. Извлечение изменений (Diff)
-Выполните команды Git для получения проиндексированных или непроиндексированных изменений:
+### 1. Extract Diff
 ```bash
-# Получить проиндексированные изменения (staged)
+# Staged changes
 git diff --cached
 
-# Или получить разницу между текущей веткой и master/develop
+# Branch diff against target branch
 git diff origin/master
 ```
 
-### 2. Анализ модификаций кода
-Проанализируйте дифф, чтобы определить:
-* **Изменения в базе данных:** Создание новых таблиц, изменение колонок, добавление индексов.
-* **Корректировки API:** Добавление/изменение свойств JSON-запросов, полей gRPC/Protobuf, топиков событий.
-* **Логика конечного автомата (FSM):** Изменения статусов в моделях или логике сущностей.
-* **Затронутые папки:** Какие именно модули и сервисы были изменены.
+### 2. Analyze Code Changes
+Identify:
+- **Database changes:** New tables, column modifications, indexes.
+- **API changes:** JSON payload fields, gRPC/Protobuf definitions, event topics.
+- **FSM logic:** State transitions in domain models or handlers.
+- **Touched paths:** Affected modules and services.
 
-### 3. Генерация документов SDLC
-Заполните шаблоны документов на основе анализа:
-* **`purpose.md`**: Выведите бизнес-цели и влияние на пользователя на основе измененных интерфейсов или API-обработчиков.
-* **`prd.md`**: Внесите структуры таблиц БД, схемы API, диаграмму FSM и проверки безопасности, фактически реализованные в коде.
-* **`task.md`**: Укажите область изменений, новые зависимости, стратегию отката и отметьте все выполненные шаги в чек-листе символом `[x]`.
-* **`walkthrough.md`**: Опишите результаты верификации и тестов, подтверждающие работоспособность диффа.
+### 3. Generate & Register SDLC Artifacts
+- Resolve `feature_id` from the Git branch or run `ngpowers state get-next-task-id`, compute `<active_dir>/<feature_id>_<short_description>/`, and register it:
+  ```bash
+  ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>
+  ```
+- Populate artifacts (or run `ngpowers reverse-spec --dir <path>`):
+  - **`purpose.md`**: Derive business goals and user impact from modified UI/API handlers.
+  - **`prd.md`**: Document actual DB schemas, API contracts, FSM diagrams, and security controls implemented in code.
+  - **`task.md`**: Record scope, new dependencies, rollback strategy, and mark completed items `[x]`.
+  - **`walkthrough.md`**: Summarize verification and test evidence proving the diff works.
+  - **`service_spec.md`**: Record new dependencies, build commands, and topology in `<service_path>/service_spec.md`; sync file trees via `ngpowers sync-spec --service <service_path>`.
 
----
+### 4. Validate Reconstructed Artifacts
+```bash
+ngpowers validate-purpose --file <artifact_dir>/purpose.md
+ngpowers validate-prd --file <artifact_dir>/prd.md
+ngpowers validate-plan --file <artifact_dir>/task.md
+```
 
-## Процесс: от задачи в Jira к спецификациям
+## Workflow B: Tracker Ticket to Specifications
 
-Если работа начинается с задачи в Jira/трекере:
+### 1. Parse Ticket Description
+Extract:
+- Business goals and user stories (Who, What, Why).
+- Acceptance Criteria.
+- Referenced databases, backend endpoints, or frontend UI mockups.
 
-### 1. Разбор описания задачи
-Проанализируйте название и описание тикета:
-* Бизнес-требования и пользовательские истории (Кто, Что, Зачем).
-* Критерии приемки (Acceptance Criteria).
-* Упоминания баз данных, бэкенд-эндпоинтов или макетов UI фронтенда.
-
-### 2. Создание черновиков спецификаций
-Сгенерируйте стартовые шаблоны:
-1. Заполните **`purpose.md`** на основе бизнес-целей и пользовательских историй из задачи.
-2. Спроектируйте предварительные технические спецификации в **`prd.md`** на основе критериев приемки, выделив схему БД и контракты API для ревью пользователем.
-3. Подготовьте файл **`task.md`** с пустыми чекбоксами `[ ]` для прохождения фаз разработки агентом `/coder`.
+### 2. Draft Initial Specs
+1. Populate **`purpose.md`** from business goals and user stories.
+2. Draft technical specs in **`prd.md`** from Acceptance Criteria, highlighting DB schemas and API contracts for user review.
+3. Prepare **`task.md`** with unchecked `[ ]` items for execution by `/coder`.

@@ -15,10 +15,10 @@ import subprocess
 from typing import Dict, List, Set, Optional, Any
 
 _script_dir = os.path.dirname(os.path.abspath(__file__))
-if _script_dir not in sys.path:
+if _script_dir not in sys.path:  # mutate: disable  # equivalent: sys.path bootstrap
     sys.path.insert(0, _script_dir)
 
-if sys.platform == "win32":
+if sys.platform == "win32":  # mutate: disable  # equivalent: platform stdio reconfigure
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -26,8 +26,12 @@ if sys.platform == "win32":
         pass
 
 try:
-    from load_config import get_project_root, get_components
+    from load_config import AGENT_ENV_DIRS, get_project_root, get_components
 except ImportError:
+    AGENT_ENV_DIRS = frozenset({
+        ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
+        ".opencode", ".qwen", ".vscode", ".gigacode", ".worktrees",
+    })
     def get_project_root():
         return os.getcwd()
     def get_components(project_root=None):
@@ -59,12 +63,12 @@ class ImpactAnalyzer:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                shell=True if sys.platform == "win32" else False
+                shell=False
             )
             if res.returncode == 0 and res.stdout.strip():
                 return [line.strip().replace("\\", "/") for line in res.stdout.splitlines() if line.strip()]
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"Warning: git diff {diff_target} failed: {exc}", file=sys.stderr)
 
         # Fallback to unstaged changes
         try:
@@ -75,12 +79,12 @@ class ImpactAnalyzer:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                shell=True if sys.platform == "win32" else False
+                shell=False
             )
             if res.returncode == 0 and res.stdout.strip():
                 return [line.strip().replace("\\", "/") for line in res.stdout.splitlines() if line.strip()]
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"Warning: unstaged git diff fallback failed: {exc}", file=sys.stderr)
 
         return []
 
@@ -115,8 +119,9 @@ class ImpactAnalyzer:
         if not os.path.isdir(full_svc_dir):
             return specs
 
+        ignored_imp_dirs = {".git", "node_modules", "dist", "build", "__pycache__"} | set(AGENT_ENV_DIRS)
         for root, dirs, files in os.walk(full_svc_dir):
-            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "dist", "build", "__pycache__")]
+            dirs[:] = [d for d in dirs if d not in ignored_imp_dirs]
             for f in files:
                 if f in ("service_spec.md", "frontend_spec.md") or f.endswith(".spec.md"):
                     rel = os.path.relpath(os.path.join(root, f), self.project_root).replace("\\", "/")
@@ -136,11 +141,12 @@ class ImpactAnalyzer:
 
         pattern = re.compile(r"\b(" + "|".join(re.escape(t) for t in search_terms) + r")\b")
 
+        ignored_imp_dirs = {".git", "node_modules", "dist", "build", "__pycache__"} | set(AGENT_ENV_DIRS)
         for svc in all_services:
             svc_abs = os.path.join(self.project_root, svc)
             matched = False
             for root, dirs, files in os.walk(svc_abs):
-                dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "dist", "build", "__pycache__")]
+                dirs[:] = [d for d in dirs if d not in ignored_imp_dirs]
                 for f in files:
                     if f.endswith((".go", ".ts", ".tsx", ".js", ".py")):
                         f_path = os.path.join(root, f)
@@ -152,8 +158,8 @@ class ImpactAnalyzer:
                                         importers.add(svc_name)
                                         matched = True
                                         break
-                        except Exception:
-                            pass
+                        except OSError as exc:
+                            print(f"Warning: Could not read {f_path}: {exc}", file=sys.stderr)
                     if matched:
                         break
                 if matched:
@@ -288,7 +294,7 @@ def analyze_monorepo_impact(
 
 def main():
     parser = argparse.ArgumentParser(description="NGPowers Monorepo Blast Radius & Impact Analysis Engine")
-    parser.add_argument("--diff-target", default="HEAD", help="Git diff target (e.g. HEAD, main...HEAD)")
+    parser.add_argument("--diff-target", default="HEAD", help="Git diff target (e.g. HEAD, <target_branch>...HEAD)")
     parser.add_argument("--staged", action="store_true", help="Analyze staged changes (--cached)")
     parser.add_argument("--files", nargs="*", help="Optional explicit list of modified files")
     parser.add_argument("--json", action="store_true", help="Output JSON result")

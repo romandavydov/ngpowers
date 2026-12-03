@@ -29,54 +29,63 @@ _bootstrap_ngpowers()
 from load_config import bootstrap_framework_paths
 from state_db import StateDB, resolve_db_path
 
+def _connect_db(db_path):
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn.execute("PRAGMA busy_timeout = 30000;")
+    return conn
+
+
 def init_attempts_table(db_path):
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS phase_attempts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        task_id TEXT NOT NULL,
-        phase INTEGER NOT NULL,
-        attempt_count INTEGER DEFAULT 1,
-        last_error TEXT,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE(task_id, phase)
-    );""")
-    conn.commit()
-    conn.close()
+    conn = _connect_db(db_path)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS phase_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL,
+            phase INTEGER NOT NULL,
+            attempt_count INTEGER DEFAULT 1,
+            last_error TEXT,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(task_id, phase)
+        );""")
+        conn.commit()
+    finally:
+        conn.close()
 
 def record_phase_attempt(task_id, phase, error_msg="", max_attempts=5, db_path=None):
     if not db_path:
         db_path = resolve_db_path()
     init_attempts_table(db_path)
 
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
+    conn = _connect_db(db_path)
+    try:
+        cursor = conn.cursor()
 
-    # Get current attempt count
-    row = cursor.execute("SELECT attempt_count FROM phase_attempts WHERE task_id = ? AND phase = ?;", (task_id, phase)).fetchone()
-    if row:
-        attempt_count = row[0] + 1
-        cursor.execute(
-            "UPDATE phase_attempts SET attempt_count = ?, last_error = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ? AND phase = ?;",
-            (attempt_count, error_msg, task_id, phase)
-        )
-    else:
-        attempt_count = 1
-        cursor.execute(
-            "INSERT INTO phase_attempts (task_id, phase, attempt_count, last_error) VALUES (?, ?, 1, ?);",
-            (task_id, phase, error_msg)
-        )
+        # Get current attempt count
+        row = cursor.execute("SELECT attempt_count FROM phase_attempts WHERE task_id = ? AND phase = ?;", (task_id, phase)).fetchone()
+        if row:
+            attempt_count = row[0] + 1
+            cursor.execute(
+                "UPDATE phase_attempts SET attempt_count = ?, last_error = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ? AND phase = ?;",
+                (attempt_count, error_msg, task_id, phase)
+            )
+        else:
+            attempt_count = 1
+            cursor.execute(
+                "INSERT INTO phase_attempts (task_id, phase, attempt_count, last_error) VALUES (?, ?, 1, ?);",
+                (task_id, phase, error_msg)
+            )
 
-    conn.commit()
-
-    tripped = False
-    if attempt_count > max_attempts:
-        tripped = True
-        cursor.execute("UPDATE tasks SET status = 'blocked_circuit_breaker' WHERE task_id = ?;", (task_id,))
         conn.commit()
 
-    conn.close()
+        tripped = False
+        if attempt_count > max_attempts:
+            tripped = True
+            cursor.execute("UPDATE tasks SET status = 'blocked_circuit_breaker' WHERE task_id = ?;", (task_id,))
+            conn.commit()
+    finally:
+        conn.close()
 
     if tripped:
         return {
@@ -100,11 +109,13 @@ def reset_phase_attempt(task_id, phase, db_path=None):
         db_path = resolve_db_path()
     init_attempts_table(db_path)
 
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM phase_attempts WHERE task_id = ? AND phase = ?;", (task_id, phase))
-    conn.commit()
-    conn.close()
+    conn = _connect_db(db_path)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM phase_attempts WHERE task_id = ? AND phase = ?;", (task_id, phase))
+        conn.commit()
+    finally:
+        conn.close()
     return {"status": "reset", "task_id": task_id, "phase": phase}
 
 def main():

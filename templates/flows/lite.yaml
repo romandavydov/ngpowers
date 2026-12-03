@@ -1,0 +1,24 @@
+name: "lite"
+version: "2.0"
+description: "Lightweight SDD track without mandatory PRD ceremony or blocking worktree gates"
+initial_node: "intent_and_spec"
+nodes:
+  intent_and_spec:
+    type: "ai_executor"
+    skill: "ngpowers-purpose"
+    phase: 1
+    on_success: "implement"
+  implement:
+    type: "ai_executor"
+    skill: "ngpowers-coder"
+    phase: 3
+    on_success: "verify_lite"
+  verify_lite:
+    type: "deterministic_gate"
+    phase: 4
+    on_success: null
+    on_rework:
+      target: "implement"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Fix lint or unit test failures before closing task."

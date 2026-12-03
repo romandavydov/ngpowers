@@ -1,25 +1,23 @@
 ---
 name: ngpowers-go-optimization
-description: Практические паттерны и методы оптимизации приложений на Go для снижения потребления памяти, CPU и задержек на базе goperf.dev.
+description: "Practical Go performance optimization patterns (memory, allocations, concurrency, I/O, networking, compiler flags) based on goperf.dev. Triggers: go perf, pprof, оптимизация go, аллокации."
 ---
 
-# Оптимизация производительности Go (Go Optimization)
+# Go Performance Optimization (`ngpowers-go-optimization`)
 
-Этот навык содержит практические паттерны оптимизации памяти, конкурентности и устранения узких мест производительности в продакшене, основанные на материалах [goperf.dev](https://goperf.dev/). Используйте эти правила при разработке высоконагруженных Go-приложений.
+Production optimization patterns for memory, concurrency, and latency bottlenecks in Go, grounded in [goperf.dev](https://goperf.dev/). Target simple, predictable code that stays fast under traffic spikes — never clever hacks.
 
-Наша цель — писать не «хитрые хаки», а простой, предсказуемый код, который остается быстрым при резких скачках трафика.
+## 1. Memory Management & Allocation Efficiency
+Reducing allocation frequency improves CPU cache locality and lowers GC pressure.
 
-## 1. Управление памятью и эффективность аллокаций
-Снижение частоты выделения памяти и избегание лишних аллокаций улучшает работу с кэшем процессора и снижает нагрузку на сборщик мусора (Garbage Collector, GC).
-
-- **Пул объектов (`sync.Pool`):** Повторно используйте выделенную память под буферы и байтовые срезы для снижения нагрузки на GC:
+- **Object pooling (`sync.Pool`):** Reuse buffers and byte slices across calls:
   ```go
   var bufPool = sync.Pool{
       New: func() any {
           return new(bytes.Buffer)
       },
   }
-  
+
   func process(data []byte) {
       buf := bufPool.Get().(*bytes.Buffer)
       buf.Reset()
@@ -27,35 +25,36 @@ description: Практические паттерны и методы опти�
       buf.Write(data)
   }
   ```
-- **Предварительное выделение памяти (Preallocation):** Всегда создавайте слайсы и карты (maps) с заранее известной емкостью (`make([]T, 0, capacity)`), чтобы избежать дорогостоящих операций изменения размера и перевыделения памяти.
-- **Выравнивание полей структур (Field Alignment):** Упорядочивайте поля структур от наибольшего размера к наименьшему (или логически группируйте по размеру), чтобы минимизировать байты выравнивания (padding), улучшая локальность данных и использование кэша CPU.
-- **Избегание «боксинга» интерфейсов (Interface Boxing):** Исключайте скрытые аллокации в куче, возникающие при неявном приведении типов к пустым интерфейсам (`interface{}` или `any`) на горячих путях кода.
-- **Минимизация копирования данных (Zero-Copy):** Сокращайте копирование данных в памяти, активно используя срезы буферов (`buf[x:y]`) и эффективные пакеты обработки буферов.
-- **Анализ побегов (`-gcflags="-m"`):** Анализируйте, какие переменные «убегают» в кучу (escape analysis). Держите короткоживущие переменные на стеке, передавая их по значению, а не по указателю, если указатель вызывает побег в кучу.
+- **Preallocation:** Always size slices and maps when capacity is known (`make([]T, 0, capacity)`) to prevent repeated growth and copying.
+- **Struct field alignment:** Order fields from largest to smallest (or group by size) to minimize padding bytes and improve cache-line utilization.
+- **Avoid interface boxing:** Eliminate hidden heap allocations from converting concrete types to `interface{}` / `any` on hot paths.
+- **Zero-copy slicing:** Reuse backing buffers via sub-slices (`buf[x:y]`) and streaming readers/writers instead of copying payloads.
+- **Escape analysis (`-gcflags="-m"`):** Inspect heap escapes. Keep short-lived values on the stack by passing by value when pointers force heap allocation.
 
-## 2. Конкурентность и синхронизация
-Эффективно управляйте горутинами и разделяемыми ресурсами. Начинайте с простых решений и оптимизируйте синхронизацию только тогда, когда она становится узким местом.
+## 2. Concurrency & Synchronization
+Start simple; optimize synchronization only when profiling confirms contention.
 
-- **Пулы воркеров (Worker Pools):** Не запускайте неограниченное число горутин под высокой нагрузкой. Контролируйте конкурентность с помощью пула воркеров фиксированного размера (на базе каналов) для ограничения потребления памяти и ресурсов.
-- **Атомарные операции (`sync/atomic`):** Для простых счетчиков или статус-флагов используйте атомарные операции вместо тяжелых мьютексов (`sync.Mutex`), снижая накладные расходы на переключение контекста.
-- **Ленивая инициализация (`sync.Once`):** Откладывайте дорогую логику инициализации (подключения, тяжелые структуры) до тех пор, пока они действительно не понадобятся.
-- **Управление контекстом:** Активно используйте `context.Context` для проброса таймаутов и сигналов отмены. Это предотвратит утечки горутин (goroutine leaks) при отключении клиентов.
-- **Борьба с Lock Contention:** Если мьютекс перегружен, разделите структуру данных на шарды (например, массив хэш-таблиц, каждая из которых защищена своим мьютексом).
+- **Worker pools:** MUST NOT spawn unbounded goroutines under load. Cap concurrency with fixed-size channel-backed worker pools.
+- **Atomics (`sync/atomic`):** Use atomic operations for simple counters and status flags instead of `sync.Mutex`.
+- **Lazy init (`sync.Once`):** Defer expensive initialization (connections, heavy structs) until first use.
+- **Context propagation:** Pass `context.Context` for deadlines and cancellation to prevent goroutine leaks on client disconnect.
+- **Reduce lock contention:** Shard hot mutex-protected maps into an array of buckets, each with its own mutex.
 
-## 3. Оптимизация ввода-вывода (I/O)
-Снижайте накладные расходы на системные вызовы и повышайте пропускную способность.
+## 3. I/O Optimization
+Minimize syscall overhead and increase throughput.
 
-- **Буферизованный ввод-вывод:** Используйте `bufio.Reader` и `bufio.Writer`. Никогда не делайте небуферизованный I/O на горячих путях, так как каждый системный вызов переключает контекст в ядро ОС.
-- **Пакетная обработка (Batching):** Объединяйте несколько мелких операций или сетевых/БД запросов в один пакетный запрос для сокращения накладных расходов на сетевые задержки.
+- **Buffered I/O:** Use `bufio.Reader` and `bufio.Writer`. MUST NOT perform unbuffered I/O on hot paths (each syscall switches to kernel mode).
+- **Batching:** Coalesce small network/DB operations into batched calls to amortize round-trip latency.
 
-## 4. Высокопроизводительная сеть
-- **Пулы соединений:** Повторно используйте сетевые соединения (например, через параметры `MaxIdleConns` и `MaxIdleConnsPerHost` в стандартном `net/http.Transport`).
-- **Таймауты:** Никогда не используйте стандартные HTTP-клиенты или серверы без явной настройки таймаутов `ReadTimeout`, `WriteTimeout` и `IdleTimeout`.
+## 4. High-Performance Networking
+- **Connection pooling:** Reuse connections by tuning `MaxIdleConns` and `MaxIdleConnsPerHost` on `net/http.Transport`.
+- **Explicit timeouts:** MUST NOT use default HTTP clients or servers without setting `ReadTimeout`, `WriteTimeout`, and `IdleTimeout`.
 
-## 5. Оптимизация на уровне компилятора
-- **Флаги сборки:** Используйте флаги компилятора для анализа (например, `-m` для escape-анализа или `-l` для настройки инлайнинга).
-- **Profile-Guided Optimization (PGO):** Собирайте профили CPU в продакшене и компилируйте приложение с флагом `-pgo=auto` для оптимизации наиболее нагруженных участков кода компилятором (подробнее в навыке `pgo-performance`).
+## 5. Compiler-Level Optimization
+- **Build flags:** Use `-m` for escape analysis and `-l` to inspect/tune inlining.
+- **Profile-Guided Optimization (PGO):** Collect production CPU profiles and compile with `-pgo=auto` (see `ngpowers-pgo-performance`).
 
-## Когда оптимизировать
-> «Никакого фольклора. Никаких „лучших практик“ без конкретных цифр».
-Всегда пишите понятный код первично, а затем проводите замеры с помощью `pprof` (профили CPU, heap, блокировок, мьютексов) и бенчмарков (`go test -bench . -benchmem`) для поиска реальных узких мест. Внедряйте оптимизации только там, где сложность кода оправдана цифрами прироста.
+## When to Optimize
+> "No folklore. No 'best practices' without concrete numbers."
+
+Write clear code first, then measure with `pprof` (CPU, heap, block, mutex profiles) and benchmarks (`go test -bench . -benchmem`). Apply optimizations only where measured gains justify the added complexity.

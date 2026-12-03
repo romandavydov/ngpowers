@@ -1,64 +1,54 @@
 ---
 name: ngpowers-api-specs-builder
-description: Проектирует и валидирует схемы OpenAPI и Protobuf (Buf) для совместимости API.
+description: 'Design and validate OpenAPI 3.0 and Protobuf (Buf) schemas for API backward compatibility and contract accuracy. Triggers: openapi, protobuf, buf lint, api contract.'
 ---
 
-# Инструкция к навыку проектирования API (API Specs Builder)
+# API Specs Builder
 
-Этот навык координирует работу системных аналитиков и разработчиков при проектировании, версионировании и валидации контрактов API для веб-интерфейсов Next.js и микросервисов на Go.
+Rules and validation workflow for designing, versioning, and verifying API contracts across Next.js frontends and Go microservices.
 
----
+## 1. Design Standards
 
-## 1. Правила проектирования
+- **RESTful JSON:**
+  - URL paths MUST use kebab-case: `/api/v1/user-profiles/`.
+  - JSON fields MUST use camelCase: `{"userId": 123, "sessionToken": "abc"}`.
+  - Return accurate HTTP status codes (`200 OK`, `201 Created`, `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `429 Too Many Requests`, `500 Internal Server Error`).
+- **Protobuf & Buf:**
+  - Namespace packages as `<company>.<service>.v1`.
+  - Field names MUST use snake_case: `string session_token = 1;`.
+  - MUST NOT change published Protobuf field tag numbers.
 
-* **Стандарты RESTful JSON**:
-  * Используйте kebab-case для путей URL: `/api/v1/user-profiles/`.
-  * Используйте camelCase для JSON-полей: `{"userId": 123, "sessionToken": "abc"}`.
-  * Возвращайте корректные HTTP-коды ответов (200 OK, 201 Created, 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 429 Too Many Requests, 500 Internal Server Error).
-* **Стандарты Protobuf & Buf**:
-  * Организуйте пакеты по структурам пространств имен: `<company>.<service>.v1`.
-  * Используйте snake_case для имен полей: `string session_token = 1;`.
-  * Никогда не изменяйте номера тегов полей после публикации схемы Protobuf.
+## 2. API Contract Checklist
 
----
-
-## 2. Чек-листы для контрактов API
-
-- [ ] **Аутентификация**: Все защищенные эндпоинты требуют заголовки авторизации (JWT Bearer токен или сессионные куки).
-- [ ] **Валидация входящих данных**: Спецификации полей в контракте должны явно определять максимальную длину, типы и форматы (например, email, UUID) для помощи разработчикам.
-- [ ] **Обратная совместимость и Breaking Changes**:
-  * Убедитесь, что все изменения в существующих схемах являются аддитивными (добавление необязательных полей).
-  * **Запрет Breaking Changes:** Категорически запрещено удалять, переименовывать поля или изменять их типы данных в рамках одной версии API.
-  * При необходимости несовместимых изменений заводите новую версию API (`v1` -> `v2`) и помечайте старые методы директивой `deprecated`.
-- [ ] **Стандартизация ошибок**: Стандартизируйте структуру ответа об ошибке:
+- [ ] **Authentication:** All protected endpoints require auth headers (JWT Bearer token or session cookies).
+- [ ] **Input validation:** Schema fields MUST explicitly define max lengths, types, and formats (e.g., email, UUID).
+- [ ] **Backward compatibility & Breaking Changes:**
+  - Changes to existing schemas MUST be additive (optional fields only).
+  - MUST NOT remove, rename, or change the type of fields within the same API version.
+  - Breaking changes MUST introduce a new API version (`v1` -> `v2`) and mark legacy methods `deprecated`.
+- [ ] **Standardized error payload:**
   ```json
   {
     "error": "invalid_credentials",
-    "message": "Предоставленный e-mail или пароль неверен."
+    "message": "Provided email or password is invalid."
   }
   ```
 
----
+## 3. Automated Contract Validation & Mock Generation
 
-## 3. Автоматическая валидация контрактов и мок-серверы
+1. **Validate declared OpenAPI/Protobuf schemas against live routes:**
+   ```bash
+   ngpowers validate-api-contract
+   ```
+   *(MCP equivalent: `ngpowers_validate_api_contract`.)*
+2. **Generate mock response payload for an endpoint:**
+   ```bash
+   ngpowers validate-api-contract --mock "/api/v1/users"
+   ```
 
-1. **Запуск автоматической валидации контрактов:**
-   * Проверьте соответствие объявленных OpenAPI/Protobuf схем реальным роутам в коде:
-     ```bash
-     ngpowers validate-api-contract
-     ```
-     *(или MCP: `ngpowers_validate_api_contract`)*.
-2. **Генерация мок-ответов:**
-   * Сгенерируйте мок-структуру ответа для эндпоинта:
-     ```bash
-     ngpowers validate-api-contract --mock "/api/v1/users"
-     ```
+## 4. Required Deliverables
 
----
-
-## 4. Генерация контрактов и проверки
-
-При проектировании схем на выходе должны быть предоставлены:
-1. Валидные спецификации **OpenAPI 3.0 YAML/JSON**.
-2. Валидные **Proto3 файлы**, успешно проходящие компиляцию и линтинг через `buf lint`.
-3. Подробные текстовые описания для каждого поля и параметра запроса.
+Every schema design MUST output:
+1. Valid **OpenAPI 3.0 YAML/JSON** specifications.
+2. Valid **Proto3 files** passing compilation and `buf lint`.
+3. Concise descriptions for every request parameter and schema field.
