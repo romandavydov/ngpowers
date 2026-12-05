@@ -18,7 +18,7 @@ Or run the composite **Day 1 Pre-Deploy Gate** (combines `bridge warnings` + `ch
 ```bash
 ngpowers change pre-deploy --service <service_id> --env prod --json
 ```
-(Or via MCP tool `ngpowers_change_assess`.)
+(Or via MCP tool `ngpowers_ops(action="change_assess")`.)
 
 The engine computes a transparent `0–100` score across 6 operational dimensions:
 1. **Service Tier (`tier0_critical` .. `tier3_internal`)**
@@ -56,13 +56,13 @@ Or execute each step individually:
      --verify-cmd "<health_probe_cmd>" --log-file <post_deploy.log> \
      --observed-error-rate 0.05 --observed-p99-ms 180 --json
    ```
-   *(Or MCP tool `ngpowers_change_verify_deploy`.)*
+   *(Or MCP tool `ngpowers_ops(action="verify_deploy")`.)*
 3. **If `status == "DEGRADED"`:**
    - Do **not** wait or hope metrics self-correct when SLO limits are breached.
    - Follow `recommended_rollback` (dry-run -> ACP HITL approval -> execute) and open an incident via `ngpowers incident open`.
 4. **Opt-In CI/CD & Deploy Script Templates:** Ready-to-use snippets live in `templates/ci/` (`deploy-pslc-gate.ps1`, `deploy-pslc-gate.sh`, `makefile-pslc-gate.mk`, `github-actions-pslc.yml`, `gitlab-ci-pslc.yml`).
 
 ## 3. Anti-Patterns to Block
-- Deploying changes that touch historical incident hotspot files without checking `ngpowers bridge warnings --service <svc>` (or MCP tool `ngpowers_bridge_warnings`).
+- Deploying changes that touch historical incident hotspot files without checking `ngpowers bridge warnings --service <svc>` (or MCP tool `ngpowers_ops(action="bridge_warnings")`).
 - Shipping destructive SQL migrations without running `ngpowers triage-db` and verifying rollback compatibility.
 - Skipping post-deploy verification after `HIGH`/`CRITICAL` releases.

@@ -46,6 +46,40 @@ class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
         ev = harness_eval.run_harness_eval(proj)
         self.assertTrue(ev["passed"], ev)
         self.assertEqual(ev["score"], ev["max_score"])
+        self.assertEqual(ev["custom_evals_count"], 0)
+        chk_ids = {c["id"] for c in ev["checks"]}
+        self.assertIn("mcp_compact_contract", chk_ids)
+        self.assertIn("hooks_pretool_deny_ngpowers_rm", chk_ids)
+
+        # Add custom project evals in .ngpowers/evals/sample.yml
+        evals_dir = Path(proj, ".ngpowers", "evals")
+        evals_dir.mkdir(parents=True, exist_ok=True)
+        (evals_dir / "sample.yml").write_text(
+            "cases:\n"
+            "  - id: custom_app_budget\n"
+            "    kind: file_budget\n"
+            "    path: app.py\n"
+            "    max_bytes: 500\n"
+            "  - id: custom_hook_allow_readme\n"
+            "    kind: hook_decision\n"
+            "    event: PreToolUse\n"
+            "    payload:\n"
+            "      toolCall:\n"
+            "        name: edit_file\n"
+            "        args:\n"
+            "          Path: README.md\n"
+            "    expect_decision: allow\n"
+            "  - id: custom_python_check\n"
+            "    kind: command\n"
+            f"    cmd: ['{sys.executable.replace(chr(92), '/')}', '-c', 'print(\"eval-ok\")']\n"
+            "    expect_exit: 0\n"
+            "    expect_stdout_contains: eval-ok\n",
+            encoding="utf-8",
+        )
+        ev2 = harness_eval.run_harness_eval(proj)
+        self.assertTrue(ev2["passed"], ev2)
+        self.assertEqual(ev2["custom_evals_count"], 3)
+        self.assertEqual(ev2["score"], ev2["max_score"])
 
         m = metrics_exporter.compute_metrics(project_root=proj)
         self.assertIn("context_health", m)
@@ -56,7 +90,7 @@ class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
         self.assertIn("Context &amp; Harness Health", html)
 
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), "harness-eval", "--project-root", proj, "--json"],
+            [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), "harness-selftest", "--project-root", proj, "--json"],
             capture_output=True,
             text=True,
             env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": proj},
@@ -64,6 +98,7 @@ class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         cli_ev = json.loads(proc.stdout)
         self.assertTrue(cli_ev["passed"])
+        self.assertEqual(cli_ev["custom_evals_count"], 3)
 
 
 if __name__ == "__main__":

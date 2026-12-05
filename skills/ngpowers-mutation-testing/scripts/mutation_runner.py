@@ -241,7 +241,7 @@ def discover_mutants(
             return
         seen_keys.add(key)
 
-        digest = hashlib.sha1(f"{file_path}:{lineno}:{col}:{kind}:{mutated_expr}".encode("utf-8")).hexdigest()[:10]
+        digest = hashlib.sha256(f"{file_path}:{lineno}:{col}:{kind}:{mutated_expr}".encode("utf-8")).hexdigest()[:10]
         candidate = Mutant(
             mutant_id=f"{Path(file_path).stem}:{lineno}:{digest}",
             file_path=file_path,

@@ -413,6 +413,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             install_cli=False,
             install_scope="project",
             preset="pdlc-standard",
+            profile={"agent_roster": "full"},
             quiet=True,
         )
         self.assertEqual(res["status"], "success")

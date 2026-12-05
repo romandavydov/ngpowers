@@ -155,6 +155,7 @@ COMMAND_ALIASES: Dict[str, str] = {
     "code-map": "repo_skeletonizer.py",
     "run-compact": "run_compact.py",
     "harness-eval": "harness_eval.py",
+    "harness-selftest": "harness_eval.py",
     "agy-hooks": "agy_hooks.py",
 }
 

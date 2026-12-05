@@ -2,7 +2,7 @@
 
 **Контекст команды:** продуктовая команда (`checkout-svc`), которая хочет генерировать бэклог **не от балды**, а на основе реальных данных о системе: живых метрик и алертов из **Grafana / Prometheus / Loki**, локальных выгрузок фидбэка/аналитики (`docs/signals/`), эксплуатационных сигналов из **AI-PSLC** (`ops_feedback_events`, хронические проблемы, SLO Error Budget) и текущего состояния `As-Is` спецификаций (`service_spec.md`).
 
-**Выбранный режим:** `pdlc-discovery` (`15` навыков, `51` MCP-инструмент) для аналитиков/PO или `e2e-standard` / `e2e-strict` (`32–34` навыка, `66` MCP-инструментов) для полного замкнутого цикла `Product Discovery <-> PDLC <-> AI-PSLC`.
+**Выбранный режим:** `pdlc-discovery` (`9` навыков по умолчанию / `18` с `include_admin_skills: true`; MCP `pdlc`: `11` compact фасадов / `53` full) для аналитиков/PO или `e2e-standard` / `e2e-strict` (`24` навыка по умолчанию / `33` с `admin`; MCP `e2e`: `12` compact фасадов / `70` full; `+1` / `+6` с `--events on`) для полного замкнутого цикла `Product Discovery <-> PDLC <-> AI-PSLC`.
 
 ---
 

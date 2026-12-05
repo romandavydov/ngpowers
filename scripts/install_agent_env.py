@@ -2,7 +2,7 @@
 """
 install_agent_env.py - NGPowers v2.0 Adaptive Multi-IDE Lifecycle Manager.
 Supports:
-- 5-step interactive wizard (`init` / `reconfigure`) & non-interactive CI `--preset` mode
+- 7-step interactive wizard (`init` / `reconfigure`) & non-interactive CI `--preset` mode
 - `install_scope`: project | global (controlled by NGPOWERS_HOME, defaulting to ~/.ngpowers)
 - Selective per-skill Directory Junctions preserving custom user skills
 - Auto-cleanup on update/reconfigure/uninstall using .ngpowers/.installed_manifest.json
@@ -648,7 +648,7 @@ def _save_manifest(ngpowers_dir: str, manifest: Dict[str, Any]) -> None:
 
 
 def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
-    """5-step adaptive interactive setup wizard ('what is needed & how strictly')."""
+    """7-step adaptive interactive setup wizard ('what is needed & how strictly')."""
     detected = detect_repo_profile(target_dir)
     print("\n=== NGPowers v2.0 Interactive Installer ===")
     print(f"Detected stacks: {', '.join(detected['detected_stacks']) or 'none'}")
@@ -1062,6 +1062,20 @@ def _sync_antigravity_discovery(
     with open(os.path.join(plugin_dir, "mcp_config.json"), "w", encoding="utf-8") as f:
         json.dump(mcp_cfg, f, indent=2)
 
+    cfg = load_config(target_dir) or {}
+    hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
+    hooks_enabled = hooks_cfg.get("enabled", True) is not False
+
+    if not hooks_enabled:
+        for fname in ("hooks.json", "run_hook.cmd", "run_hook.sh"):
+            fpath = os.path.join(plugin_dir, fname)
+            if os.path.lexists(fpath):
+                try:
+                    os.unlink(fpath)
+                except OSError:
+                    pass
+        return
+
     hooks_script = os.path.join(ngpowers_root, "scripts", "agy_hooks.py")
     py_exe = sys.executable
     if os.name == "nt":
@@ -1079,7 +1093,7 @@ def _sync_antigravity_discovery(
             pass
         cmd_prefix = "./run_hook.sh"
 
-    hooks_cfg = {
+    hooks_cfg_out = {
         "ngpowers-governance": {
             "SessionStart": [
                 {
@@ -1100,29 +1114,10 @@ def _sync_antigravity_discovery(
                     ],
                 }
             ],
-            "PostToolUse": [
-                {
-                    "matcher": "*",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": f"{cmd_prefix} --event PostToolUse",
-                            "timeout": 5,
-                        }
-                    ],
-                }
-            ],
-            "Stop": [
-                {
-                    "type": "command",
-                    "command": f"{cmd_prefix} --event Stop",
-                    "timeout": 5,
-                }
-            ],
         }
     }
     with open(os.path.join(plugin_dir, "hooks.json"), "w", encoding="utf-8") as f:
-        json.dump(hooks_cfg, f, indent=2)
+        json.dump(hooks_cfg_out, f, indent=2)
 
 
 def _clean_antigravity_discovery(env_dir: str, ngpowers_root: Optional[str] = None) -> None:
@@ -1796,7 +1791,7 @@ def main() -> None:
     parser.add_argument("--env", "--agent", dest="env", nargs="*", choices=list(SUPPORTED_ENVS.keys()) + ["all"], help="Target IDE environments")
     parser.add_argument("--preset", default=None, choices=sorted(PRESETS.keys()), help="Quick modular preset")
     parser.add_argument("--scope", choices=["project", "global"], default=None, help="Install scope: project or global")
-    parser.add_argument("--interactive", action="store_true", help="Launch 5-step interactive setup wizard")
+    parser.add_argument("--interactive", action="store_true", help="Launch 7-step interactive setup wizard")
     parser.add_argument("--non-interactive", action="store_true", help="Disable prompts for CI/automation")
     parser.add_argument("--quiet", action="store_true", help="Minimal installer output")
     parser.add_argument("--init", action="store_true", help="Alias for action=init")

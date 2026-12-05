@@ -2,7 +2,7 @@
 
 **Контекст команды:** зрелая инженерная организация с несколькими сервисами (`checkout-svc`, `payments-svc`), едиными требованиями комплаенса (`strict` governance), общим `Spec Store`, регулярными деплоями и желанием автоматически превращать боевые инциденты в регрессионные сценарии и тесты.
 
-**Выбранный режим:** `e2e-strict` (`33` навыка, MCP-профиль `e2e` со всеми `61` инструментами, `--scope global` для чистоты репозиториев).
+**Выбранный режим:** `e2e-strict` (`24` навыка по умолчанию / `33` с `include_admin_skills: true`, MCP-профиль `e2e`: `12` компактных фасадов / `70` в `--mode full`; с `--events on`: `13` / `76`, `--scope global` для чистоты репозиториев).
 
 ---
 
@@ -79,7 +79,7 @@ ngpowers bridge emit-feedback --incident INC-77 --service checkout-svc --categor
 ngpowers ontology validate --file templates/ONTOLOGY.yml --json
 ngpowers ontology query --file templates/ONTOLOGY.yml --entity Service --json
 
-# 2. Фиксация деплоя и экспорт метрик (DORA, SDD Coverage, Bus-Factor/SPOF) в OpenTelemetry и HTML
+# 2. Фиксация деплоя и экспорт метрик (DORA, SDD Coverage, Bus-Factor/SPOF, context_health) в OpenTelemetry и HTML
 ngpowers metrics record-deploy --service checkout-svc --task TASK-200 --env prod --status succeeded --json
 ngpowers metrics export --format otel --json
 ngpowers metrics export --format html --output .ngpowers/reports/dora.html

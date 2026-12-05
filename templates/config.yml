@@ -16,6 +16,9 @@ profile:
   pdlc_depth: "standard" # lite | standard | strict
   pslc_autonomy: "R2" # R0 | R1 | R2 | R3 | R4 | R5
   bridge_transport: "local_db" # local_db | file_exchange | spec_store
+  mcp_mode: "compact" # compact | full
+  agent_roster: "lean" # lean | full
+  include_admin_skills: false
   stacks: []
   addons: []
   ides: []
@@ -183,6 +186,25 @@ security:
 worktrees:
   mandatory: true
   workspace_dir: ".ngpowers/workspaces"
+
+hooks:
+  enabled: true
+  protect_kubernetes_resources: false # auto-enabled when pslc.runtime.mode == "kubernetes"
+  blocked_command_patterns: [] # optional [{pattern: "<regex>", reason: "<msg>"}]
+  allow_non_worktree_prefixes: [".ngpowers/", ".agents/", ".cursor/", ".claude/", ".vscode/", "docs/"]
+  allow_non_worktree_exts: [".md", ".mdx", ".txt"]
+
+context_budget:
+  doc_warn_bytes: 16384
+  doc_fail_bytes: 20480
+  skill_desc_warn_bytes: 250
+  skills_total_warn_bytes: 15360
+  skills_total_fail_bytes: 20480
+  mcp_tools_warn_count: 20
+  static_agents_warn_count: 4
+  service_spec_warn_bytes: 30720
+  stale_memory_days: 30
+  max_log_mb: 5.0
 
 circuit_breaker:
   max_file_edits_without_check: 5

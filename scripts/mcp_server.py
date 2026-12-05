@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
+import inspect
+import json as _json
 import os
 import sys
 import time
 import subprocess
+from typing import Any, Dict, Literal, Optional
 
 try:
     from agent_telemetry import get_telemetry
@@ -1705,8 +1708,6 @@ def ngpowers_events_status() -> str:
     return run_script("scripts/event_cli.py", ["status", "--json"])
 
 
-import json as _json
-
 STACK_SPECIFIC_TOOLS = {
     "ngpowers_triage_go": {"go", "golang"},
     "ngpowers_triage_rust": {"rust", "cargo"},
@@ -1727,6 +1728,7 @@ COMPACT_TOOL_SCOPES = {
     "ngpowers_diagnose": "core",
     "ngpowers_backlog": "core",
     "ngpowers_ops": "pslc",
+    "ngpowers_events": "events",
 }
 
 _FULL_TOOL_FUNCS = {name: globals()[name] for name in TOOL_SCOPES if name in globals()}
@@ -1783,346 +1785,227 @@ def resolve_project_stacks(project_root: str | None = None) -> set[str]:
     return _normalize_stack_tokens(collected)
 
 
-def _merge_payload(payload: str | dict | None, defaults: dict) -> dict:
-    """Merge optional JSON string or dict payload over explicit keyword defaults."""
-    merged = dict(defaults)
-    if isinstance(payload, dict):
-        for k, v in payload.items():
-            if v is not None and v != "":
-                merged[k] = v
-    elif isinstance(payload, str) and payload.strip():
+def _extract_params(params: Optional[Any]) -> Dict[str, Any]:
+    """Normalize optional dict or JSON-string params into a plain dict."""
+    if isinstance(params, dict):
+        return {str(k): v for k, v in params.items() if v is not None}
+    if isinstance(params, str) and params.strip():
         try:
-            parsed = _json.loads(payload)
+            parsed = _json.loads(params)
             if isinstance(parsed, dict):
-                for k, v in parsed.items():
-                    if v is not None and v != "":
-                        merged[k] = v
+                return {str(k): v for k, v in parsed.items() if v is not None}
         except Exception:
             pass
-    return merged
+    return {}
+
+
+def _coerce_param(val: Any, annotation: Any) -> Any:
+    if annotation is bool:
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in ("1", "true", "yes", "on")
+        return bool(val)
+    if annotation is int:
+        return int(val)
+    if annotation is float:
+        return float(val)
+    if annotation == list[str]:
+        if isinstance(val, str):
+            return [x.strip() for x in val.split(",") if x.strip()]
+        if isinstance(val, (list, tuple, set)):
+            return [str(x) for x in val]
+    return val
+
+
+def _dispatch_facade(
+    facade_name: str,
+    action: str,
+    action_map: Dict[str, Any],
+    params: Optional[Any],
+    aliases: Optional[Dict[str, tuple[str, ...]]] = None,
+    fixed: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Validate action against action_map, coerce params by target signature, and invoke target tool."""
+    act = str(action or "").strip().lower()
+    target_fn = action_map.get(act)
+    if target_fn is None:
+        valid = ", ".join(action_map.keys())
+        return f"Unknown {facade_name} action '{act}'. Valid actions: {valid}."
+
+    raw_p = _extract_params(params)
+    if fixed:
+        raw_p.update(fixed)
+
+    sig = inspect.signature(target_fn)
+    kwargs: Dict[str, Any] = {}
+    for pname, param in sig.parameters.items():
+        found = pname in raw_p
+        val = raw_p.get(pname)
+        if not found and aliases and pname in aliases:
+            for alt in aliases[pname]:
+                if alt in raw_p:
+                    found = True
+                    val = raw_p[alt]
+                    break
+        if found:
+            try:
+                kwargs[pname] = _coerce_param(val, param.annotation)
+            except (TypeError, ValueError) as exc:
+                return f"Invalid param '{pname}' for {facade_name} action '{act}': {exc}"
+        elif param.default is inspect.Parameter.empty:
+            return f"Missing required param '{pname}' for {facade_name} action '{act}'."
+
+    return target_fn(**kwargs)
 
 
 def ngpowers_task(
-    action: str = "transition",
-    task_id: str = "",
-    state: str = "",
-    title: str = "",
-    service: str = "",
-    actor: str = "agent",
-    note: str = "",
-    file_path: str = "",
-    objective: str = "",
-    add_fact: str = "",
-    add_hypo: str = "",
-    next_action: str = "",
-    target_state: str = "",
-    desc: str = "",
-    branch: str = "",
-    root_cause: str = "",
-    resolution: str = "",
-    context: str = "",
-    decision: str = "",
-    consequences: str = "",
-    capability: str = "",
-    spec: str = "",
-    epic: str = "",
-    task: str = "",
-    wave: str = "",
-    activate_all: bool = False,
-    overwrite: bool = False,
-    run_id: str = "",
-    max_skeleton_lines: int = 400,
-    payload: str = "",
+    action: Literal[
+        "begin",
+        "transition",
+        "activate_subtask",
+        "checkpoint",
+        "record_adr",
+        "fast_track",
+        "hotfix",
+        "flow_status",
+    ] = "transition",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for task lifecycle, checkpoints, ADRs, fast-track, hotfix, and flows."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "transition")).strip().lower()
-    if act == "begin":
-        return ngpowers_begin_task(
-            task_id=p["task_id"],
-            title=p["title"],
-            service=p["service"],
-            max_skeleton_lines=int(p["max_skeleton_lines"]),
-        )
-    if act == "transition":
-        return ngpowers_task_transition(p["task_id"], p["state"], actor=p["actor"], note=p["note"])
-    if act == "activate_subtask":
-        return ngpowers_activate_subtask(
-            spec=p["spec"],
-            epic=p["epic"],
-            task=p["task"],
-            wave=p["wave"],
-            activate_all=bool(p["activate_all"]),
-            overwrite=bool(p["overwrite"]),
-        )
-    if act == "checkpoint":
-        return ngpowers_checkpoint(
-            task_id=p["task_id"],
-            file_path=p["file_path"],
-            objective=p["objective"],
-            add_fact=p["add_fact"],
-            add_hypo=p["add_hypo"],
-            next_action=p["next_action"],
-            target_state=p["target_state"],
-        )
-    if act == "record_adr":
-        return ngpowers_record_adr(
-            task_id=p["task_id"],
-            title=p["title"],
-            context=p["context"],
-            decision=p["decision"],
-            consequences=p["consequences"],
-            service=p["service"],
-            capability=p["capability"],
-        )
-    if act == "fast_track":
-        return ngpowers_fast_track(
-            desc=p["desc"],
-            file=p["file_path"],
-            task_id=p["task_id"],
-            action=str(p.get("subaction", "auto")),
-            branch=p["branch"],
-        )
-    if act == "hotfix":
-        return ngpowers_hotfix(
-            desc=p["desc"],
-            root_cause=p["root_cause"],
-            resolution=p["resolution"],
-            task_id=p["task_id"],
-            action=str(p.get("subaction", "auto")),
-            branch=p["branch"],
-        )
-    if act == "flow_status":
-        return ngpowers_flow_status(run_id=p["run_id"], task_id=p["task_id"])
-    return f"Unknown ngpowers_task action '{act}'."
+    """Task lifecycle facade. Actions: begin(task_id,title?), transition(task_id,state), activate_subtask(epic?,task?,wave?), checkpoint(task_id,objective?,next_action?), record_adr(task_id,title,context,decision,consequences), fast_track(desc,file?,task_id?,subaction?), hotfix(desc,root_cause,resolution,task_id?,subaction?), flow_status(run_id?,task_id?)."""
+    act = str(action or "transition").strip().lower()
+    raw_p = _extract_params(params)
+    fixed = {"action": str(raw_p.get("subaction", "start"))} if act in ("fast_track", "hotfix") else None
+    return _dispatch_facade(
+        "ngpowers_task",
+        act,
+        {
+            "begin": ngpowers_begin_task,
+            "transition": ngpowers_task_transition,
+            "activate_subtask": ngpowers_activate_subtask,
+            "checkpoint": ngpowers_checkpoint,
+            "record_adr": ngpowers_record_adr,
+            "fast_track": ngpowers_fast_track,
+            "hotfix": ngpowers_hotfix,
+            "flow_status": ngpowers_flow_status,
+        },
+        raw_p,
+        aliases={"file": ("file_path",)},
+        fixed=fixed,
+    )
 
 
 def ngpowers_worktree(
-    action: str = "dashboard",
-    command: str = "list",
-    branch: str = "",
-    task_id: str = "",
-    title: str = "",
-    service: str = "",
-    sparse: str = "",
-    force: bool = False,
-    as_json: bool = True,
-    payload: str = "",
+    action: Literal["spawn", "dashboard", "conflicts", "merge", "manage"] = "dashboard",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for Git worktree isolation, spawning, dashboard, conflicts, and merging."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "dashboard")).strip().lower()
-    if act == "manage":
-        return ngpowers_manage_worktree(p["command"], branch=p["branch"])
-    if act == "dashboard":
-        return ngpowers_worktree_dashboard(as_json=bool(p["as_json"]))
-    if act == "conflicts":
-        return ngpowers_check_worktree_conflicts(as_json=bool(p["as_json"]))
-    if act == "spawn":
-        return ngpowers_spawn_worktree(
-            branch=p["branch"],
-            task_id=p["task_id"],
-            title=p["title"],
-            service=p["service"],
-            sparse=p["sparse"],
-        )
-    if act == "merge":
-        return ngpowers_merge_worktree(branch=p["branch"], force=bool(p["force"]))
-    return f"Unknown ngpowers_worktree action '{act}'."
+    """Git worktree isolation facade. Actions: spawn(branch, task_id?, title?, service?, sparse?), dashboard(as_json?), conflicts(as_json?), merge(branch, force?), manage(command, branch?)."""
+    return _dispatch_facade(
+        "ngpowers_worktree",
+        action,
+        {
+            "spawn": ngpowers_spawn_worktree,
+            "dashboard": ngpowers_worktree_dashboard,
+            "conflicts": ngpowers_check_worktree_conflicts,
+            "merge": ngpowers_merge_worktree,
+            "manage": ngpowers_manage_worktree,
+        },
+        params,
+    )
 
 
 def ngpowers_context(
-    action: str = "phase",
-    task_id: str = "",
-    phase: int = 3,
-    service: str = "",
-    file_path: str = "",
-    paths: str = "",
-    max_lines: int = 400,
-    limit: int = 30,
-    payload: str = "",
+    action: Literal["phase", "unified", "skeleton", "compact", "telemetry"] = "phase",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for phase context slicing, unified context, skeletons, and telemetry."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "phase")).strip().lower()
-    if act == "phase":
-        return ngpowers_get_phase_context(p["task_id"], int(p["phase"]), service=p["service"])
-    if act == "unified":
-        return ngpowers_get_unified_context(p["task_id"])
-    if act == "skeleton":
-        return ngpowers_code_skeleton(paths=p["paths"], service=p["service"], max_lines=int(p["max_lines"]))
-    if act == "compact":
-        return ngpowers_compact_code(p["file_path"])
-    if act == "telemetry":
-        return ngpowers_telemetry_report(task_id=p["task_id"], limit=int(p["limit"]))
-    return f"Unknown ngpowers_context action '{act}'."
+    """Context slicing and AST skeleton facade. Actions: phase(task_id, phase, service?), unified(task_id), skeleton(paths?, service?, max_lines?), compact(file_path), telemetry(task_id?, limit?)."""
+    return _dispatch_facade(
+        "ngpowers_context",
+        action,
+        {
+            "phase": ngpowers_get_phase_context,
+            "unified": ngpowers_get_unified_context,
+            "skeleton": ngpowers_code_skeleton,
+            "compact": ngpowers_compact_code,
+            "telemetry": ngpowers_telemetry_report,
+        },
+        params,
+    )
 
 
 def ngpowers_verify(
-    action: str = "coverage",
-    target: str = "",
-    scenario: str = "",
-    task_id: str = "",
-    framework: str = "auto",
-    timeout: int = 120,
-    max_lines: int = 50,
-    specs_dir: str = "",
-    tests_dir: str = "",
-    output: str = "",
-    strict: bool = False,
-    spec: str = "",
-    force: bool = False,
-    file_path: str = "",
-    command: str = "run",
-    payload: str = "",
+    action: Literal["coverage", "red_test", "self_heal", "test_matrix", "e2e_gen", "fast_lint", "triage_qa"] = "coverage",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for test verification, coverage, self-heal, E2E gen, and fast lint."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "coverage")).strip().lower()
-    if act == "coverage":
-        return ngpowers_enforce_test_coverage()
-    if act == "red_test":
-        return ngpowers_verify_red_test(
-            target=p["target"],
-            scenario=p["scenario"],
-            task_id=p["task_id"],
-            framework=p["framework"],
-            timeout=int(p["timeout"]),
-        )
-    if act == "self_heal":
-        return ngpowers_self_heal_loop(
-            target=p["target"],
-            scenario=p["scenario"],
-            framework=p["framework"],
-            timeout=int(p["timeout"]),
-            max_lines=int(p["max_lines"]),
-        )
-    if act == "test_matrix":
-        return ngpowers_test_matrix(
-            specs_dir=p["specs_dir"],
-            tests_dir=p["tests_dir"],
-            output=p["output"],
-            strict=bool(p["strict"]),
-        )
-    if act == "e2e_gen":
-        return ngpowers_e2e_gen(
-            spec=p["spec"],
-            output=p["output"],
-            scenario=p["scenario"],
-            force=bool(p["force"]),
-        )
-    if act == "fast_lint":
-        return ngpowers_fast_lint(p["file_path"])
-    if act == "triage_qa":
-        return ngpowers_triage_qa(p["command"])
-    return f"Unknown ngpowers_verify action '{act}'."
+    """Verification & test gates facade. Actions: coverage(), red_test(target,scenario?,task_id?), self_heal(target?,scenario?,max_lines?), test_matrix(specs_dir?,tests_dir?,strict?), e2e_gen(spec,scenario?,force?), fast_lint(file_path), triage_qa(command)."""
+    return _dispatch_facade(
+        "ngpowers_verify",
+        action,
+        {
+            "coverage": ngpowers_enforce_test_coverage,
+            "red_test": ngpowers_verify_red_test,
+            "self_heal": ngpowers_self_heal_loop,
+            "test_matrix": ngpowers_test_matrix,
+            "e2e_gen": ngpowers_e2e_gen,
+            "fast_lint": ngpowers_fast_lint,
+            "triage_qa": ngpowers_triage_qa,
+        },
+        params,
+    )
 
 
 def ngpowers_security(
-    action: str = "owasp_scan",
-    task_id: str = "",
-    include_tests: bool = False,
-    target_dir: str = "",
-    service: str = "",
-    diff_only: bool = False,
-    files: str = "",
-    command: str = "full",
-    base_ref: str = "",
-    full_repo: bool = False,
-    output_dir: str = "",
-    report_path: str = "",
-    ledger_path: str = "",
-    strictness: str = "",
-    stage: str = "merge",
-    component: str = "",
-    env: str = "local",
-    op: str = "",
-    target_resource: str = "",
-    target_env: str = "local",
-    actor_role: str = "agent",
-    reversibility: str = "reversible",
-    rollback_plan: str = "",
-    payload: str = "",
+    action: Literal[
+        "owasp_scan",
+        "triage_security",
+        "surface_map",
+        "validate_audit",
+        "get_policies",
+        "acp_check",
+        "guardian_check",
+    ] = "owasp_scan",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for OWASP/CISO scanning, attack surface mapping, policies, and ACP."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "owasp_scan")).strip().lower()
-    if act == "owasp_scan":
-        return ngpowers_security_owasp_scan(
-            task_id=p["task_id"],
-            include_tests=bool(p["include_tests"]),
-            target_dir=p["target_dir"],
-            service=p["service"],
-            diff_only=bool(p["diff_only"]),
-            files=p["files"],
-        )
-    if act == "triage_security":
-        return ngpowers_triage_security(p["command"])
-    if act == "surface_map":
-        return ngpowers_security_surface_map(
-            base_ref=p["base_ref"],
-            full_repo=bool(p["full_repo"]),
-            output_dir=p["output_dir"],
-        )
-    if act == "validate_audit":
-        return ngpowers_validate_security_audit(
-            report_path=p["report_path"],
-            ledger_path=p["ledger_path"],
-            task_id=p["task_id"],
-            strictness=p["strictness"],
-        )
-    if act == "get_policies":
-        return ngpowers_get_policies(stage=p["stage"], component=p["component"], env=p["env"])
-    if act == "acp_check":
-        return ngpowers_acp_check(
-            op=p["op"],
-            target_resource=p["target_resource"],
-            target_env=p["target_env"],
-            actor_role=p["actor_role"],
-            reversibility=p["reversibility"],
-            rollback_plan=p["rollback_plan"],
-        )
-    if act == "guardian_check":
-        return ngpowers_guardian_check(task_id=p["task_id"])
-    return f"Unknown ngpowers_security action '{act}'."
+    """Security & policy facade. Actions: owasp_scan(task_id?,target_dir?,diff_only?,files?), triage_security(command), surface_map(base_ref?,full_repo?), validate_audit(report_path,ledger_path?,task_id?), get_policies(stage?,component?,env?), acp_check(op,target_resource,target_env?,rollback_plan?), guardian_check(task_id?)."""
+    return _dispatch_facade(
+        "ngpowers_security",
+        action,
+        {
+            "owasp_scan": ngpowers_security_owasp_scan,
+            "triage_security": ngpowers_triage_security,
+            "surface_map": ngpowers_security_surface_map,
+            "validate_audit": ngpowers_validate_security_audit,
+            "get_policies": ngpowers_get_policies,
+            "acp_check": ngpowers_acp_check,
+            "guardian_check": ngpowers_guardian_check,
+        },
+        params,
+    )
 
 
 def ngpowers_review(
-    action: str = "code_review",
-    diff_target: str = "",
-    task_id: str = "",
-    staged: bool = False,
-    strict: bool = False,
-    symbol: str = "",
-    payload: str = "",
+    action: Literal["code_review", "impact_analysis", "refactor_impact"] = "code_review",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for code review, change impact analysis, and refactor impact checks."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "code_review")).strip().lower()
-    if act == "code_review":
-        return ngpowers_code_review(
-            diff_target=p["diff_target"],
-            task_id=p["task_id"],
-            staged=bool(p["staged"]),
-            strict=bool(p["strict"]),
-        )
-    if act == "impact_analysis":
-        return ngpowers_impact_analysis(diff_target=p["diff_target"], staged=bool(p["staged"]))
-    if act == "refactor_impact":
-        return ngpowers_check_refactor_impact(p["symbol"])
-    return f"Unknown ngpowers_review action '{act}'."
+    """Code review and impact facade. Actions: code_review(diff_target?, task_id?, staged?, strict?), impact_analysis(diff_target?, staged?), refactor_impact(symbol)."""
+    return _dispatch_facade(
+        "ngpowers_review",
+        action,
+        {
+            "code_review": ngpowers_code_review,
+            "impact_analysis": ngpowers_impact_analysis,
+            "refactor_impact": ngpowers_check_refactor_impact,
+        },
+        params,
+    )
 
 
 def ngpowers_triage(
-    action: str = "auto",
-    command: str = "test",
-    package: str = ".",
-    target: str = ".",
-    payload: str = "",
+    action: Literal["auto", "go", "rust", "csharp", "frontend", "qa", "security"] = "auto",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for stack-filtered build/lint/test triage across active project stacks."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "auto")).strip().lower()
+    """Stack-filtered build/lint/test triage facade. Actions: auto|go|rust|csharp|frontend|qa|security with params={command?, package?, target?}."""
+    act = str(action or "auto").strip().lower()
     active_stacks = resolve_project_stacks()
     if act == "auto":
         for stack_key in ("go", "rust", "csharp", "frontend"):
@@ -2135,336 +2018,201 @@ def ngpowers_triage(
         tool_name = f"ngpowers_triage_{act}"
         if not (STACK_SPECIFIC_TOOLS.get(tool_name, set()) & active_stacks):
             return f"Stack '{act}' is not enabled for this project (active stacks: {sorted(active_stacks)})."
-    if act == "go":
-        return ngpowers_triage_go(p["command"], package=p["package"])
-    if act == "rust":
-        return ngpowers_triage_rust(p["command"], package=p["package"])
-    if act == "csharp":
-        return ngpowers_triage_csharp(p["command"], target=p["target"])
-    if act == "frontend":
-        return ngpowers_triage_frontend(p["command"])
-    if act == "qa":
-        return ngpowers_triage_qa(p["command"])
-    if act == "security":
-        return ngpowers_triage_security(p["command"])
-    return f"Unknown ngpowers_triage action '{act}'."
+    raw_p = _extract_params(params)
+    if act in ("go", "frontend", "qa", "security") and "command" not in raw_p:
+        raw_p["command"] = "test" if act in ("go", "qa") else ("lint" if act == "frontend" else "auto")
+    return _dispatch_facade(
+        "ngpowers_triage",
+        act,
+        {
+            "go": ngpowers_triage_go,
+            "rust": ngpowers_triage_rust,
+            "csharp": ngpowers_triage_csharp,
+            "frontend": ngpowers_triage_frontend,
+            "qa": ngpowers_triage_qa,
+            "security": ngpowers_triage_security,
+        },
+        raw_p,
+    )
 
 
 def ngpowers_spec(
-    action: str = "detect_drift",
-    target_dir: str = "",
-    spec_type: str = "all",
-    service: str = "",
-    delta: str = "",
-    baseline: str = "",
-    dry_run: bool = True,
-    payload: str = "",
+    action: Literal["reverse_spec", "detect_drift", "validate_api", "sync_delta"] = "detect_drift",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for SDD reverse generation, spec drift detection, API contracts, and delta sync."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "detect_drift")).strip().lower()
-    if act == "reverse_spec":
-        return ngpowers_reverse_spec(target_dir=p["target_dir"], spec_type=p["spec_type"])
-    if act == "detect_drift":
-        return ngpowers_detect_spec_drift(service=p["service"])
-    if act == "validate_api":
-        return ngpowers_validate_api_contract()
-    if act == "sync_delta":
-        return ngpowers_sync_delta_spec(p["delta"], p["baseline"], dry_run=bool(p["dry_run"]))
-    return f"Unknown ngpowers_spec action '{act}'."
+    """Living specifications facade. Actions: reverse_spec(target_dir?, spec_type?), detect_drift(service?), validate_api(), sync_delta(delta, baseline?, dry_run?)."""
+    return _dispatch_facade(
+        "ngpowers_spec",
+        action,
+        {
+            "reverse_spec": ngpowers_reverse_spec,
+            "detect_drift": ngpowers_detect_spec_drift,
+            "validate_api": ngpowers_validate_api_contract,
+            "sync_delta": ngpowers_sync_delta_spec,
+        },
+        params,
+    )
 
 
 def ngpowers_memory(
-    action: str = "read",
-    target: str = "activeContext",
-    task_id: str = "",
-    focus: str = "",
-    files: str = "",
-    phase: int = 0,
-    objective: str = "",
-    add_fact: str = "",
-    add_hypo: str = "",
-    next_action: str = "",
-    compact: bool = False,
-    limit: int = 10,
-    payload: str = "",
+    action: Literal["init", "read", "update", "update_scratchpad", "get_scratchpad", "learn_context"] = "read",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for Memory Bank, episodic scratchpad, and retrospective learning context."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "read")).strip().lower()
-    if act in ("init", "read", "update"):
-        return ngpowers_memory_bank(
-            action=act,
-            target=p["target"],
-            task_id=p["task_id"],
-            focus=p["focus"],
-            files=p["files"],
-            phase=int(p["phase"]),
-        )
-    if act == "update_scratchpad":
-        return ngpowers_update_scratchpad(
-            task_id=p["task_id"],
-            objective=p["objective"],
-            add_fact=p["add_fact"],
-            add_hypo=p["add_hypo"],
-            next_action=p["next_action"],
-            compact=bool(p["compact"]),
-        )
-    if act == "get_scratchpad":
-        return ngpowers_get_scratchpad(p["task_id"])
-    if act == "learn_context":
-        return ngpowers_learn_context(task_id=p["task_id"], limit=int(p["limit"]))
-    return f"Unknown ngpowers_memory action '{act}'."
+    """Project memory and scratchpad facade. Actions: init|read|update(target?, task_id?, focus?, files?, phase?), update_scratchpad(task_id, objective?, add_fact?, add_hypo?, next_action?, compact?), get_scratchpad(task_id), learn_context(task_id?, limit?)."""
+    act = str(action or "read").strip().lower()
+    fixed = {"action": act} if act in ("init", "read", "update") else None
+    return _dispatch_facade(
+        "ngpowers_memory",
+        act,
+        {
+            "init": ngpowers_memory_bank,
+            "read": ngpowers_memory_bank,
+            "update": ngpowers_memory_bank,
+            "update_scratchpad": ngpowers_update_scratchpad,
+            "get_scratchpad": ngpowers_get_scratchpad,
+            "learn_context": ngpowers_learn_context,
+        },
+        params,
+        fixed=fixed,
+    )
 
 
 def ngpowers_diagnose(
-    action: str = "diagnose",
-    task_id: str = "",
-    fix: bool = False,
-    payload: str = "",
+    action: Literal["diagnose", "repair"] = "diagnose",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for SDLC self-diagnostics and state.db / worktree repair."""
-    p = _merge_payload(payload, locals())
-    return ngpowers_diagnose_system(task_id=p["task_id"], fix=bool(p["fix"]))
+    """SDLC diagnostics facade. Actions: diagnose(task_id?, fix?), repair(task_id?)."""
+    act = str(action or "diagnose").strip().lower()
+    fixed = {"fix": True} if act == "repair" else None
+    return _dispatch_facade(
+        "ngpowers_diagnose",
+        act,
+        {"diagnose": ngpowers_diagnose_system, "repair": ngpowers_diagnose_system},
+        params,
+        fixed=fixed,
+    )
 
 
 def ngpowers_backlog(
-    action: str = "manage_list",
-    service: str = "",
-    source: str = "all",
-    log_file: str = "",
-    title: str = "",
-    category: str = "feature",
-    opportunity_id: str = "",
-    outcome_metric: str = "",
-    hypothesis: str = "",
-    appetite: str = "medium",
-    evidence: str = "",
-    reach: float = 1.0,
-    impact: float = 1.0,
-    confidence: float = 0.8,
-    effort: float = 1.0,
-    value_lift: float = 0.0,
-    engagement_lift: float = 0.0,
-    quality_lift: float = 0.0,
-    rationale: str = "",
-    target_kpi: str = "",
-    item_id: str = "",
-    approver: str = "",
-    task_id: str = "",
-    allow_experiment: bool = False,
-    verdict: str = "",
-    reviewer: str = "",
-    observed_json: str = "",
-    notes: str = "",
-    create_followup: bool = False,
-    include_recent: bool = False,
-    status: str = "",
-    service_id: str = "",
-    limit: int = 30,
-    proposal_id: str = "",
-    decision: str = "",
-    override_value: str = "",
-    reason: str = "",
-    target_id: str = "",
-    skip_release_audit: bool = False,
-    payload: str = "",
+    action: Literal[
+        "observe_signals",
+        "sync_signals",
+        "detect_setup",
+        "setup",
+        "list",
+        "create",
+        "prioritize",
+        "approve",
+        "promote",
+        "outcome_review",
+    ] = "list",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for product discovery signals, backlog, outcome review, and events addon."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "manage_list")).strip().lower()
-    if act == "observe_signals":
-        return ngpowers_observe_signals(service=p["service"], source=p["source"], log_file=p["log_file"])
-    if act == "sync_signals":
-        return ngpowers_backlog_sync_signals(service=p["service"], source=p["source"], log_file=p["log_file"])
-    if act in ("manage", "manage_list", "manage_create", "manage_prioritize", "manage_approve", "list", "create", "prioritize", "approve"):
-        sub_act = act.replace("manage_", "") if act.startswith("manage_") else ("list" if act == "manage" else act)
-        return ngpowers_backlog_manage(
-            action=sub_act,
-            title=p["title"],
-            service=p["service"],
-            category=p["category"],
-            opportunity_id=p["opportunity_id"],
-            outcome_metric=p["outcome_metric"],
-            hypothesis=p["hypothesis"],
-            appetite=p["appetite"],
-            evidence=p["evidence"],
-            reach=float(p["reach"]),
-            impact=float(p["impact"]),
-            confidence=float(p["confidence"]),
-            effort=float(p["effort"]),
-            value_lift=float(p["value_lift"]),
-            engagement_lift=float(p["engagement_lift"]),
-            quality_lift=float(p["quality_lift"]),
-            rationale=p["rationale"],
-            target_kpi=p["target_kpi"],
-            item_id=p["item_id"],
-        )
-    if act == "promote":
-        return ngpowers_backlog_promote(
-            item_id=p["item_id"],
-            approver=p["approver"],
-            action=str(p.get("subaction", "promote")),
-            task_id=p["task_id"],
-            allow_experiment=bool(p["allow_experiment"]),
-        )
-    if act == "outcome_review":
-        return ngpowers_outcome_review(
-            action=str(p.get("subaction", "record")),
-            task_id=p["task_id"],
-            verdict=p["verdict"],
-            reviewer=p["reviewer"],
-            observed_json=p["observed_json"],
-            notes=p["notes"],
-            create_followup=bool(p["create_followup"]),
-            include_recent=bool(p["include_recent"]),
-        )
-    if act == "events_inbox":
-        return ngpowers_events_inbox(status=p["status"], service_id=p["service_id"], limit=int(p["limit"]))
-    if act == "events_proposals":
-        return ngpowers_events_proposals(status=p["status"] or "PENDING", limit=int(p["limit"]))
-    if act == "events_decide":
-        return ngpowers_events_decide_proposal(
-            proposal_id=p["proposal_id"],
-            decision=p["decision"],
-            override_value=p["override_value"],
-            reason=p["reason"],
-        )
-    if act == "events_pick":
-        return ngpowers_events_pick_for_ide(target_id=p["target_id"])
-    if act == "events_doctor":
-        return ngpowers_events_doctor(skip_release_audit=bool(p["skip_release_audit"]))
-    if act == "events_status":
-        return ngpowers_events_status()
-    return f"Unknown ngpowers_backlog action '{act}'."
+    """Product discovery & backlog facade. Actions: observe_signals(service?,source?,log_file?), sync_signals(service?,source?), detect_setup(), setup(title?,outcome_metric?,hypothesis?), list|create|prioritize|approve(title?,service?,evidence?,item_id?,...), promote(item_id,approver,subaction?,task_id?), outcome_review(subaction?,task_id?,verdict?,observed_json?)."""
+    act = str(action or "list").strip().lower()
+    raw_p = _extract_params(params)
+    fixed = None
+    if act in ("list", "create", "prioritize", "approve", "setup"):
+        fixed = {"action": act}
+    elif act == "detect_setup":
+        fixed = {"action": "detect-setup"}
+    elif act == "promote":
+        fixed = {"action": str(raw_p.get("subaction", "promote"))}
+    elif act == "outcome_review":
+        fixed = {"action": str(raw_p.get("subaction", "due"))}
+    return _dispatch_facade(
+        "ngpowers_backlog",
+        act,
+        {
+            "observe_signals": ngpowers_observe_signals,
+            "sync_signals": ngpowers_backlog_sync_signals,
+            "detect_setup": ngpowers_backlog_manage,
+            "setup": ngpowers_backlog_manage,
+            "list": ngpowers_backlog_manage,
+            "create": ngpowers_backlog_manage,
+            "prioritize": ngpowers_backlog_manage,
+            "approve": ngpowers_backlog_manage,
+            "promote": ngpowers_backlog_promote,
+            "outcome_review": ngpowers_outcome_review,
+        },
+        raw_p,
+        fixed=fixed,
+    )
 
 
 def ngpowers_ops(
-    action: str = "triage",
-    service_id: str = "",
-    service: str = "",
-    raw_log_text: str = "",
-    log_file: str = "",
-    connector: str = "",
-    runbook_id: str = "",
-    target_process: str = "",
-    env: str = "local",
-    dry_run: bool = True,
-    hitl_token: str = "",
-    strict: bool = False,
-    base_ref: str = "HEAD~1",
-    changed_files: str = "",
-    rollback_plan_ref: str = "",
-    incident_id: str = "",
-    title: str = "",
-    severity: str = "sev2",
-    root_cause: str = "",
-    query: str = "",
-    node_type: str = "",
-    limit: int = 10,
-    task_id: str = "",
-    deployment_id: str = "",
-    observed_error_rate: float = -1.0,
-    observed_p99_ms: float = -1.0,
-    summary: str = "",
-    category: str = "incident",
-    apply: bool = False,
-    runtime: str = "",
-    namespace: str = "",
-    owner: str = "",
-    payload: str = "",
+    action: Literal[
+        "triage",
+        "runbook",
+        "orr",
+        "graph",
+        "slo",
+        "change_assess",
+        "verify_deploy",
+        "incident",
+        "problem",
+        "knowledge_query",
+        "knowledge_stale",
+        "publish_readiness",
+        "emit_feedback",
+        "bridge_warnings",
+        "drill_status",
+        "doctor",
+        "onboard",
+    ] = "triage",
+    params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Compact domain facade for AI-PSLC operations, runbooks, incidents, SLOs, knowledge, and bridge."""
-    p = _merge_payload(payload, locals())
-    act = str(p.get("action", "triage")).strip().lower()
-    if act == "triage":
-        return ngpowers_ops_triage(
-            service_id=p["service_id"],
-            raw_log_text=p["raw_log_text"],
-            log_file=p["log_file"],
-            connector=p["connector"],
-        )
-    if act == "runbook":
-        return ngpowers_runbook_exec(
-            runbook_id=p["runbook_id"],
-            service=p["service"] or p["service_id"],
-            target_process=p["target_process"],
-            env=p["env"],
-            dry_run=bool(p["dry_run"]),
-            hitl_token=p["hitl_token"],
-        )
-    if act == "orr":
-        return ngpowers_service_orr(service_id=p["service_id"], strict=bool(p["strict"]))
-    if act == "graph":
-        return ngpowers_service_graph(service_id=p["service_id"])
-    if act == "slo":
-        return ngpowers_service_slo_status(service_id=p["service_id"])
-    if act == "change_assess":
-        return ngpowers_change_assess(
-            service_id=p["service_id"],
-            base_ref=p["base_ref"],
-            changed_files=p["changed_files"],
-            env=p["env"],
-            rollback_plan_ref=p["rollback_plan_ref"],
-        )
-    if act == "verify_deploy":
-        return ngpowers_change_verify_deploy(
-            service_id=p["service_id"],
-            deployment_id=p["deployment_id"],
-            observed_error_rate=float(p["observed_error_rate"]),
-            observed_p99_ms=float(p["observed_p99_ms"]),
-            log_file=p["log_file"],
-        )
-    if act == "incident":
-        return ngpowers_incident_lifecycle(
-            action=str(p.get("subaction", "open")),
-            incident_id=p["incident_id"],
-            service_id=p["service_id"],
-            title=p["title"],
-            severity=p["severity"],
-            env=p["env"],
-            runbook_id=p["runbook_id"],
-            hitl_token=p["hitl_token"],
-            root_cause=p["root_cause"],
-        )
-    if act == "problem":
-        return ngpowers_problem_detect(service_id=p["service_id"])
-    if act == "knowledge_query":
-        return ngpowers_knowledge_query(
-            service_id=p["service_id"],
-            query=p["query"],
-            node_type=p["node_type"],
-            limit=int(p["limit"]),
-        )
-    if act == "knowledge_stale":
-        return ngpowers_knowledge_stale(service_id=p["service_id"])
-    if act == "publish_readiness":
-        return ngpowers_pslc_publish_readiness(
-            task_id=p["task_id"],
-            service_id=p["service_id"],
-            rollback_plan_ref=p["rollback_plan_ref"],
-        )
-    if act == "emit_feedback":
-        return ngpowers_pslc_emit_feedback(
-            incident_id=p["incident_id"],
-            service_id=p["service_id"],
-            summary=p["summary"],
-            category=p["category"],
-        )
-    if act == "bridge_warnings":
-        return ngpowers_bridge_warnings(service=p["service"] or p["service_id"])
-    if act == "drill_status":
-        return ngpowers_drill_status()
-    if act == "doctor":
-        return ngpowers_pslc_doctor(strict=bool(p["strict"]))
-    if act == "onboard":
-        return ngpowers_pslc_onboard(
-            apply=bool(p["apply"]),
-            runtime=p["runtime"],
-            namespace=p["namespace"],
-            owner=p["owner"],
-        )
-    return f"Unknown ngpowers_ops action '{act}'."
+    """AI-PSLC operations and bridge facade. Actions: triage, runbook, orr, graph, slo, change_assess, verify_deploy, incident(subaction?), problem, knowledge_query, knowledge_stale, publish_readiness, emit_feedback, bridge_warnings, drill_status, doctor, onboard."""
+    act = str(action or "triage").strip().lower()
+    raw_p = _extract_params(params)
+    fixed = {"action": str(raw_p.get("subaction", "open"))} if act == "incident" else None
+    return _dispatch_facade(
+        "ngpowers_ops",
+        act,
+        {
+            "triage": ngpowers_ops_triage,
+            "runbook": ngpowers_runbook_exec,
+            "orr": ngpowers_service_orr,
+            "graph": ngpowers_service_graph,
+            "slo": ngpowers_service_slo_status,
+            "change_assess": ngpowers_change_assess,
+            "verify_deploy": ngpowers_change_verify_deploy,
+            "incident": ngpowers_incident_lifecycle,
+            "problem": ngpowers_problem_detect,
+            "knowledge_query": ngpowers_knowledge_query,
+            "knowledge_stale": ngpowers_knowledge_stale,
+            "publish_readiness": ngpowers_pslc_publish_readiness,
+            "emit_feedback": ngpowers_pslc_emit_feedback,
+            "bridge_warnings": ngpowers_bridge_warnings,
+            "drill_status": ngpowers_drill_status,
+            "doctor": ngpowers_pslc_doctor,
+            "onboard": ngpowers_pslc_onboard,
+        },
+        raw_p,
+        aliases={"service": ("service_id",), "service_id": ("service",)},
+        fixed=fixed,
+    )
+
+
+def ngpowers_events(
+    action: Literal["inbox", "proposals", "decide", "pick", "doctor", "status"] = "inbox",
+    params: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Event-driven ops addon facade. Actions: inbox(status?, service_id?, limit?), proposals(status?, limit?), decide(proposal_id, decision, override_value?, reason?), pick(target_id), doctor(skip_release_audit?), status()."""
+    return _dispatch_facade(
+        "ngpowers_events",
+        action,
+        {
+            "inbox": ngpowers_events_inbox,
+            "proposals": ngpowers_events_proposals,
+            "decide": ngpowers_events_decide_proposal,
+            "pick": ngpowers_events_pick_for_ide,
+            "doctor": ngpowers_events_doctor,
+            "status": ngpowers_events_status,
+        },
+        params,
+        aliases={"service_id": ("service",)},
+    )
 
 
 _COMPACT_TOOL_FUNCS = {name: globals()[name] for name in COMPACT_TOOL_SCOPES}

@@ -2,7 +2,7 @@
 
 **Контекст команды:** SRE / Дежурная команда эксплуатации (`checkout-svc`), отвечающая за эксплуатационную готовность, безопасные релизы, инциденты, проблемы, Knowledge Mesh и вывод сервисов из эксплуатации. Разработка может жить по своему процессу без установки PDLC-скиллов.
 
-**Выбранный режим:** только AI-PSLC: `pslc-advisory` (`R1`) → `pslc-supervised` (`R2`) → `pslc-autonomous` (`R4`).
+**Выбранный режим:** только AI-PSLC: `pslc-advisory` (`R1`, `9` навыков) → `pslc-supervised` (`R2`, `10` навыков) → `pslc-autonomous` (`R4`, `10` навыков); MCP-профиль `pslc`: `7` компактных фасадов (или `34` гранулярных инструмента в `--mode full`).
 
 ---
 
@@ -11,7 +11,7 @@
 ```bash
 cd checkout-ops-repo
 
-# Старт с read-only / supervised режима (0 навыков PDLC, MCP-профиль pslc: core + pslc + bridge)
+# Старт с read-only / supervised режима (0 навыков PDLC, MCP-профиль pslc: 7 compact фасадов / 34 full)
 ngpowers install --dir . --preset pslc-supervised --env cursor --non-interactive
 ```
 

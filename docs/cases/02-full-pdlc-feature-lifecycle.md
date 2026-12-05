@@ -2,7 +2,7 @@
 
 **Контекст команды:** продуктовая команда (`orders-svc` на Go/Python), добавляется механизм промокодов с лимитами применений. Требуются согласованная архитектура, строгий TDD, отсутствие Scope Creep и автоматическое обновление живых спецификаций после релиза.
 
-**Выбранный режим:** `pdlc-standard` (`24` навыка) или `pdlc-strict` (`26` навыков с обязательным `accountable_human`).
+**Выбранный режим:** `pdlc-standard` (`17` навыков по умолчанию / `26` с `include_admin_skills: true`) или `pdlc-strict` (`17` навыков с обязательным `accountable_human`).
 
 ---
 
@@ -65,15 +65,17 @@ ngpowers worktree spawn feat/TASK-42 --task-id TASK-42 --title "Promo code engin
 # 2. Агент забирает только срез Фазы 3 (без лишнего шума Фазы 0)
 ngpowers context-slice --task TASK-42 --phase 3 --json
 
-# 3. Если есть крупный файл >300 строк, агент читает сначала его AST-скелет
+# 3. Если есть крупный файл >300 строк, агент читает сначала его AST-скелет или постоянный индекс code-map
 ngpowers repo-skeletonizer services/orders/internal/usecase/order.py --max-lines 150
+ngpowers code-map --component orders
 
 # 4. TDD Red: фиксируем падение теста ДО реализации
-# (или в MCP вызываем ngpowers_verify_red_test)
+# (или в MCP вызываем ngpowers_verify(action="red_test", params={...}); в --mode full — ngpowers_verify_red_test)
 # Редактируем код в .ngpowers/workspaces/feat/TASK-42/ ...
 
-# 5. Мгновенная проверка синтаксиса, запись фактов и архитектурного решения (Micro-ADR)
+# 5. Мгновенная проверка синтаксиса, сжатый прогон тестов, запись фактов и архитектурного решения (Micro-ADR)
 ngpowers fast-lint .ngpowers/workspaces/feat/TASK-42/services/orders/internal/usecase/promo.py
+ngpowers run-compact -- pytest tests/
 ngpowers scratchpad --task TASK-42 --add-fact "Discount capped at 90% in PromoValidator" --next-action "Run phase 4 verify"
 ngpowers task-lifecycle record-adr TASK-42 --title "Idempotent promo redemption" --context "Concurrent checkouts" --decision "Use UNIQUE(order_id, promo_id)" --consequences "Requires migration index"
 

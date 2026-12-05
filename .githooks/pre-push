@@ -11,7 +11,11 @@ fi
 
 BASE_REF="origin/main"
 if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
-    BASE_REF="HEAD~1"
+    if git rev-parse --verify "origin/master" >/dev/null 2>&1; then
+        BASE_REF="origin/master"
+    else
+        BASE_REF="HEAD~1"
+    fi
 fi
 
 STRICT_FLAGS="--advisory"

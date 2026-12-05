@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "skills" / "ngpowers-api-specs-builder" / "scripts
 
 import acp_gate
 import check_refactor_impact
+import execution_backend
 import install_agent_env
 import mcp_server
 import policy_engine
@@ -260,14 +261,21 @@ class TestAuditRegressions(unittest.TestCase):
         self.assertIn("external_hook_results", pol_res)
         self.assertTrue(os.path.isfile(hook_marker))
 
-        # Execution backend wired into runbook_engine
+        # Execution backend wired into runbook_engine (mock container runtime so test never pulls/runs live Docker)
         Path(svc_a, ".ngpowers", "config.yml").write_text(
             "version: '2.0'\nharness:\n  runtime: container_sandbox\n",
             encoding="utf-8",
         )
-        rb_res = runbook_engine.execute_runbook("base-service-restart", target_process="api", target_env="local", dry_run=False, project_root=svc_a)
-        # On machines without docker/podman or on machines with docker, check it ran via backend cleanly
-        self.assertIn(rb_res["status"], ("SUCCEEDED", "FAILED"))
+        with patch.object(execution_backend.shutil, "which", return_value="docker"), patch.object(
+            execution_backend.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess(["docker"], 0, stdout="restarted\n", stderr=""),
+        ) as mock_docker_run:
+            rb_res = runbook_engine.execute_runbook("base-service-restart", target_process="api", target_env="local", dry_run=False, project_root=svc_a)
+        self.assertEqual(rb_res["status"], "SUCCEEDED")
+        self.assertGreaterEqual(mock_docker_run.call_count, 1)
+        docker_cmd = mock_docker_run.call_args_list[0].args[0]
+        self.assertEqual(docker_cmd[:5], ["docker", "run", "--rm", "--network", "none"])
 
     def test_cli_usability_fixes_and_fast_track_lifecycle(self):
         repo = os.path.join(self.tmp_dir, "cli_repo")
@@ -346,7 +354,7 @@ class TestAuditRegressions(unittest.TestCase):
 
             # 2. spawn worktree, task_lifecycle, scratchpad preserve TASK-88_custom_slug
             self.assertEqual(_run_cli(repo, "worktree", "spawn", "feat/task-88", "--task-id", "TASK-88", ng_home=self.ng_home).returncode, 0)
-            tr_res = mcp_server.ngpowers_task_transition("TASK-88", "SPEC_DRAFTED", actor="test")
+            tr_res = mcp_server.ngpowers_task_transition("TASK-88", "DEV_TESTING", actor="test")
             self.assertNotIn("Execution Error", tr_res)
 
             cp_raw = mcp_server.ngpowers_checkpoint(

@@ -27,12 +27,12 @@ Every operational artifact (`runbook`, `postmortem`, `incident_feedback`, `known
   ```bash
   ngpowers knowledge query --service <svc> --query "<error signature or symptom>" --json
   ```
-  *(Or MCP tool `ngpowers_knowledge_query`.)*
+  *(Or MCP tool `ngpowers_ops(action="knowledge_query")`.)*
 - **Audit staleness against review SLAs:**
   ```bash
   ngpowers knowledge stale --service <svc> --json
   ```
-  *(Or MCP tool `ngpowers_knowledge_stale`.)*
+  *(Or MCP tool `ngpowers_ops(action="knowledge_stale")`.)*
 - **Confirm freshness after review:**
   ```bash
   ngpowers knowledge review --id <KM-ID> --reviewer <engineer> --notes "Verified against v2.4 deploy" --json
@@ -50,19 +50,19 @@ Every operational artifact (`runbook`, `postmortem`, `incident_feedback`, `known
    ngpowers bridge publish-readiness --task <TASK-ID> --service <svc> \
      --files <changed_files...> --protected postgres redis-server --rollback <ref> --json
    ```
-   *(Or MCP tool `ngpowers_pslc_publish_readiness`.)*
+   *(Or MCP tool `ngpowers_ops(action="publish_readiness")`.)*
 2. **Backward Contract (`PSLC -> PDLC` after incident/hotfix):**
    Converts production lessons into `[ADDED] SCN-OPS-*` BDD regression drafts, hotspot file weights, and Knowledge Mesh nodes:
    ```bash
    ngpowers bridge emit-feedback --incident <INC-ID> --service <svc> \
      --category reliability_risk --summary "<failure mode>" --files <affected_files...> --json
    ```
-   *(Or MCP tool `ngpowers_pslc_emit_feedback`.)*
+   *(Or MCP tool `ngpowers_ops(action="emit_feedback")`.)*
 3. **Pre-Task Ops Warnings (PDLC entry check):**
    ```bash
    ngpowers bridge warnings --service <svc> --json
    ```
-   *(Or MCP tool `ngpowers_bridge_warnings`.)*
+   *(Or MCP tool `ngpowers_ops(action="bridge_warnings")`.)*
 4. **Cross-Repo Transport Sync (`file_exchange` / `spec_store`):**
    ```bash
    ngpowers bridge ingest --json

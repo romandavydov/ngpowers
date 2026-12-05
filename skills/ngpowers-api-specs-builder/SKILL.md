@@ -40,7 +40,7 @@ Rules and validation workflow for designing, versioning, and verifying API contr
    ```bash
    ngpowers validate-api-contract
    ```
-   *(MCP equivalent: `ngpowers_validate_api_contract`.)*
+   *(MCP equivalent: `ngpowers_spec(action="validate_api")`.)*
 2. **Generate mock response payload for an endpoint:**
    ```bash
    ngpowers validate-api-contract --mock "/api/v1/users"

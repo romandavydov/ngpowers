@@ -12,7 +12,7 @@ Automatically detect and classify repository desynchronizations across Git Workt
 1. **`BLOCKING_ERROR` (Pipeline Blockers):**
    - `ARCHIVED_WORKTREE_DIRTY`: Task artifacts are archived in `docs/archive/`, but the worktree directory remains due to uncommitted changes or file locks.
    - `CIRCUIT_BREAKER_TRIPPED`: Task is blocked on a phase due to unresolved defects or security findings.
-   - `MERGED_BRANCH_ORPHAN`: Branch was merged into target branch directly via Git/GitHub without calling `ngpowers_merge_worktree`.
+   - `MERGED_BRANCH_ORPHAN`: Branch was merged into target branch directly via Git/GitHub without calling `ngpowers_worktree(action="merge")`.
 2. **`ABANDONED_USER` (Stale Workspaces):**
    - `STALE_INACTIVE`: Clean workspace with no commits for `> 7` days.
    - `STALE_UNCOMMITTED`: Uncommitted local edits with no activity for `> 7` days.
@@ -52,8 +52,8 @@ ngpowers pslc onboard --apply --json
 
 When the user reports stuck branches, unclosable worktrees, hollow PSLC setups, or out-of-sync task states:
 
-1. Call MCP tool **`ngpowers_diagnose_system()`** or run `ngpowers diagnose --json`.
-2. Parse the returned `anomalies` array (and `pslc_readiness` when `lifecycle_scope` is `pslc` or `e2e`, or call **`ngpowers_pslc_doctor()`** directly).
+1. Call MCP tool **`ngpowers_diagnose(action="diagnose")`** or run `ngpowers diagnose --json`.
+2. Parse the returned `anomalies` array (and `pslc_readiness` when `lifecycle_scope` is `pslc` or `e2e`, or call **`ngpowers_ops(action="doctor")`** directly).
 3. For each anomaly or PSLC readiness gap, report:
    - **Type & category** (`BLOCKING_ERROR` / `ABANDONED_USER` / `DESYNC` / `PSLC_GAP`).
    - **Root cause & timestamp** (last commit date, dirty files, open defects, or missing runtime connector/runbook/seed).

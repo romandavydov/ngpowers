@@ -30,6 +30,7 @@ from load_config import (
 
 bootstrap_framework_paths()
 
+DEFAULT_DOC_CAP_BYTES = 32000
 ANTIGRAVITY_DOC_CAP_BYTES = 24000
 DOC_WARN_BYTES = 16384       # 16 KB
 DOC_FAIL_BYTES = 20480       # 20 KB
@@ -42,8 +43,38 @@ SERVICE_SPEC_WARN_BYTES = 30720  # 30 KB
 STALE_MEMORY_DAYS = 30
 OVERSIZED_LOG_BYTES = 5 * 1024 * 1024
 
+_DOC_FILES = ("AGENTS.md", "GEMINI.md", "CLAUDE.md")
+_IDE_AGENT_DIRS = (
+    os.path.join(".agents", "agents"),
+    os.path.join(".claude", "agents"),
+    os.path.join(".cursor", "agents"),
+    os.path.join(".opencode", "agents"),
+    os.path.join(".ngpowers", "agents"),
+)
+
 _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
 _FILE_LINK_RE = re.compile(r"file:///([^\s\)#>\"'`]+)")
+
+
+def _resolve_budgets(cfg: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
+    cb = cfg.get("context_budget") if isinstance(cfg.get("context_budget"), dict) else {}
+    ides = [str(i).strip().lower() for i in (prof.get("ides") or []) if str(i).strip()]
+    doc_cap = ANTIGRAVITY_DOC_CAP_BYTES if (not ides or "antigravity" in ides) else DEFAULT_DOC_CAP_BYTES
+    if cb.get("doc_cap_bytes") is not None:
+        doc_cap = int(cb["doc_cap_bytes"])
+    return {
+        "doc_cap_bytes": doc_cap,
+        "doc_warn_bytes": int(cb.get("doc_warn_bytes") or DOC_WARN_BYTES),
+        "doc_fail_bytes": int(cb.get("doc_fail_bytes") or DOC_FAIL_BYTES),
+        "skill_desc_warn_bytes": int(cb.get("skill_desc_warn_bytes") or SKILL_DESC_WARN_BYTES),
+        "skills_total_warn_bytes": int(cb.get("skills_total_warn_bytes") or SKILLS_TOTAL_WARN_BYTES),
+        "skills_total_fail_bytes": int(cb.get("skills_total_fail_bytes") or SKILLS_TOTAL_FAIL_BYTES),
+        "mcp_tools_warn_count": int(cb.get("mcp_tools_warn_count") or MCP_TOOLS_WARN_COUNT),
+        "static_agents_warn_count": int(cb.get("static_agents_warn_count") or STATIC_AGENTS_WARN_COUNT),
+        "service_spec_warn_bytes": int(cb.get("service_spec_warn_bytes") or SERVICE_SPEC_WARN_BYTES),
+        "stale_memory_days": int(cb.get("stale_memory_days") or STALE_MEMORY_DAYS),
+        "oversized_log_bytes": int(float(cb.get("max_log_mb") or 5.0) * 1024 * 1024),
+    }
 
 
 def _find_workspace_skills_dir(root: str) -> Optional[str]:
@@ -166,13 +197,15 @@ def _check_broken_file_links(root: str, doc_name: str) -> List[Dict[str, Any]]:
     return broken
 
 
-def _analyze_telemetry_usage(root: str, active_tools: List[str], mounted_skills: List[str]) -> Dict[str, Any]:
+def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, Any]:
+    """Identify active MCP tools with zero observed telemetry spans (requires >= 10 MCP spans)."""
     tel_path = os.path.join(root, ".ngpowers", "telemetry.jsonl")
     if not os.path.isfile(tel_path):
-        return {"total_spans": 0, "dead_tools": [], "dead_skills": [], "observed_names": []}
+        return {"total_spans": 0, "mcp_spans": 0, "dead_tools": [], "observed_names": []}
 
-    observed: set[str] = set()
+    observed_mcp: set[str] = set()
     total_spans = 0
+    mcp_spans = 0
     try:
         with open(tel_path, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -182,32 +215,29 @@ def _analyze_telemetry_usage(root: str, active_tools: List[str], mounted_skills:
                 try:
                     rec = json.loads(s)
                     total_spans += 1
-                    name = str(rec.get("name") or "")
-                    if name:
-                        observed.add(name)
+                    name = str(rec.get("name") or "").strip()
+                    if name and (name.startswith("mcp.") or name.startswith("ngpowers_")):
+                        mcp_spans += 1
+                        observed_mcp.add(name.lower())
                 except Exception:
                     continue
     except OSError:
-        return {"total_spans": 0, "dead_tools": [], "dead_skills": [], "observed_names": []}
+        return {"total_spans": 0, "mcp_spans": 0, "dead_tools": [], "observed_names": []}
 
     dead_tools: List[str] = []
-    dead_skills: List[str] = []
-    if total_spans >= 10:
-        obs_low = " ".join(observed).lower()
+    if mcp_spans >= 10:
+        obs_blob = " ".join(observed_mcp)
         for t in active_tools:
-            short = t.replace("ngpowers_", "")
-            if t.lower() not in obs_low and short.lower() not in obs_low:
+            t_low = t.lower()
+            short = t_low.replace("ngpowers_", "")
+            if t_low not in obs_blob and short not in obs_blob:
                 dead_tools.append(t)
-        for sk in mounted_skills:
-            short = sk.replace("ngpowers-", "")
-            if sk.lower() not in obs_low and short.lower() not in obs_low:
-                dead_skills.append(sk)
 
     return {
         "total_spans": total_spans,
+        "mcp_spans": mcp_spans,
         "dead_tools": dead_tools,
-        "dead_skills": dead_skills,
-        "observed_names": sorted(observed),
+        "observed_names": sorted(observed_mcp),
     }
 
 
@@ -216,32 +246,36 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
     cfg = load_config(root) or {}
     prof = load_profile(root) or {}
+    budgets = _resolve_budgets(cfg, prof)
     warnings: List[Dict[str, Any]] = []
     failures: List[Dict[str, Any]] = []
 
-    # 1. AGENTS.md / GEMINI.md size against 24,000 B Antigravity cap
+    # 1. Instruction docs (AGENTS.md / GEMINI.md / CLAUDE.md) size against IDE doc budget
     doc_sizes: Dict[str, int] = {}
     broken_links: List[Dict[str, Any]] = []
-    for doc_name in ("AGENTS.md", "GEMINI.md"):
+    for doc_name in _DOC_FILES:
         doc_path = os.path.join(root, doc_name)
         if os.path.isfile(doc_path):
             sz = os.path.getsize(doc_path)
             doc_sizes[doc_name] = sz
-            if sz > DOC_FAIL_BYTES:
+            if sz > budgets["doc_fail_bytes"]:
                 failures.append({
                     "rule": "DOC_BUDGET_EXCEEDED",
                     "target": doc_name,
                     "bytes": sz,
-                    "cap_bytes": ANTIGRAVITY_DOC_CAP_BYTES,
-                    "message": f"{doc_name} is {sz} B (> {DOC_FAIL_BYTES} B fail gate; Antigravity cap {ANTIGRAVITY_DOC_CAP_BYTES} B).",
+                    "cap_bytes": budgets["doc_cap_bytes"],
+                    "message": (
+                        f"{doc_name} is {sz} B (> {budgets['doc_fail_bytes']} B fail gate; "
+                        f"IDE cap {budgets['doc_cap_bytes']} B)."
+                    ),
                 })
-            elif sz > DOC_WARN_BYTES:
+            elif sz > budgets["doc_warn_bytes"]:
                 warnings.append({
                     "rule": "DOC_BUDGET_HIGH",
                     "target": doc_name,
                     "bytes": sz,
-                    "cap_bytes": ANTIGRAVITY_DOC_CAP_BYTES,
-                    "message": f"{doc_name} is {sz} B (> {DOC_WARN_BYTES} B warning threshold).",
+                    "cap_bytes": budgets["doc_cap_bytes"],
+                    "message": f"{doc_name} is {sz} B (> {budgets['doc_warn_bytes']} B warning threshold).",
                 })
             broken = _check_broken_file_links(root, doc_name)
             for bl in broken:
@@ -266,54 +300,59 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             sk_info = _read_skill_desc_bytes(full_sk)
             db = sk_info["desc_bytes"]
             total_skill_desc_bytes += db
-            if db > SKILL_DESC_WARN_BYTES:
+            if db > budgets["skill_desc_warn_bytes"]:
                 oversized_skills.append({"skill": entry, "bytes": db})
                 warnings.append({
                     "rule": "OVERSIZED_SKILL_DESCRIPTION",
                     "target": entry,
                     "bytes": db,
-                    "message": f"Skill '{entry}' description is {db} B (> {SKILL_DESC_WARN_BYTES} B).",
+                    "message": f"Skill '{entry}' description is {db} B (> {budgets['skill_desc_warn_bytes']} B).",
                 })
 
-    if total_skill_desc_bytes > SKILLS_TOTAL_FAIL_BYTES:
+    if total_skill_desc_bytes > budgets["skills_total_fail_bytes"]:
         failures.append({
             "rule": "SKILLS_TOTAL_BUDGET_EXCEEDED",
             "bytes": total_skill_desc_bytes,
-            "message": f"Total skill description bytes {total_skill_desc_bytes} B (> {SKILLS_TOTAL_FAIL_BYTES} B fail gate).",
+            "message": f"Total skill description bytes {total_skill_desc_bytes} B (> {budgets['skills_total_fail_bytes']} B fail gate).",
         })
-    elif total_skill_desc_bytes > SKILLS_TOTAL_WARN_BYTES:
+    elif total_skill_desc_bytes > budgets["skills_total_warn_bytes"]:
         warnings.append({
             "rule": "SKILLS_TOTAL_BUDGET_HIGH",
             "bytes": total_skill_desc_bytes,
-            "message": f"Total skill description bytes {total_skill_desc_bytes} B (> {SKILLS_TOTAL_WARN_BYTES} B warning).",
+            "message": f"Total skill description bytes {total_skill_desc_bytes} B (> {budgets['skills_total_warn_bytes']} B warning).",
         })
 
     # 3. MCP server mode & estimated tool count
     mcp_info = _inspect_mcp_config(root, prof)
-    if mcp_info["estimated_tool_count"] > MCP_TOOLS_WARN_COUNT:
+    if mcp_info["estimated_tool_count"] > budgets["mcp_tools_warn_count"]:
         warnings.append({
             "rule": "MCP_TOOL_BLOAT",
             "count": mcp_info["estimated_tool_count"],
             "mode": mcp_info["mode"],
             "message": (
-                f"MCP exposes {mcp_info['estimated_tool_count']} tools (> {MCP_TOOLS_WARN_COUNT}); "
-                "switch to '--mode compact' (<= 12 domain tools)."
+                f"MCP exposes {mcp_info['estimated_tool_count']} tools (> {budgets['mcp_tools_warn_count']}); "
+                "switch to '--mode compact' (<= 13 domain facades)."
             ),
         })
 
-    # 4. Static agent roster count
-    agents_dir = os.path.join(root, ".agents", "agents")
-    if not os.path.isdir(agents_dir):
-        agents_dir = os.path.join(root, ".ngpowers", "agents")
+    # 4. Static agent roster count across active IDE agent directories
     static_agents: List[str] = []
-    if os.path.isdir(agents_dir):
-        static_agents = sorted(fn for fn in os.listdir(agents_dir) if fn.endswith(".md"))
-        if len(static_agents) > STATIC_AGENTS_WARN_COUNT:
-            warnings.append({
-                "rule": "STATIC_AGENT_BLOAT",
-                "count": len(static_agents),
-                "message": f"{len(static_agents)} static agent files in {os.path.relpath(agents_dir, root)} (> {STATIC_AGENTS_WARN_COUNT}).",
-            })
+    max_agent_count = 0
+    max_agent_rel = ""
+    for rel_dir in _IDE_AGENT_DIRS:
+        cand_dir = os.path.join(root, rel_dir)
+        if os.path.isdir(cand_dir):
+            found_files = sorted(fn for fn in os.listdir(cand_dir) if fn.endswith(".md"))
+            if len(found_files) > max_agent_count:
+                max_agent_count = len(found_files)
+                max_agent_rel = rel_dir.replace("\\", "/")
+                static_agents = found_files
+    if max_agent_count > budgets["static_agents_warn_count"]:
+        warnings.append({
+            "rule": "STATIC_AGENT_BLOAT",
+            "count": max_agent_count,
+            "message": f"{max_agent_count} static agent files in {max_agent_rel} (> {budgets['static_agents_warn_count']}).",
+        })
 
     # Cursor-only ngpowers.mdc leaked into .agents/rules/
     ides = [str(i).lower() for i in (prof.get("ides") or [])]
@@ -351,14 +390,17 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             _add_spec_candidate(cand)
     for sp in spec_candidates:
         sz = os.path.getsize(sp)
-        if sz > SERVICE_SPEC_WARN_BYTES:
+        if sz > budgets["service_spec_warn_bytes"]:
             rel_sp = os.path.relpath(sp, root).replace("\\", "/")
             oversized_specs.append({"file": rel_sp, "bytes": sz})
             warnings.append({
                 "rule": "OVERSIZED_SERVICE_SPEC",
                 "target": rel_sp,
                 "bytes": sz,
-                "message": f"{rel_sp} is {sz} B (> 30 KB); split into docs/specs/ + ngpowers code-map.",
+                "message": (
+                    f"{rel_sp} is {sz} B (> {budgets['service_spec_warn_bytes']} B); "
+                    "split into docs/specs/ + ngpowers code-map."
+                ),
             })
 
     # 6. Empty stale workspace dirs (skip active git worktrees and build/cache trees)
@@ -399,11 +441,11 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "message": f"Found {len(empty_ws_dirs)} empty stale directory(ies) under {ws_rel}.",
         })
 
-    # 7. Stale memory bank entries (> 30 days)
+    # 7. Stale memory bank entries (> stale_memory_days)
     stale_memory: List[Dict[str, Any]] = []
     try:
         from learn_context import scan_memory_entries
-        mem_entries = scan_memory_entries(root, stale_days=STALE_MEMORY_DAYS)
+        mem_entries = scan_memory_entries(root, stale_days=budgets["stale_memory_days"])
         stale_memory = [e for e in mem_entries if e.get("stale")]
     except Exception:
         mem_entries = []
@@ -412,31 +454,31 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "rule": "STALE_MEMORY_ENTRIES",
             "count": len(stale_memory),
             "targets": [f"{e['file']}:{e['title']}" for e in stale_memory],
-            "message": f"Found {len(stale_memory)} memory bank entry(ies) older than {STALE_MEMORY_DAYS} days.",
+            "message": f"Found {len(stale_memory)} memory bank entry(ies) older than {budgets['stale_memory_days']} days.",
         })
 
-    # 8. Oversized logs (> 5 MB) & telemetry dead tools/skills
+    # 8. Oversized logs & telemetry dead MCP tools
     oversized_logs: List[Dict[str, Any]] = []
     for log_name in ("audit.jsonl", "telemetry.jsonl"):
         lp = os.path.join(root, ".ngpowers", log_name)
         if os.path.isfile(lp):
             sz = os.path.getsize(lp)
-            if sz > OVERSIZED_LOG_BYTES:
+            if sz > budgets["oversized_log_bytes"]:
                 oversized_logs.append({"file": f".ngpowers/{log_name}", "bytes": sz})
                 warnings.append({
                     "rule": "OVERSIZED_LOG_FILE",
                     "target": f".ngpowers/{log_name}",
                     "bytes": sz,
-                    "message": f".ngpowers/{log_name} is {sz} B (> 5 MB); run 'ngpowers hygiene --rotate-logs'.",
+                    "message": f".ngpowers/{log_name} is {sz} B (> {budgets['oversized_log_bytes']} B); run 'ngpowers hygiene --rotate-logs'.",
                 })
 
-    tel_usage = _analyze_telemetry_usage(root, mcp_info["tools"], mounted_skills)
+    tel_usage = _analyze_telemetry_usage(root, mcp_info["tools"])
     if tel_usage["dead_tools"]:
         warnings.append({
             "rule": "DEAD_MCP_TOOLS",
             "count": len(tel_usage["dead_tools"]),
             "targets": tel_usage["dead_tools"],
-            "message": f"{len(tel_usage['dead_tools'])} MCP tool(s) had 0 spans across {tel_usage['total_spans']} telemetry spans.",
+            "message": f"{len(tel_usage['dead_tools'])} MCP tool(s) had 0 spans across {tel_usage['mcp_spans']} MCP telemetry spans.",
         })
 
     turn0_total_bytes = sum(doc_sizes.values()) + total_skill_desc_bytes
@@ -449,7 +491,10 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
         "failures": failures,
         "metrics": {
             "doc_sizes_bytes": doc_sizes,
-            "antigravity_doc_cap_bytes": ANTIGRAVITY_DOC_CAP_BYTES,
+            "doc_cap_bytes": budgets["doc_cap_bytes"],
+            "doc_fail_bytes": budgets["doc_fail_bytes"],
+            "skills_total_fail_bytes": budgets["skills_total_fail_bytes"],
+            "static_agents_warn_count": budgets["static_agents_warn_count"],
             "workspace_skills_count": len(mounted_skills),
             "skills_desc_total_bytes": total_skill_desc_bytes,
             "oversized_skills": oversized_skills,
@@ -464,8 +509,8 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "stale_memory_entries": stale_memory,
             "oversized_logs": oversized_logs,
             "telemetry_spans": tel_usage["total_spans"],
+            "mcp_telemetry_spans": tel_usage["mcp_spans"],
             "dead_mcp_tools": tel_usage["dead_tools"],
-            "dead_skills": tel_usage["dead_skills"],
             "turn0_total_bytes": turn0_total_bytes,
             "turn0_estimated_tokens": turn0_total_bytes // 4,
         },
@@ -482,7 +527,7 @@ def prune_context(project_root: Optional[str] = None, dry_run: bool = True) -> D
     if metrics["mcp_mode"] != "compact":
         candidates.append({
             "kind": "mcp_mode",
-            "action": "Switch profile.mcp_mode to 'compact' (<=12 tools)",
+            "action": "Switch profile.mcp_mode to 'compact' (<=13 domain facades)",
             "count": metrics["mcp_estimated_tool_count"],
         })
     if metrics["dead_mcp_tools"]:
@@ -490,12 +535,6 @@ def prune_context(project_root: Optional[str] = None, dry_run: bool = True) -> D
             "kind": "dead_mcp_tools",
             "action": "Prune or switch to compact MCP facade",
             "items": metrics["dead_mcp_tools"],
-        })
-    if metrics["dead_skills"]:
-        candidates.append({
-            "kind": "dead_skills",
-            "action": "Disable unused skills via .ngpowers/profile.yml",
-            "items": metrics["dead_skills"],
         })
     if metrics["stale_memory_entries"]:
         candidates.append({
@@ -515,10 +554,10 @@ def prune_context(project_root: Optional[str] = None, dry_run: bool = True) -> D
             "action": "Rotate oversized .jsonl logs to .gz",
             "items": metrics["oversized_logs"],
         })
-    if metrics["static_agents_count"] > STATIC_AGENTS_WARN_COUNT:
+    if metrics["static_agents_count"] > metrics["static_agents_warn_count"]:
         candidates.append({
             "kind": "static_agents",
-            "action": "Run 'ngpowers update' with profile.agent_roster=lean (<=4 agents)",
+            "action": f"Run 'ngpowers update' with profile.agent_roster=lean (<={metrics['static_agents_warn_count']} agents)",
             "count": metrics["static_agents_count"],
         })
 

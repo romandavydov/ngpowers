@@ -168,7 +168,7 @@ After generating `epic_decomposition.md` and `tasks/<task_id>_<slug>.md`:
    1. `(Recommended)` Keep artifacts in `<epics_dir>/` only (pick up later).
    2. Activate initial wave (`Wave 0` or specific `TASK-ID`) into `<active_dir>/`.
    3. Activate selected tasks or the entire epic into `<active_dir>/`.
-3. **Only when explicitly requested by the user**, run [activate_subtask.py](file:///.ngpowers/skills/ngpowers-decompose/scripts/activate_subtask.py) (or MCP tool `ngpowers_activate_subtask`) to auto-generate valid `purpose.md`, `prd.md`, `task.md` in `<active_dir>/<task_id>_<slug>/` ready for Phase 3 (Coder):
+3. **Only when explicitly requested by the user**, run [activate_subtask.py](file:///.ngpowers/skills/ngpowers-decompose/scripts/activate_subtask.py) (or MCP tool `ngpowers_task(action="activate_subtask")`) to auto-generate valid `purpose.md`, `prd.md`, `task.md` in `<active_dir>/<task_id>_<slug>/` ready for Phase 3 (Coder):
    ```bash
    # Activate a single subtask:
    ngpowers activate-subtask --epic <EPIC-ID> --task <TASK-ID>

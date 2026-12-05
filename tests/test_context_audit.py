@@ -47,8 +47,9 @@ class TestContextAudit(unittest.TestCase):
         self.assertEqual(rep["failures_count"], 0)
         self.assertEqual(rep["warnings_count"], 0, rep["warnings"])
         self.assertEqual(rep["metrics"]["mcp_mode"], "compact")
-        self.assertLessEqual(rep["metrics"]["mcp_estimated_tool_count"], 12)
+        self.assertLessEqual(rep["metrics"]["mcp_estimated_tool_count"], 13)
         self.assertLessEqual(rep["metrics"]["static_agents_count"], 4)
+        self.assertNotIn("dead_skills", rep["metrics"])
 
     def test_context_audit_catches_bloat_broken_links_stale_memory_and_dead_tools(self):
         proj = os.path.join(self.tmp.name, "bloated_proj")
@@ -80,9 +81,11 @@ class TestContextAudit(unittest.TestCase):
         self.assertIn("EMPTY_WORKTREE_DIRS", warn_rules)
         self.assertIn("STALE_MEMORY_ENTRIES", warn_rules)
         self.assertIn("DEAD_MCP_TOOLS", warn_rules)
+        self.assertNotIn("dead_skills", rep["metrics"])
 
         prune = context_audit.prune_context(proj, dry_run=True)
         self.assertGreaterEqual(prune["candidates_count"], 3)
+        self.assertFalse(any(c.get("kind") == "dead_skills" for c in prune["candidates"]))
 
         cli_proc = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), "prune-context", "--dry-run", "--project-root", proj, "--json"],
@@ -92,6 +95,28 @@ class TestContextAudit(unittest.TestCase):
         )
         self.assertEqual(cli_proc.returncode, 0, cli_proc.stderr)
         self.assertEqual(json.loads(cli_proc.stdout)["status"], "dry_run")
+
+    def test_context_audit_config_overrides_multi_ide_docs_and_mcp_span_threshold(self):
+        proj = os.path.join(self.tmp.name, "cfg_override_proj")
+        os.makedirs(os.path.join(proj, ".ngpowers"), exist_ok=True)
+        Path(proj, ".ngpowers", "config.yml").write_text(
+            "version: '2.0'\ncontext_budget:\n  doc_warn_bytes: 300\n  doc_fail_bytes: 500\n",
+            encoding="utf-8",
+        )
+        Path(proj, "CLAUDE.md").write_text("# Claude Rules\n" + ("y" * 600), encoding="utf-8")
+
+        # 12 non-MCP spans must NOT trigger DEAD_MCP_TOOLS
+        tel_path = os.path.join(proj, ".ngpowers", "telemetry.jsonl")
+        with open(tel_path, "w", encoding="utf-8") as f:
+            for i in range(12):
+                f.write(json.dumps({"name": f"phase_transition_{i}"}) + "\n")
+
+        rep = context_audit.audit_context(proj)
+        self.assertFalse(rep["passed"])
+        self.assertIn("CLAUDE.md", rep["metrics"]["doc_sizes_bytes"])
+        self.assertEqual(rep["metrics"]["mcp_telemetry_spans"], 0)
+        self.assertEqual(rep["metrics"]["dead_mcp_tools"], [])
+        self.assertEqual(rep["failures"][0]["target"], "CLAUDE.md")
 
     def test_context_audit_skips_active_worktrees_and_dedups_relative_specs(self):
         proj = os.path.join(self.tmp.name, "poly_proj")

@@ -132,6 +132,63 @@ class TestRegistryConsistency(unittest.TestCase):
                         hits.append((str(p.relative_to(ROOT)), sorted(set(found))))
         self.assertEqual(hits, [], f"Hardcoded project references remain: {hits}")
 
+    def test_compact_mcp_facades_have_literal_action_enums_and_concise_schemas(self):
+        import inspect
+        from typing import Literal, get_args, get_origin
+        import mcp_server
+
+        self.assertEqual(set(mcp_server.COMPACT_TOOL_SCOPES.keys()), set(mcp_server._COMPACT_TOOL_FUNCS.keys()))
+        for name, fn in mcp_server._COMPACT_TOOL_FUNCS.items():
+            sig = inspect.signature(fn)
+            params = list(sig.parameters.values())
+            self.assertLessEqual(len(params), 2, f"{name} has too many parameters: {len(params)}")
+            self.assertIn("action", sig.parameters, f"{name} missing 'action' parameter")
+            act_ann = sig.parameters["action"].annotation
+            self.assertEqual(get_origin(act_ann), Literal, f"{name}.action must be typing.Literal")
+            self.assertGreaterEqual(len(get_args(act_ann)), 2, f"{name}.action Literal must expose >=2 enum values")
+            doc = (fn.__doc__ or "").strip()
+            self.assertIn("Actions:", doc, f"{name} docstring should summarize Actions:")
+
+        # FastMCP JSON schema size & enum verification
+        pdlc_tools = mcp_server.apply_mcp_profile("pdlc", addons=[], mode="compact")
+        e2e_tools = mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact")
+        tool_mgr = getattr(mcp_server.mcp, "_tool_manager", None)
+        if tool_mgr is not None and isinstance(getattr(tool_mgr, "_tools", None), dict):
+            all_schemas = [
+                {"name": n, "description": tool_mgr._tools[n].description, "parameters": tool_mgr._tools[n].parameters}
+                for n in e2e_tools
+            ]
+            for s in all_schemas:
+                self.assertIn("enum", s["parameters"]["properties"]["action"], f"{s['name']} missing JSON Schema enum")
+            all_bytes = len(json.dumps(all_schemas, ensure_ascii=False).encode("utf-8"))
+            self.assertLessEqual(all_bytes, 9500, f"All 13 compact MCP schemas exceeded budget: {all_bytes} B")
+            pdlc_schemas = [s for s in all_schemas if s["name"] in pdlc_tools]
+            pdlc_bytes = len(json.dumps(pdlc_schemas, ensure_ascii=False).encode("utf-8"))
+            self.assertLessEqual(pdlc_bytes, 7500, f"PDLC compact MCP schemas exceeded budget: {pdlc_bytes} B")
+
+    def test_rules_and_skills_match_compact_mcp_surface(self):
+        import mcp_server
+
+        compact_names = set(mcp_server.COMPACT_TOOL_SCOPES.keys())
+        tool_re = re.compile(r"\bngpowers_[a-z0-9_]+\b")
+        targets = list((ROOT / "rules").rglob("*.md*")) + list((ROOT / "skills").glob("*/SKILL.md"))
+        drift = {}
+        for p in sorted(targets):
+            txt = p.read_text(encoding="utf-8", errors="replace")
+            legacy = sorted(set(tool_re.findall(txt)) - compact_names)
+            if legacy:
+                drift[str(p.relative_to(ROOT))] = legacy
+        self.assertEqual(drift, {}, f"Legacy non-compact MCP tool references remain in rules/skills: {drift}")
+
+    def test_pyproject_py_modules_match_core_scripts(self):
+        with open(ROOT / "pyproject.toml", "rb") as f:
+            pyproj = tomllib.load(f)
+        declared = set(pyproj["tool"]["setuptools"]["py-modules"])
+        actual = {p.stem for p in (ROOT / "scripts").glob("*.py") if not p.name.startswith("__")}
+        missing = sorted(actual - declared)
+        extra = sorted(declared - actual)
+        self.assertEqual((missing, extra), ([], []), f"pyproject.toml py-modules drift: missing={missing}, extra={extra}")
+
 
 if __name__ == "__main__":
     unittest.main()

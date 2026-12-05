@@ -4,9 +4,9 @@
 
 When `.ngpowers/config.yml` exists in the repository root, NGPowers is the **sole official engineering standard**:
 
-1. **Strict Namespacing:**
+1. **Strict Namespacing & Compact MCP Surface:**
    - All NGPowers skills are prefixed `ngpowers-*` (e.g., `ngpowers-coder`, `ngpowers-verify`, `ngpowers-git`).
-   - All FastMCP tools are prefixed `ngpowers_*` (e.g., `ngpowers_spawn_worktree`, `ngpowers_memory_bank`).
+   - All FastMCP tools are prefixed `ngpowers_*`. Default `mcp_mode: compact` exposes 11–13 domain facades accepting `action` + `params` (e.g., `ngpowers_worktree(action="spawn", params={...})`, `ngpowers_memory(action="read")`); `--mode full` exposes all granular tools.
 2. **Framework Governance:**
    - External global process templates MUST NOT override NGPowers quality gates.
    - All phase artifacts and contracts MUST follow native NGPowers templates.
@@ -82,24 +82,25 @@ To support both monorepos and multi-repo layouts, store component documentation 
 
 ## 6. Onboarding & Spec Bootstrap Gate
 
-- If initialized in a project or service lacking `service_spec.md`, the agent **MUST** stop and propose running `/ngpowers-bootstrap` (or `ngpowers_reverse_spec`).
+- If initialized in a project or service lacking `service_spec.md`, the agent **MUST** stop and propose running `/ngpowers-bootstrap` (or `ngpowers_spec(action="reverse_spec")`).
 - Do NOT edit code or assume architecture for an undocumented service before generating a baseline spec.
 
 ---
 
 ## 7. Brownfield & Refactoring Protocol
 
-1. **Brownfield Import:** On undocumented legacy projects, run `ngpowers reverse-spec --dir <path> --type <service|frontend>` (MCP: `ngpowers_reverse_spec`).
-2. **Refactor Impact Analysis:** Before changing existing types, interfaces, or functions, run `ngpowers check-refactor-impact --symbol <SymbolName>` (MCP: `ngpowers_check_refactor_impact`) and list all affected call sites under `[MODIFIED]` in `prd.md`.
+1. **Brownfield Import:** On undocumented legacy projects, run `ngpowers reverse-spec --dir <path> --type <service|frontend>` (MCP: `ngpowers_spec(action="reverse_spec")`).
+2. **Refactor Impact Analysis:** Before changing existing types, interfaces, or functions, run `ngpowers check-refactor-impact --symbol <SymbolName>` (MCP: `ngpowers_review(action="refactor_impact")`) and list all affected call sites under `[MODIFIED]` in `prd.md`.
 3. **Scope Creep Guard:** Phase 3 (`validate_coder.py`) runs `validate_delta_compliance.py`. Editing files undeclared in `prd.md` is **FORBIDDEN**.
 
 ---
 
 ## 8. Token Efficiency Protocol
 
-1. **Phase Context Slicing:** Before reading task docs for a phase, request `ngpowers context-slice --task <TASK_ID> --phase <N>` (MCP: `ngpowers_get_phase_context`). Never dump full historical archives or unrelated logs into context.
-2. **AST Summarization:** For files >300 lines, inspect via `ngpowers repo-skeletonizer <path>` (MCP: `ngpowers_code_skeleton` / `ngpowers_compact_code`).
-3. **Circuit Breaker:** `track_token_budget.py` logs phase attempts in `state.db`. After 5 consecutive unresolved errors on a phase, halt automatically and escalate to the human.
+1. **Phase Context Slicing:** Before reading task docs for a phase, request `ngpowers context-slice --task <TASK_ID> --phase <N>` (MCP: `ngpowers_context(action="phase")`). Never dump full historical archives or unrelated logs into context.
+2. **AST Summarization & Code Maps:** For files >300 lines, inspect via `ngpowers repo-skeletonizer <path>` (MCP: `ngpowers_context(action="skeleton" | "compact")`) and keep `.ngpowers/code_map/` fresh via `ngpowers code-map --component <name>`.
+3. **Budget & Output Hygiene:** Run noisy commands via `ngpowers run-compact -- <cmd>`, rotate/prune stale logs and empty worktrees via `ngpowers hygiene`, and verify Turn-0 budgets via `ngpowers context-audit` and `ngpowers harness-selftest`.
+4. **Circuit Breaker:** `track_token_budget.py` logs phase attempts in `state.db`. After 5 consecutive unresolved errors on a phase, halt automatically and escalate to the human.
 
 ---
 
@@ -109,25 +110,25 @@ To support both monorepos and multi-repo layouts, store component documentation 
    - For `M/L/XL` tasks, cross-stack work (Backend + Frontend + SQL), `[Parallel Subagent]` items in `task.md`, and Phase 4 Verify, the lead agent acts as **Orchestrator** following [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`.
    - Run independent research, implementation (`ngpowers-backend-dev` + `ngpowers-frontend-dev` + `ngpowers-dba`), and verification (`ngpowers-qa` + `ngpowers-code-reviewer` + `ngpowers-security`) streams **in parallel** via native IDE subagents (`invoke_subagent`/`define_subagent` in Antigravity, `Agent`/`.claude/agents/` in Claude Code, Subagents in Cursor/OpenCode/Codex).
    - Under `org_mode: solo` or IDEs without subagents, switch competence lenses explicitly (`Analyst -> Architect -> Dev -> QA -> Code Reviewer -> Security`) without conflating authoring and independent review.
-2. **Worktree Spawn:** Start every feature with `ngpowers worktree spawn <branch> --task-id <ID> --title <Title>` (MCP: `ngpowers_spawn_worktree`).
-3. **Overlap Detection:** Before deep edits, run `ngpowers worktree overlaps` (MCP: `ngpowers_check_worktree_conflicts`).
-4. **Full-Cycle Merge:** After Phase 4 passes, merge strictly via `ngpowers worktree merge <branch>` (MCP: `ngpowers_merge_worktree`).
+2. **Worktree Spawn:** Start every feature with `ngpowers worktree spawn <branch> --task-id <ID> --title <Title>` (MCP: `ngpowers_worktree(action="spawn")`).
+3. **Overlap Detection:** Before deep edits, run `ngpowers worktree overlaps` (MCP: `ngpowers_worktree(action="conflicts")`).
+4. **Full-Cycle Merge:** After Phase 4 passes, merge strictly via `ngpowers worktree merge <branch>` (MCP: `ngpowers_worktree(action="merge")`).
 
 ---
 
 ## 10. Fast Track, API Contracts & Hotfix Protocols
 
-1. **Fast Track (Two-Phase 1-Line / Micro Edits):** For typos, UI constants, or config tweaks, run `ngpowers fast-track --action start --desc "<description>" --file <file> --task FAST-<N>`, apply the edit in the spawned worktree, and finish with `ngpowers fast-track --action close --task FAST-<N>` (MCP: `ngpowers_fast_track`) — atomic workflow without full PRD overhead.
-2. **API Contract Gate:** On any REST OpenAPI or gRPC Protobuf change, run `ngpowers validate-api-contract` (MCP: `ngpowers_validate_api_contract`).
-3. **Config-Driven Hotfix (Two-Phase):** For critical production bugs, run `ngpowers hotfix --action start --desc "<bug>" --task HOTFIX-<N>`, apply the fix in the spawned worktree, and close with `ngpowers hotfix --action close --task HOTFIX-<N> --root-cause "<cause>" --resolution "<fix>"` (MCP: `ngpowers_hotfix`), reading branch strategy from `.ngpowers/config.yml` and generating a postmortem in `docs/archive/`.
+1. **Fast Track (Two-Phase 1-Line / Micro Edits):** For typos, UI constants, or config tweaks, run `ngpowers fast-track --action start --desc "<description>" --file <file> --task FAST-<N>`, apply the edit in the spawned worktree, and finish with `ngpowers fast-track --action close --task FAST-<N>` (MCP: `ngpowers_task(action="fast_track")`) — atomic workflow without full PRD overhead.
+2. **API Contract Gate:** On any REST OpenAPI or gRPC Protobuf change, run `ngpowers validate-api-contract` (MCP: `ngpowers_spec(action="validate_api")`).
+3. **Config-Driven Hotfix (Two-Phase):** For critical production bugs, run `ngpowers hotfix --action start --desc "<bug>" --task HOTFIX-<N>`, apply the fix in the spawned worktree, and close with `ngpowers hotfix --action close --task HOTFIX-<N> --root-cause "<cause>" --resolution "<fix>"` (MCP: `ngpowers_task(action="hotfix")`), reading branch strategy from `.ngpowers/config.yml` and generating a postmortem in `docs/archive/`.
 
 ---
 
 ## 11. TDD Coverage, OWASP Security & Self-Healing
 
-1. **TDD Coverage Gate:** In Phase 4 before merge, run `ngpowers enforce-coverage` (MCP: `ngpowers_enforce_test_coverage`). If below 80%, add missing unit tests.
-2. **OWASP & Secret Scan:** Before merge, run `ngpowers owasp-scan` (MCP: `ngpowers_security_owasp_scan`).
-3. **Self-Healing Loop:** On build/test failures, run `ngpowers self-heal --cmd "<test_command>"` (MCP: `ngpowers_self_heal_loop`).
+1. **TDD Coverage Gate:** In Phase 4 before merge, run `ngpowers enforce-coverage` (MCP: `ngpowers_verify(action="coverage")`). If below 80%, add missing unit tests.
+2. **OWASP & Secret Scan:** Before merge, run `ngpowers owasp-scan` (MCP: `ngpowers_security(action="owasp_scan")`).
+3. **Self-Healing Loop:** On build/test failures, run `ngpowers self-heal --cmd "<test_command>"` (MCP: `ngpowers_verify(action="self_heal")`).
 
 ---
 

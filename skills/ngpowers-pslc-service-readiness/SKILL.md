@@ -47,7 +47,7 @@ ngpowers service sync --file .ngpowers/services/api.yml --json
 ```bash
 ngpowers service orr --service <service_id> --strict --json
 ```
-*(Or MCP tool `ngpowers_service_orr`.)*
+*(Or MCP tool `ngpowers_ops(action="orr")`.)*
 The gate deterministically verifies:
 1. **Ownership & Bus-Factor** (`bus_factor >= 2` for `tier0`/`tier1` in team modes; automatically relaxed to `>= 1` when `governance.org_mode: solo` or overridden via `pslc.orr.min_bus_factor` / passport `min_bus_factor`)
 2. **SLO & Error Budget Policy**
@@ -63,7 +63,7 @@ If `pslc.orr_enforcement` in `.ngpowers/config.yml` is unset (`""`), ask the ope
 ```bash
 ngpowers service graph --service <service_id> --json
 ```
-*(Or MCP tool `ngpowers_service_graph`.)*
+*(Or MCP tool `ngpowers_ops(action="graph")`.)*
 Always inspect `transitive_downstream_blast_radius` before approving architectural changes, maintenance windows, or deprecation timelines.
 
 ## 3. Day N: Error Budget Governance & Safe Sunset
@@ -72,7 +72,7 @@ Always inspect `transitive_downstream_blast_radius` before approving architectur
 ```bash
 ngpowers service slo-status --service <service_id> --json
 ```
-*(Or MCP tool `ngpowers_service_slo_status`.)*
+*(Or MCP tool `ngpowers_ops(action="slo")`.)*
 - When `budget_exhausted: true`, enforce a **Release Freeze** on feature launches and prioritize reliability / problem remediation tasks.
 
 ### Deprecation & Decommissioning Protocol

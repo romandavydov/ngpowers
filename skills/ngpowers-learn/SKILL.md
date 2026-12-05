@@ -12,8 +12,9 @@ Extract reusable lessons from the current session and `.ngpowers/state.db` telem
 1. Fetch objective task signals from `state.db` and inspect instruction line budgets:
    ```bash
    ngpowers learn-context --task <task_id>
+   ngpowers context-audit --json
    ```
-   *(If `task_id` is omitted, defaults to the latest task; MCP equivalent: `ngpowers_learn_context`.)*
+   *(If `task_id` is omitted, defaults to the latest task; MCP equivalent: `ngpowers_memory(action="learn_context")`. Run `ngpowers hygiene` when oversized logs or empty stale worktrees need cleanup.)*
 2. Review recent user messages:
    - Explicit corrections and prohibitions ("no", "do it differently", "we don't do that here", "that failed").
    - Delta between failed attempts (`phase_attempts`, `defects`, `hypotheses`) and the working solution.

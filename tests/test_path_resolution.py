@@ -124,13 +124,20 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         self.assertEqual(res.get("status"), "success")
 
         # 1. Verify Directory Junctions / Materialized Antigravity Copies (Windows) & preserve custom skills
-        for sub in ("templates", "rules", "scripts"):
+        for sub in ("templates", "scripts"):
             junction_path = os.path.join(ext_repo, ".agents", sub)
             self.assertTrue(os.path.exists(junction_path), f"Missing linked dir: {junction_path}")
             self.assertTrue(
                 is_junction_or_symlink(junction_path),
                 f"Expected Directory Junction/Symlink at {junction_path}",
             )
+        rules_dir = os.path.join(ext_repo, ".agents", "rules")
+        rules_junction = os.path.join(rules_dir, "ngpowers")
+        self.assertTrue(os.path.isdir(rules_dir), f"Missing rules dir: {rules_dir}")
+        self.assertTrue(
+            is_junction_or_symlink(rules_junction),
+            f"Expected Directory Junction/Symlink at {rules_junction}",
+        )
         cursor_skill_link = os.path.join(ext_repo, ".cursor", "skills", "ngpowers-coder")
         self.assertTrue(os.path.exists(cursor_skill_link), f"Missing cursor skill link: {cursor_skill_link}")
         self.assertTrue(

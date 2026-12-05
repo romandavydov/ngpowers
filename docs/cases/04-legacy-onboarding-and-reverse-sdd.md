@@ -45,6 +45,9 @@ ngpowers validate-spec services/payments/service_spec.md --strict --json
 # 1. Получаем только публичные интерфейсы, структуры и сигнатуры (экономия 70–85% токенов)
 ngpowers repo-skeletonizer services/payments --max-lines 250
 
+# 1a. Сохраняем постоянный компактный индекс символов в .ngpowers/code_map/payments.md
+ngpowers code-map --component payments
+
 # 2. Проверяем все места вызова критической функции перед рефакторингом
 ngpowers check-refactor-impact --symbol ProcessPayment --dir . --json
 

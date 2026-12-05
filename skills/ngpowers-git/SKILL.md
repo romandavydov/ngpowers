@@ -62,7 +62,7 @@ Make exactly one commit per passed phase gate for clean history and rollback:
    # Apply patch inside spawned worktree, then test, merge & generate postmortem:
    ngpowers hotfix --action close --task HOTFIX-<N> --test-cmd "<cmd>" --root-cause "<cause>" --resolution "<fix>"
    ```
-   *(or MCP: `ngpowers_hotfix`)* — reads branching strategy/`target_branch` from `config.yml` and generates a postmortem report.
+   *(or MCP: `ngpowers_task(action="hotfix")`) — reads branching strategy/`target_branch` from `config.yml` and generates a postmortem report.*
 
 2. **Fast Track Protocol (two-phase 1-line micro-edits):**
    ```bash

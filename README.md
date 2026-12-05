@@ -11,7 +11,7 @@
 > * [docs/README.md](docs/README.md) — главный навигатор документации и карта сценариев
 > * [docs/benefits-and-architecture.md](docs/benefits-and-architecture.md) — плюсы фреймворка в деталях, цифры экономии контекста и внутренняя механика работы
 > * [docs/adoption-modes.md](docs/adoption-modes.md) — частичное (`PDLC` / `PSLC`) vs полное (`E2E`) внедрение и выбор из 10 пресетов
-> * [docs/README.md#практические-кейсы-использования](docs/README.md#практические-кейсы-использования) — 6 пошаговых кейсов (от Solo Lite до E2E + AI-PSLC Bridge)
+> * [docs/README.md#практические-кейсы-использования](docs/README.md#практические-кейсы-использования) — 10 пошаговых кейсов (от Solo Lite и AI PO до CISO v3.0, Events и Lean Harness)
 
 ---
 
@@ -21,29 +21,29 @@
 
 | Пакет / Слой | Назначение | Основные компоненты |
 | :--- | :--- | :--- |
-| **`core` (Микроядро)** | Конфигурация `v2.0`, адаптивный инсталлятор, `Flow Engine`, встроенный `Policy/ACP Engine`, `Guardrails`, `State DB` (`WAL`) & `Audit Chain` | `load_config.py`, `profile_manager.py`, `flow_engine.py`, `policy_engine.py`, `acp_gate.py`, `execution_backend.py`, `mcp_server.py` |
+| **`core` (Микроядро)** | Конфигурация `v2.0`, адаптивный инсталлятор, `Flow Engine`, встроенный `Policy/ACP Engine`, `Guardrails`, `State DB` (`WAL`) & `Audit Chain`, Lean Harness (`Hooks`, `Context Audit`, `Hygiene`, `Harness Eval`) | `load_config.py`, `profile_manager.py`, `flow_engine.py`, `policy_engine.py`, `acp_gate.py`, `execution_backend.py`, `mcp_server.py`, `agy_hooks.py`, `context_audit.py`, `hygiene.py`, `harness_eval.py`, `run_compact.py` |
 | **`pdlc` (Разработка)** | Живые и дельта-спецификации SDD 2.0 (`validate-spec`, `spec-diff`, `Spec Store`), `Intent-lite`, `Worktrees`, `Context Slice`, `Traceability`, `Test Honesty` | `validate_spec.py`, `spec_diff.py`, `spec_store.py`, `manage_worktree.py`, `traceability_engine.py`, `validate_test_honesty.py` |
 | **`pslc` (Эксплуатация)** | Операционный триаж `<40` строк, исполняемые YAML Runbooks, Canary-брейкер, `Knowledge Mesh`, No-AI учения | `ops_triage.py`, `runbook_engine.py`, `drill_tracker.py`, 7 навыков `ngpowers-pslc-*` |
 | **`bridge` (Бесшовный мост)** | Двусторонний контракт: `OpsReadinessPackage` (PDLC -> PSLC) и `OpsFeedbackEvent -> [ADDED] SCN-OPS-*` (PSLC -> PDLC) | `pslc_bridge.py` (транспорты `local_db`, `file_exchange`, `spec_store`) |
 | **`stacks/*` & `org`** | Чистые языковые паки (`go`, `rust`, `csharp`, `frontend`, `python`, `sql`, `playwright-e2e`), opt-in аддоны, `ONTOLOGY.yml`, DORA/Bus-Factor & `Portfolio Radar` | `triage_*.py`, `metrics_exporter.py`, `semantic_context.py`, `portfolio_radar.py` |
 | **`addons: events`** | Ортогональный событийный аддон (`--events on\|off`): Tier 2 Pull-First демон без автозапуска ОС, `builtin_analyzer`, дашборд бэклога (`P4`), дедупликация, `Event Doctor` и `NO SYNTHETIC IN PROD` | `event_config.py`, `event_store.py`, `event_dedup.py`, `event_doctor.py`, `event_connectors.py`, `event_daemon.py`, `event_analyzer.py`, `event_dashboard.py`, `event_cli.py`, 2 навыка `ngpowers-events-*` |
 
-### 10 готовых пресетов (`50` навыков, `76` MCP-инструментов)
+### 10 готовых пресетов (`50` навыков, `7–13` compact / до `76` full MCP-инструментов)
 
-| Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (тулов) | Когда выбирать |
+| Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (compact / full) | Когда выбирать |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `pdlc-lite` | `pdlc` | `lite` | 12 | `pdlc` (53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix` + CISO Maximum |
-| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 16 | `pdlc` (53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
-| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 21 | `pdlc` (53) | Реализация и верификация по уже готовым спецификациям + CISO v3.0 |
-| `pdlc-standard` | `pdlc` | `standard` | 26 | `pdlc` (53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
-| `pdlc-strict` | `pdlc` | `strict` | 27 | `pdlc` (53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
-| `pslc-advisory` | `pslc` | `R1` | 16 | `pslc` (34) | Read-only триаж инцидентов и анализ runbook без изменений |
-| `pslc-supervised` | `pslc` | `R2` | 17 | `pslc` (34) | Runbooks и операции с обязательным HITL-подтверждением |
-| `pslc-autonomous` | `pslc` | `R4` | 17 | `pslc` (34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
-| `e2e-standard` | `e2e` | `standard` / `R2` | 33 | `e2e` (76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
-| `e2e-strict` | `e2e` | `strict` / `R3` | 34 | `e2e` (76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
+| `pdlc-lite` | `pdlc` | `lite` | 7 | `pdlc` (11 / 53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix` + CISO Maximum |
+| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 9 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
+| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 12 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям + CISO v3.0 |
+| `pdlc-standard` | `pdlc` | `standard` | 17 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
+| `pdlc-strict` | `pdlc` | `strict` | 17 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
+| `pslc-advisory` | `pslc` | `R1` | 9 | `pslc` (7 / 34) | Read-only триаж инцидентов и анализ runbook без изменений |
+| `pslc-supervised` | `pslc` | `R2` | 10 | `pslc` (7 / 34) | Runbooks и операции с обязательным HITL-подтверждением |
+| `pslc-autonomous` | `pslc` | `R4` | 10 | `pslc` (7 / 34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
+| `e2e-standard` | `e2e` | `standard` / `R2` | 24 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
+| `e2e-strict` | `e2e` | `strict` / `R3` | 24 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
 
-Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
+> По умолчанию `include_admin_skills: false` скрывает `9` редких мета-навыков (`pack: admin`: `bootstrap`, `update`, `agent-installer`, `skill-creator`, `sdlc-analytics`, `changelog-generator` и др.), `agent_roster: lean` монтирует `≤ 4` релевантных ролевых субагентов (во всех IDE; `full` — все `9`), а `mcp_mode: compact` сжимает поверхность MCP до `7–13` фасадов (`pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `--events on`). При `--mode full` доступны профили `pdlc` (53), `pslc` (34) и `e2e` (70; `76` с `--events on`). Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
 
 ---
 
@@ -122,7 +122,7 @@ ngpowers --version
 Перейдите в папку вашего проекта или укажите путь к ней через `--dir`:
 
 ```bash
-# 5-шаговый интерактивный мастер (контур PDLC/PSLC/E2E, глубина Lite/Standard/Strict, scope, стеки, IDE)
+# 7-шаговый интерактивный мастер (контур, глубина, scope/команда, стеки/аддоны, IDE, тестирование, PO/observability)
 ngpowers init --dir /path/to/your/project
 
 # Неинтерактивная установка пресетом (project или global scope в ~/.ngpowers / NGPOWERS_HOME)
@@ -134,9 +134,9 @@ ngpowers reconfigure --dir /path/to/your/project --preset pdlc-standard --env cu
 
 При установке инсталлятор:
 1. Создает структуру `.ngpowers/` (`config.yml`, `profile.yml`, `state.db` в `WAL`-режиме, `memory_bank`, `workspaces`, `reports`).
-2. Монтирует **селективные Directory Junctions по каждому включенному навыку** из `skills/catalog.yml` (в `--scope global` складывает их в `$NGPOWERS_HOME/skills`) и чистит отключённые ссылки при `update`/`reconfigure`.
+2. Монтирует **селективные Directory Junctions по каждому включенному навыку** из `skills/catalog.yml` (в `--scope global` складывает их в `$NGPOWERS_HOME/skills`), чистит отключённые ссылки при `update`/`reconfigure` и монтирует `agent_roster: lean` (`≤ 4` ролевых субагентов под активный стек по умолчанию для всех IDE).
 3. Обновляет управляемый блок маршрутизации `Требование -> Компонент -> Команда проверки` в корневой точке входа выбранной IDE (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md` и др.) и управляемый блок `# >>> NGPowers managed ignores` в `.gitignore`.
-4. Генерирует `.vscode/mcp.json` с обоими стандартными ключами (`"mcpServers"` + `"servers"`) под выбранный профиль (`pdlc` / `pslc` / `e2e`), сохраняя пользовательские MCP-серверы, и ставит Git-хуки (`pre-commit`, `post-checkout`, `post-merge`).
+4. Генерирует `.vscode/mcp.json` с обоими стандартными ключами (`"mcpServers"` + `"servers"`) под выбранный профиль (`pdlc` / `pslc` / `e2e`), для Antigravity (`--env antigravity`) дополнительно создаёт `.agents/plugins/ngpowers-mcp/mcp_config.json` (`--mode compact` по умолчанию) и `.agents/plugins/ngpowers-mcp/hooks.json` (`SessionStart` + `PreToolUse`, управляется через `hooks.enabled`), сохраняя пользовательские MCP-серверы, и ставит Git-хуки (`pre-commit`, `post-checkout`, `post-merge`).
 
 ### Шаг 3. Первичная инициализация проекта (`/ngpowers-bootstrap`)
 
@@ -256,6 +256,12 @@ flowchart TD
 * **Детектор рассинхронизаций (`diagnose_sdlc.py`):** находит зависшие или брошенные ворктри, задачи, заархивированные без удаления рабочей папки, и осиротевшие записи в `state.db`, предлагая безопасное автоисправление (`ngpowers diagnose --fix-all`).
 * **Локальные HTML-отчеты и дашборд (`state_db.py` + `agent_telemetry.py`):** генерирует автономные HTML-отчеты по отдельной фиче (`sdlc_report_<task_id>.html`) для прикрепления к PR/MR, а также общий дашборд проекта (`sdlc_dashboard.html`) с таймлайном фаз, статистикой дефектов и рейтингом наиболее часто ломающихся файлов (Hotspot File Radar).
 
+### 4.7. Lean Harness (`v2.0.0`): Turn-0 бюджет, хуки Antigravity, гигиена и Harness Eval
+* **Сверхлёгкий Turn-0 профиль (`mcp_mode: compact`, `agent_roster: lean`, `include_admin_skills: false`):** снижает накладные расходы стартового контекста за счёт `7–13` доменных MCP-фасадов со строгим `Literal` enum `action`, `≤ 4` стековых профилей субагентов во всех IDE и скрытия `9` редких `admin`-навыков по умолчанию.
+* **Детерминированные хуки Antigravity (`agy_hooks.py`):** генерируемый `.agents/plugins/ngpowers-mcp/hooks.json` (`SessionStart` и `PreToolUse`) выдаёт сжатую сводку активных задач/ворктри и блокирует прямые правки кода мимо worktree при `worktrees.mandatory: true` и деструктивные команды (`rm -rf .ngpowers`, опционально `kubectl delete pvc|secret`, настраиваемые паттерны `hooks:` в `config.yml`).
+* **Постоянный индекс и гигиена (`code-map`, `run-compact`, `context-audit`, `hygiene`):** `ngpowers code-map` формирует кэш символов `.ngpowers/code_map/`, `ngpowers run-compact` сжимает шумные логи с сохранением оригинала в `.ngpowers/logs/`, `ngpowers context-audit` / `prune-context` контролируют пороги `context_budget:`, а `ngpowers hygiene` ротирует `.jsonl` > `5 MB` в `.gz` и чистит пустые worktree.
+* **Автопроверка харнеса и `context_health` (`harness-selftest` / `harness-eval`):** проверяет 8 встроенных инвариантов (бюджеты Turn-0, контракт MCP-фасадов, хуки) и проектные сценарии из `.ngpowers/evals/*.yml`, а `ngpowers metrics export` включает метрики `context_health`. Подробнее — в [Кейсе 10](docs/cases/10-lean-harness-context-budget-and-hooks.md).
+
 ---
 
 ## 5. Справочник команд CLI (`ngpowers` / `ngp`)
@@ -287,7 +293,7 @@ flowchart TD
 ### Управление окружением и диагностика
 | Команда | Описание |
 | :--- | :--- |
-| `ngpowers init [--dir <path>]` | 5-шаговый интерактивный мастер выбора контура, пресета, скоупа, стеков и IDE |
+| `ngpowers init [--dir <path>]` | 7-шаговый интерактивный мастер выбора контура, пресета, скоупа, стеков, IDE, тестирования и PO/observability |
 | `ngpowers install [--dir <path>] [--preset <name>] [--scope <project\|global>] [--env <ides...>]` | Установка NGPowers в целевой проект (селективные junctions/симлинки навыков, правила IDE, `.vscode/mcp.json`, `.gitignore`, `state.db`) |
 | `ngpowers reconfigure [--dir <path>] [--preset <name>] [--env <ides...>]` | Смена пресета или списка IDE с очисткой снятых окружений без потери `config.yml` и `state.db` |
 | `ngpowers update [--dir <path>]` | Безопасное обновление ссылок, хуков и MCP без перезаписи пользовательского `.ngpowers/config.yml` |
@@ -295,7 +301,12 @@ flowchart TD
 | `ngpowers doctor [--dir <path>] [--json]` | Проверка целостности путей `FRAMEWORK_ROOT` / `PROJECT_ROOT`, БД `state.db` и симлинков |
 | `ngpowers diagnose [--fix-all]` | Поиск и автоисправление рассинхронизаций между Git Worktrees, `state.db` и архивом задач |
 | `ngpowers setup-hooks` | Установка Git `pre-commit`, `post-checkout` и `post-merge` хуков |
-| `ngpowers --version` / `-V` / `ngpowers list` / `ngpowers mcp --profile <pdlc\|pslc\|e2e>` | Проверка версии CLI (`2.0.0`), список скриптов (`run <script>`) и запуск FastMCP-сервера |
+| `ngpowers agy-hooks --event <SessionStart\|PreToolUse\|PostToolUse\|Stop>` | Детерминистичный обработчик жизненных хуков Antigravity (настраивается через `hooks:` в `config.yml`) |
+| `ngpowers context-audit [--strict] [--json]` | Аудит Turn-0 бюджета инструкций (`AGENTS.md`/`GEMINI.md`/`CLAUDE.md`), описаний скиллов, MCP и `service_spec.md` |
+| `ngpowers prune-context [--dry-run\|--apply] [--json]` | Выявление и очистка раздутого контекста, пустых worktree и старых логов |
+| `ngpowers hygiene [--rotate-logs] [--prune-empty-worktrees] [--max-mb 5.0] [--json]` | Ротация `.jsonl` > порога (`5.0 MB` по умолчанию) в `.gz` и очистка пустых брошенных директорий |
+| `ngpowers harness-selftest` / `ngpowers harness-eval [--json]` | Самодиагностика контрактов харнеса (Turn-0, MCP compact, хуки) и прогон проектных evals из `.ngpowers/evals/*.yml` |
+| `ngpowers --version` / `-V` / `ngpowers list` / `ngpowers mcp --profile <pdlc\|pslc\|e2e> [--mode compact\|full]` | Проверка версии CLI (`2.0.0`), список скриптов (`run <script>`) и запуск FastMCP-сервера |
 
 ### Управление задачами, памятью и изолированными воркспейсами
 | Команда | Описание |
@@ -314,7 +325,9 @@ flowchart TD
 ### Контекст, спецификации и быстрые протоколы
 | Команда | Описание |
 | :--- | :--- |
-| `ngpowers context-slice --task <ID> --phase <0-4>` | Извлечение сжатого фазового и ролевого среза спецификаций для экономии токенов |
+| `ngpowers context-slice --task <ID> --phase <0-4> [--max-tokens 8000]` | Извлечение сжатого фазового и ролевого среза спецификаций для экономии токенов |
+| `ngpowers code-map [--component <name>] [--max-lines <N>] [--json]` | Генерация компактного индекса символов в `.ngpowers/code_map/<component>.md` |
+| `ngpowers run-compact [--max-error-lines 30] -- <cmd>` | Запуск шумных команд с сохранением полного лога в `.ngpowers/logs/` и выводом только последних 30 строк ошибок |
 | `ngpowers repo-skeletonizer <path>` | AST-сжатие файла или директории до сигнатур публичных структур, интерфейсов и методов |
 | `ngpowers compact-code <file>` | Сжатие файла исходного кода с удалением тел приватных функций |
 | `ngpowers check-refactor-impact --symbol <Name>` | Поиск всех мест использования типа, интерфейса или функции перед рефакторингом |
@@ -355,7 +368,29 @@ flowchart TD
 
 ## 6. Инструменты сервера FastMCP
 
-При подключении `.vscode/mcp.json` (или запуске `ngpowers mcp --profile <pdlc|pslc|e2e>`, требует пакет `mcp>=1.0.0` через `pip install ".[mcp]"`) ИИ-агенту становятся доступны **76 инструментов** протокола Model Context Protocol (`pdlc`: 53, `pslc`: 34, `e2e`: 76; +6 ортогональных инструментов `events` подключаются на любой профиль через `--events on`). Все инструменты (включая прямые Python-вызовы `ngpowers_begin_task`, `ngpowers_checkpoint` и `ngpowers_get_unified_context`) защищены `GuardrailsMiddleware` и единым ACP Kill-Switch (`acp revoke --scope all`).
+При подключении `.vscode/mcp.json` / `.agents/plugins/ngpowers-mcp/mcp_config.json` (или запуске `ngpowers mcp --profile <pdlc|pslc|e2e> [--mode compact|full]`, требует пакет `mcp>=1.0.0` через `pip install ".[mcp]"`) поддерживаются два режима поверхности инструментов:
+- **`mcp_mode: compact` (по умолчанию):** регистрирует **7–13 компактных доменных фасадов** (`pslc`: `7`, `pdlc`: `11`, `e2e`: `12`; `+1` фасад `ngpowers_events` при `addons: events`). Каждый фасад принимает `action` (строгий `Literal` enum в JSON-схеме) и `params` (`dict`), снижая накладные расходы схем Turn-0 в 3–4×.
+- **`mcp_mode: full` (`--mode full`):** регистрирует все гранулярные инструменты напрямую (`pslc`: `34`, `pdlc`: `53`, `e2e`: `70`; `+6` ортогональных инструментов `events` подключаются через `--events on`, итого до `76`). Аналогично, профиль позволяет задавать `agent_roster: lean|full` (по умолчанию `lean`: `≤ 4` ролевых субагентов под активный стек во всех IDE) и `include_admin_skills: false|true`, а секции `hooks:` и `context_budget:` в `config.yml` управляют поведением хуков и порогами аудита.
+
+**Компактные фасады (`mcp_mode: compact`):**
+
+| Фасад | Скоуп | Доступные `action` (`Literal` enum) |
+| :--- | :---: | :--- |
+| `ngpowers_task` | `core` | `begin`, `transition`, `activate_subtask`, `checkpoint`, `record_adr`, `fast_track`, `hotfix`, `flow_status` |
+| `ngpowers_context` | `core` | `phase`, `unified`, `skeleton`, `compact`, `telemetry` |
+| `ngpowers_security` | `core` | `owasp_scan`, `triage_security`, `surface_map`, `validate_audit`, `get_policies`, `acp_check`, `guardian_check` |
+| `ngpowers_memory` | `core` | `init`, `read`, `update`, `update_scratchpad`, `get_scratchpad`, `learn_context` |
+| `ngpowers_diagnose` | `core` | `diagnose`, `repair` |
+| `ngpowers_backlog` | `core` | `observe_signals`, `sync_signals`, `detect_setup`, `setup`, `list`, `create`, `prioritize`, `approve`, `promote`, `outcome_review` |
+| `ngpowers_worktree` | `pdlc` | `spawn`, `dashboard`, `conflicts`, `merge`, `manage` |
+| `ngpowers_verify` | `pdlc` | `coverage`, `red_test`, `self_heal`, `test_matrix`, `e2e_gen`, `fast_lint`, `triage_qa` |
+| `ngpowers_review` | `pdlc` | `code_review`, `impact_analysis`, `refactor_impact` |
+| `ngpowers_triage` | `pdlc` | `auto`, `go`, `rust`, `csharp`, `frontend`, `qa`, `security` |
+| `ngpowers_spec` | `pdlc` | `reverse_spec`, `detect_drift`, `validate_api`, `sync_delta` |
+| `ngpowers_ops` | `pslc` | `triage`, `runbook`, `orr`, `graph`, `slo`, `change_assess`, `verify_deploy`, `incident`, `problem`, `knowledge_query`, `knowledge_stale`, `publish_readiness`, `emit_feedback`, `bridge_warnings`, `drill_status`, `doctor`, `onboard` |
+| `ngpowers_events` | `events` | `inbox`, `proposals`, `decide`, `pick`, `doctor`, `status` |
+
+Все инструменты (включая прямые Python-вызовы `ngpowers_begin_task`, `ngpowers_checkpoint` и `ngpowers_get_unified_context`) защищены `GuardrailsMiddleware` и единым ACP Kill-Switch (`acp revoke --scope all`). Ниже перечислены гранулярные инструменты режима `--mode full`:
 
 * **Профилированные инструменты триажа и worktree (`--profile` фильтрует доступные схемы):**
   * `ngpowers_triage_go`, `ngpowers_triage_rust`, `ngpowers_triage_csharp`, `ngpowers_triage_frontend`, `ngpowers_triage_security`, `ngpowers_triage_qa`, `ngpowers_manage_worktree`.
@@ -400,8 +435,8 @@ NGPowers/
 ├── rules/                       # Базовые правила фреймворка и Language Policy (RULES.md, ngpowers.mdc)
 ├── templates/                   # Шаблоны спецификаций, product-контекст/OST/backlog, events_config.yml, security/, YAML flows, policies, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git-хуки (pre-commit, post-checkout, post-merge, опциональный pre-push)
-├── docs/                        # Документация на русском, режимы внедрения и 9 практических кейсов (cases/)
-└── tests/                       # Набор модульных и регрессионных тестов (251 автотест)
+├── docs/                        # Документация на русском, режимы внедрения и 10 практических кейсов (cases/)
+└── tests/                       # Набор модульных и регрессионных тестов (297 автотестов)
 ```
 
 ### Директория `.ngpowers/` в целевом проекте (`PROJECT_ROOT`)
@@ -413,6 +448,9 @@ NGPowers/
 │   ├── state.db                 # Локальная база SQLite (WAL: задачи, фазы, дефекты, уязвимости, locks, drills)
 │   ├── audit.jsonl              # Криптографическая хэш-цепь событий Policy Engine и Runbooks
 │   ├── memory_bank/             # Долговременная память (activeContext.md, progress.md, systemPatterns.md)
+│   ├── code_map/                # Кэшированные AST-индексы символов (ngpowers code-map)
+│   ├── evals/                   # Проектные сценарии автопроверки харнеса (*.yml для harness-eval)
+│   ├── logs/                    # Полные логи команд из run-compact
 │   ├── runs/                    # Журналы узлов Declarative Flow Engine (Run Console)
 │   ├── runbooks/                # Локальные и динамические YAML Runbooks (dynamic/ | custom/)
 │   ├── services/                # Git-as-Code паспорта сервисов (.ngpowers/services/*.yml)

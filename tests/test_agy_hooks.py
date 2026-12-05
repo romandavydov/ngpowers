@@ -34,13 +34,18 @@ class TestAgyHooks(unittest.TestCase):
             )
 
     def test_pretooluse_blocks_direct_component_edit_and_allows_worktree_and_docs(self):
-        # Direct edit to component source file outside worktree -> deny
-        deny_res = agy_hooks.evaluate_hook(
-            "PreToolUse",
-            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(self.repo, "services", "api", "app.py")}}},
-            project_root=self.repo,
-        )
-        self.assertEqual(deny_res.get("decision"), "deny")
+        # Direct edit to component source file, Cargo.toml, or component tests outside worktree -> deny
+        for rel_target in (
+            os.path.join("services", "api", "app.py"),
+            os.path.join("services", "api", "Cargo.toml"),
+            os.path.join("services", "api", "tests", "test_api.py"),
+        ):
+            deny_res = agy_hooks.evaluate_hook(
+                "PreToolUse",
+                {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(self.repo, rel_target)}}},
+                project_root=self.repo,
+            )
+            self.assertEqual(deny_res.get("decision"), "deny", f"Expected deny for {rel_target}")
 
         # Edit inside .ngpowers/workspaces/ -> allow
         allow_wt = agy_hooks.evaluate_hook(
@@ -51,18 +56,54 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(allow_wt, {"decision": "allow"})
 
         # Edit to root markdown / docs -> allow
-        allow_doc = agy_hooks.evaluate_hook(
+        for doc_rel in ("README.md", os.path.join("docs", "guide.md")):
+            allow_doc = agy_hooks.evaluate_hook(
+                "PreToolUse",
+                {"toolCall": {"name": "edit_file", "args": {"path": os.path.join(self.repo, doc_rel)}}},
+                project_root=self.repo,
+            )
+            self.assertEqual(allow_doc, {"decision": "allow"})
+
+    def test_pretooluse_blocks_universal_and_config_driven_commands(self):
+        # Universal guard blocks rm -rf .ngpowers
+        res_rm = agy_hooks.evaluate_hook(
             "PreToolUse",
-            {"toolCall": {"name": "edit_file", "args": {"path": os.path.join(self.repo, "README.md")}}},
+            {"toolCall": {"name": "run_command", "args": {"CommandLine": "rm -rf .ngpowers"}}},
             project_root=self.repo,
         )
-        self.assertEqual(allow_doc, {"decision": "allow"})
+        self.assertEqual(res_rm.get("decision"), "deny")
 
-    def test_pretooluse_blocks_destructive_shell_commands(self):
+        # In a non-Kubernetes project, kubectl delete pvc is NOT blocked by default
+        res_k8s_off = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "run_command", "args": {"CommandLine": "kubectl -n dev delete pvc data-vol"}}},
+            project_root=self.repo,
+        )
+        self.assertEqual(res_k8s_off, {"decision": "allow"})
+
+        # Enable Kubernetes protection via pslc.runtime.mode=kubernetes and custom blocked_command_patterns
+        with open(os.path.join(self.repo, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump(
+                {
+                    "version": "2.0",
+                    "worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"},
+                    "components": {"api": {"path": "services/api", "language": "python"}},
+                    "pslc": {"runtime": {"mode": "kubernetes"}},
+                    "hooks": {
+                        "enabled": True,
+                        "blocked_command_patterns": [
+                            {"pattern": r"\bterraform\s+destroy\b", "reason": "terraform destroy blocked"}
+                        ],
+                    },
+                },
+                f,
+                sort_keys=False,
+            )
+
         for cmd in (
             "kubectl -n prod delete pvc data-vol",
             "kubectl delete secret my-secret",
-            "rm -rf .ngpowers",
+            "terraform destroy -auto-approve",
         ):
             res = agy_hooks.evaluate_hook(
                 "PreToolUse",
@@ -105,7 +146,7 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(json.loads(proc.stdout.strip()), {"decision": "allow"})
 
-    def test_installer_writes_plugin_hooks_json(self):
+    def test_installer_writes_lean_hooks_json_and_respects_disabled(self):
         install_agent_env.install_ngpowers(
             self.repo,
             selected_envs=["antigravity"],
@@ -120,8 +161,8 @@ class TestAgyHooks(unittest.TestCase):
         grp = data["ngpowers-governance"]
         self.assertEqual(grp["SessionStart"][0]["timeout"], 5)
         self.assertEqual(grp["PreToolUse"][0]["hooks"][0]["timeout"], 5)
-        self.assertEqual(grp["PostToolUse"][0]["hooks"][0]["timeout"], 5)
-        self.assertEqual(grp["Stop"][0]["timeout"], 5)
+        self.assertNotIn("PostToolUse", grp)
+        self.assertNotIn("Stop", grp)
 
         if os.name == "nt":
             self.assertTrue((plugin_dir / "run_hook.cmd").is_file())
@@ -139,6 +180,16 @@ class TestAgyHooks(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout.strip()), {"decision": "allow"})
+
+        # When hooks.enabled=false, update_ngpowers removes hooks.json & launcher
+        cfg_path = Path(self.repo, ".ngpowers", "config.yml")
+        cfg_obj = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        cfg_obj["hooks"] = {"enabled": False}
+        cfg_path.write_text(yaml.safe_dump(cfg_obj, sort_keys=False), encoding="utf-8")
+        install_agent_env.update_ngpowers(self.repo, quiet=True)
+        self.assertFalse(hooks_path.exists())
+        self.assertFalse((plugin_dir / "run_hook.cmd").exists())
+        self.assertFalse((plugin_dir / "run_hook.sh").exists())
 
 
 if __name__ == "__main__":

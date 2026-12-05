@@ -30,7 +30,7 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
      # Edit file inside spawned worktree, then verify & merge:
      ngpowers fast-track --action close --task FAST-<N>
      ```
-     *(or MCP: `ngpowers_fast_track`)*.
+     *(or MCP: `ngpowers_task(action="fast_track")`)*.
 
 3. **MANDATORY: Spawn & Enter Isolated Git Worktree:**
    - For full features, spawn an isolated workspace. In Multi-Repo projects (e.g., `services/<name>`), MUST pass `--repo-dir`:

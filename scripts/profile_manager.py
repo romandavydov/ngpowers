@@ -740,9 +740,9 @@ def resolve_agent_roster(
     framework_root: Optional[str] = None,
 ) -> List[str]:
     """
-    Resolves declarative subagent profile filenames (`ngpowers-*.md`) for lean or full mode.
-    Default is `lean` for Antigravity (<= 4 stack-relevant core subagents) and `full` for
-    legacy multi-IDE setups unless `profile.agent_roster` is explicitly `lean` or `full`.
+    Resolves declarative subagent profile filenames (`ngpowers-*.md`) uniformly across all IDEs.
+    Default (`lean` / `auto`) returns <= 4 stack-relevant core subagents to preserve Turn-0 budget;
+    explicit `agent_roster: full` returns all declarative subagent profiles.
     """
     fw_root = framework_root or get_framework_root()
     agents_src = os.path.join(fw_root, "agents")
@@ -757,18 +757,8 @@ def resolve_agent_roster(
         return []
 
     prof = profile or load_profile()
-    raw_mode = str(prof.get("agent_roster", "auto") or "auto").strip().lower()
-    if raw_mode in ("lean", "full"):
-        effective = raw_mode
-    elif env_key == "antigravity":
-        effective = "lean"
-    elif selected_envs and [str(e).lower() for e in selected_envs] == ["antigravity"]:
-        effective = "lean"
-    elif env_key is None and not selected_envs:
-        ides = [str(e).lower() for e in (prof.get("ides") or [])]
-        effective = "lean" if (not ides or ides == ["antigravity"]) else "full"
-    else:
-        effective = "full"
+    raw_mode = str(prof.get("agent_roster", "lean") or "lean").strip().lower()
+    effective = "full" if raw_mode == "full" else "lean"
 
     if effective == "full":
         return all_agents

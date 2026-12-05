@@ -40,39 +40,22 @@ _SHELL_TOOL_NAMES = frozenset({
     "run_shell_command",
 })
 
-_ALLOWED_NON_WORKTREE_EXTS = frozenset({
+_DEFAULT_ALLOWED_NON_WORKTREE_EXTS = frozenset({
     ".md",
     ".mdx",
-    ".yml",
-    ".yaml",
-    ".toml",
-    ".json",
     ".txt",
 })
 
-_ALLOWED_NON_WORKTREE_PREFIXES = (
+_DEFAULT_ALLOWED_NON_WORKTREE_PREFIXES = (
     ".ngpowers/",
     ".agents/",
     ".cursor/",
     ".claude/",
     ".vscode/",
     "docs/",
-    "tests/",
-    "skills/",
-    "templates/",
-    "rules/",
-    "agents/",
 )
 
-_DESTRUCTIVE_CMD_PATTERNS = (
-    (
-        re.compile(r"\bkubectl\b[^\n]*\bdelete\b[^\n]*\bpvc\b", re.IGNORECASE),
-        "kubectl delete pvc is blocked by NGPowers safety policy",
-    ),
-    (
-        re.compile(r"\bkubectl\b[^\n]*\bdelete\b[^\n]*\bsecret\b", re.IGNORECASE),
-        "kubectl delete secret is blocked by NGPowers safety policy",
-    ),
+_UNIVERSAL_DESTRUCTIVE_CMD_PATTERNS = (
     (
         re.compile(
             r"(?:^|[;&|\s])rm\s+-(?:[a-zA-Z]*r[a-zA-Z]*f|[a-zA-Z]*f[a-zA-Z]*r)[a-zA-Z]*\s+['\"]?(?:[./\\]*\.ngpowers)(?:[/\\]|\s|$)",
@@ -85,6 +68,47 @@ _DESTRUCTIVE_CMD_PATTERNS = (
         "destructive removal of .ngpowers is blocked by NGPowers safety policy",
     ),
 )
+
+_K8S_DESTRUCTIVE_CMD_PATTERNS = (
+    (
+        re.compile(r"\bkubectl\b[^\n]*\bdelete\b[^\n]*\bpvc\b", re.IGNORECASE),
+        "kubectl delete pvc is blocked by NGPowers safety policy",
+    ),
+    (
+        re.compile(r"\bkubectl\b[^\n]*\bdelete\b[^\n]*\bsecret\b", re.IGNORECASE),
+        "kubectl delete secret is blocked by NGPowers safety policy",
+    ),
+)
+
+
+def _compile_blocked_patterns(cfg: Dict[str, Any]) -> List[tuple]:
+    hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
+    pslc_cfg = cfg.get("pslc") if isinstance(cfg.get("pslc"), dict) else {}
+    runtime_cfg = pslc_cfg.get("runtime") if isinstance(pslc_cfg.get("runtime"), dict) else {}
+
+    patterns: List[tuple] = list(_UNIVERSAL_DESTRUCTIVE_CMD_PATTERNS)
+    k8s_enabled = bool(hooks_cfg.get("protect_kubernetes_resources", False)) or (
+        str(runtime_cfg.get("mode") or "").strip().lower() == "kubernetes"
+    )
+    if k8s_enabled:
+        patterns.extend(_K8S_DESTRUCTIVE_CMD_PATTERNS)
+
+    custom_raw = hooks_cfg.get("blocked_command_patterns")
+    if isinstance(custom_raw, list):
+        for item in custom_raw:
+            if isinstance(item, str) and item.strip():
+                pat_str = item.strip()
+                reason = f"Command matched blocked pattern '{pat_str}' in .ngpowers/config.yml"
+            elif isinstance(item, dict) and str(item.get("pattern") or "").strip():
+                pat_str = str(item["pattern"]).strip()
+                reason = str(item.get("reason") or f"Command matched blocked pattern '{pat_str}'").strip()
+            else:
+                continue
+            try:
+                patterns.append((re.compile(pat_str, re.IGNORECASE), reason))
+            except re.error:
+                continue
+    return patterns
 
 
 def _is_within(child_abs: str, parent_abs: str) -> bool:
@@ -113,6 +137,11 @@ def _extract_command_line(tool_args: Dict[str, Any]) -> str:
 
 
 def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str, Any]:
+    cfg = load_config(project_root) or {}
+    hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
+    if hooks_cfg.get("enabled") is False:
+        return {"decision": "allow"}
+
     tool_call = payload.get("toolCall") or payload.get("tool_call") or {}
     if not isinstance(tool_call, dict):
         tool_call = {}
@@ -127,13 +156,12 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
 
     if tool_name in _SHELL_TOOL_NAMES:
         cmd_str = _extract_command_line(tool_args)
-        for pat, reason in _DESTRUCTIVE_CMD_PATTERNS:
+        for pat, reason in _compile_blocked_patterns(cfg):
             if pat.search(cmd_str):
                 return {"decision": "deny", "reason": reason}
         return {"decision": "allow"}
 
     if tool_name in _EDIT_TOOL_NAMES:
-        cfg = load_config(project_root) or {}
         wt_cfg = cfg.get("worktrees") if isinstance(cfg.get("worktrees"), dict) else {}
         if not bool(wt_cfg.get("mandatory", False)):
             return {"decision": "allow"}
@@ -159,11 +187,23 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
         except ValueError:
             rel_from_root = ""
 
-        if rel_from_root.startswith(_ALLOWED_NON_WORKTREE_PREFIXES):
+        allowed_prefixes_raw = hooks_cfg.get("allow_non_worktree_prefixes")
+        allowed_prefixes = (
+            tuple(str(p).replace("\\", "/").lstrip("./") for p in allowed_prefixes_raw if str(p).strip())
+            if isinstance(allowed_prefixes_raw, list)
+            else _DEFAULT_ALLOWED_NON_WORKTREE_PREFIXES
+        )
+        if rel_from_root.startswith(allowed_prefixes):
             return {"decision": "allow"}
 
+        allowed_exts_raw = hooks_cfg.get("allow_non_worktree_exts")
+        allowed_exts = (
+            {str(e).strip().lower() for e in allowed_exts_raw if str(e).strip()}
+            if isinstance(allowed_exts_raw, list)
+            else _DEFAULT_ALLOWED_NON_WORKTREE_EXTS
+        )
         ext = os.path.splitext(abs_target)[1].lower()
-        if ext in _ALLOWED_NON_WORKTREE_EXTS:
+        if ext in allowed_exts:
             return {"decision": "allow"}
 
         # Match against configured component paths
@@ -225,15 +265,19 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
         except Exception:
             pass
 
+    cb_cfg = cfg.get("context_budget") if isinstance(cfg.get("context_budget"), dict) else {}
+    doc_warn_bytes = int(cb_cfg.get("doc_warn_bytes") or 16384)
+    max_log_bytes = int(float(cb_cfg.get("max_log_mb") or 5.0) * 1024 * 1024)
+
     wt_count = _count_open_worktrees(project_root, ws_rel)
     warnings: List[str] = []
-    for doc_name in ("AGENTS.md", "GEMINI.md"):
+    for doc_name in ("AGENTS.md", "GEMINI.md", "CLAUDE.md"):
         doc_p = os.path.join(project_root, doc_name)
         if os.path.isfile(doc_p):
             try:
                 sz = os.path.getsize(doc_p)
-                if sz > 16384:
-                    warnings.append(f"{doc_name}={sz // 1024}KB(>16KB)")
+                if sz > doc_warn_bytes:
+                    warnings.append(f"{doc_name}={sz // 1024}KB(>{doc_warn_bytes // 1024}KB)")
             except OSError:
                 pass
 
@@ -242,7 +286,7 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
         if os.path.isfile(log_p):
             try:
                 sz = os.path.getsize(log_p)
-                if sz > 5 * 1024 * 1024:
+                if sz > max_log_bytes:
                     warnings.append(f"{log_name}={sz // (1024 * 1024)}MB")
             except OSError:
                 pass

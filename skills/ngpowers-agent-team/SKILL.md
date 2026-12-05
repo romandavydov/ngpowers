@@ -14,7 +14,7 @@ NGPowers v2.0 uses an adaptive competence model with a **mandatory single `accou
 2. **`parallel_slice` (Cross-service & multi-stack tasks):**
    - Orchestrator reads `components:` from `.ngpowers/config.yml` and spawns parallel subagents strictly per vertical slice/component (`services/<name>`, `apps/<name>`, `crates/<name>`), passing exact `get_component_scope()`.
 3. **`regulated_review` (`pdlc_depth: strict` / critical changes / R2+ in `prod`):**
-   - Mandatory separation between implementation author and independent verifiers (`ngpowers_guardian_check`, `ngpowers_code_review`, `ngpowers_acp_check`) with explicit `accountable_human` in `tasks`, `purpose.md`, `prd.md`, `task.md`, and `handoffs/`.
+   - Mandatory separation between implementation author and independent verifiers (`ngpowers_security(action="guardian_check")`, `ngpowers_review(action="code_review")`, `ngpowers_security(action="acp_check")`) with explicit `accountable_human` in `tasks`, `purpose.md`, `prd.md`, `task.md`, and `handoffs/`.
 
 ---
 
@@ -79,11 +79,11 @@ Restrict each subagent to a focused skill set to reduce tool confusion and token
 
 ### 1.4. Dynamic Tool Pruning
 Orchestrator MUST restrict subagent toolsets to minimize schema overhead and tool misuse:
-- **Product Owner:** `product-discovery`, `business-alignment`, `grill-me`, `purpose`, `ngpowers_observe_signals`, `ngpowers_backlog_sync_signals`, `ngpowers_backlog_manage`, `ngpowers_backlog_promote`, `ngpowers_outcome_review`, `ngpowers_bridge_warnings`, `read_file`.
-- **Analyst & Architect:** `prd-generator`, `business-alignment`, `api-specs-builder`, `ngpowers_validate_api_contract`, `ngpowers_reverse_spec`, `ngpowers_check_refactor_impact`, `read_file`.
-- **Backend & Frontend Dev:** `go`, `rust`, `csharp`, `frontend`, `sql`, `ngpowers_compact_code`, `ngpowers_get_phase_context`, `ngpowers_memory_bank`, `ngpowers_fast_track`, `ngpowers_triage_go`, `ngpowers_triage_rust`, `ngpowers_triage_csharp`, `ngpowers_triage_frontend`, `write_file`, `read_file`.
-- **DevOps & SRE:** `git`, `ngpowers_hotfix`, `ngpowers_fast_track`, `ngpowers_spawn_worktree`, `ngpowers_merge_worktree`, `ngpowers_check_worktree_conflicts`, `ngpowers_ops_triage`, `ngpowers_runbook_exec`.
-- **QA & Security:** `webapp-testing`, `playwright-e2e`, `security-ciso`, `ngpowers_detect_spec_drift`, `go-security-scanner`, `ngpowers_triage_security`, `ngpowers_triage_qa`, `ngpowers_security_owasp_scan`, `ngpowers_security_surface_map`, `ngpowers_validate_security_audit`, `ngpowers_code_review`, `read_file`.
+- **Product Owner:** `product-discovery`, `business-alignment`, `grill-me`, `purpose`, `ngpowers_backlog` (`observe_signals`, `sync_signals`, `list`/`create`/`prioritize`/`approve`, `promote`, `outcome_review`), `ngpowers_ops(action="bridge_warnings")`, `read_file`.
+- **Analyst & Architect:** `prd-generator`, `business-alignment`, `api-specs-builder`, `ngpowers_spec(action="validate_api" | "reverse_spec")`, `ngpowers_review(action="refactor_impact")`, `read_file`.
+- **Backend & Frontend Dev:** `go`, `rust`, `csharp`, `frontend`, `sql`, `ngpowers_context(action="compact" | "phase")`, `ngpowers_memory(action="read" | "update")`, `ngpowers_task(action="fast_track")`, `ngpowers_triage(action="go" | "rust" | "csharp" | "frontend")`, `write_file`, `read_file`.
+- **DevOps & SRE:** `git`, `ngpowers_task(action="hotfix" | "fast_track")`, `ngpowers_worktree(action="spawn" | "merge" | "conflicts")`, `ngpowers_ops(action="triage" | "runbook")`.
+- **QA & Security:** `webapp-testing`, `playwright-e2e`, `security-ciso`, `ngpowers_spec(action="detect_drift")`, `go-security-scanner`, `ngpowers_security(action="triage_security" | "owasp_scan" | "surface_map" | "validate_audit")`, `ngpowers_verify(action="triage_qa")`, `ngpowers_review(action="code_review")`, `read_file`.
 
 ---
 

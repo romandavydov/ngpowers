@@ -34,15 +34,29 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         importlib.reload(mcp_server)
 
     def test_compact_mcp_tool_count_and_stack_filtering(self):
-        pdlc_compact = mcp_server.get_tools_for_profile("pdlc", mode="compact")
-        e2e_compact = mcp_server.get_tools_for_profile("e2e", mode="compact")
-        pslc_compact = mcp_server.get_tools_for_profile("pslc", mode="compact")
+        pdlc_compact = mcp_server.get_tools_for_profile("pdlc", addons=[], mode="compact")
+        pdlc_events = mcp_server.get_tools_for_profile("pdlc", addons=["events"], mode="compact")
+        e2e_compact = mcp_server.get_tools_for_profile("e2e", addons=[], mode="compact")
+        e2e_events = mcp_server.get_tools_for_profile("e2e", addons=["events"], mode="compact")
+        pslc_compact = mcp_server.get_tools_for_profile("pslc", addons=[], mode="compact")
 
-        self.assertLessEqual(len(pdlc_compact), 11)
-        self.assertLessEqual(len(e2e_compact), 12)
+        self.assertEqual(len(pdlc_compact), 11)
+        self.assertEqual(len(pdlc_events), 12)
+        self.assertEqual(len(e2e_compact), 12)
+        self.assertEqual(len(e2e_events), 13)
         self.assertNotIn("ngpowers_ops", pdlc_compact)
+        self.assertNotIn("ngpowers_events", pdlc_compact)
+        self.assertIn("ngpowers_events", pdlc_events)
         self.assertIn("ngpowers_ops", e2e_compact)
+        self.assertNotIn("ngpowers_events", e2e_compact)
+        self.assertIn("ngpowers_events", e2e_events)
         self.assertIn("ngpowers_ops", pslc_compact)
+
+        # Compact facade validation & dispatch
+        bad_act = mcp_server.ngpowers_worktree(action="nonexistent")
+        self.assertIn("Valid actions:", bad_act)
+        missing_req = mcp_server.ngpowers_worktree(action="spawn", params={})
+        self.assertIn("Missing required param 'branch'", missing_req)
 
         # Full mode with stack filtering: Go tools never exposed in Python-only project
         py_tools = set(mcp_server.get_tools_for_profile("pdlc", mode="full", stacks=["python"]))
@@ -55,9 +69,9 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         self.assertIn("ngpowers_triage_rust", rust_tools)
         self.assertNotIn("ngpowers_triage_go", rust_tools)
 
-        # Apply compact mode to server and verify registered tools <= 12
-        reg = mcp_server.apply_mcp_profile("e2e", mode="compact")
-        self.assertLessEqual(len(reg), 12)
+        # Apply compact mode to server and verify registered tools <= 13
+        reg = mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact")
+        self.assertLessEqual(len(reg), 13)
         self.assertEqual(set(mcp_server.get_registered_tool_names()), set(reg))
 
     def test_skill_descriptions_under_220_bytes_and_admin_pack_filtering(self):
@@ -141,6 +155,36 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         srv = mcp_cfg["mcpServers"]["ngpowers-triage"]
         self.assertIn("--mode", srv["args"])
         self.assertEqual(srv["args"][srv["args"].index("--mode") + 1], "compact")
+
+    def test_lean_roster_default_is_consistent_across_all_ides(self):
+        proj = os.path.join(self.tmp.name, "multi_ide_lean")
+        os.makedirs(proj, exist_ok=True)
+        Path(proj, "main.py").write_text("print('ok')\n", encoding="utf-8")
+
+        res = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["antigravity", "claude", "cursor"],
+            install_cli=False,
+            preset="pdlc-standard",
+            quiet=True,
+        )
+        self.assertEqual(res["status"], "success")
+        for rel_dir in (".agents/agents", ".claude/agents", ".cursor/agents"):
+            mounted = sorted(os.listdir(os.path.join(proj, rel_dir)))
+            self.assertLessEqual(len(mounted), 4, f"Expected lean roster in {rel_dir}, got {mounted}")
+
+        res_full = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["antigravity", "claude", "cursor"],
+            install_cli=False,
+            preset="pdlc-standard",
+            profile={"agent_roster": "full"},
+            quiet=True,
+        )
+        self.assertGreaterEqual(len(res_full["installed_agents"]), 5)
+        for rel_dir in (".agents/agents", ".claude/agents", ".cursor/agents"):
+            mounted_full = sorted(os.listdir(os.path.join(proj, rel_dir)))
+            self.assertGreaterEqual(len(mounted_full), 5)
 
 
 if __name__ == "__main__":
