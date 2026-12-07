@@ -65,7 +65,7 @@ flowchart TD
 
 Параметры поверхности Turn-0 и хуков задаются в `.ngpowers/config.yml` (и применяются командой `ngpowers update --dir .`):
 * `profile.mcp_mode`: `"compact"` (по умолчанию: `7–13` фасадов с `action` enum) или `"full"` (`34–76` гранулярных инструментов).
-* `profile.agent_roster`: `"lean"` (по умолчанию во всех IDE: `≤ 4` стековых профилей субагентов) или `"full"` (все `9` профилей из `agents/`).
+* `profile.agent_roster`: `"lean"` (по умолчанию во всех IDE: `≤ 4` стековых профилей субагентов) или `"full"` (все `9` профилей из `agents/`). Для `--env antigravity` инсталлятор автоматически добавляет в `.agents/agents/ngpowers-*.md` поля `subagent: true`, `mainAgent: false` и минимально необходимые `tools:` по роли (разработчикам и QA — запись и запуск команд; архитектору, аналитику, PO, ревьюеру и CISO — без `edit_file`/`write_file`).
 * `profile.include_admin_skills`: `false` (по умолчанию скрывает `9` редких `admin`-навыков) или `true`.
 * `hooks:` управляет детерминированными хуками Antigravity (`enabled`, `protect_kubernetes_resources`, `blocked_command_patterns`, `allow_non_worktree_prefixes`, `allow_non_worktree_exts`).
 * `context_budget:` задаёт пороги для `ngpowers context-audit` и `ngpowers hygiene`.
@@ -78,7 +78,7 @@ flowchart TD
 
 | Параметр | `--scope project` (по умолчанию) | `--scope global` |
 | :--- | :--- | :--- |
-| **Где лежат навыки и ассеты** | Пробрасываются селективными Junctions/симлинками внутрь IDE-папки проекта (`.cursor/skills/`, `.agents/skills/`, ...) | Размещаются в `$NGPOWERS_HOME/skills` (по умолчанию `~/.ngpowers/skills`) |
+| **Где лежат навыки и ассеты** | Пробрасываются селективными Junctions/симлинками внутрь IDE-папки проекта (`.cursor/skills/`, `.agents/skills/`, ...) и `.agents/agents/` | Размещаются в `$NGPOWERS_HOME/skills` и `$NGPOWERS_HOME/agents` (по умолчанию `~/.ngpowers/`); для `--env antigravity` также синхронизируются `~/.agents/skills` и `~/.agents/agents` (с адаптированным `tools:` frontmatter) |
 | **Конфигурация и состояние задачи** | Локально в `<PROJECT_ROOT>/.ngpowers/` (`config.yml`, `profile.yml`, `state.db`) | Проект всё равно хранит свой `config.yml` и `state.db` локально в `<PROJECT_ROOT>/.ngpowers/` |
 | **Защита от перехвата корня** | Работает на уровне текущего репозитория | `load_config.get_project_root()` игнорирует `$HOME/.ngpowers` при работе во вложенных Git-репозиториях |
 | **Когда выбирать** | Разные проекты используют разные версии/пресеты NGPowers и нужно версионировать структуру интеграции на проект | В организации много сервисов одного стандарта, а локальный репозиторий не хочется перегружать десятками директорий навыков |

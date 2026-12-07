@@ -36,6 +36,8 @@ ngpowers worktree spawn feat/TASK-102 --task-id TASK-102 --title "Portal subscri
 
 Внутри `.ngpowers/workspaces/feat/TASK-102` автоматически создаётся Junction на `node_modules`, а в `.env` смещается `PORT`, чтобы оба сервиса можно было поднять одновременно без конфликта портов.
 
+> При работе в Antigravity (`invoke_subagent`) синхронизированные профили `.agents/agents/ngpowers-*.md` содержат явный frontmatter (`subagent: true`, `mainAgent: false`, ролевой список `tools:`), поэтому `ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba` и `ngpowers-qa` получают `edit_file`/`write_file`/`run_command` для работы в worktree и прогона тестов, а ревьюер, архитектор и CISO остаются без прав записи в код.
+
 ---
 
 ## Шаг 3. Предотвращение коллизий через `Spec Store` Locks и `Overlaps`

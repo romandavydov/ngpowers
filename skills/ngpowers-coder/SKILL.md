@@ -51,10 +51,11 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
 5. **Parallel Subagents & Scope Creep Guard:**
    - > [!CRITICAL]
      > **MANDATORY PARALLEL SUBAGENTS (`ngpowers-agent-team`):**
-     > For cross-stack tasks (Backend/Systems + Frontend + SQL) or when `task.md` has `[Parallel Subagent]` items, open [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and launch independent subagents **in parallel** via the IDE's native mechanism (`invoke_subagent` in Antigravity, `Agent` in Claude Code, Subagents in Cursor / OpenCode / Codex) using `.ngpowers/agents/` profiles:
-     > - **`ngpowers-backend-dev`** (`.ngpowers/agents/ngpowers-backend-dev.md` + `ngpowers-go` / `ngpowers-rust` / `ngpowers-csharp`) for `services/`, `crates/`, `*.csproj`.
-     > - **`ngpowers-frontend-dev`** (`.ngpowers/agents/ngpowers-frontend-dev.md` + `ngpowers-frontend`) for `web/` / `apps/`.
-     > - **`ngpowers-dba`** (`.ngpowers/agents/ngpowers-dba.md` + `ngpowers-sql`) for complex DB migrations.
+     > For cross-stack tasks (Backend/Systems + Frontend + SQL) or when `task.md` has `[Parallel Subagent]` items, open [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and launch independent subagents **in parallel** via the IDE's native mechanism (`invoke_subagent` in Antigravity using `.agents/agents/`, `Agent` in Claude Code using `.claude/agents/`, Subagents in Cursor `.cursor/agents/` or OpenCode/Codex `.opencode/agents/`, with canonical role prompts in `.ngpowers/agents/`):
+     > - **`ngpowers-backend-dev`** (`.agents/agents/ngpowers-backend-dev.md` / `.ngpowers/agents/ngpowers-backend-dev.md` + `ngpowers-go` / `ngpowers-rust` / `ngpowers-csharp`) for `services/`, `crates/`, `*.csproj`.
+     > - **`ngpowers-frontend-dev`** (`.agents/agents/ngpowers-frontend-dev.md` / `.ngpowers/agents/ngpowers-frontend-dev.md` + `ngpowers-frontend`) for `web/` / `apps/`.
+     > - **`ngpowers-dba`** (`.agents/agents/ngpowers-dba.md` / `.ngpowers/agents/ngpowers-dba.md` + `ngpowers-sql`) for complex DB migrations.
+     > If `profile.agent_roster=lean` omitted an optional specialist (e.g., `ngpowers-dba`), register it via `define_subagent` with full write/exec `tools` from `.ngpowers/agents/<role>.md` or switch `profile.agent_roster: full` + `ngpowers update`.
      > **MUST NOT** code independent backend and frontend streams sequentially in one Orchestrator context when parallel subagents are supported. In `org_mode: solo` or without subagents, switch competence lenses explicitly.
    - Edit strictly within the allowed `prd.md` file scope (`validate_delta_compliance.py`).
    - **Circuit Breaker:** MUST NOT exceed 5 file edits without running compile/lint.

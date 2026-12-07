@@ -142,13 +142,30 @@ class TestE2EAuditRegressions(unittest.TestCase):
             "## 1.1. Delta Specs\n"
             "- **[ADDED]** `services/orders/internal/usecase/promo.py` — promo engine\n"
             "- **[MODIFIED]** `services/orders/internal/usecase/order.py` (hook promo)\n"
-            "- **[MODIFIED]** [handler.py](file:///services/orders/handler.py)\n",
+            "- **[MODIFIED]** [handler.py](file:///services/orders/handler.py)\n"
+            "- **[ADDED]** `services/orders/a.py`, `services/orders/b-c.py` — add `OrderService` and `PromoCalc`\n"
+            "- **[MODIFIED]** services/orders/c.py, services/orders/d.py — update `Helper`\n"
+            "- **[ADDED]** `services/orders/x.py`, `services/orders/y.py`: adds `FooService` and `BarHelper`\n"
+            "- **[MODIFIED]** services/orders/z.py: updates handler\n",
             encoding="utf-8",
         )
         declared = validate_delta_compliance.parse_declared_files_from_prd(str(prd))
         self.assertIn("services/orders/internal/usecase/promo.py", declared)
         self.assertIn("services/orders/internal/usecase/order.py", declared)
         self.assertIn("services/orders/handler.py", declared)
+        self.assertIn("services/orders/a.py", declared)
+        self.assertIn("services/orders/b-c.py", declared)
+        self.assertIn("services/orders/c.py", declared)
+        self.assertIn("services/orders/d.py", declared)
+        self.assertIn("services/orders/x.py", declared)
+        self.assertIn("services/orders/y.py", declared)
+        self.assertIn("services/orders/z.py", declared)
+        self.assertNotIn("OrderService", declared)
+        self.assertNotIn("PromoCalc", declared)
+        self.assertNotIn("Helper", declared)
+        self.assertNotIn("FooService", declared)
+        self.assertNotIn("BarHelper", declared)
+        self.assertNotIn("services/orders/z.py: updates handler", declared)
         for item in declared:
             self.assertNotIn("`", item)
 
@@ -226,7 +243,8 @@ class TestE2EAuditRegressions(unittest.TestCase):
 
     def test_def09_readme_and_adoption_modes_counts_match_codebase(self):
         disk_skills = len([d for d in (ROOT / "skills").iterdir() if d.is_dir() and d.name.startswith("ngpowers-")])
-        mcp_e2e = len(mcp_server.apply_mcp_profile("e2e"))
+        mcp_e2e_base = len(mcp_server.apply_mcp_profile("e2e", addons=[]))
+        mcp_e2e_events = len(mcp_server.apply_mcp_profile("e2e", addons=["events"]))
         mcp_pdlc = len(mcp_server.apply_mcp_profile("pdlc"))
         mcp_pslc = len(mcp_server.apply_mcp_profile("pslc"))
 
@@ -234,10 +252,10 @@ class TestE2EAuditRegressions(unittest.TestCase):
         adoption = (ROOT / "docs" / "adoption-modes.md").read_text(encoding="utf-8")
 
         self.assertIn(f"`{disk_skills}`", readme)
-        self.assertIn(f"`{mcp_e2e}`", readme)
+        self.assertIn(f"`{mcp_e2e_events}`", readme)
         self.assertIn(f"`pdlc` ({mcp_pdlc})", readme)
         self.assertIn(f"`pslc` ({mcp_pslc})", readme)
-        self.assertIn(f"`e2e` ({mcp_e2e})", readme)
+        self.assertIn(f"`e2e` ({mcp_e2e_base}; `{mcp_e2e_events}` с `--events on`)", readme)
         self.assertIn(f"из {disk_skills}", adoption)
 
         for preset_name in profile_manager.PRESETS:

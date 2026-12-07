@@ -486,6 +486,185 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(proj_clean, env_dir)), f"Leftover dir after uninstall: {env_dir}")
         self.assertFalse(os.path.exists(os.path.join(proj_clean, ".ngpowers", "agents")))
 
+    def test_antigravity_agent_frontmatter_least_privilege_and_other_ides_preserved(self):
+        import re
+        import yaml
+
+        proj = os.path.join(self.tmp.name, "agy_agent_perms_proj")
+        os.makedirs(os.path.join(proj, ".git", "hooks"), exist_ok=True)
+        Path(proj, "go.mod").write_text("module example.com/svc\ngo 1.22\n", encoding="utf-8")
+        Path(proj, "package.json").write_text('{"name":"web"}', encoding="utf-8")
+
+        res = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["antigravity", "claude", "cursor", "opencode"],
+            install_cli=False,
+            install_scope="project",
+            preset="pdlc-standard",
+            profile={"agent_roster": "full", "stacks": ["go", "frontend", "sql"]},
+            quiet=True,
+        )
+        self.assertEqual(res["status"], "success")
+
+        expected_write_tools = [
+            "read_file",
+            "edit_file",
+            "write_file",
+            "run_command",
+            "manage_task",
+            "search_web",
+            "call_mcp_tool",
+        ]
+        expected_readonly_tools = [
+            "read_file",
+            "run_command",
+            "manage_task",
+            "search_web",
+            "call_mcp_tool",
+        ]
+        write_roles = {
+            "ngpowers-backend-dev",
+            "ngpowers-frontend-dev",
+            "ngpowers-dba",
+            "ngpowers-qa",
+        }
+        readonly_roles = {
+            "ngpowers-architect",
+            "ngpowers-code-reviewer",
+            "ngpowers-security",
+            "ngpowers-analyst",
+            "ngpowers-product-owner",
+        }
+
+        src_profiles = sorted((ROOT / "agents").glob("ngpowers-*.md"))
+        self.assertEqual({p.stem for p in src_profiles}, write_roles | readonly_roles)
+
+        fm_re = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
+        for src_p in src_profiles:
+            src_txt = src_p.read_text(encoding="utf-8")
+            src_match = fm_re.match(src_txt)
+            self.assertIsNotNone(src_match)
+            src_meta = yaml.safe_load(src_match.group(1))
+            src_body = src_txt[src_match.end():].lstrip("\r\n")
+
+            # 1. Antigravity (.agents/agents/*.md) gets explicit subagent/mainAgent/tools frontmatter
+            agy_p = Path(proj, ".agents", "agents", src_p.name)
+            self.assertTrue(agy_p.is_file(), f"Missing Antigravity agent: {agy_p}")
+            agy_txt = agy_p.read_text(encoding="utf-8")
+            agy_match = fm_re.match(agy_txt)
+            self.assertIsNotNone(agy_match, f"Missing YAML frontmatter in {agy_p}")
+            agy_meta = yaml.safe_load(agy_match.group(1))
+            agy_body = agy_txt[agy_match.end():].lstrip("\r\n")
+
+            self.assertEqual(agy_meta.get("name"), src_meta.get("name"))
+            self.assertEqual(agy_meta.get("description"), src_meta.get("description"))
+            self.assertIs(agy_meta.get("subagent"), True, f"{src_p.name} missing subagent: true")
+            self.assertIs(agy_meta.get("mainAgent"), False, f"{src_p.name} missing mainAgent: false")
+            expected_tools = expected_write_tools if src_p.stem in write_roles else expected_readonly_tools
+            self.assertEqual(agy_meta.get("tools"), expected_tools, f"Unexpected tools for {src_p.name}")
+            if src_p.stem in readonly_roles:
+                self.assertNotIn("edit_file", agy_meta.get("tools", []))
+                self.assertNotIn("write_file", agy_meta.get("tools", []))
+            self.assertEqual(agy_body.strip(), src_body.strip())
+
+            # 2. Canonical .ngpowers/agents/ and other IDEs (.claude, .cursor, .opencode) preserve original format
+            for rel_dir in (".ngpowers/agents", ".claude/agents", ".cursor/agents", ".opencode/agents"):
+                other_p = Path(proj, rel_dir, src_p.name)
+                self.assertTrue(other_p.is_file(), f"Missing agent in {rel_dir}: {src_p.name}")
+                other_txt = other_p.read_text(encoding="utf-8")
+                self.assertEqual(other_txt, src_txt, f"Format changed unexpectedly in {other_p}")
+                other_match = fm_re.match(other_txt)
+                other_meta = yaml.safe_load(other_match.group(1))
+                self.assertNotIn("subagent", other_meta)
+                self.assertNotIn("mainAgent", other_meta)
+                self.assertNotIn("tools", other_meta)
+
+        # 3. Legacy .agents/agents/ file without tools gets upgraded on update, preserving custom agents
+        custom_agy = Path(proj, ".agents", "agents", "custom-team-agent.md")
+        custom_agy.write_text("---\nname: custom-team-agent\ndescription: keep\n---\nBody\n", encoding="utf-8")
+        legacy_backend = Path(proj, ".agents", "agents", "ngpowers-backend-dev.md")
+        legacy_backend.write_text("---\nname: ngpowers-backend-dev\ndescription: old\n---\nOld\n", encoding="utf-8")
+
+        install_agent_env.update_ngpowers(
+            proj,
+            selected_envs=["antigravity", "claude", "cursor", "opencode"],
+            preset="pdlc-standard",
+            quiet=True,
+        )
+        upgraded_meta = yaml.safe_load(fm_re.match(legacy_backend.read_text(encoding="utf-8")).group(1))
+        self.assertIs(upgraded_meta.get("subagent"), True)
+        self.assertIs(upgraded_meta.get("mainAgent"), False)
+        self.assertEqual(upgraded_meta.get("tools"), expected_write_tools)
+        self.assertTrue(custom_agy.is_file())
+
+        # 4. Direct _sync_managed_agents preserves canonical .ngpowers/agents vs Antigravity .agents/agents
+        direct_proj = os.path.join(self.tmp.name, "direct_sync_agents")
+        install_agent_env._sync_managed_agents(os.path.join(direct_proj, ".ngpowers", "agents"), str(ROOT))
+        install_agent_env._sync_managed_agents(os.path.join(direct_proj, ".agents", "agents"), str(ROOT))
+        direct_ng = Path(direct_proj, ".ngpowers", "agents", "ngpowers-backend-dev.md").read_text(encoding="utf-8")
+        direct_agy = Path(direct_proj, ".agents", "agents", "ngpowers-backend-dev.md").read_text(encoding="utf-8")
+        self.assertNotIn("tools:", direct_ng)
+        self.assertIn("subagent: true", direct_agy)
+        self.assertIn("edit_file", direct_agy)
+
+        # 5. Lean roster consistency between .ngpowers/agents and .agents/agents
+        lean_proj = os.path.join(self.tmp.name, "lean_consistency_proj")
+        os.makedirs(lean_proj, exist_ok=True)
+        install_agent_env.install_ngpowers(
+            lean_proj,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            preset="pdlc-standard",
+            profile={"stacks": ["go", "frontend"]},
+            quiet=True,
+        )
+        ng_list = sorted(os.listdir(os.path.join(lean_proj, ".ngpowers", "agents")))
+        agy_list = sorted(os.listdir(os.path.join(lean_proj, ".agents", "agents")))
+        self.assertEqual(ng_list, agy_list)
+        self.assertLessEqual(len(agy_list), 4)
+
+        # 6. Global scope Antigravity sync populates ~/.agents/agents with adapted frontmatter while keeping $NGPOWERS_HOME/agents canonical
+        global_ag_proj = os.path.join(self.tmp.name, "agy_global_agents_proj")
+        os.makedirs(global_ag_proj, exist_ok=True)
+        install_agent_env.install_ngpowers(
+            global_ag_proj,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            install_scope="global",
+            preset="pdlc-standard",
+            profile={"agent_roster": "full", "stacks": ["go", "frontend", "sql"]},
+            quiet=True,
+        )
+        self.assertFalse(os.path.exists(os.path.join(global_ag_proj, ".agents")))
+        global_agents_dir = Path(self.home_dir) / ".agents" / "agents"
+        canonical_home_agents_dir = Path(self.home_dir) / "agents"
+        for src_p in src_profiles:
+            g_agy_p = global_agents_dir / src_p.name
+            self.assertTrue(g_agy_p.is_file(), f"Missing global Antigravity agent: {g_agy_p}")
+            g_meta = yaml.safe_load(fm_re.match(g_agy_p.read_text(encoding="utf-8")).group(1))
+            self.assertIs(g_meta.get("subagent"), True)
+            self.assertIs(g_meta.get("mainAgent"), False)
+            expected_tools = expected_write_tools if src_p.stem in write_roles else expected_readonly_tools
+            self.assertEqual(g_meta.get("tools"), expected_tools)
+
+            c_meta = yaml.safe_load(fm_re.match((canonical_home_agents_dir / src_p.name).read_text(encoding="utf-8")).group(1))
+            self.assertNotIn("tools", c_meta)
+
+        # 7. Case-insensitive .AGENTS/agents detection in _sync_managed_agents
+        case_dir = os.path.join(self.tmp.name, "case_insensitive_agents")
+        install_agent_env._sync_managed_agents(
+            os.path.join(case_dir, ".AGENTS", "agents"),
+            str(ROOT),
+            agent_files=["ngpowers-backend-dev.md"],
+            env_key=None,
+        )
+        case_meta = yaml.safe_load(
+            fm_re.match(Path(case_dir, ".AGENTS", "agents", "ngpowers-backend-dev.md").read_text(encoding="utf-8")).group(1)
+        )
+        self.assertIs(case_meta.get("subagent"), True)
+        self.assertIs(case_meta.get("mainAgent"), False)
+        self.assertEqual(case_meta.get("tools"), expected_write_tools)
+
 
 if __name__ == "__main__":
     unittest.main()

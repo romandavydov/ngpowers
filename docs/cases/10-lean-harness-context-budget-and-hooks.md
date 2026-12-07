@@ -37,7 +37,7 @@ ngpowers_security(action="surface_map")
 
 ## Шаг 2. Детерминированные хуки Antigravity (`agy_hooks.py`)
 
-Для `--env antigravity` инсталлятор автоматически генерирует `.agents/plugins/ngpowers-mcp/mcp_config.json` и `.agents/plugins/ngpowers-mcp/hooks.json` с двумя событиями:
+Для `--env antigravity` инсталлятор автоматически генерирует `.agents/plugins/ngpowers-mcp/mcp_config.json` и `.agents/plugins/ngpowers-mcp/hooks.json` с двумя событиями (а также адаптирует профили `.agents/agents/ngpowers-*.md`, добавляя `subagent: true`, `mainAgent: false` и least-privilege `tools:`):
 * `SessionStart` — выводит сжатую сводку (`≤ 12` строк) активных задач из `state.db`, числа открытых worktree и предупреждений о превышении бюджета инструкций/логов.
 * `PreToolUse` — блокирует прямые правки файлов компонентов вне `.ngpowers/workspaces/` при `worktrees.mandatory: true` (при этом разрешает правки внутри `.ngpowers/`, `.agents/`, `.cursor/`, `.claude/`, `.vscode/`, `docs/` и файлов `.md`/`.mdx`/`.txt`), а также блокирует опасные команды (`rm -rf .ngpowers`, `Remove-Item ... .ngpowers -Recurse`, опционально `kubectl delete pvc|secret`).
 

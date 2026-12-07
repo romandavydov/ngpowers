@@ -23,11 +23,11 @@ NGPowers v2.0 uses an adaptive competence model with a **mandatory single `accou
 ### 1.1. Strict Separation of Orchestrator and Executor
 To avoid context bloat and maximize quality, the lead agent acts as **Orchestrator** (coordination, planning, gate verification) whenever work can be parallelized.
 - **MUST NOT** implement backend, frontend, SQL migrations, tests, and security audits sequentially in one Orchestrator context when subagents are available and subtasks are independent (different stacks, services, or Phase 4 Verify).
-- **MUST** spawn specialized subagents **in parallel** via the active IDE's native mechanism for cross-stack work (Go / Rust / C# / Python + Frontend + SQL), `[Parallel Subagent]` tasks, or Phase 4 (Verify), using profiles in `.ngpowers/agents/ngpowers-*.md`:
+- **MUST** spawn specialized subagents **in parallel** via the active IDE's native mechanism for cross-stack work (Go / Rust / C# / Python + Frontend + SQL), `[Parallel Subagent]` tasks, or Phase 4 (Verify), using IDE-adapted role profiles synced from `agents/` (canonical prompts in `.ngpowers/agents/ngpowers-*.md`):
 
 | Environment / IDE | Native Parallel Mechanism | Role Profile Path |
 | :--- | :--- | :--- |
-| **Google Antigravity** | `invoke_subagent` / `define_subagent` (multiple calls in one turn) | `.agents/agents/ngpowers-*.md` (and `.ngpowers/agents/`) |
+| **Google Antigravity** | `invoke_subagent` / `define_subagent` (multiple calls in one turn) | `.agents/agents/ngpowers-*.md` (`subagent: true`, `mainAgent: false`, role-scoped `tools:`) |
 | **Claude Code** | `Agent` tool (parallel calls by subagent name) | `.claude/agents/ngpowers-*.md` |
 | **Cursor** | Parallel Subagents / Background Agents | `.cursor/agents/ngpowers-*.md` |
 | **OpenCode / Codex CLI** | Native delegation / Subagents | `.opencode/agents/ngpowers-*.md` |
@@ -35,55 +35,60 @@ To avoid context bloat and maximize quality, the lead agent acts as **Orchestrat
 
 - **MUST** maintain checklists, communicate with the user, inspect `git diff`/logs, and enforce phase quality gates.
 
-### 1.2. Role Profiles & Subagent Skills (`.ngpowers/agents/`)
-Restrict each subagent to a focused skill set to reduce tool confusion and token usage.
+### 1.2. Role Profiles & Subagent Skills (`.agents/agents/` & `.ngpowers/agents/`)
+Restrict each subagent to a focused skill set to reduce tool confusion and token usage. When `profile.agent_roster=lean` (`<= 4` mounted profiles) omits a needed specialist (e.g., `ngpowers-dba` or `ngpowers-code-reviewer`), launch it via `define_subagent` with the matching tools or set `agent_roster: full` + `ngpowers update`.
 
-#### 1.2.1. Core Role Pool (`.ngpowers/agents/`)
-- **Product Owner (`ngpowers-product-owner`)** — [profile](file:///.ngpowers/agents/ngpowers-product-owner.md):
+#### 1.2.1. Core Role Pool (`agents/ngpowers-*.md`)
+- **Product Owner (`ngpowers-product-owner`)** — `agents/ngpowers-product-owner.md`:
   - *Scope:* Phase -1 Continuous Product Discovery (`product_context.md`, Opportunity Solution Tree, evidence-based backlog generation, RICE/WSJF prioritization, cross-artifact alignment, post-release Outcome Review).
-  - *Skills:* [product-discovery](file:///.ngpowers/skills/ngpowers-product-discovery/), [business-alignment](file:///.ngpowers/skills/ngpowers-business-alignment/), [grill-me](file:///.ngpowers/skills/ngpowers-grill-me/), [purpose](file:///.ngpowers/skills/ngpowers-purpose/).
-- **Systems & Business Analyst (`ngpowers-analyst`)** — [profile](file:///.ngpowers/agents/ngpowers-analyst.md):
+  - *Skills:* `ngpowers-product-discovery`, `ngpowers-business-alignment`, `ngpowers-grill-me`, `ngpowers-purpose`.
+- **Systems & Business Analyst (`ngpowers-analyst`)** — `agents/ngpowers-analyst.md`:
   - *Scope:* Requirements & product alignment (`purpose.md`, `prd.md`, API/Event contracts, Grill-Me).
-  - *Skills:* [business-alignment](file:///.ngpowers/skills/ngpowers-business-alignment/), [prd-generator](file:///.ngpowers/skills/ngpowers-prd-generator/), [api-specs-builder](file:///.ngpowers/skills/ngpowers-api-specs-builder/).
-- **Systems Architect (`ngpowers-architect`)** — [profile](file:///.ngpowers/agents/ngpowers-architect.md):
+  - *Skills:* `ngpowers-business-alignment`, `ngpowers-prd-generator`, `ngpowers-api-specs-builder`.
+- **Systems Architect (`ngpowers-architect`)** — `agents/ngpowers-architect.md`:
   - *Scope:* C4 topology, service boundaries, Impact Analysis, STRIDE threat model, resilience.
-  - *Skills:* [design](file:///.ngpowers/skills/ngpowers-design/), [architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/).
-- **Backend & Systems Dev (`ngpowers-backend-dev`)** — [profile](file:///.ngpowers/agents/ngpowers-backend-dev.md):
+  - *Skills:* `ngpowers-design`, `ngpowers-architecture-resilience-audit`.
+- **Backend & Systems Dev (`ngpowers-backend-dev`)** — `agents/ngpowers-backend-dev.md`:
   - *Scope:* Server/systems logic (Go, Rust, C#/.NET, Python), DB, SDK strictly inside Git Worktree.
-  - *Skills:* [go](file:///.ngpowers/skills/ngpowers-go/), [rust](file:///.ngpowers/skills/ngpowers-rust/), [csharp](file:///.ngpowers/skills/ngpowers-csharp/), [sql](file:///.ngpowers/skills/ngpowers-sql/), [go-optimization](file:///.ngpowers/skills/ngpowers-go-optimization/).
-- **Frontend Dev (`ngpowers-frontend-dev`)** — [profile](file:///.ngpowers/agents/ngpowers-frontend-dev.md):
+  - *Skills:* `ngpowers-go`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-sql`, `ngpowers-go-optimization`.
+- **Frontend Dev (`ngpowers-frontend-dev`)** — `agents/ngpowers-frontend-dev.md`:
   - *Scope:* React / Next.js / TS UI, 4 UI states (`Loading / Empty / Error / Success`), state, API integration.
-  - *Skills:* [frontend](file:///.ngpowers/skills/ngpowers-frontend/), [bundle-optimizer](file:///.ngpowers/skills/ngpowers-bundle-optimizer/), [ui-ux-brandbook-testing](file:///.ngpowers/skills/ngpowers-ui-ux-brandbook-testing/).
-- **DBA & Migrations (`ngpowers-dba`)** — [profile](file:///.ngpowers/agents/ngpowers-dba.md):
+  - *Skills:* `ngpowers-frontend`, `ngpowers-bundle-optimizer`, `ngpowers-ui-ux-brandbook-testing`.
+- **DBA & Migrations (`ngpowers-dba`)** — `agents/ngpowers-dba.md`:
   - *Scope:* Schemas, indexes, Zero-Downtime migrations, query verification.
-  - *Skills:* [sql](file:///.ngpowers/skills/ngpowers-sql/), [db-migration-verifier](file:///.ngpowers/skills/ngpowers-db-migration-verifier/).
-- **QA Engineer (`ngpowers-qa`)** — [profile](file:///.ngpowers/agents/ngpowers-qa.md):
+  - *Skills:* `ngpowers-sql`, `ngpowers-db-migration-verifier`.
+- **QA Engineer (`ngpowers-qa`)** — `agents/ngpowers-qa.md`:
   - *Scope:* Unit/Integration/Playwright E2E tests, >=80% coverage, Test Honesty, diff mutation.
-  - *Skills:* [webapp-testing](file:///.ngpowers/skills/ngpowers-webapp-testing/), [playwright-e2e](file:///.ngpowers/skills/ngpowers-playwright-e2e/), [mutation-testing](file:///.ngpowers/skills/ngpowers-mutation-testing/).
-- **Independent Code Reviewer (`ngpowers-code-reviewer`)** — [profile](file:///.ngpowers/agents/ngpowers-code-reviewer.md):
+  - *Skills:* `ngpowers-webapp-testing`, `ngpowers-playwright-e2e`, `ngpowers-mutation-testing`.
+- **Independent Code Reviewer (`ngpowers-code-reviewer`)** — `agents/ngpowers-code-reviewer.md`:
   - *Scope:* Devil's-advocate `git diff` review, KISS/SOLID, dead-code removal, `service_spec.md` sync.
-  - *Skills:* [code-review](file:///.ngpowers/skills/ngpowers-code-review/).
-- **Security Engineer (`ngpowers-security`)** — [profile](file:///.ngpowers/agents/ngpowers-security.md):
+  - *Skills:* `ngpowers-code-review`.
+- **Security Engineer (`ngpowers-security`)** — `agents/ngpowers-security.md`:
   - *Scope:* CISO audit, OWASP/secret scanning, STRIDE, SAST, dependency reachability.
-  - *Skills:* [security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/), [go-security-scanner](file:///.ngpowers/skills/ngpowers-go-security-scanner/), [js-security-scanner](file:///.ngpowers/skills/ngpowers-js-security-scanner/).
+  - *Skills:* `ngpowers-security-ciso`, `ngpowers-go-security-scanner`, `ngpowers-js-security-scanner`.
 
 #### 1.2.2. On-Demand Specialist Roles
-- **DevOps (`agent-devops`):** [git](file:///.ngpowers/skills/ngpowers-git/), [changelog-generator](file:///.ngpowers/skills/ngpowers-changelog-generator/), [worktrees](file:///.ngpowers/skills/ngpowers-worktrees/).
-- **SRE (`agent-sre`):** [pslc-triage](file:///.ngpowers/skills/ngpowers-pslc-triage/), [pslc-runbooks](file:///.ngpowers/skills/ngpowers-pslc-runbooks/), [pslc-incident](file:///.ngpowers/skills/ngpowers-pslc-incident/).
-- **UI/UX Designer (`agent-ui-ux-designer`):** [ui-ux-brandbook-testing](file:///.ngpowers/skills/ngpowers-ui-ux-brandbook-testing/).
+- **DevOps (`agent-devops`):** `ngpowers-git`, `ngpowers-changelog-generator`, `ngpowers-worktrees`.
+- **SRE (`agent-sre`):** `ngpowers-pslc-triage`, `ngpowers-pslc-runbooks`, `ngpowers-pslc-incident`.
+- **UI/UX Designer (`agent-ui-ux-designer`):** `ngpowers-ui-ux-brandbook-testing`.
 
 ### 1.3. Token & Context Efficiency Rules
 - **Minimal Context:** MUST NOT pass full task history or archives to subagents; pass only target files and the live `service_spec.md`.
 - **Compact Handoff:** Subagents MUST return summaries <= 200 words. Orchestrator inspects code via `git diff`.
 - **Range-Based Reading:** For files > 300 LOC, subagents MUST locate line numbers first and read targeted ranges (<= 100–150 lines per call).
 
-### 1.4. Dynamic Tool Pruning
-Orchestrator MUST restrict subagent toolsets to minimize schema overhead and tool misuse:
-- **Product Owner:** `product-discovery`, `business-alignment`, `grill-me`, `purpose`, `ngpowers_backlog` (`observe_signals`, `sync_signals`, `list`/`create`/`prioritize`/`approve`, `promote`, `outcome_review`), `ngpowers_ops(action="bridge_warnings")`, `read_file`.
-- **Analyst & Architect:** `prd-generator`, `business-alignment`, `api-specs-builder`, `ngpowers_spec(action="validate_api" | "reverse_spec")`, `ngpowers_review(action="refactor_impact")`, `read_file`.
-- **Backend & Frontend Dev:** `go`, `rust`, `csharp`, `frontend`, `sql`, `ngpowers_context(action="compact" | "phase")`, `ngpowers_memory(action="read" | "update")`, `ngpowers_task(action="fast_track")`, `ngpowers_triage(action="go" | "rust" | "csharp" | "frontend")`, `write_file`, `read_file`.
-- **DevOps & SRE:** `git`, `ngpowers_task(action="hotfix" | "fast_track")`, `ngpowers_worktree(action="spawn" | "merge" | "conflicts")`, `ngpowers_ops(action="triage" | "runbook")`.
-- **QA & Security:** `webapp-testing`, `playwright-e2e`, `security-ciso`, `ngpowers_spec(action="detect_drift")`, `go-security-scanner`, `ngpowers_security(action="triage_security" | "owasp_scan" | "surface_map" | "validate_audit")`, `ngpowers_verify(action="triage_qa")`, `ngpowers_review(action="code_review")`, `read_file`.
+### 1.4. Dynamic Tool Pruning (Least-Privilege Matrix)
+Orchestrator and installer (`install_agent_env.py` for Antigravity `.agents/agents/`) enforce least-privilege toolsets per role:
+- **Writing & Test Execution Roles (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`, `ngpowers-qa`):**
+  - *Antigravity `tools`:* `[read_file, edit_file, write_file, run_command, manage_task, search_web, call_mcp_tool]`
+  - *Focused MCP/Skills:* stack skills + `ngpowers_context`, `ngpowers_memory`, `ngpowers_task`, `ngpowers_triage`, `ngpowers_verify`.
+- **Read-Only / Audit / Discovery Roles (`ngpowers-product-owner`, `ngpowers-analyst`, `ngpowers-architect`, `ngpowers-code-reviewer`, `ngpowers-security`):**
+  - *Antigravity `tools`:* `[read_file, run_command, manage_task, search_web, call_mcp_tool]` (NO `edit_file`, NO `write_file` — read-only on production code).
+  - *Focused MCP/Skills:*
+    - `ngpowers-product-owner`: `ngpowers_backlog`, `ngpowers_ops(action="bridge_warnings")`.
+    - `ngpowers-analyst` & `ngpowers-architect`: `ngpowers_spec(action="validate_api" | "reverse_spec")`, `ngpowers_review(action="refactor_impact")`, `ngpowers_context`.
+    - `ngpowers-code-reviewer` & `ngpowers-security`: `ngpowers_spec(action="detect_drift")`, `ngpowers_security(action="triage_security" | "owasp_scan" | "surface_map" | "validate_audit")`, `ngpowers_review(action="code_review")`.
+- **DevOps & SRE (`agent-devops`, `agent-sre`):** `git`, `ngpowers_task(action="hotfix" | "fast_track")`, `ngpowers_worktree(action="spawn" | "merge" | "conflicts")`, `ngpowers_ops(action="triage" | "runbook")`.
 
 ---
 
@@ -110,7 +115,7 @@ Assemble the Task Force based on modified paths and risk profile:
 *(Project docs `purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md` MUST stay in Russian.)*
 
 ### 3.1. Standard Track (M / L / XL)
-- **Phase 0 (Purpose):** `agent-analyst` creates `purpose.md`. If requirements are vague, run `/ngpowers-grill-me` (3–8 questions).
+- **Phase 0 (Purpose):** `ngpowers-analyst` creates `purpose.md`. If requirements are vague, run `/ngpowers-grill-me` (3–8 questions).
 - **Phase 1 (PRD):** Analyst drafts `prd.md`; Architect, DBA, and Security approve threat models, DB schemas, and API contracts.
 - **Phase 2 (Task Plan):** Dev builds `task.md` checklist.
 - **Phase 3 (Implementation — WORKTREE MANDATORY):** Dev MUST spawn an isolated workspace via `ngpowers worktree spawn <branch>` and write all code strictly inside it.
@@ -149,7 +154,7 @@ Persist all phase transitions, defects, vulnerabilities, and handoffs in `.ngpow
 ### 5.3. Stop Protocol
 On exceeding token or failure limits, the subagent MUST:
 1. Immediately halt tool calls and execution.
-2. Generate a stop payload matching [circuit_breaker.json](file:///.ngpowers/templates/handoffs/circuit_breaker.json).
+2. Generate a stop payload matching `templates/handoffs/circuit_breaker.json`.
 3. Record the halt via `write-handoff` and escalate to a human.
 
 ---

@@ -134,7 +134,7 @@ ngpowers reconfigure --dir /path/to/your/project --preset pdlc-standard --env cu
 
 При установке инсталлятор:
 1. Создает структуру `.ngpowers/` (`config.yml`, `profile.yml`, `state.db` в `WAL`-режиме, `memory_bank`, `workspaces`, `reports`).
-2. Монтирует **селективные Directory Junctions по каждому включенному навыку** из `skills/catalog.yml` (в `--scope global` складывает их в `$NGPOWERS_HOME/skills`), чистит отключённые ссылки при `update`/`reconfigure` и монтирует `agent_roster: lean` (`≤ 4` ролевых субагентов под активный стек по умолчанию для всех IDE).
+2. Монтирует **селективные Directory Junctions по каждому включенному навыку** из `skills/catalog.yml` (в `--scope global` складывает их в `$NGPOWERS_HOME/skills` и `~/.agents/skills`), чистит отключённые ссылки при `update`/`reconfigure` и монтирует `agent_roster: lean` (`≤ 4` ролевых субагентов под активный стек по умолчанию для всех IDE). Для `--env antigravity` профили субагентов в `.agents/agents/ngpowers-*.md` (и `~/.agents/agents/` при `--scope global`) генерируются с явным frontmatter (`subagent: true`, `mainAgent: false` и least-privilege `tools:` — с правами записи/запуска для `backend-dev`, `frontend-dev`, `dba`, `qa` и без `edit_file`/`write_file` для ролей аудита и аналитики), тогда как `.ngpowers/agents/` и другие IDE сохраняют канонический формат.
 3. Обновляет управляемый блок маршрутизации `Требование -> Компонент -> Команда проверки` в корневой точке входа выбранной IDE (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md` и др.) и управляемый блок `# >>> NGPowers managed ignores` в `.gitignore`.
 4. Генерирует `.vscode/mcp.json` с обоими стандартными ключами (`"mcpServers"` + `"servers"`) под выбранный профиль (`pdlc` / `pslc` / `e2e`), для Antigravity (`--env antigravity`) дополнительно создаёт `.agents/plugins/ngpowers-mcp/mcp_config.json` (`--mode compact` по умолчанию) и `.agents/plugins/ngpowers-mcp/hooks.json` (`SessionStart` + `PreToolUse`, управляется через `hooks.enabled`), сохраняя пользовательские MCP-серверы, и ставит Git-хуки (`pre-commit`, `post-checkout`, `post-merge`).
 
@@ -436,7 +436,7 @@ NGPowers/
 ├── templates/                   # Шаблоны спецификаций, product-контекст/OST/backlog, events_config.yml, security/, YAML flows, policies, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git-хуки (pre-commit, post-checkout, post-merge, опциональный pre-push)
 ├── docs/                        # Документация на русском, режимы внедрения и 10 практических кейсов (cases/)
-└── tests/                       # Набор модульных и регрессионных тестов (297 автотестов)
+└── tests/                       # Набор модульных и регрессионных тестов (299 автотестов)
 ```
 
 ### Директория `.ngpowers/` в целевом проекте (`PROJECT_ROOT`)

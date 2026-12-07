@@ -97,6 +97,38 @@ MARKER_START = "<!-- NGPowers Rules Start -->"
 MARKER_END = "<!-- NGPowers Rules End -->"
 MANAGED_SKILL_MARKER = ".ngpowers_managed"
 
+_AGENT_FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
+
+ANTIGRAVITY_WRITE_TOOLS: Tuple[str, ...] = (
+    "read_file",
+    "edit_file",
+    "write_file",
+    "run_command",
+    "manage_task",
+    "search_web",
+    "call_mcp_tool",
+)
+
+ANTIGRAVITY_READONLY_AUDIT_TOOLS: Tuple[str, ...] = (
+    "read_file",
+    "run_command",
+    "manage_task",
+    "search_web",
+    "call_mcp_tool",
+)
+
+ANTIGRAVITY_AGENT_TOOLS: Dict[str, Tuple[str, ...]] = {
+    "ngpowers-backend-dev": ANTIGRAVITY_WRITE_TOOLS,
+    "ngpowers-frontend-dev": ANTIGRAVITY_WRITE_TOOLS,
+    "ngpowers-dba": ANTIGRAVITY_WRITE_TOOLS,
+    "ngpowers-qa": ANTIGRAVITY_WRITE_TOOLS,
+    "ngpowers-architect": ANTIGRAVITY_READONLY_AUDIT_TOOLS,
+    "ngpowers-code-reviewer": ANTIGRAVITY_READONLY_AUDIT_TOOLS,
+    "ngpowers-security": ANTIGRAVITY_READONLY_AUDIT_TOOLS,
+    "ngpowers-analyst": ANTIGRAVITY_READONLY_AUDIT_TOOLS,
+    "ngpowers-product-owner": ANTIGRAVITY_READONLY_AUDIT_TOOLS,
+}
+
 
 def get_ngpowers_home() -> str:
     env_home = os.environ.get("NGPOWERS_HOME")
@@ -305,14 +337,68 @@ def _discover_framework_agents(ngpowers_root: str) -> List[str]:
     )
 
 
+def _parse_agent_markdown(raw_text: str, filename: str) -> Tuple[Dict[str, Any], str]:
+    """Extract YAML frontmatter metadata and markdown body from a declarative agent profile."""
+    fallback_name = os.path.splitext(filename)[0]
+    match = _AGENT_FRONTMATTER_RE.match(raw_text)
+    if not match:
+        return {"name": fallback_name, "description": fallback_name}, raw_text
+    try:
+        parsed = yaml.safe_load(match.group(1))
+    except yaml.YAMLError:
+        parsed = {}
+    meta = dict(parsed) if isinstance(parsed, dict) else {}
+    meta.setdefault("name", fallback_name)
+    meta.setdefault("description", fallback_name)
+    body = raw_text[match.end():]
+    return meta, body
+
+
+def _render_agent_profile_for_env(raw_text: str, filename: str, env_key: Optional[str] = None) -> str:
+    """
+    Adapt agent YAML frontmatter for target IDE conventions while keeping source markdown untouched.
+    Antigravity subagents require explicit `subagent: true`, `mainAgent: false`, and `tools: [...]`;
+    otherwise Antigravity restricts them to a small read-only default toolset.
+    """
+    if env_key != "antigravity":
+        return raw_text
+
+    meta, body = _parse_agent_markdown(raw_text, filename)
+    agent_name = str(meta.get("name") or os.path.splitext(filename)[0]).strip()
+    desc = str(meta.get("description") or agent_name).strip()
+    tools = list(ANTIGRAVITY_AGENT_TOOLS.get(agent_name, ANTIGRAVITY_READONLY_AUDIT_TOOLS))
+
+    header_payload = {
+        "name": agent_name,
+        "description": desc,
+        "subagent": True,
+        "mainAgent": False,
+    }
+    fm_yaml = yaml.safe_dump(
+        header_payload,
+        default_flow_style=False,
+        allow_unicode=True,
+        sort_keys=False,
+        width=4096,
+    ).rstrip()
+    tools_line = f"tools: [{', '.join(tools)}]"
+    clean_body = body.lstrip("\r\n")
+    if clean_body and not clean_body.endswith("\n"):
+        clean_body += "\n"
+    if clean_body:
+        return f"---\n{fm_yaml}\n{tools_line}\n---\n\n{clean_body}"
+    return f"---\n{fm_yaml}\n{tools_line}\n---\n"
+
+
 def _sync_managed_agents(
     agents_dst_dir: str,
     ngpowers_root: str,
     prev_managed_agents: Optional[List[str]] = None,
     agent_files: Optional[List[str]] = None,
+    env_key: Optional[str] = None,
 ) -> List[str]:
     """
-    Copies NGPowers-managed role profiles (`ngpowers-*.md`) into `agents_dst_dir`,
+    Copies or adapts NGPowers-managed role profiles (`ngpowers-*.md`) into `agents_dst_dir`,
     auto-cleans stale managed files, and preserves all custom user agent files.
     """
     selected_files = list(agent_files) if agent_files is not None else _discover_framework_agents(ngpowers_root)
@@ -334,6 +420,10 @@ def _sync_managed_agents(
         if os.path.lexists(stale_path):
             remove_single_link(stale_path)
 
+    effective_env = env_key
+    if effective_env is None and os.path.basename(os.path.dirname(os.path.abspath(agents_dst_dir))).lower() == ".agents":
+        effective_env = "antigravity"
+
     agents_src = os.path.join(ngpowers_root, AGENTS_SUBDIR)
     installed: List[str] = []
     for fn in selected_files:
@@ -343,7 +433,14 @@ def _sync_managed_agents(
         dst = os.path.join(agents_dst_dir, fn)
         if is_junction_or_symlink(dst):
             remove_single_link(dst)
-        shutil.copy2(src, dst)
+        if effective_env == "antigravity":
+            with open(src, "r", encoding="utf-8") as sf:
+                raw_text = sf.read()
+            rendered = _render_agent_profile_for_env(raw_text, fn, env_key=effective_env)
+            with open(dst, "w", encoding="utf-8", newline="\n") as df:
+                df.write(rendered)
+        else:
+            shutil.copy2(src, dst)
         installed.append(fn)
     return installed
 
@@ -1409,8 +1506,34 @@ def install_ngpowers(
             prev_managed_agents,
             agent_files=ng_agents,
         )
-        agents_global_skills = os.path.join(os.path.dirname(ng_home), ".agents", "skills") if os.path.basename(ng_home) == ".ngpowers" else os.path.join(ng_home, "agents", "skills")
-        _sync_selective_skills(agents_global_skills, enabled_skills, prev_managed_skills, ngpowers_root)
+        agents_global_root = (
+            os.path.join(os.path.dirname(ng_home), ".agents")
+            if os.path.basename(ng_home).lower() == ".ngpowers"
+            else os.path.join(ng_home, ".agents")
+        )
+        materialize_global_copies = "antigravity" in selected_envs and sys.platform == "win32"
+        _sync_selective_skills(
+            os.path.join(agents_global_root, "skills"),
+            enabled_skills,
+            prev_managed_skills,
+            ngpowers_root,
+            materialize_copies=materialize_global_copies,
+        )
+        if "antigravity" in selected_envs:
+            ag_global_agents = resolve_agent_roster(
+                resolved_profile,
+                env_key="antigravity",
+                selected_envs=selected_envs,
+                framework_root=ngpowers_root,
+            )
+            synced_global_ag_agents = _sync_managed_agents(
+                os.path.join(agents_global_root, AGENTS_SUBDIR),
+                ngpowers_root,
+                prev_managed_agents,
+                agent_files=ag_global_agents,
+                env_key="antigravity",
+            )
+            mounted_agents_set.update(synced_global_ag_agents)
         log(f"[OK] Global scope skills and role profiles mounted at {ng_home}")
     else:
         for env_key in selected_envs:
@@ -1461,6 +1584,7 @@ def install_ngpowers(
                     ngpowers_root,
                     prev_managed_agents,
                     agent_files=env_agents,
+                    env_key=env_key,
                 )
                 mounted_agents_set.update(synced_env_agents)
 

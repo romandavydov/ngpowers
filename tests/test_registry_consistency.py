@@ -82,6 +82,7 @@ class TestRegistryConsistency(unittest.TestCase):
 
     def test_declarative_agent_profiles_are_valid_and_packaged(self):
         import yaml
+        import install_agent_env
         import profile_manager
 
         agents_dir = ROOT / "agents"
@@ -100,6 +101,26 @@ class TestRegistryConsistency(unittest.TestCase):
             self.assertTrue(desc, f"Agent profile {prof.name} missing description")
             self.assertNotIn("<", desc)
             self.assertNotIn(">", desc)
+
+        profile_names = {p.stem for p in profiles}
+        self.assertEqual(set(install_agent_env.ANTIGRAVITY_AGENT_TOOLS.keys()), profile_names)
+        write_roles = {"ngpowers-backend-dev", "ngpowers-frontend-dev", "ngpowers-dba", "ngpowers-qa"}
+        readonly_roles = {
+            "ngpowers-architect",
+            "ngpowers-code-reviewer",
+            "ngpowers-security",
+            "ngpowers-analyst",
+            "ngpowers-product-owner",
+        }
+        self.assertEqual(write_roles | readonly_roles, profile_names)
+        for role in write_roles:
+            tools = set(install_agent_env.ANTIGRAVITY_AGENT_TOOLS[role])
+            self.assertTrue({"read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web", "call_mcp_tool"}.issubset(tools))
+        for role in readonly_roles:
+            tools = set(install_agent_env.ANTIGRAVITY_AGENT_TOOLS[role])
+            self.assertNotIn("edit_file", tools)
+            self.assertNotIn("write_file", tools)
+            self.assertTrue({"read_file", "run_command", "manage_task", "search_web", "call_mcp_tool"}.issubset(tools))
 
         setup_txt = (ROOT / "setup.py").read_text(encoding="utf-8")
         self.assertIn('"agents"', setup_txt)

@@ -67,16 +67,21 @@ def parse_declared_files_from_prd(prd_path, project_root=None):
                                 raw_target = os.path.relpath(cand_abs, root_abs)
                         declared.add(os.path.normpath(raw_target).replace("\\", "/"))
                     continue
-                # 2. Inline code path: - **[ADDED]** `path/to/file.ext` — optional description
+                # 2. Inline code path(s): - **[ADDED]** `path/a.ext`, `path/b.ext` — optional description
                 clean = re.sub(r'^\s*[-*]\s*\*?\*?\[(ADDED|MODIFIED)\]\*?\*?\s*:?\s*', '', line).strip()
-                bt_match = re.search(r'`([^`]+)`', clean)
-                if bt_match:
-                    raw_path = bt_match.group(1).strip()
+                path_part = re.split(r'(?:\s+(?:—|–|-|\()|:\s+)', clean, maxsplit=1)[0].strip()
+                bt_matches = re.findall(r'`([^`]+)`', path_part)
+                if bt_matches:
+                    for raw_path in bt_matches:
+                        cleaned_p = raw_path.strip()
+                        if cleaned_p:
+                            declared.add(os.path.normpath(cleaned_p).replace("\\", "/"))
                 else:
-                    # 3. Raw path before descriptive separator (" — ", " - ", " (")
-                    raw_path = re.split(r'\s+(?:—|–|-|\()\s*', clean, maxsplit=1)[0].strip().strip('`"\'*')
-                if raw_path:
-                    declared.add(os.path.normpath(raw_path).replace("\\", "/"))
+                    # 3. Raw comma-separated path(s) before descriptive separator (" — ", " - ", " (", ": ")
+                    for raw_part in path_part.split(","):
+                        raw_path = raw_part.strip().strip('`"\'*').rstrip(':')
+                        if raw_path:
+                            declared.add(os.path.normpath(raw_path).replace("\\", "/"))
     return declared
 
 def get_actual_git_modified_files(exec_dir, target_branch="main"):
