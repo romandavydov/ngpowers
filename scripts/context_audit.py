@@ -286,6 +286,30 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
                     "message": f"Broken file:/// link in {bl['file']}:{bl['line']} -> {bl['target']}",
                 })
 
+    # 1b. Broken file:/// links in configured context_overlays (deduplicated against root _DOC_FILES)
+    seen_overlay_docs = {os.path.normpath(d).replace("\\", "/") for d in _DOC_FILES}
+    overlays = cfg.get("context_overlays") or []
+    if isinstance(overlays, list):
+        for entry in overlays:
+            ov_rel = None
+            if isinstance(entry, str):
+                ov_rel = entry.strip()
+            elif isinstance(entry, dict):
+                ov_rel = str(entry.get("path") or entry.get("file") or "").strip()
+            if not ov_rel:
+                continue
+            ov_norm = os.path.normpath(ov_rel).replace("\\", "/")
+            if ov_norm in seen_overlay_docs:
+                continue
+            seen_overlay_docs.add(ov_norm)
+            for bl in _check_broken_file_links(root, ov_rel):
+                broken_links.append(bl)
+                warnings.append({
+                    "rule": "BROKEN_FILE_LINK",
+                    "target": f"{bl['file']}:{bl['line']}",
+                    "message": f"Broken file:/// link in {bl['file']}:{bl['line']} -> {bl['target']}",
+                })
+
     # 2. Workspace skills count, per-skill description bytes, total description bytes
     skills_dir = _find_workspace_skills_dir(root)
     mounted_skills: List[str] = []

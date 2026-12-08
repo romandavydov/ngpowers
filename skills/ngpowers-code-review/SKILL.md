@@ -26,7 +26,7 @@ Standard procedure for independent code review of a `git diff`, modified files, 
      - Prohibit TLS verification bypass flags (e.g., `InsecureSkipVerify: true`).
      - Verify PII protection and RBAC authorization checks.
    - **C. Resilience & Performance:**
-     - Apply [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
+     - Apply `ngpowers-architecture-resilience-audit` (when enabled by profile).
      - Verify `context.Context` propagation and explicit network/DB timeouts.
      - Verify absence of memory/resource leaks and compliant Graceful Shutdown.
    - **D. QA Coverage:**

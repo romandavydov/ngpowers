@@ -725,9 +725,9 @@ def get_components(project_root=None):
     cfg = load_config(project_root)
     return cfg.get("components", {})
 
-def get_component_scope(component_name, project_root=None):
+def get_component_scope(component_name, project_root=None, include_deps: bool = True):
     """
-    Computes the transitive closure of paths for a component and its declared 'depends_on' dependencies.
+    Computes paths for a component and, when include_deps=True, the transitive closure of its 'depends_on' dependencies.
     Returns normalized paths relative to project root.
     """
     if not project_root:
@@ -761,10 +761,11 @@ def get_component_scope(component_name, project_root=None):
             if norm_p not in paths:
                 paths.append(norm_p)
 
-        # Recursively resolve depends_on
-        deps = comp_data.get("depends_on", []) if isinstance(comp_data, dict) else []
-        for dep in deps:
-            resolve_dep(dep)
+        # Recursively resolve depends_on when requested
+        if include_deps:
+            deps = comp_data.get("depends_on", []) if isinstance(comp_data, dict) else []
+            for dep in deps:
+                resolve_dep(dep)
 
     resolve_dep(component_name)
 

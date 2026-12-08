@@ -1322,7 +1322,7 @@ def generate_code_map(
     """Generates a concise symbol/module index at .ngpowers/code_map/<component>.md."""
     root = os.path.abspath(project_root or get_project_root())
     safe_comp = re.sub(r"[^A-Za-z0-9._-]+", "_", (component_name or "core").strip()).strip("_") or "core"
-    scope = get_component_scope(component_name, root) if component_name else ["."]
+    scope = get_component_scope(component_name, root, include_deps=False) if component_name else ["."]
     skeletonizer = RepoSkeletonizer(root)
     res = skeletonizer.skeletonize_paths(scope, max_total_lines=max_lines)
 

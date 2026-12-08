@@ -136,6 +136,25 @@ class TestContextAudit(unittest.TestCase):
         self.assertEqual(len(oversized_root), 1, rep["warnings"])
         self.assertEqual(rep["metrics"]["empty_workspace_dirs"], [".ngpowers/workspaces/stale-empty"])
 
+    def test_context_audit_checks_broken_links_in_context_overlays(self):
+        proj = os.path.join(self.tmp.name, "overlay_proj")
+        os.makedirs(os.path.join(proj, ".ngpowers"), exist_ok=True)
+        Path(proj, "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
+        Path(proj, "PLAYBOOK.md").write_text(
+            "# Playbook\nSee [Missing](file:///non_existent_module.rs) and [Root](file:///AGENTS.md)\n",
+            encoding="utf-8",
+        )
+        Path(proj, ".ngpowers", "config.yml").write_text(
+            "version: '2.0'\ncontext_overlays:\n  - AGENTS.md\n  - PLAYBOOK.md\n",
+            encoding="utf-8",
+        )
+
+        rep = context_audit.audit_context(proj)
+        broken = rep["metrics"]["broken_file_links"]
+        self.assertEqual(len(broken), 1, broken)
+        self.assertEqual(broken[0]["file"], "PLAYBOOK.md")
+        self.assertEqual(broken[0]["line"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

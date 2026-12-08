@@ -25,12 +25,12 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
 3. **CISO Security & Resilience Integration (Shift-Left):**
    - Build the threat model (Trust Boundaries + STRIDE) per [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md).
    - **Mandatory Negative Security Scenarios (`[SCN-SEC-*]`):** For every `CRITICAL`/`HIGH` STRIDE threat (IDOR/BOLA, auth bypass, SSRF, race condition, injection), define an explicit verifiable negative BDD scenario `[SCN-SEC-*]` in `prd.md` so Coder and QA implement automated proof tests.
-   - Design resilience controls (Circuit Breaker, Retries, Rate Limiting) per [ngpowers-architecture-resilience-audit](file:///.ngpowers/skills/ngpowers-architecture-resilience-audit/SKILL.md).
+   - Design resilience controls (Circuit Breaker, Retries, Rate Limiting) per `ngpowers-architecture-resilience-audit` (when enabled by profile).
 
 4. **Generate `prd.md` (Zero Spec Drift — in Russian):**
    - Use [templates/prd.md](file:///.ngpowers/templates/prd.md).
    - **MUST NOT** duplicate raw source code, DDL, or Protobuf definitions inside `prd.md`.
-   - MUST include **Ground Truth Markdown links** `[File](file:///path/to/file)` pointing to real codebase files.
+   - MUST include **Ground Truth Markdown links** using `file:///<abs-path-to-file>` pointing to real codebase files.
    - In `Delta Specs` (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`), follow **strictly one file path per bullet line** (so `validate_delta_compliance.py` and PR reviews stay unambiguous).
    - Include a valid **Mermaid C4 Container Diagram**:
      ```mermaid

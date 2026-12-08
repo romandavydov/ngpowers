@@ -100,7 +100,7 @@ Audit requirements and existing code through all 5 lenses:
 ## Step 3: Targeted Clarification (Smart Grill-Me Gate)
 
 If the 5-lens analysis uncovers **real** business contradictions, undefined contracts, or critical architectural forks:
-1. **Pause artifact generation** and ask **3–6 concrete questions** in the user's language (using `ask_question` or [ngpowers-grill-me](file:///.ngpowers/skills/ngpowers-grill-me/SKILL.md)).
+1. **Pause artifact generation** and ask **3–6 concrete questions** in the user's language (using `ask_question` or `ngpowers-grill-me`).
 2. Each question MUST include brief context (why it matters) and 2–4 concrete options with the first marked `(Recommended)` and justified.
 3. If the spec and codebase answer everything, **skip questions** and proceed directly to Step 4.
 
@@ -161,7 +161,7 @@ Resolve task IDs before creating subtask files:
 
 After generating `epic_decomposition.md` and `tasks/<task_id>_<slug>.md`:
 1. Present a concise **Decomposition Summary Report** containing:
-   - Link to [`epic_decomposition.md`](file:///<epics_dir>/<epic_id>/epic_decomposition.md).
+   - Link to `<epics_dir>/<epic_id>/epic_decomposition.md`.
    - Mermaid wave DAG (`Wave 0` -> `Wave 1` -> `Wave 2`).
    - Table of generated subtask specs with clickable `file:///` links, sizes, and scope.
 2. Offer 3 optional next steps (in the user's language):

@@ -12,6 +12,7 @@ import shutil
 # Ensure scripts directory is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
 
+import repo_skeletonizer
 from repo_skeletonizer import RepoSkeletonizer, PythonSkeletonizer, GoSkeletonizer, TypeScriptSkeletonizer
 
 
@@ -183,6 +184,35 @@ func HelperAfterMultiline() string {
         self.assertIn("public getStatus(): string;", skel)
         self.assertNotIn("await fetch(symbol)", skel)
         self.assertNotIn('return "READY"', skel)
+
+    def test_generate_code_map_excludes_depends_on_files(self):
+        import tempfile
+        import yaml
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".ngpowers"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "shared-sdk", "src"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "service-a", "src"), exist_ok=True)
+            with open(os.path.join(tmp, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump({
+                    "version": "2.0",
+                    "components": {
+                        "shared-sdk": {"path": "shared-sdk"},
+                        "service-a": {"path": "service-a", "depends_on": ["shared-sdk"]},
+                    },
+                }, f)
+            with open(os.path.join(tmp, "shared-sdk", "src", "alpha.py"), "w", encoding="utf-8") as f:
+                f.write("def shared_helper():\n    return 1\n")
+            with open(os.path.join(tmp, "service-a", "src", "handler.py"), "w", encoding="utf-8") as f:
+                f.write("def service_handler():\n    return 2\n")
+
+            res = repo_skeletonizer.generate_code_map("service-a", project_root=tmp, max_lines=200)
+            self.assertEqual(res["status"], "ok")
+            with open(res["output_path"], "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("service-a/src/handler.py", content)
+            self.assertIn("def service_handler():", content)
+            self.assertNotIn("shared-sdk/src/alpha.py", content)
 
 
 if __name__ == "__main__":
