@@ -34,9 +34,10 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
    - Assemble `<active_dir>/<feature_id>_<short_description>/` relative to project root.
 4. **Register Task in `state.db`:**
    ```bash
-   ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>
+   ngpowers state init-task --task <feature_id> --artifact-dir <artifact_dir>
    ngpowers state update-phase --task <feature_id> --phase 0
    ```
+   *(Note: `init-task` is idempotent and defaults `--branch` to `git.target_branch` when omitted; run `ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>` if updating the artifact directory of an already-initialized task.)*
 5. **Generate `purpose.md` (in Russian):**
    - Create `<project_root>/<artifact_dir>/` if missing.
    - Follow [templates/purpose.md](file:///.ngpowers/templates/purpose.md).

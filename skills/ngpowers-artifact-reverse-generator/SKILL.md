@@ -32,10 +32,11 @@ Identify:
 - **Touched paths:** Affected modules and services.
 
 ### 3. Generate & Register SDLC Artifacts
-- Resolve `feature_id` from the Git branch or run `ngpowers state get-next-task-id`, compute `<active_dir>/<feature_id>_<short_description>/`, and register it:
+- Resolve `feature_id` from the Git branch or run `ngpowers state get-next-task-id`, compute `<active_dir>/<feature_id>_<short_description>/`, and initialize/register it in `state.db`:
   ```bash
-  ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>
+  ngpowers state init-task --task <feature_id> --artifact-dir <artifact_dir>
   ```
+  *(If the task already exists in `tasks` and you need to update its folder, run `ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>`.)*
 - Populate artifacts (or run `ngpowers reverse-spec --dir <path>`):
   - **`purpose.md`**: Derive business goals and user impact from modified UI/API handlers.
   - **`prd.md`**: Document actual DB schemas, API contracts, FSM diagrams, and security controls implemented in code.

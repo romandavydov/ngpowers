@@ -14,8 +14,10 @@ If the project is a library or CLI tool without a `.env` file, skip these instru
 
 By default, `ngpowers worktree spawn <branch>` (`scripts/manage_worktree.py`) automatically:
 1. Copies `.env*` files from the main repository root into `.ngpowers/workspaces/<branch>/`;
-2. Links `node_modules` via Directory Junctions (Windows) or symlinks (POSIX);
+2. Prepares `node_modules` cross-platformly (`worktrees.node_modules_mode: auto`): isolates ESM/Vite/Vitest/Jest/Next.js dependencies into a worktree-local `realpath` tree (APFS CoW on macOS, Btrfs/XFS reflink on Linux, hardlinks on Windows/ext4) to prevent dual-instance Chai/React/Vitest failures, and uses Directory Junctions/symlinks for plain CJS packages;
 3. Offsets standard port variables (`PORT`, `SERVER_PORT`, `APP_PORT`) so multiple worktrees do not collide on the same local port.
+
+> **Nested Frontend Packages:** When `package.json` sits in a subdirectory (e.g., `<worktree>/app`), `cd` into that subdirectory before running `npm test` / `npx vitest run` rather than invoking `npm --prefix <worktree>/app run test` from the repository root (`npm --prefix` leaves `process.cwd()` at the outer root so Vitest cannot find `vitest.config.*`).
 
 ## 2. Optional POSIX Port Allocation & Service Helper Scripts
 

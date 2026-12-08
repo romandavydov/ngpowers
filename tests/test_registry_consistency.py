@@ -113,14 +113,24 @@ class TestRegistryConsistency(unittest.TestCase):
             "ngpowers-product-owner",
         }
         self.assertEqual(write_roles | readonly_roles, profile_names)
+        valid_antigravity_tools = {
+            "read_file",
+            "edit_file",
+            "write_file",
+            "run_command",
+            "manage_task",
+            "search_web",
+        }
         for role in write_roles:
             tools = set(install_agent_env.ANTIGRAVITY_AGENT_TOOLS[role])
-            self.assertTrue({"read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web", "call_mcp_tool"}.issubset(tools))
+            self.assertNotIn("call_mcp_tool", tools)
+            self.assertEqual(tools, valid_antigravity_tools)
         for role in readonly_roles:
             tools = set(install_agent_env.ANTIGRAVITY_AGENT_TOOLS[role])
             self.assertNotIn("edit_file", tools)
             self.assertNotIn("write_file", tools)
-            self.assertTrue({"read_file", "run_command", "manage_task", "search_web", "call_mcp_tool"}.issubset(tools))
+            self.assertNotIn("call_mcp_tool", tools)
+            self.assertEqual(tools, {"read_file", "run_command", "manage_task", "search_web"})
 
         setup_txt = (ROOT / "setup.py").read_text(encoding="utf-8")
         self.assertIn('"agents"', setup_txt)

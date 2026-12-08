@@ -18,9 +18,9 @@ Execute all 6 steps sequentially without skipping:
    ```bash
    ngpowers state get-artifact-dir --task <feature_id>
    ```
-2. If unregistered in `state.db`, register it:
+2. If unregistered in `state.db`, initialize and register it (or run `set-artifact-dir` if the task row already exists):
    ```bash
-   ngpowers state set-artifact-dir --task <feature_id> --dir <active_task_path>
+   ngpowers state init-task --task <feature_id> --artifact-dir <active_task_path>
    ```
 3. Advance phase to 4:
    ```bash

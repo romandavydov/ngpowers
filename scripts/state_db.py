@@ -1223,13 +1223,35 @@ class StateDB:
             "tripped": (open_def + open_vuln) >= max_errors,
         }
 
+    def _task_exists(self, task_id):
+        """Return True when task_id exists in the tasks table."""
+        row = self.run_query(
+            "SELECT 1 FROM tasks WHERE task_id = ? LIMIT 1;",
+            (task_id,),
+            fetch_all=False,
+        )
+        return row is not None
+
+    def _require_initialized_task(self, task_id):
+        """Validate task_id and raise an actionable error if the task is not initialized."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        if not self._task_exists(task_id):
+            raise ValueError(
+                f"Task '{task_id}' is not initialized in state.db. "
+                f"Run 'ngpowers state init-task --task {task_id}' first."
+            )
+        return task_id
+
     def update_phase(self, task_id, phase, status=None):
+        norm_status = None
         if status is not None:
             norm_status = str(status).strip().lower()
             if norm_status not in VALID_TASK_STATUSES:
                 raise ValueError(
                     f"Invalid task status '{status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}"
                 )
+        task_id = self._require_initialized_task(task_id)
+        if norm_status is not None:
             query = "UPDATE tasks SET current_phase = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;"
             self.run_query(query, (phase, norm_status, task_id), commit=True)
             self._record_phase_entry(task_id, phase)
@@ -1245,6 +1267,7 @@ class StateDB:
         return {"status": "success", "message": f"Task {task_id} moved to phase {phase}."}
 
     def write_handoff(self, task_id, sender, recipient, action, payload_data):
+        task_id = self._require_initialized_task(task_id)
         payload_str = json.dumps(payload_data)
         query = """
         INSERT INTO handoffs (task_id, sender, recipient, action, payload)
@@ -1254,6 +1277,7 @@ class StateDB:
         return {"status": "success", "message": "Handoff transaction logged."}
 
     def add_defect(self, task_id, file_path, line_number, description):
+        task_id = self._require_initialized_task(task_id)
         query = """
         INSERT INTO defects (task_id, file_path, line_number, description)
         VALUES (?, ?, ?, ?);
@@ -1267,6 +1291,7 @@ class StateDB:
         return {"status": "success", "message": f"Defect {defect_id} resolved."}
 
     def add_vulnerability(self, task_id, severity, file_path, line_number, description):
+        task_id = self._require_initialized_task(task_id)
         query = """
         INSERT INTO vulnerabilities (task_id, severity, file_path, line_number, description)
         VALUES (?, ?, ?, ?, ?);
@@ -1627,6 +1652,7 @@ class StateDB:
         if project_root:
             cand = artifact_dir if os.path.isabs(artifact_dir) else os.path.join(project_root, artifact_dir)
             ensure_within_root(project_root, cand, "artifact_dir")
+        task_initialized = self._task_exists(task_id)
         if not overwrite:
             existing = self.run_query(
                 "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
@@ -1638,6 +1664,7 @@ class StateDB:
                     "status": "preserved",
                     "message": f"Preserved artifact dir for {task_id}: {existing[0]}",
                     "artifact_dir": existing[0],
+                    "task_initialized": task_initialized,
                 }
         self.run_query(
             "INSERT INTO task_artifacts (task_id, artifact_dir) VALUES (?, ?) "
@@ -1645,7 +1672,17 @@ class StateDB:
             (task_id, artifact_dir),
             commit=True
         )
-        return {"status": "success", "message": f"Artifact dir for {task_id}: {artifact_dir}"}
+        res = {
+            "status": "success",
+            "message": f"Artifact dir for {task_id}: {artifact_dir}",
+            "task_initialized": task_initialized,
+        }
+        if not task_initialized:
+            res["hint"] = (
+                f"Task '{task_id}' is not yet initialized in tasks table; "
+                f"run 'ngpowers state init-task --task {task_id}' before 'update-phase'."
+            )
+        return res
 
     def get_artifact_dir(self, task_id):
         """Get artifact directory for a task, checking existing '<task_id>_*' folders before fallback."""
@@ -1704,6 +1741,7 @@ class StateDB:
             params.append(status)
         if not updates:
             return {"status": "success", "message": "No changes requested"}
+        task_id = self._require_initialized_task(task_id)
         updates.append("updated_at = CURRENT_TIMESTAMP")
         params.append(task_id)
         query = f"UPDATE tasks SET {', '.join(updates)} WHERE task_id = ?;"

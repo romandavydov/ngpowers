@@ -513,14 +513,12 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             "run_command",
             "manage_task",
             "search_web",
-            "call_mcp_tool",
         ]
         expected_readonly_tools = [
             "read_file",
             "run_command",
             "manage_task",
             "search_web",
-            "call_mcp_tool",
         ]
         write_roles = {
             "ngpowers-backend-dev",
@@ -562,6 +560,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             self.assertIs(agy_meta.get("mainAgent"), False, f"{src_p.name} missing mainAgent: false")
             expected_tools = expected_write_tools if src_p.stem in write_roles else expected_readonly_tools
             self.assertEqual(agy_meta.get("tools"), expected_tools, f"Unexpected tools for {src_p.name}")
+            self.assertNotIn("call_mcp_tool", agy_meta.get("tools", []))
             if src_p.stem in readonly_roles:
                 self.assertNotIn("edit_file", agy_meta.get("tools", []))
                 self.assertNotIn("write_file", agy_meta.get("tools", []))
@@ -579,11 +578,17 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
                 self.assertNotIn("mainAgent", other_meta)
                 self.assertNotIn("tools", other_meta)
 
-        # 3. Legacy .agents/agents/ file without tools gets upgraded on update, preserving custom agents
+        # 3. Legacy .agents/agents/ files (without tools or with stale call_mcp_tool) get upgraded on update, preserving custom agents
         custom_agy = Path(proj, ".agents", "agents", "custom-team-agent.md")
         custom_agy.write_text("---\nname: custom-team-agent\ndescription: keep\n---\nBody\n", encoding="utf-8")
         legacy_backend = Path(proj, ".agents", "agents", "ngpowers-backend-dev.md")
         legacy_backend.write_text("---\nname: ngpowers-backend-dev\ndescription: old\n---\nOld\n", encoding="utf-8")
+        stale_qa = Path(proj, ".agents", "agents", "ngpowers-qa.md")
+        stale_qa.write_text(
+            "---\nname: ngpowers-qa\ndescription: old\nsubagent: true\nmainAgent: false\n"
+            "tools: [read_file, edit_file, write_file, run_command, manage_task, search_web, call_mcp_tool]\n---\nOld QA\n",
+            encoding="utf-8",
+        )
 
         install_agent_env.update_ngpowers(
             proj,
@@ -595,6 +600,9 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertIs(upgraded_meta.get("subagent"), True)
         self.assertIs(upgraded_meta.get("mainAgent"), False)
         self.assertEqual(upgraded_meta.get("tools"), expected_write_tools)
+        upgraded_qa_meta = yaml.safe_load(fm_re.match(stale_qa.read_text(encoding="utf-8")).group(1))
+        self.assertEqual(upgraded_qa_meta.get("tools"), expected_write_tools)
+        self.assertNotIn("call_mcp_tool", upgraded_qa_meta.get("tools", []))
         self.assertTrue(custom_agy.is_file())
 
         # 4. Direct _sync_managed_agents preserves canonical .ngpowers/agents vs Antigravity .agents/agents

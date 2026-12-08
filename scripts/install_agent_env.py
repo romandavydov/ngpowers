@@ -106,7 +106,6 @@ ANTIGRAVITY_WRITE_TOOLS: Tuple[str, ...] = (
     "run_command",
     "manage_task",
     "search_web",
-    "call_mcp_tool",
 )
 
 ANTIGRAVITY_READONLY_AUDIT_TOOLS: Tuple[str, ...] = (
@@ -114,7 +113,6 @@ ANTIGRAVITY_READONLY_AUDIT_TOOLS: Tuple[str, ...] = (
     "run_command",
     "manage_task",
     "search_web",
-    "call_mcp_tool",
 )
 
 ANTIGRAVITY_AGENT_TOOLS: Dict[str, Tuple[str, ...]] = {
@@ -357,8 +355,9 @@ def _parse_agent_markdown(raw_text: str, filename: str) -> Tuple[Dict[str, Any],
 def _render_agent_profile_for_env(raw_text: str, filename: str, env_key: Optional[str] = None) -> str:
     """
     Adapt agent YAML frontmatter for target IDE conventions while keeping source markdown untouched.
-    Antigravity subagents require explicit `subagent: true`, `mainAgent: false`, and `tools: [...]`;
-    otherwise Antigravity restricts them to a small read-only default toolset.
+    Antigravity subagents require explicit `subagent: true`, `mainAgent: false`, and valid built-in
+    component names in `tools: [...]` (omitting non-registry identifiers like `call_mcp_tool`, as
+    workspace/plugin MCP servers are inherited automatically unless disabled).
     """
     if env_key != "antigravity":
         return raw_text

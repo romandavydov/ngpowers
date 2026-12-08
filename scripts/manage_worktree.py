@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 import os
+import re
 import sys
+import json
 import argparse
 import subprocess
 import shutil
 import platform
+from concurrent.futures import ThreadPoolExecutor
 
 script_dir = os.path.dirname(os.path.realpath(__file__))
 if script_dir not in sys.path:
@@ -17,6 +20,7 @@ try:
         find_git_root as _cfg_find_git_root,
         get_project_root as _cfg_get_project_root,
         is_junction_or_symlink,
+        normalize_node_modules_mode,
     )
     bootstrap_framework_paths()
 except ImportError:
@@ -26,6 +30,24 @@ except ImportError:
     })
     _cfg_get_project_root = None
     _cfg_find_git_root = None
+
+    def normalize_node_modules_mode(raw_mode):
+        aliases = {
+            "auto": "auto",
+            "isolate": "isolate",
+            "isolated": "isolate",
+            "clone": "isolate",
+            "cow": "cow",
+            "hardlink": "hardlink",
+            "copy": "copy",
+            "offline_install": "offline_install",
+            "offline": "offline_install",
+            "symlink": "symlink",
+            "junction": "symlink",
+            "skip": "skip",
+            "none": "skip",
+        }
+        return aliases.get(str(raw_mode or "auto").strip().lower(), "auto")
 
     def is_junction_or_symlink(path):
         if not path:
@@ -74,8 +96,9 @@ def _validate_branch_name(branch_name):
     return branch_name
 
 
-def run_cmd(cmd, cwd=None):
-    print(f"Running: {cmd}")
+def run_cmd(cmd, cwd=None, quiet=False):
+    if not quiet:
+        print(f"Running: {cmd}")
     use_shell = isinstance(cmd, str)
     res = subprocess.run(
         cmd,
@@ -87,22 +110,50 @@ def run_cmd(cmd, cwd=None):
         cwd=cwd,
     )
     if res.returncode != 0:
-        print(f"Error: {res.stderr.strip()}", file=sys.stderr)
+        if not quiet:
+            print(f"Error: {res.stderr.strip()}", file=sys.stderr)
         return False, res.stdout, res.stderr
     return True, res.stdout, res.stderr
 
+
+def _dir_entry_is_link_or_junction(entry):
+    """Return True when an os.DirEntry is a symlink or Windows Directory Junction."""
+    if entry.is_symlink():
+        return True
+    if hasattr(entry, "is_junction") and entry.is_junction():
+        return True
+    if platform.system() == "Windows":
+        try:
+            st = entry.stat(follow_symlinks=False)
+            if hasattr(st, "st_file_attributes") and (st.st_file_attributes & 0x400):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def remove_junction_or_link(dest):
-    """Safely remove a junction or symlink without removing contents of the target."""
+    """Safely remove a junction or symlink across Windows, macOS, and Linux without deleting target contents."""
+    if not dest:
+        return True
+    if not os.path.lexists(dest) and not is_junction_or_symlink(dest):
+        return True
+    if not is_junction_or_symlink(dest):
+        print(f"Refusing to unlink non-link path: {dest}", file=sys.stderr)
+        return False
     if platform.system() == "Windows":
         if os.path.islink(dest) and not os.path.isdir(dest):
             try:
                 os.unlink(dest)
                 return True
-            except OSError as e:
-                print(f"Failed to unlink {dest}: {e}", file=sys.stderr)
-                return False
-        success, _, _ = run_cmd(["cmd", "/c", "rmdir", os.path.abspath(dest)])
-        return success
+            except OSError:
+                pass
+        try:
+            os.rmdir(dest)
+            return True
+        except OSError:
+            success, _, _ = run_cmd(["cmd", "/c", "rmdir", os.path.abspath(dest)])
+            return success
     try:
         os.unlink(dest)
         return True
@@ -110,8 +161,9 @@ def remove_junction_or_link(dest):
         print(f"Failed to unlink {dest}: {e}", file=sys.stderr)
         return False
 
+
 def handle_remove_readonly(func, path, exc_info):
-    """Handler for shutil.rmtree to unlock read-only files on Windows."""
+    """Handler for shutil.rmtree to unlock read-only files on Windows and POSIX."""
     import stat
     try:
         os.chmod(path, stat.S_IWRITE)
@@ -119,8 +171,83 @@ def handle_remove_readonly(func, path, exc_info):
     except Exception as e:
         print(f"Warning: Could not remove path {path}: {e}", file=sys.stderr)
 
-def create_junction(src, dest):
-    if os.path.exists(dest) or os.path.islink(dest):
+
+def _unlink_readonly_file(path):
+    import stat
+    try:
+        os.unlink(path)
+    except PermissionError:
+        os.chmod(path, stat.S_IWRITE)
+        os.unlink(path)
+
+
+def _safe_rmtree(path):
+    """Safely remove a real directory tree without ever traversing into junctions or symlinks."""
+    if not path or (not os.path.lexists(path) and not is_junction_or_symlink(path)):
+        return True
+    if is_junction_or_symlink(path):
+        return remove_junction_or_link(path)
+    if not os.path.isdir(path):
+        try:
+            _unlink_readonly_file(path)
+            return True
+        except OSError as exc:
+            print(f"Failed to remove file {path}: {exc}", file=sys.stderr)
+            return False
+
+    if platform.system() != "Windows" or sys.version_info >= (3, 12):
+        try:
+            if sys.version_info >= (3, 12):
+                def _onexc(func, p, exc):
+                    handle_remove_readonly(func, p, (type(exc), exc, exc.__traceback__))
+                shutil.rmtree(path, onexc=_onexc)
+            else:
+                shutil.rmtree(path, onerror=handle_remove_readonly)
+            return not os.path.lexists(path)
+        except OSError as exc:
+            print(f"Failed to remove directory {path}: {exc}", file=sys.stderr)
+            return False
+
+    # Windows + Python < 3.12: unlink junctions manually so we never delete target contents.
+    ok = True
+    try:
+        with os.scandir(path) as it:
+            entries = list(it)
+    except OSError as exc:
+        print(f"Failed to scan directory {path}: {exc}", file=sys.stderr)
+        return False
+
+    for entry in entries:
+        if _dir_entry_is_link_or_junction(entry):
+            if not remove_junction_or_link(entry.path):
+                ok = False
+        elif entry.is_dir(follow_symlinks=False):
+            if not _safe_rmtree(entry.path):
+                ok = False
+        else:
+            try:
+                _unlink_readonly_file(entry.path)
+            except OSError as exc:
+                print(f"Warning: Could not remove path {entry.path}: {exc}", file=sys.stderr)
+                ok = False
+    try:
+        os.rmdir(path)
+    except PermissionError:
+        import stat
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            os.rmdir(path)
+        except OSError as exc:
+            print(f"Warning: Could not remove directory {path}: {exc}", file=sys.stderr)
+            ok = False
+    except OSError as exc:
+        print(f"Warning: Could not remove directory {path}: {exc}", file=sys.stderr)
+        ok = False
+    return ok
+
+
+def create_junction(src, dest, quiet=False):
+    if os.path.lexists(dest) or is_junction_or_symlink(dest):
         if is_junction_or_symlink(dest):
             if not remove_junction_or_link(dest):
                 print(f"Failed to remove existing symlink/junction {dest}")
@@ -129,18 +256,287 @@ def create_junction(src, dest):
             print(f"Destination {dest} already exists and is a real directory/file. Skipping link creation.")
             return False
 
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     if platform.system() == "Windows":
-        success, _, _ = run_cmd(["cmd", "/c", "mklink", "/j", os.path.abspath(dest), os.path.abspath(src)])
+        success, _, _ = run_cmd(
+            ["cmd", "/c", "mklink", "/j", os.path.abspath(dest), os.path.abspath(src)],
+            quiet=quiet,
+        )
         return success
     else:
         try:
             os.symlink(os.path.abspath(src), os.path.abspath(dest))
-            print(f"Linked: {dest} -> {src}")
+            if not quiet:
+                print(f"Linked: {dest} -> {src}")
             return True
         except Exception as e:
             print(f"Failed to create symlink: {e}")
             return False
+
+
+_SYMLINK_SENSITIVE_PACKAGES = frozenset({
+    "vite", "vitest", "jest", "ts-jest", "next", "nuxt", "astro",
+    "svelte", "webpack", "rspack", "turbopack", "parcel", "esbuild",
+    "rollup", "tsx", "tsup", "ts-node", "playwright", "react",
+    "react-dom", "react-router", "react-router-dom", "vue",
+})
+_SYMLINK_SENSITIVE_PREFIXES = (
+    "@vitest/", "@vitejs/", "@jest/", "@sveltejs/", "@remix-run/",
+    "@rspack/", "@playwright/", "@angular/", "@testing-library/",
+    "@tailwindcss/",
+)
+_SYMLINK_SENSITIVE_CONFIG_STEMS = (
+    "vite.config", "vitest.config", "jest.config", "next.config",
+    "nuxt.config", "astro.config", "svelte.config", "playwright.config",
+    "webpack.config", "rspack.config",
+)
+_JS_CONFIG_EXTS = (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts")
+_SCRIPT_RUNNER_RX = re.compile(
+    r"\b(?:vite|vitest|jest|next|nuxt|astro|playwright|webpack|rspack|tsx|tsup)\b",
+    re.IGNORECASE,
+)
+_NODE_MODULES_CACHE_DIRS = frozenset({".vite", ".cache", ".turbo"})
+
+
+def _package_requires_isolated_node_modules(pkg_dir, main_node_modules=None):
+    """
+    Return True when a JS/TS package uses ESM or realpath-sensitive tooling (Vite, Vitest,
+    Jest, Next.js, Playwright, pnpm, etc.) where symlinked/junctioned node_modules causes
+    dual-instance or fs.allow failures across Windows, macOS, and Linux.
+    """
+    if not pkg_dir or not os.path.isdir(pkg_dir):
+        return False
+
+    pkg_json_path = os.path.join(pkg_dir, "package.json")
+    if os.path.isfile(pkg_json_path):
+        try:
+            with open(pkg_json_path, "r", encoding="utf-8", errors="ignore") as f:
+                pkg = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            pkg = {}
+        if isinstance(pkg, dict):
+            if str(pkg.get("type") or "").strip().lower() == "module":
+                return True
+            for dep_key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+                deps = pkg.get(dep_key)
+                if not isinstance(deps, dict):
+                    continue
+                for name in deps.keys():
+                    lname = str(name).strip().lower()
+                    if lname in _SYMLINK_SENSITIVE_PACKAGES or lname.startswith(_SYMLINK_SENSITIVE_PREFIXES):
+                        return True
+            scripts = pkg.get("scripts")
+            if isinstance(scripts, dict):
+                for script_cmd in scripts.values():
+                    if isinstance(script_cmd, str) and _SCRIPT_RUNNER_RX.search(script_cmd):
+                        return True
+
+    for stem in _SYMLINK_SENSITIVE_CONFIG_STEMS:
+        for ext in _JS_CONFIG_EXTS:
+            if os.path.isfile(os.path.join(pkg_dir, f"{stem}{ext}")):
+                return True
+
+    if main_node_modules and os.path.isdir(main_node_modules):
+        for marker in (".pnpm", ".vite"):
+            if os.path.exists(os.path.join(main_node_modules, marker)):
+                return True
+
+    return False
+
+
+def _is_subpath(candidate, parent):
+    try:
+        c_norm = os.path.normcase(os.path.abspath(candidate))
+        p_norm = os.path.normcase(os.path.abspath(parent))
+        return os.path.commonpath([c_norm, p_norm]) == p_norm
+    except ValueError:
+        return False
+
+
+def _recreate_link_within_clone(src_link, dst_link, src_real, dst_abs):
+    """Recreate an internal symlink/junction so targets inside src_real point inside dst_abs."""
+    resolved = os.path.realpath(src_link)
+    os.makedirs(os.path.dirname(dst_link), exist_ok=True)
+    if _is_subpath(resolved, src_real):
+        rel_in = os.path.relpath(resolved, src_real)
+        new_target = dst_abs if rel_in == "." else os.path.join(dst_abs, rel_in)
+    else:
+        new_target = resolved
+
+    is_dir = os.path.isdir(new_target) or os.path.isdir(src_link)
+    if os.path.islink(src_link):
+        link_val = os.path.relpath(new_target, os.path.dirname(dst_link)) if _is_subpath(resolved, src_real) else new_target
+        try:
+            os.symlink(link_val, dst_link, target_is_directory=is_dir)
+            return True
+        except OSError:
+            if platform.system() == "Windows" and is_dir:
+                return create_junction(new_target, dst_link, quiet=True)
+            return False
+    if platform.system() == "Windows":
+        return create_junction(new_target, dst_link, quiet=True)
+    try:
+        os.symlink(new_target, dst_link, target_is_directory=is_dir)
+        return True
+    except OSError:
+        return False
+
+
+def _clone_node_modules_cow(src_dir, dst_dir):
+    """Attempt native Copy-on-Write clone on macOS APFS (`cp -cR`) or Linux Btrfs/XFS (`cp -a --reflink=always`)."""
+    sys_name = platform.system()
+    if sys_name not in ("Darwin", "Linux"):
+        return False
+    cp_bin = shutil.which("cp")
+    if not cp_bin:
+        return False
+
+    src_real = os.path.realpath(os.path.abspath(src_dir))
+    dst_abs = os.path.abspath(dst_dir)
+    os.makedirs(os.path.dirname(dst_abs), exist_ok=True)
+    cmd = [cp_bin, "-cR", src_real, dst_abs] if sys_name == "Darwin" else [cp_bin, "-a", "--reflink=always", src_real, dst_abs]
+    res = subprocess.run(cmd, shell=False, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode != 0:
+        if os.path.lexists(dst_abs) or is_junction_or_symlink(dst_abs):
+            _safe_rmtree(dst_abs)
+        return False
+
+    for cache_name in _NODE_MODULES_CACHE_DIRS:
+        cache_p = os.path.join(dst_abs, cache_name)
+        if os.path.lexists(cache_p) or is_junction_or_symlink(cache_p):
+            _safe_rmtree(cache_p)
+    return True
+
+
+def _clone_tree_isolated(src_dir, dst_dir, use_hardlinks=True):
+    """
+    Materialize an isolated directory tree with real directory paths so `realpath` stays inside dst_dir.
+    Uses multithreaded hardlinks (`os.link`) with per-file copy fallback when `use_hardlinks=True`,
+    or full `shutil.copy2` when `use_hardlinks=False`.
+    """
+    src_real = os.path.realpath(os.path.abspath(src_dir))
+    dst_abs = os.path.abspath(dst_dir)
+    file_pairs = []
+    link_items = []
+    try:
+        os.makedirs(dst_abs, exist_ok=True)
+        stack = [(src_real, dst_abs)]
+        while stack:
+            s_dir, d_dir = stack.pop()
+            is_top = (s_dir == src_real)
+            with os.scandir(s_dir) as it:
+                for entry in it:
+                    if is_top and entry.name in _NODE_MODULES_CACHE_DIRS:
+                        continue
+                    d_path = os.path.join(d_dir, entry.name)
+                    if _dir_entry_is_link_or_junction(entry):
+                        link_items.append((entry.path, d_path))
+                    elif entry.is_dir(follow_symlinks=False):
+                        os.makedirs(d_path, exist_ok=True)
+                        stack.append((entry.path, d_path))
+                    else:
+                        file_pairs.append((entry.path, d_path))
+
+        def _transfer_file(pair):
+            s_file, d_file = pair
+            if use_hardlinks:
+                try:
+                    os.link(s_file, d_file)
+                    return
+                except OSError:
+                    pass
+            shutil.copy2(s_file, d_file)
+
+        if file_pairs:
+            workers = min(8, max(2, (os.cpu_count() or 2) * 2))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for _ in pool.map(_transfer_file, file_pairs):
+                    pass
+
+        for s_link, d_link in link_items:
+            _recreate_link_within_clone(s_link, d_link, src_real, dst_abs)
+        return True
+    except Exception as exc:
+        print(f"Warning: Failed isolating node_modules at {dst_abs}: {exc}", file=sys.stderr)
+        _safe_rmtree(dst_abs)
+        return False
+
+
+def _run_offline_package_install(pkg_dir):
+    """Attempt lockfile-driven offline install without executing lifecycle scripts."""
+    if not pkg_dir or not os.path.isdir(pkg_dir):
+        return False
+    candidates = (
+        ("pnpm-lock.yaml", "pnpm", ["install", "--frozen-lockfile", "--offline", "--ignore-scripts"]),
+        ("package-lock.json", "npm", ["ci", "--offline", "--ignore-scripts"]),
+        ("npm-shrinkwrap.json", "npm", ["ci", "--offline", "--ignore-scripts"]),
+        ("yarn.lock", "yarn", ["install", "--frozen-lockfile", "--offline", "--ignore-scripts"]),
+    )
+    for lock_name, bin_name, extra_args in candidates:
+        if os.path.isfile(os.path.join(pkg_dir, lock_name)):
+            exe = shutil.which(bin_name)
+            if not exe:
+                continue
+            ok, _, _ = run_cmd([exe, *extra_args], cwd=pkg_dir)
+            if ok:
+                return True
+    return False
+
+
+def prepare_worktree_node_modules(src_node_modules, dst_node_modules, pkg_dir, target_pkg_dir=None, mode="auto"):
+    """
+    Prepare `node_modules` inside a Git worktree cross-platformly (Windows, macOS, Linux).
+    In `auto` mode, realpath-sensitive JS/TS tooling (Vite, Vitest, Jest, Next.js, ESM, etc.)
+    automatically receives an isolated real-directory tree (CoW on macOS/Linux or hardlink/copy
+    fallback) instead of an outer junction/symlink.
+    """
+    norm_mode = normalize_node_modules_mode(mode)
+    if norm_mode == "skip":
+        return "skipped"
+
+    if norm_mode == "auto":
+        effective_mode = "isolate" if _package_requires_isolated_node_modules(pkg_dir, src_node_modules) else "symlink"
+    else:
+        effective_mode = norm_mode
+
+    if effective_mode == "symlink":
+        if not os.path.exists(src_node_modules):
+            return "skipped"
+        return "symlink" if create_junction(src_node_modules, dst_node_modules) else "failed"
+
+    # Isolated modes must replace any pre-existing junction/symlink with a real directory tree.
+    if is_junction_or_symlink(dst_node_modules):
+        if not remove_junction_or_link(dst_node_modules):
+            return "failed"
+    elif os.path.exists(dst_node_modules):
+        return "existing"
+
+    install_cwd = target_pkg_dir or os.path.dirname(os.path.abspath(dst_node_modules))
+    if effective_mode == "offline_install":
+        if _run_offline_package_install(install_cwd):
+            return "offline_install"
+        if os.path.exists(src_node_modules):
+            print(f"Offline package install unavailable in {install_cwd}; falling back to isolated hardlink clone...")
+            return "hardlink" if _clone_tree_isolated(src_node_modules, dst_node_modules, use_hardlinks=True) else "failed"
+        return "failed"
+
+    if not os.path.exists(src_node_modules):
+        return "skipped"
+
+    if effective_mode in ("isolate", "cow"):
+        if _clone_node_modules_cow(src_node_modules, dst_node_modules):
+            return "cow"
+        if _clone_tree_isolated(src_node_modules, dst_node_modules, use_hardlinks=True):
+            return "hardlink"
+        return "failed"
+
+    if effective_mode == "hardlink":
+        return "hardlink" if _clone_tree_isolated(src_node_modules, dst_node_modules, use_hardlinks=True) else "failed"
+
+    if effective_mode == "copy":
+        return "copy" if _clone_tree_isolated(src_node_modules, dst_node_modules, use_hardlinks=False) else "failed"
+
+    return "skipped"
 
 def _resolve_repo_dir(repo_dir=None):
     """Resolve explicit repo_dir against cwd first, then against enclosing project_root."""
@@ -322,7 +718,16 @@ def _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id
     return os.path.join(ws_root, branch_name)
 
 
-def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None):
+def _get_configured_node_modules_mode(project_root):
+    """Resolve worktrees.node_modules_mode from config.yml (default 'auto')."""
+    try:
+        from load_config import get_worktree_settings
+        return normalize_node_modules_mode(get_worktree_settings(project_root).get("node_modules_mode", "auto"))
+    except Exception:
+        return "auto"
+
+
+def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None, node_modules_mode=None):
     branch_name = _validate_branch_name(branch_name)
     project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
@@ -420,7 +825,12 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
     # Create sibling junctions for declarative polyrepo depends_on relative imports
     _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=service)
 
-    # Walk through the target repository to find package.json and link node_modules
+    # Walk through the target repository to find package.json and prepare node_modules
+    effective_nm_mode = (
+        normalize_node_modules_mode(node_modules_mode)
+        if node_modules_mode
+        else _get_configured_node_modules_mode(project_root)
+    )
     ignored_wt_dirs = {".git", "node_modules"} | set(AGENT_ENV_DIRS)
     for root, dirs, files in os.walk(git_root):
         # Skip hidden folders and build caches
@@ -428,13 +838,22 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
         
         if "package.json" in files:
             rel_path = os.path.relpath(root, git_root)
+            target_pkg_dir = os.path.normpath(os.path.join(workspace_dir, rel_path))
+            if sparse and not os.path.isdir(target_pkg_dir):
+                continue
             main_node_modules = os.path.join(root, "node_modules")
-            
-            # If main node_modules exists, link it to the worktree workspace
-            if os.path.exists(main_node_modules):
-                target_node_modules = os.path.join(workspace_dir, rel_path, "node_modules")
-                print(f"Found node_modules in main repo at: {rel_path}. Linking...")
-                create_junction(main_node_modules, target_node_modules)
+            target_node_modules = os.path.join(target_pkg_dir, "node_modules")
+
+            if os.path.exists(main_node_modules) or effective_nm_mode == "offline_install":
+                print(f"Preparing node_modules for {rel_path} (mode={effective_nm_mode})...")
+                prep_strategy = prepare_worktree_node_modules(
+                    main_node_modules,
+                    target_node_modules,
+                    pkg_dir=root,
+                    target_pkg_dir=target_pkg_dir,
+                    mode=effective_nm_mode,
+                )
+                print(f"Prepared node_modules at {rel_path} using strategy: {prep_strategy}")
 
             # Calculate worktree index for dynamic port offset
             workspaces_dir = _get_workspaces_root(project_root)
@@ -785,14 +1204,17 @@ def _cleanup_single_worktree_dir(repo_git_root, workspace_dir):
                 os.unlink(internal_p)
             except OSError:
                 pass
-    # Walk topdown=True and prune junctions from traversal so Windows junctions
-    # (e.g. node_modules) are unlinked safely without walking or deleting target contents.
+    # Walk topdown=True and prune junctions/symlinks AND isolated node_modules dirs:
+    # - junctions/symlinks are unlinked safely without deleting target contents in the main repo
+    # - real node_modules directories inside the worktree are removed safely via _safe_rmtree
     for root, dirs, _ in os.walk(workspace_dir, topdown=True):
         kept_dirs = []
         for d in dirs:
             dir_path = os.path.join(root, d)
             if is_junction_or_symlink(dir_path):
                 remove_junction_or_link(dir_path)
+            elif d == "node_modules":
+                _safe_rmtree(dir_path)
             else:
                 kept_dirs.append(d)
         dirs[:] = kept_dirs
@@ -802,12 +1224,9 @@ def _cleanup_single_worktree_dir(repo_git_root, workspace_dir):
         if not success:
             print(f"Warning: git worktree remove returned error. Ensure no processes are locking files in {workspace_dir}.", file=sys.stderr)
 
-    if os.path.exists(workspace_dir):
-        try:
-            shutil.rmtree(workspace_dir, onerror=handle_remove_readonly)
+    if os.path.lexists(workspace_dir) or is_junction_or_symlink(workspace_dir):
+        if _safe_rmtree(workspace_dir):
             print(f"Cleaned up directory: {workspace_dir}")
-        except Exception as e:
-            print(f"Failed to delete directory {workspace_dir}: {e}")
 
     if os.path.exists(os.path.join(repo_git_root, ".git")):
         auto_prune_worktrees(repo_git_root)
@@ -1078,11 +1497,18 @@ def prune_worktrees(repo_dir=None, force=False):
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
     return True
 
-def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None):
+def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None):
     """Programmatically setup a worktree workspace and initialize task state in SQLite."""
     print(f"Spawning isolated worktree workspace for branch: {branch_name} (service='{service or 'all'}')...")
     requested_task_id = task_id
-    success = setup_worktree(branch_name, repo_dir, service=service, sparse=sparse, task_id=requested_task_id)
+    success = setup_worktree(
+        branch_name,
+        repo_dir,
+        service=service,
+        sparse=sparse,
+        task_id=requested_task_id,
+        node_modules_mode=node_modules_mode,
+    )
     if not success:
         return False
 
@@ -1391,16 +1817,28 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
 
 def main():
     parent_parser = argparse.ArgumentParser(add_help=False)
-    parent_parser.add_argument("--repo-dir", help="Path to target Git repository for multi-repo structures.")
+    parent_parser.add_argument(
+        "--repo-dir",
+        default=argparse.SUPPRESS,
+        help="Path to target Git repository for multi-repo structures.",
+    )
 
     parser = argparse.ArgumentParser(description="Manage Git Worktrees for parallel development.", parents=[parent_parser])
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    nm_choices = ["auto", "isolate", "cow", "hardlink", "copy", "offline_install", "symlink", "skip"]
 
     add_parser = subparsers.add_parser("add", help="Add a new isolated worktree workspace.", parents=[parent_parser])
     add_parser.add_argument("branch", help="Name of the branch to create/checkout.")
     add_parser.add_argument("--task-id", help="Optional task ID for polyrepo workspace namespacing.")
     add_parser.add_argument("--service", help="Target component or service to isolate using sparse-checkout.")
     add_parser.add_argument("--sparse", action="store_true", help="Enable git sparse-checkout.")
+    add_parser.add_argument(
+        "--node-modules-mode",
+        choices=nm_choices,
+        default=None,
+        help="Strategy for JS/TS node_modules in the worktree (default from config: auto).",
+    )
 
     spawn_parser = subparsers.add_parser("spawn", help="Spawn an isolated worktree and initialize SDLC task state.", parents=[parent_parser])
     spawn_parser.add_argument("branch", help="Name of the branch to create/checkout.")
@@ -1408,6 +1846,12 @@ def main():
     spawn_parser.add_argument("--title", help="Optional task title.")
     spawn_parser.add_argument("--service", help="Target component or service to isolate using sparse-checkout.")
     spawn_parser.add_argument("--sparse", action="store_true", help="Enable git sparse-checkout.")
+    spawn_parser.add_argument(
+        "--node-modules-mode",
+        choices=nm_choices,
+        default=None,
+        help="Strategy for JS/TS node_modules in the worktree (default from config: auto).",
+    )
 
     merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge/PR -> Archive -> Teardown.", parents=[parent_parser])
     merge_parser.add_argument("branch", help="Name of the branch workspace to merge.")
@@ -1437,12 +1881,13 @@ def main():
     force = getattr(args, "force", False)
     service = getattr(args, "service", None)
     sparse = getattr(args, "sparse", False)
+    node_modules_mode = getattr(args, "node_modules_mode", None)
 
     ok = True
     if args.command == "add":
-        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None)))
+        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None), node_modules_mode=node_modules_mode))
     elif args.command == "spawn":
-        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse))
+        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse, node_modules_mode=node_modules_mode))
     elif args.command == "merge":
         ok = bool(merge_worktree(args.branch, force, repo_dir, local_merge=getattr(args, "local_merge", False)))
     elif args.command == "remove":

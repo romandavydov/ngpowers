@@ -95,6 +95,75 @@ class TestStateBridge(unittest.TestCase):
         self.assertEqual(st4.get("current_phase"), 4)
         self.assertEqual(st4.get("status"), "completed")
 
+    def test_uninitialized_task_errors_and_purpose_phase0_cli_flow(self):
+        """update_phase must fail clearly before init_task; init-task --artifact-dir + update-phase succeeds."""
+        import json
+        import subprocess
+
+        art_res = self.db.set_artifact_dir("TASK-127", "docs/active/TASK-127_web_session")
+        self.assertEqual(art_res.get("status"), "success")
+        self.assertIs(art_res.get("task_initialized"), False)
+        self.assertIn("init-task", art_res.get("hint", ""))
+
+        with self.assertRaises(ValueError) as ctx:
+            self.db.update_phase("TASK-127", 0)
+        self.assertIn("not initialized", str(ctx.exception))
+        self.assertIn("ngpowers state init-task --task TASK-127", str(ctx.exception))
+        self.assertNotIn("FOREIGN KEY", str(ctx.exception))
+
+        with self.assertRaises(ValueError):
+            self.db.update_task_state("TASK-127", phase=1)
+        with self.assertRaises(ValueError):
+            self.db.write_handoff("TASK-127", "analyst", "architect", "handoff", {})
+        with self.assertRaises(ValueError):
+            self.db.add_defect("TASK-127", "app.ts", 1, "bug")
+        with self.assertRaises(ValueError):
+            self.db.add_vulnerability("TASK-127", "high", "app.ts", 1, "vuln")
+
+        script_path = os.path.join(_scripts_dir, "state_db.py")
+        cli_err = subprocess.run(
+            [sys.executable, script_path, "--db", self.db_path, "update-phase", "--task", "TASK-127", "--phase", "0"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertNotEqual(cli_err.returncode, 0)
+        err_payload = json.loads(cli_err.stderr)
+        self.assertEqual(err_payload["status"], "error")
+        self.assertIn("init-task", err_payload["message"])
+
+        cli_init = subprocess.run(
+            [
+                sys.executable,
+                script_path,
+                "--db",
+                self.db_path,
+                "init-task",
+                "--task",
+                "TASK-127",
+                "--artifact-dir",
+                "docs/active/TASK-127_web_session",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(cli_init.returncode, 0, cli_init.stderr)
+
+        cli_phase0 = subprocess.run(
+            [sys.executable, script_path, "--db", self.db_path, "update-phase", "--task", "TASK-127", "--phase", "0"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(cli_phase0.returncode, 0, cli_phase0.stderr)
+        self.assertEqual(json.loads(cli_phase0.stdout)["status"], "success")
+        self.assertEqual(self.db.get_task_status("TASK-127")["current_phase"], 0)
+        self.assertEqual(self.db.get_artifact_dir("TASK-127")["artifact_dir"], "docs/active/TASK-127_web_session")
+
 
 if __name__ == "__main__":
     unittest.main()

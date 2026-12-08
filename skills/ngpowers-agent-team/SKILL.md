@@ -78,12 +78,12 @@ Restrict each subagent to a focused skill set to reduce tool confusion and token
 - **Range-Based Reading:** For files > 300 LOC, subagents MUST locate line numbers first and read targeted ranges (<= 100–150 lines per call).
 
 ### 1.4. Dynamic Tool Pruning (Least-Privilege Matrix)
-Orchestrator and installer (`install_agent_env.py` for Antigravity `.agents/agents/`) enforce least-privilege toolsets per role:
+Orchestrator and installer (`install_agent_env.py` for Antigravity `.agents/agents/`) enforce least-privilege toolsets per role using only valid built-in Antigravity component names (MCP servers configured in `.agents/plugins/ngpowers-mcp/mcp_config.json` are inherited automatically — never list `call_mcp_tool` in `tools:`):
 - **Writing & Test Execution Roles (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`, `ngpowers-qa`):**
-  - *Antigravity `tools`:* `[read_file, edit_file, write_file, run_command, manage_task, search_web, call_mcp_tool]`
+  - *Antigravity `tools`:* `[read_file, edit_file, write_file, run_command, manage_task, search_web]`
   - *Focused MCP/Skills:* stack skills + `ngpowers_context`, `ngpowers_memory`, `ngpowers_task`, `ngpowers_triage`, `ngpowers_verify`.
 - **Read-Only / Audit / Discovery Roles (`ngpowers-product-owner`, `ngpowers-analyst`, `ngpowers-architect`, `ngpowers-code-reviewer`, `ngpowers-security`):**
-  - *Antigravity `tools`:* `[read_file, run_command, manage_task, search_web, call_mcp_tool]` (NO `edit_file`, NO `write_file` — read-only on production code).
+  - *Antigravity `tools`:* `[read_file, run_command, manage_task, search_web]` (NO `edit_file`, NO `write_file` — read-only on production code).
   - *Focused MCP/Skills:*
     - `ngpowers-product-owner`: `ngpowers_backlog`, `ngpowers_ops(action="bridge_warnings")`.
     - `ngpowers-analyst` & `ngpowers-architect`: `ngpowers_spec(action="validate_api" | "reverse_spec")`, `ngpowers_review(action="refactor_impact")`, `ngpowers_context`.

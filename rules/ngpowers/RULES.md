@@ -73,7 +73,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 ## 5. Cross-Platform Compatibility (Windows, Linux, macOS)
 
 1. **OS-Agnostic Scripts:** Prefer cross-platform Python scripts or provide both Windows (PowerShell/cmd) and POSIX (bash/sh) variants.
-2. **Dependency Linking in Worktrees:** Use Directory Junctions (`mklink /j`) on Windows and symbolic links (`ln -s`) on Unix/macOS.
+2. **Dependency Linking & Isolation in Worktrees:** Use Directory Junctions (`mklink /j`) on Windows and symbolic links (`ln -s`) on Unix/macOS for sibling `depends_on` links and plain CJS `node_modules`; for ESM/Vite/Vitest/Jest/Next.js packages (`worktrees.node_modules_mode: auto`), `manage_worktree.py` isolates `node_modules` with a worktree-local `realpath` (CoW on macOS/Linux, hardlinks on Windows/ext4).
 3. **Forward Slashes:** Always use `/` in specs, configs, and code paths.
 4. **Environment Variables:** Resolve dynamically (`$HOME` on Unix, `%USERPROFILE%` on Windows).
 5. **POSIX Executability:** Always set `chmod +x` on newly created shell scripts on Unix.

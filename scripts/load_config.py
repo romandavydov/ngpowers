@@ -462,7 +462,11 @@ def get_default_config():
                 "channels": ["inbox"],
             },
         },
-        "worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"},
+        "worktrees": {
+            "mandatory": True,
+            "workspace_dir": ".ngpowers/workspaces",
+            "node_modules_mode": "auto",
+        },
         "hooks": {
             "enabled": True,
             "protect_kubernetes_resources": False,
@@ -1078,18 +1082,43 @@ def _git_stdout(repo_path, args):
     return ""
 
 
+_NODE_MODULES_MODE_ALIASES = {
+    "auto": "auto",
+    "isolate": "isolate",
+    "isolated": "isolate",
+    "clone": "isolate",
+    "cow": "cow",
+    "hardlink": "hardlink",
+    "copy": "copy",
+    "offline_install": "offline_install",
+    "offline": "offline_install",
+    "symlink": "symlink",
+    "junction": "symlink",
+    "skip": "skip",
+    "none": "skip",
+}
+
+
+def normalize_node_modules_mode(raw_mode) -> str:
+    """Normalize worktrees.node_modules_mode configuration values to canonical names."""
+    key = str(raw_mode or "auto").strip().lower()
+    return _NODE_MODULES_MODE_ALIASES.get(key, "auto")
+
+
 def get_worktree_settings(project_root=None):
-    """Return resolved worktree settings (`mandatory`, `workspace_dir`, `workspace_dir_rel`) from config.yml."""
+    """Return resolved worktree settings (`mandatory`, `workspace_dir`, `workspace_dir_rel`, `node_modules_mode`) from config.yml."""
     root_abs = os.path.abspath(project_root or get_project_root())
     cfg = load_config(root_abs)
     wt_cfg = cfg.get("worktrees") if isinstance(cfg.get("worktrees"), dict) else {}
     mandatory = bool(wt_cfg.get("mandatory", True))
     raw_ws = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces").strip() or ".ngpowers/workspaces"
     ws_abs = os.path.abspath(raw_ws if os.path.isabs(raw_ws) else os.path.join(root_abs, raw_ws))
+    nm_mode = normalize_node_modules_mode(wt_cfg.get("node_modules_mode", "auto"))
     return {
         "mandatory": mandatory,
         "workspace_dir": ws_abs,
         "workspace_dir_rel": raw_ws.replace("\\", "/").rstrip("/"),
+        "node_modules_mode": nm_mode,
     }
 
 

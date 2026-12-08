@@ -21,7 +21,7 @@ ngpowers worktree spawn <branch-name> --task-id TASK-105 --title "User Auth Serv
   ngpowers worktree spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc
   ```
 - **MCP:** `ngpowers_worktree(action="spawn", params={"branch": "feat/auth", "title": "User Auth"})`
-- **Behavior:** Creates branch and worktree under `.ngpowers/workspaces/<branch-name>`, creates Directory Junctions (or POSIX symlinks) for `node_modules` and polyrepo `depends_on` siblings next to the worktree, copies `.env` files with port offsets, preserves existing task phase/branch when spawning additional component worktrees, and registers each worktree in SQLite `task_worktrees` (skipping `sparse-checkout` when `--repo-dir` is already an isolated child repo).
+- **Behavior:** Creates branch and worktree under `.ngpowers/workspaces/<branch-name>`, prepares `node_modules` safely across Windows, macOS, and Linux (`worktrees.node_modules_mode: auto` isolates ESM/Vite/Vitest/Jest/Next.js packages with a local `realpath` tree via CoW/hardlinks while keeping legacy junctions/symlinks for plain CJS packages), creates polyrepo `depends_on` sibling links next to the worktree, copies `.env` files with port offsets, preserves existing task phase/branch when spawning additional component worktrees, and registers each worktree in SQLite `task_worktrees` (skipping `sparse-checkout` when `--repo-dir` is already an isolated child repo).
 
 ### 2. Live Workspace Dashboard (`dashboard`)
 Inspect all parallel tasks and SDLC phases:
@@ -59,9 +59,11 @@ ngpowers worktree remove <branch-name>
 ngpowers worktree prune
 ```
 
-## Windows Safety & Troubleshooting
+## Cross-Platform Safety, `node_modules` Isolation & Troubleshooting
 
-1. **Safe Directory Junctions / Symlinks:** `node_modules` and polyrepo sibling `depends_on` links use Windows Directory Junctions (or POSIX symlinks); `manage_worktree.py` unlinks internal junctions safely without deleting root package contents and preserves shared sibling junctions while other worktrees exist in the same parent folder.
-2. **Multi-Repo Archival:** `ngpowers archive --task <TASK_ID>` validates, merges, and pushes every active `task_worktrees` branch, then automatically removes the merged worktrees, deletes merged local branches, and marks `task_worktrees.status = 'removed'`.
-3. **Git metadata cleanup:** On `already checked out` errors, run `git worktree prune`.
-4. **Cross-platform ports & services:** `ngpowers worktree spawn` automatically applies `.env` port offsets on all OSes; optional helper scripts in `apps.md` (`allocate-ports.sh`, `shutdown-services.sh`) target POSIX environments (`lsof`/`kill`).
+1. **Isolated `node_modules` for ESM / Vite / Vitest / Jest / Next.js:** `worktrees.node_modules_mode` (default `auto`, configurable in `.ngpowers/config.yml` or via `--node-modules-mode`) automatically detects symlink-sensitive tooling (`vite`, `vitest`, `jest`, `next`, `playwright`, `type: module`, `.pnpm`) and materializes a worktree-local `node_modules` tree whose canonical `realpath` stays inside the worktree — using APFS `cp -cR` on macOS, Btrfs/XFS `cp --reflink=always` on Linux, or multithreaded hardlinks (`os.link` with per-file copy fallback) on Windows and Linux ext4. Plain CJS packages without those markers keep fast junctions/symlinks. Supported modes: `auto`, `isolate`, `cow`, `hardlink`, `copy`, `offline_install`, `symlink`, `skip`.
+2. **Nested Frontend Test `cwd` (Vitest / Jest):** Run JS/TS test commands directly from the package directory containing `package.json` and `vitest.config.*` (e.g., `cd <worktree>/app` then `npx vitest run`), not via `npm --prefix <worktree>/app run test` from an outer repo root, because `npm --prefix` preserves the parent `process.cwd()` and prevents Vitest from loading its config.
+3. **Safe Junction / Symlink & Worktree Cleanup:** Polyrepo sibling `depends_on` links use Windows Directory Junctions (or POSIX symlinks); `manage_worktree.py` unlinks internal junctions/symlinks safely without deleting root package contents, removes isolated worktree `node_modules` safely across Windows/macOS/Linux without traversing into external targets, and preserves shared sibling junctions while other worktrees exist in the same parent folder.
+4. **Multi-Repo Archival:** `ngpowers archive --task <TASK_ID>` validates, merges, and pushes every active `task_worktrees` branch, then automatically removes the merged worktrees, deletes merged local branches, and marks `task_worktrees.status = 'removed'`.
+5. **Git metadata cleanup:** On `already checked out` errors, run `git worktree prune`.
+6. **Cross-platform ports & services:** `ngpowers worktree spawn` automatically applies `.env` port offsets on all OSes; optional helper scripts in `apps.md` (`allocate-ports.sh`, `shutdown-services.sh`) target POSIX environments (`lsof`/`kill`).
