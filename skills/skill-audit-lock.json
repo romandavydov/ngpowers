@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T12:29:20.334015+00:00",
+  "generated_at": "2026-12-13T22:17:49.771301+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -60,7 +60,7 @@
       "scripts/triage_db.py": "c127ed7b3668ec7159e7494c6d262bdb8cab5b1df8b5db2dded7be28891ea8fc"
     },
     "ngpowers-decompose": {
-      "SKILL.md": "8f5c43f23f3aad36e6ec56ab9500fe73eb2ab9973c02838f2eb25829a376cb69",
+      "SKILL.md": "122b53e8893c198e91e6eecb7097bb06c32140308bde963ebc5ab6e65323850f",
       "scripts/activate_subtask.py": "8094e9ba4337be72f6aa4c54ffe34ec35afb7e87bd09e2d87a577255c9d4a9d1"
     },
     "ngpowers-design": {
@@ -115,10 +115,10 @@
     },
     "ngpowers-mutation-testing": {
       "SKILL.md": "754ba708ee91de67c885c9eb1bc1e5c35d1106b7b8360623a94d5577624add95",
-      "references/local-and-ci-workflows.md": "f80305f75df4bd30793ead68df3713ecc1bf2fb908775e2538a44c2028a3b766",
+      "references/local-and-ci-workflows.md": "8c70d1294d2a8e49df44f6264ce284d254332f823ba2ef55710164f14d360587",
       "references/patterns-and-antipatterns.md": "54f4c412bd72e40aa443eca4ce2cdd705a5aeeb2202f60aea5fb43553158176c",
       "references/polyglot-engines-and-contracts.md": "9b53ca5f73c04a3e95795e6f871da3e52df348d05d0ca4427e0062fae993db0b",
-      "scripts/mutation_runner.py": "b902627039964bad7af9591feea233db33783d27fbd8a27d8aac2be46cbe5637"
+      "scripts/mutation_runner.py": "b9e8b12f7100b6725cefb4955a76030279f8bd273092ad5967fa1d1cdd52cccf"
     },
     "ngpowers-pgo-performance": {
       "SKILL.md": "08c981b227699fa67498704e3992d20837ea714f7710a489747efc2fa3578164",
@@ -164,7 +164,7 @@
       "SKILL.md": "fd5c3a3ec76dc5d3eaf0d25fc4c16698ec0b90d41604de3f83d8ea37581802f0"
     },
     "ngpowers-purpose": {
-      "SKILL.md": "05da336d253ffb8f5baa07225c665d880b52f0258a53de2fab364ca3fb9f723b",
+      "SKILL.md": "ecb1b97aaf65837624bc2958b0008845bdd9f85f33217eb2e281b8d5313f56bc",
       "references/discovery_catalog.yml": "60489dc6ab5b98b9a81f4eb088f7cb5a0c627cdb1d8984608591cc7908178640",
       "scripts/validate_purpose.py": "a663f14c562a984e0621cceae3346df4a941d405444066905746b88ebf143456"
     },
@@ -183,7 +183,7 @@
       "references/asvs_and_agentic_security.md": "309f65abbe264220a2b3ba53cd04191179156b8155b1171483d04bfa30ed0167",
       "references/fp_check_and_variants.md": "57e28ad4c67a9e20da0cbfd3aec032182b996a073955ce459fc14aa77c21cb31",
       "references/hunting_playbooks.md": "a19a245bcac079e9e95851a0a5a0aa4d06cae9611fa6ecbbafb0f588f32ac416",
-      "scripts/security_owasp_scan.py": "168f874a4833cd4cb60e31a047c86973897064b4e0d099f1d17521de24531add"
+      "scripts/security_owasp_scan.py": "c3441ab3abaa4c3cd9e94687c73d671a13c38f554defaaaffe5b28efa1b8a069"
     },
     "ngpowers-skill-creator": {
       "SKILL.md": "8e157ed90ac14b5dce18e31f18a963245f17be99ff3f6439b11f14958ad6726f",

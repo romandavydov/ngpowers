@@ -96,11 +96,13 @@ ngpowers enforce-coverage --json
 ngpowers test-honesty --root . --json
 ngpowers traceability --specs-dir docs/active/TASK-42_promo_codes --tests-dir tests --json
 
-# 3. Независимое ревью диффа и сканер секретов/OWASP
+# 3. Независимое ревью диффа, сканер секретов/OWASP и опциональные проверки (anti-slop / diff-mutation)
 ngpowers code-review --task TASK-42 --json
 ngpowers owasp-scan --task TASK-42 --strict --json
+ngpowers check-doc-slop --file docs/active/TASK-42_promo_codes/walkthrough.md --mode advisory
+ngpowers mutate --diff --advisory
 
-# 4. Валидация Фазы 4 (проверяет walkthrough.md, отсутствие open дефектов/уязвимостей)
+# 4. Валидация Фазы 4 (проверяет walkthrough.md по templates/walkthrough.md, отсутствие open дефектов/уязвимостей)
 ngpowers validate-verify --task TASK-42
 
 # 5. Слияние ветки, накат promo.delta.md в service_spec.md и квартальная архивация docs/archive/

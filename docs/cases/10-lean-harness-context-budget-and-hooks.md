@@ -21,6 +21,9 @@ profile:
 ```bash
 # Применить обновлённый профиль к ссылкам навыков, ролям субагентов и MCP-конфигам
 ngpowers update --dir .
+
+# Или задать флаги напрямую (сохраняются поверх --preset):
+ngpowers reconfigure --dir . --preset pdlc-standard --agent-roster lean --no-include-admin-skills --org-mode small_team
 ```
 
 **Как выглядят вызовы MCP в режиме `compact`:** вместо десятков узких схем агент использует единые доменные фасады с `Literal` enum `action` и словарём `params`:
@@ -87,6 +90,7 @@ ngpowers run-compact --max-error-lines 30 -- pytest tests/
 context_budget:
   doc_warn_bytes: 16384        # предупреждение для AGENTS.md / GEMINI.md / CLAUDE.md (> 16 KB)
   doc_fail_bytes: 20480        # ошибка в --strict (> 20 KB)
+  scoped_rule_warn_bytes: 12288 # лимит для always-on / триггерных правил .agents/rules/*.md
   skill_desc_warn_bytes: 250   # лимит описания одного SKILL.md
   skills_total_warn_bytes: 15360
   skills_total_fail_bytes: 20480
@@ -98,7 +102,7 @@ context_budget:
 ```
 
 ```bash
-# 1. Полный аудит Turn-0 бюджета, битых file:/// ссылок, устаревшей памяти и неиспользуемых MCP-тулов
+# 1. Полный аудит Turn-0 бюджета (включая .agents/rules/*.md), битых file:/// ссылок (включая context_overlays), устаревшей памяти и неиспользуемых MCP-тулов
 ngpowers context-audit --strict --json
 
 # 2. Предпросмотр и безопасная очистка (пустые worktree, ротация больших логов)

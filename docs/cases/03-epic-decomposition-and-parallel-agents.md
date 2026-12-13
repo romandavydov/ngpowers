@@ -8,7 +8,7 @@
 
 ## Шаг 1. Мультиролевая декомпозиция эпика (`/ngpowers-decompose` + `/ngpowers-grill-me`)
 
-1. В чате запускается `/ngpowers-grill-me` и `/ngpowers-decompose`: агент анализирует ТЗ с 5 перспектив (PO, BA, Architect, Backend/Frontend Lead, Team Lead) и создаёт **двухуровневую** структуру без дублирования:
+1. Перед нарезкой можно атомарно зарезервировать блок свободных ID по `state.db`, `docs/active/`, `docs/epics/` и `docs/archive/` (`ngpowers state get-next-task-id --count 3 --claim`), а затем запустить `/ngpowers-grill-me` и `/ngpowers-decompose`: агент анализирует ТЗ с 5 перспектив (PO, BA, Architect, Backend/Frontend Lead, Team Lead) и создаёт **двухуровневую** структуру без дублирования:
    * `docs/epics/EPIC-10_subscriptions/epic_decomposition.md` — единая матрица волн (`Wave 0`: SQL + API-контракт; `Wave 1`: Go backend + React UI; `Wave 2`: E2E).
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-101_billing_api.md`
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-102_portal_ui.md`
@@ -34,7 +34,7 @@ ngpowers worktree spawn feat/TASK-101 --task-id TASK-101 --title "Billing subscr
 ngpowers worktree spawn feat/TASK-102 --task-id TASK-102 --title "Portal subscription UI" --service apps/web-portal --sparse
 ```
 
-Внутри `.ngpowers/workspaces/feat/TASK-102` автоматически создаётся Junction на `node_modules`, а в `.env` смещается `PORT`, чтобы оба сервиса можно было поднять одновременно без конфликта портов.
+Внутри `.ngpowers/workspaces/feat/TASK-102` автоматически изолируется `node_modules` по политике `worktrees.node_modules_mode: "auto"` (CoW или многопоточные hardlinks с безопасной перепривязкой `.pnpm`, исключающие конфликты ESM/Vite/Vitest/Next.js между ворктри), а в `.env` смещается `PORT`, чтобы оба сервиса можно было поднять одновременно без конфликта портов.
 
 > При работе в Antigravity (`invoke_subagent`) синхронизированные профили `.agents/agents/ngpowers-*.md` содержат явный frontmatter (`subagent: true`, `mainAgent: false`, ролевой список `tools:`), поэтому `ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba` и `ngpowers-qa` получают `edit_file`/`write_file`/`run_command` для работы в worktree и прогона тестов, а ревьюер, архитектор и CISO остаются без прав записи в код.
 
@@ -78,11 +78,12 @@ ngpowers worktree merge feat/TASK-102 --local-merge
 # При архивации блокировки release-lock снимаются автоматически (или вручную):
 ngpowers store release-lock --task TASK-101 --store central
 
-# Проверка отсутствия зависших worktree или рассинхронизаций в state.db
+# Проверка отсутствия зависших worktree, TASK_ID_COLLISION или рассинхронизаций в state.db
+ngpowers state check-id-collisions --json
 ngpowers diagnose --fix-all --json
 ```
 
 **Что даёт NGPowers в этом кейсе:**
 * Параллельные субагенты не перезаписывают друг другу файлы и не ломают текущую ветку.
-* Sparse-checkout и Junction-проброс `node_modules` экономят место и время сборки.
+* Sparse-checkout и CoW/hardlink-изоляция `node_modules` экономят место и исключают коллизии ESM/Vite/Next.js при параллельных сборках.
 * Радар пересечений `overlaps` + `change_capability_locks` устраняют дорогостоящие merge-конфликты на этапе кода, а не в PR.

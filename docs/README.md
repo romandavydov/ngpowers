@@ -20,6 +20,7 @@
 | Провести **CISO v3.0 Adversarial Security Audit** (Maximum by Default, Zero Theater, Coverage Ledger, 4 Hunters, FP-Check, Variant Analysis) | [08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md) | Любой пресет (`security.strictness: maximum`) |
 | Подключить **Event-Driven Continuous AI (Pull-First Daemon, Dedup + Event Doctor, 3-канальный бэклог)** поверх PDLC/PSLC | [09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md) | Любой пресет + `--events on` (`addon: events`) |
 | Оптимизировать **Turn-0 бюджет контекста, хуки Antigravity, гигиену и авто-evals (Lean Harness)** | [10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md) | Любой пресет (`mcp_mode: compact`, `agent_roster: lean`) |
+| Проверить **безопасность, честность и целостность навыков (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | Все `51` навык + SHA-256 lockfile |
 | Провести Security / Code Review с привязкой к стандартам **CWE / OWASP Top 10:2025 / AI AppSec 2026** | [../templates/security/INDEX.md](../templates/security/INDEX.md) | `triage-security auto` / `security-surface` |
 
 ---
@@ -60,6 +61,7 @@ flowchart LR
   8. Наблюдаемость (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
   9. Lean Harness: `mcp_mode: compact`, `agent_roster: lean`, хуки `agy_hooks.py`, `context-audit`, `hygiene`, `code-map`, `run-compact` и `harness-eval`.
 * **[adoption-modes.md](adoption-modes.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`9–30` базовых навыков при `include_admin_skills: false`, до `35` с `admin` и до `51` со стеками/events), сравнение `--scope project` и `--scope global`, профилирование FastMCP (`compact`: `pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `events`; `--mode full`: `pslc=34`, `pdlc=53`, `e2e=70`, `76` с `events`), `agent_roster: lean | full`, сценарии постепенного апгрейда через `ngpowers reconfigure` и безопасного отключения через `ngpowers uninstall`.
+* **[skill-audit-report.md](skill-audit-report.md)** — итоговый отчёт гибридного аудита всех `51` навыков (`ngpowers skill-audit`: встроенный движок `SPEC/ERR/HON/SEC` + `SkillSpector` + `cisco-ai-skill-scanner`) и эталонная проверка по SHA-256 lockfile.
 
 ### Практические кейсы использования
 1. **[01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md)** — минимизация рутины в маленькой команде: `pdlc-lite`, `Intent-Lite`, двухфазный `Fast Track` и экстренный `Hotfix` с автопостмортемом.

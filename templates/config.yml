@@ -1,214 +1,237 @@
 # NGPowers Unified Project Configuration Manifest (v2.0)
 # Defines modular packs, specs topology, unified Git workflow, governance, harness, and PSLC controls.
 
-version: "2.0"
+version: "2.0" # Config schema version expected by load_config.py
 
+# --- Project Identity ---
 project:
-  name: "NGPowers Project"
+  name: "NGPowers Project" # Human-readable project name used in reports and dashboards
   type: "monorepo" # monorepo | microservice | library | webapp
   primary_language: "go" # go | rust | csharp | typescript | python | sql
 
+# --- Profile & Modular Pack Selection (managed by profile_manager.py) ---
 profile:
-  install_scope: "project" # global | project
-  org_mode: "small_team" # solo | small_team | platform_enabling
-  lifecycle_scope: "pdlc" # pdlc | pslc | e2e
-  pdlc_subscope: "all" # discovery | delivery | all
-  pdlc_depth: "standard" # lite | standard | strict
-  pslc_autonomy: "R2" # R0 | R1 | R2 | R3 | R4 | R5
-  bridge_transport: "local_db" # local_db | file_exchange | spec_store
-  mcp_mode: "compact" # compact | full
-  agent_roster: "lean" # lean | full
-  include_admin_skills: false
-  stacks: []
-  addons: []
-  ides: []
+  install_scope: "project" # project (repo-local .ngpowers/.agents) | global (~/.ngpowers)
+  org_mode: "small_team" # solo | small_team | platform_enabling (controls subagent vs sequential lens & min_bus_factor)
+  lifecycle_scope: "pdlc" # pdlc (dev only) | pslc (ops only) | e2e (PDLC + PSLC + bridge)
+  pdlc_subscope: "all" # discovery (Phases -1..1) | delivery (Phases 2..4) | all
+  pdlc_depth: "standard" # lite (fast track) | standard | strict (enforces RFC-2119 & strict gates)
+  pslc_autonomy: "R2" # R0 | R1 | R2 | R3 | R4 | R5 (default Ops autonomy ceiling)
+  bridge_transport: "local_db" # local_db | file_exchange | spec_store (PDLC <-> PSLC handoff channel)
+  mcp_mode: "compact" # compact (7-13 domain facades) | full (34-76 granular MCP tools)
+  agent_roster: "lean" # lean (<= 4 stack-relevant subagent profiles) | full (all 9 roles)
+  include_admin_skills: false # true mounts 5 meta/admin skills (bootstrap, skill-creator, update, etc.)
+  stacks: [] # Enabled stack skill packs, e.g. ["go", "rust", "csharp", "frontend", "python", "sql"]
+  addons: [] # Optional orthogonal addons, e.g. ["events"]
+  ides: [] # Target IDE integrations mounted by installer (antigravity, cursor, claude, vscode, opencode)
 
-context_overlays: []
+# Extra repo-relative markdown docs audited for broken file:/// links by context-audit and loaded as context overlays
+context_overlays: [] # e.g. ["PLAYBOOK.md", "docs/architecture.md"]
 
+# --- Living Specifications (SDD 2.0) ---
 specs:
-  topology: "capability" # co-located | centralized | capability
-  strict_validation: true
-  enforce_rfc2119_must: false
+  topology: "capability" # co-located (service_spec.md) | centralized | capability (specs/*.spec.md)
+  strict_validation: true # Enforce YAML frontmatter and required sections in validate-spec
+  enforce_rfc2119_must: false # Require RFC-2119 MUST/SHALL/SHOULD keywords in spec scenarios
   store:
-    mode: "local" # local | separate_repo
-    name: ""
-    references: []
+    mode: "local" # local (in-repo specs) | separate_repo (external NGPowers Spec Store)
+    name: "" # Central spec store identifier when mode == "separate_repo"
+    references: [] # Cross-repo capability spec references
 
+# --- Documentation & Artifact Directories ---
 documentation:
-  root_dir: "docs"
-  active_dir: "docs/active"
-  epics_dir: "docs/epics"
-  archive_dir: "docs/archive"
+  root_dir: "docs" # Base documentation directory
+  active_dir: "docs/active" # In-flight Phases 0-4 task folders (<TASK-ID>_<slug>/)
+  epics_dir: "docs/epics" # 2-tier decomposed epics (epic_decomposition.md + tasks/*.md)
+  archive_dir: "docs/archive" # Quarterly archived completed tasks (YYYY/QX/)
   mode: "local" # local | separate_repo | custom
-  repo_url: ""
+  repo_url: "" # External docs repository URL when mode == "separate_repo"
   anti_slop:
-    mode: "advisory" # off | advisory | strict
-    max_score: 25
+    mode: "advisory" # off | advisory (warn only) | strict (block on score > max_score)
+    max_score: 25 # Maximum allowed slop score for ngpowers check-doc-slop
 
+# --- Monorepo / Polyrepo Component Map ---
 components:
   core:
-    path: "."
-    language: "go"
-    target_branch: "" # optional per-repo override (e.g. master / develop)
-    build_cmd: ""
-    lint_cmd: ""
-    test_cmd: ""
-    spec: "service_spec.md"
+    path: "." # Component root relative to PROJECT_ROOT
+    language: "go" # Primary language for triage, skeletonizer, and security cards
+    target_branch: "" # Optional per-repo override (e.g. master / develop) for multi-repo components
+    build_cmd: "" # Custom build command (auto-detected if empty)
+    lint_cmd: "" # Custom lint command (auto-detected if empty)
+    test_cmd: "" # Custom test command (auto-detected if empty)
+    spec: "service_spec.md" # Living spec path relative to component directory
 
+# --- Git Branching, Naming & PR Workflow ---
 git:
   strategy: "tracker_based" # tracker_based | github_flow | gitflow | single_branch
-  target_branch: "main" # auto-detected during ngpowers init / install / bootstrap (main | master | develop)
-  tracker_prefix: "TASK"
-  use_pull_requests: true
+  target_branch: "main" # Auto-detected during ngpowers init / install / bootstrap (main | master | develop)
+  tracker_prefix: "TASK" # Local ID prefix used by ngpowers state get-next-task-id (e.g. TASK-101)
+  use_pull_requests: true # Require PR/MR workflow instead of direct pushes to target_branch
   branch_prefixes:
-    feature: "feat/"
-    bugfix: "fix/"
-    hotfix: "hotfix/"
-    chore: "chore/"
-  branch_template: "{tracker_id}_{description}"
-  commit_template: "{tracker_id}: {description}"
+    feature: "feat/" # Prefix for feature worktree branches
+    bugfix: "fix/" # Prefix for bugfix branches
+    hotfix: "hotfix/" # Prefix for emergency hotfix branches
+    chore: "chore/" # Prefix for maintenance branches
+  branch_template: "{tracker_id}_{description}" # Template for generated branch names
+  commit_template: "{tracker_id}: {description}" # Template for fast-track / automated commits
 
+# --- Governance & Policy Engine ---
 governance:
-  fail_mode: "closed" # open (advisory) | closed (enforcing)
-  require_accountable_human: true
-  require_human_spec_approval: true
-  audit_log_path: ".ngpowers/audit.jsonl"
-  external_policy_hooks: []
+  fail_mode: "closed" # open (advisory) | closed (enforcing — blocks gates on missing evidence/violations)
+  require_accountable_human: true # Require explicit accountable_human owner on tasks and approvals
+  require_human_spec_approval: true # Require human confirmation of PRD/specs before Phase 3 implementation
+  audit_log_path: ".ngpowers/audit.jsonl" # Tamper-evident SHA-256 hash-chained policy & ACP audit log
+  external_policy_hooks: [] # Optional custom policy check commands/scripts executed by policy_engine.py
 
+# --- Execution Harness & Runtime Guardrails ---
 harness:
-  runtime: "local" # local | container_sandbox
+  runtime: "local" # local | container_sandbox (execution backend)
   guardrails:
-    pii: true
-    secrets: true
-    jailbreak: true
+    pii: true # Scan tool inputs/outputs for PII leakage
+    secrets: true # Block accidental secret emission in harness guardrails
+    jailbreak: true # Detect prompt-injection / jailbreak attempts in untrusted payloads
 
+# --- Telemetry & Metrics Export ---
 telemetry:
-  mandatory: false
-  export: ["html", "jsonl"]
+  mandatory: false # true requires telemetry spans for verify/metrics gates
+  export: ["html", "jsonl"] # Supported export formats (html, jsonl, otel)
 
+# --- Phase 4 Verification & Testing Tiers ---
 verify:
-  min_test_coverage: 80.0
-  strict_spec_drift: false
+  min_test_coverage: 80.0 # Global minimum unit test coverage percentage enforced by enforce-coverage
+  strict_spec_drift: false # true fails validate-verify when code has undocumented modules/endpoints
   testing_tiers:
     unit:
-      enabled: true
-      min_coverage: 80.0
+      enabled: true # Tier 1 unit test suite (mandatory by default)
+      min_coverage: 80.0 # Tier 1 coverage threshold (%)
     api_e2e:
-      enabled: false # auto-detected or configured via bootstrap if API E2E repository/contour exists
-      path: ""
-      command: ""
+      enabled: false # Auto-detected or configured via bootstrap if API E2E repository/contour exists
+      path: "" # Path to API E2E suite/repo
+      command: "" # Command to execute hermetic API E2E tests
     ui_e2e:
-      enabled: false # auto-detected or configured via bootstrap if Playwright UI E2E exists
-      path: ""
-      command: ""
+      enabled: false # Auto-detected or configured via bootstrap if Playwright UI E2E exists
+      path: "" # Path to Playwright UI E2E suite
+      command: "" # Command to execute UI E2E tests
 
+# --- Anti-Flake & Test Honesty Rules (validate_test_honesty.py) ---
 test_honesty:
-  forbidden_sql_tables: []
-  forbidden_db_clean_hooks: []
-  duplicate_e2e_prefixes: []
-  business_api_tokens: ["/api/"]
+  forbidden_sql_tables: [] # Tables tests must not seed/fake via raw INSERT INTO instead of real API/domain flows
+  forbidden_db_clean_hooks: [] # Helper function names banned from silently wiping DB state mid-test
+  duplicate_e2e_prefixes: [] # Disallowed duplicate E2E directory prefixes
+  business_api_tokens: ["/api/"] # URL substrings banned from fake 200 OK mocking (allow 4xx/5xx only with // @fault-injection)
 
+# --- AI-PSLC (Operations, Runbooks, ACP & Incident Response) ---
 pslc:
-  orr_enforcement: "strict_only" # strict_only | always | advisory | off
-  hitl_token_ttl_minutes: 30
+  orr_enforcement: "strict_only" # strict_only | always | advisory | off (Operational Readiness Review gate mode)
+  hitl_token_ttl_minutes: 30 # Expiration window (minutes) for human-in-the-loop approval tokens
   runtime:
     mode: "" # kubernetes | docker_compose | docker_swarm | systemd | release_artifact | local_dev
-    namespace: ""
-    stack: ""
-    compose_file: ""
+    namespace: "" # Target Kubernetes namespace or environment scope
+    stack: "" # Docker Swarm stack or runtime group name
+    compose_file: "" # Path to docker-compose.yml when mode == "docker_compose"
     deploy_target: "local" # local | ssh | ci
   orr:
     min_bus_factor: null # null -> 1 for org_mode=solo, 2 for high-tier in team modes
-    require_custom_runbooks_for_high_tier: false
+    require_custom_runbooks_for_high_tier: false # Require service-specific runbooks for critical-tier services
   environments:
     local:
-      max_autonomy: "R5"
-      hitl_required: false
+      max_autonomy: "R5" # Max ACP autonomy level allowed in local dev
+      hitl_required: false # No HITL approval required locally
     stage:
-      max_autonomy: "R4"
-      hitl_required: false
+      max_autonomy: "R4" # Max ACP autonomy level in staging
+      hitl_required: false # Advisory/supervised ops allowed without HITL gate
     prod:
-      max_autonomy: "R2"
-      hitl_required: true
-      require_rollback_plan: true
+      max_autonomy: "R2" # Production capped at supervised R2 by default
+      hitl_required: true # Mandatory human approval token for production actions
+      require_rollback_plan: true # Require verified rollback steps before production changes
   context_connectors:
-    logs_mcp: ""
-    metrics_mcp: ""
-    traces_mcp: "local_otel"
-    cmdb_mcp: ""
-    itsm_mcp: ""
-    allowed_log_dirs: []
-    local_commands: {}
+    logs_mcp: "" # MCP server name for log queries
+    metrics_mcp: "" # MCP server name for metrics queries
+    traces_mcp: "local_otel" # MCP server or local OTel trace source
+    cmdb_mcp: "" # Optional CMDB MCP server
+    itsm_mcp: "" # Optional ITSM/ticketing MCP server
+    allowed_log_dirs: [] # Local directories ops-triage is allowed to read logs from
+    local_commands: {} # Map of connector_name -> read-only shell command
   anti_degradation:
-    manual_task_quota_pct: 15
-    no_ai_drill_interval_days: 30
+    manual_task_quota_pct: 15 # Minimum % of ops tasks performed manually to prevent skill atrophy
+    no_ai_drill_interval_days: 30 # Maximum days between manual No-AI emergency drills
 
+# --- Product Observability & Signal Connectors ---
 observability:
-  timeout_seconds: 10
-  signals_dir: "docs/signals"
+  timeout_seconds: 10 # HTTP/CLI timeout for observability queries
+  signals_dir: "docs/signals" # Directory for exported/cached signal snapshots
   prometheus:
-    enabled: false
+    enabled: false # Enable Prometheus / VictoriaMetrics connector
     url: "" # e.g. http://localhost:9090 (also compatible with VictoriaMetrics)
-    token_env: "" # optional env var name for Bearer token (never store secrets here)
-    queries: {} # map of signal_name -> PromQL expression
+    token_env: "" # Optional env var name for Bearer token (never store secrets here)
+    queries: {} # Map of signal_name -> PromQL expression
   grafana:
-    enabled: false
+    enabled: false # Enable Grafana connector
     url: "" # e.g. http://localhost:3000
-    token_env: "GRAFANA_API_TOKEN"
-    dashboard_uids: []
+    token_env: "GRAFANA_API_TOKEN" # Env var name holding Grafana API token
+    dashboard_uids: [] # Dashboard UIDs monitored for annotations/alerts
   loki:
-    enabled: false
+    enabled: false # Enable Grafana Loki log connector
     url: "" # e.g. http://localhost:3100
-    token_env: ""
-    queries: {} # map of signal_name -> LogQL expression
-  local_commands: {} # safe read-only commands (kubectl logs, docker logs, git log, gh issue list)
-  mcp_hints: {} # optional external MCP server hints configured by team (e.g. clickhouse_mcp, jira_mcp)
+    token_env: "" # Optional env var name for Loki auth token
+    queries: {} # Map of signal_name -> LogQL expression
+  local_commands: {} # Safe read-only commands (kubectl logs, docker logs, git log, gh issue list)
+  mcp_hints: {} # Optional external MCP server hints configured by team (e.g. clickhouse_mcp, jira_mcp)
 
+# --- AI Product Owner & Discovery Backlog (Phase -1) ---
 product:
-  context_file: "docs/product/product_context.md"
-  ost_file: "docs/product/opportunity_tree.md"
-  backlog_file: "docs/product/backlog.md"
-  backlog_dir: "docs/product/backlog"
+  context_file: "docs/product/product_context.md" # Product vision, ICP, and domain constraints
+  ost_file: "docs/product/opportunity_tree.md" # Opportunity Solution Tree artifact
+  backlog_file: "docs/product/backlog.md" # Generated prioritized backlog markdown
+  backlog_dir: "docs/product/backlog" # Per-item backlog records
   scoring_model: "hybrid" # rice | wsjf | hybrid
   weights:
-    value: 0.4
-    engagement: 0.3
-    quality: 0.3
-  require_evidence_for_promotion: true # enforced in standard/strict, advisory in lite
-  outcome_review_after_days: 14
+    value: 0.4 # Business/user value weight (weights should sum to 1.0)
+    engagement: 0.3 # Adoption/usage impact weight
+    quality: 0.3 # Reliability/tech-debt/security impact weight
+  require_evidence_for_promotion: true # Enforced in standard/strict, advisory in lite (POL-PROD-001)
+  outcome_review_after_days: 14 # Days post-release to schedule Outcome Review against target KPIs
 
+# --- Adversarial Security & CISO v3.0 ---
 security:
   strictness: "maximum" # maximum (DEFAULT everywhere, orthogonal to pdlc_depth) | balanced | minimal
-  asvs_level: "L3" # L3 | L2 | L1
+  asvs_level: "L3" # L3 | L2 | L1 (OWASP ASVS verification target)
   require_all_applicable_scanners: true # missing scanner -> INCOMPLETE_COVERAGE (exit 2) in maximum
-  block_on_severities: ["CRITICAL", "HIGH"]
+  block_on_severities: ["CRITICAL", "HIGH"] # Finding severities that block pre-commit/verify gates
   require_negative_security_tests: true # require [SCN-SEC-*] tests for CRITICAL/HIGH STRIDE threats & findings
   require_variant_analysis: true # search whole repo for variants of every confirmed finding
   sync_findings_to_po_backlog: true # auto-feed MEDIUM/LOW/needs_validation/missing_scanners into product_signals
+  exclude_paths: [] # Repo- or scope-relative dirs/globs skipped by owasp-scan (e.g. ["data/seeds/**", "fixtures/**"])
 
+# --- Git Worktree Isolation ---
 worktrees:
-  mandatory: true
-  workspace_dir: ".ngpowers/workspaces"
+  mandatory: true # Require isolated Git Worktree for all source code edits
+  workspace_dir: ".ngpowers/workspaces" # Root directory where worktrees are spawned
+  node_modules_mode: "auto" # auto (CoW/hardlink isolation for ESM/Vite/Vitest/Jest/Next.js/Playwright/.pnpm) | isolate | junction | copy | off
 
+# --- Deterministic IDE Hooks (agy_hooks.py) ---
 hooks:
-  enabled: true
-  protect_kubernetes_resources: false # auto-enabled when pslc.runtime.mode == "kubernetes"
-  blocked_command_patterns: [] # optional [{pattern: "<regex>", reason: "<msg>"}]
-  allow_non_worktree_prefixes: [".ngpowers/", ".agents/", ".cursor/", ".claude/", ".vscode/", "docs/"]
-  allow_non_worktree_exts: [".md", ".mdx", ".txt"]
+  enabled: true # Enable Antigravity SessionStart & PreToolUse lifecycle hooks
+  protect_kubernetes_resources: false # Auto-enabled when pslc.runtime.mode == "kubernetes" (blocks kubectl delete pvc|secret)
+  blocked_command_patterns: [] # Optional [{pattern: "<regex>", reason: "<msg>"}] custom command blockers
+  allow_non_worktree_prefixes: [".ngpowers/", ".agents/", ".cursor/", ".claude/", ".vscode/", "docs/"] # Paths editable outside worktrees
+  allow_non_worktree_exts: [".md", ".mdx", ".txt"] # File extensions editable outside worktrees
 
+# --- Turn-0 Context Budget & Hygiene Thresholds (context_audit.py / hygiene.py) ---
 context_budget:
-  doc_warn_bytes: 16384
-  doc_fail_bytes: 20480
-  skill_desc_warn_bytes: 250
-  skills_total_warn_bytes: 15360
-  skills_total_fail_bytes: 20480
-  mcp_tools_warn_count: 20
-  static_agents_warn_count: 4
-  service_spec_warn_bytes: 30720
-  stale_memory_days: 30
-  max_log_mb: 5.0
+  doc_warn_bytes: 16384 # Warning threshold for root instruction docs (AGENTS.md / GEMINI.md / CLAUDE.md)
+  doc_fail_bytes: 20480 # Failure gate for root instruction docs
+  scoped_rule_warn_bytes: 12288 # Warning threshold for .agents/rules/*.md files (always_on / trigger rules)
+  skill_desc_warn_bytes: 250 # Per-skill YAML description byte warning threshold
+  skills_total_warn_bytes: 15360 # Combined Turn-0 skill descriptions warning threshold
+  skills_total_fail_bytes: 20480 # Combined Turn-0 skill descriptions failure gate
+  mcp_tools_warn_count: 20 # Warn when exposed MCP tools exceed this count (prefer mcp_mode: compact)
+  static_agents_warn_count: 4 # Warn when static IDE agent profiles exceed lean roster budget
+  service_spec_warn_bytes: 30720 # Warn when service_spec.md exceeds 30 KB (split into capability specs)
+  stale_memory_days: 30 # Flag memory_bank entries unverified for more than N days
+  max_log_mb: 5.0 # Rotate .ngpowers/*.jsonl logs to .gz above this size
 
+# --- Anti-Loop Circuit Breaker ---
 circuit_breaker:
-  max_file_edits_without_check: 5
-  max_triage_errors: 5
+  max_file_edits_without_check: 5 # Max consecutive source edits without running build/lint/test
+  max_triage_errors: 5 # Halt and escalate after N consecutive identical triage failures

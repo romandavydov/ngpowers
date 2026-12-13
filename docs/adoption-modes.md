@@ -67,8 +67,11 @@ flowchart TD
 * `profile.mcp_mode`: `"compact"` (по умолчанию: `7–13` фасадов с `action` enum) или `"full"` (`34–76` гранулярных инструментов).
 * `profile.agent_roster`: `"lean"` (по умолчанию во всех IDE: `≤ 4` стековых профилей субагентов) или `"full"` (все `9` профилей из `agents/`). Для `--env antigravity` инсталлятор автоматически добавляет в `.agents/agents/ngpowers-*.md` поля `subagent: true`, `mainAgent: false` и минимально необходимые `tools:` по роли (разработчикам и QA — запись и запуск команд; архитектору, аналитику, PO, ревьюеру и CISO — без `edit_file`/`write_file`).
 * `profile.include_admin_skills`: `false` (по умолчанию скрывает `5` редких `admin`-навыков) или `true`.
+* Переопределения профиля через CLI: флаги `--org-mode <solo|small_team|platform_enabling>`, `--agent-roster <lean|full>` и `--include-admin-skills` / `--no-include-admin-skills` в `install`, `reconfigure` и `update` сохраняются поверх выбранного `--preset`.
 * `hooks:` управляет детерминированными хуками Antigravity (`enabled`, `protect_kubernetes_resources`, `blocked_command_patterns`, `allow_non_worktree_prefixes`, `allow_non_worktree_exts`).
-* `context_budget:` задаёт пороги для `ngpowers context-audit` и `ngpowers hygiene`.
+* `worktrees.node_modules_mode`: `"auto"` (по умолчанию: CoW / hardlink-изоляция для ESM/Vite/Vitest/Jest/Next.js/Playwright/`.pnpm`; также поддерживаются `isolate`, `junction`, `copy`, `off`).
+* `documentation.anti_slop`: `{mode: "advisory", max_score: 25}` — режим проверки артефактов линтером `ngpowers check-doc-slop`.
+* `context_budget:` задаёт пороги для `ngpowers context-audit` (включая `scoped_rule_warn_bytes: 12288`) и `ngpowers hygiene`.
 
 Практический пример настройки и проверки — в [Кейсе 10: Lean Harness](cases/10-lean-harness-context-budget-and-hooks.md).
 

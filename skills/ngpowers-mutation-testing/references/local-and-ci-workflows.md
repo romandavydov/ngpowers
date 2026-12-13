@@ -13,18 +13,22 @@ ngpowers mutate --diff
 # 2. Check staged files before commit
 ngpowers mutate --staged --min-score 75
 
-# 3. Check all branch changes against main
-ngpowers mutate --since origin/main --min-score 75
+# 3. Check all branch changes against main with wall-clock and baseline budgets
+ngpowers mutate --since origin/main --min-score 75 --baseline-timeout 30 --max-duration 90
 ```
 
-Typical commits modify 5–40 logic lines (10–50 mutants). With automatic test-file mapping (`scripts/foo.py` -> `tests/test_foo.py`), runs complete in **2–15 seconds**.
+Typical commits modify 5–40 logic lines (10–50 mutants). For Python suites, `mutation_runner.py` narrows imported tests via AST symbol/call-graph analysis (preferring direct `test_<stem>.py`, prioritizing diff-changed tests, and capping imported suites) and autoloads targets from `.ngpowers/mutation.yml` in `--diff` / `--since` runs, so typical runs complete in **2–15 seconds**. Use `--baseline-timeout` (per baseline run) and `--max-duration` (overall wall-clock budget) to keep local runs bounded with clean source restoration.
 
 ## Option 2. Opt-In Local Git Hook (`pre-push`, NOT `pre-commit`)
 
 > [!TIP]
 > `pre-commit` MUST finish in 1–3s or developers bypass it with `--no-verify`. Use `pre-push` for 5–20s diff-mutation gates.
 
-### Example `.githooks/pre-push`
+NGPowers bundles a 2-stage `.githooks/pre-push` gate installed via `ngpowers setup-hooks --with-pre-push`:
+1. **Skill Audit (`ngpowers skill-audit --since "$BASE_REF"`):** skipped with `SKIP_SKILL_AUDIT=1`; `NGPOWERS_SKILL_AUDIT_STRICT=1` enforces `--fail-on medium`.
+2. **Diff-Mutation (`ngpowers mutate --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION"`):** controlled via `SKIP_MUTATION=1`, `NGPOWERS_MUTATION_STRICT=1` (`--min-score 70` instead of `--advisory`), and `NGPOWERS_MUTATION_MAX_DURATION` (default `90` seconds).
+
+### Example `.githooks/pre-push` (Minimal Diff-Mutation Snippet)
 ```sh
 #!/bin/sh
 # Optional local diff-mutation gate before push (disable via SKIP_MUTATION=1)
@@ -32,8 +36,9 @@ if [ "$SKIP_MUTATION" = "1" ]; then
     exit 0
 fi
 
+MUTATION_MAX_DURATION="${NGPOWERS_MUTATION_MAX_DURATION:-90}"
 if command -v ngpowers >/dev/null 2>&1; then
-    ngpowers mutate --since origin/main --min-score 70 --max-mutants 40
+    ngpowers mutate --since origin/main --min-score 70 --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION"
     exit $?
 fi
 ```
