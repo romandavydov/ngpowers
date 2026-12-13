@@ -8,10 +8,13 @@ import re
 import sys
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import yaml
 
 _root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _scripts_dir = os.path.join(_root_dir, "scripts")
@@ -754,6 +757,136 @@ pub fn prod_after_types() -> &'static str {
         self.assertNotIn("inner_test", masked)
         self.assertNotIn("inline_t", masked)
         self.assertIn('pub fn prod_tail() { let _ = r#"{"alg": "none"}"#; }', masked)
+
+    def test_target_dir_inside_ngpowers_worktree_scans_and_keeps_inner_ignores(self) -> None:
+        self._write_file(
+            ".ngpowers/config.yml",
+            yaml.safe_dump(
+                {
+                    "version": "2.0",
+                    "security": {"exclude_paths": ["data/seeds/**"]},
+                }
+            ),
+        )
+        self._write_file("app/main.py", "def ok():\n    return 1\n")
+
+        wt_prefix = ".ngpowers/workspaces/TASK-153/e2e"
+        fake_key = "AKIA" + "1234567890ABCDEF"
+        self._write_file(
+            f"{wt_prefix}/qaapi/src/client.rs",
+            "pub fn build_client() {\n"
+            "    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);\n"
+            "}\n",
+        )
+        self._write_file(f"{wt_prefix}/target/debug/gen.rs", f'const K: &str = "{fake_key}";\n')
+        self._write_file(f"{wt_prefix}/node_modules/pkg/index.js", f'export const k = "{fake_key}";\n')
+        self._write_file(f"{wt_prefix}/.ngpowers/internal.py", f'KEY = "{fake_key}"\n')
+        self._write_file(f"{wt_prefix}/data/seeds/cards.json", '{\n  "credit_card": "4532015112830366"\n}\n')
+        self._write_file(
+            f"{wt_prefix}/qaapi/tests/integration_test.rs",
+            "fn allow_self_signed() {\n"
+            "    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);\n"
+            "}\n",
+        )
+
+        # Unscoped full scan must still ignore .ngpowers/workspaces/...
+        res_full = scan_owasp_security(project_root=self.temp_dir)
+        self.assertEqual(res_full["verdict"], "PASSED", res_full["findings"])
+        self.assertEqual(res_full["scope"]["files_scanned"], 1)
+
+        expected_rel_file = f"{wt_prefix}/qaapi/src/client.rs"
+        abs_wt_dir = os.path.join(self.temp_dir, ".ngpowers", "workspaces", "TASK-153", "e2e")
+        for target_arg in (wt_prefix, abs_wt_dir):
+            res_scoped = scan_owasp_security(project_root=self.temp_dir, target_dir=target_arg)
+            self.assertEqual(res_scoped["verdict"], "BLOCKED", res_scoped)
+            self.assertEqual(res_scoped["scope"]["mode"], "scoped_dir")
+            self.assertEqual(res_scoped["scope"]["files_scanned"], 1, res_scoped)
+            self.assertEqual({f["file"] for f in res_scoped["findings"]}, {expected_rel_file})
+
+        # CLI invocation with --target-dir and --json must also scan the worktree directory
+        script_path = os.path.join(_ciso_scripts_dir, "security_owasp_scan.py")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                script_path,
+                "--dir",
+                self.temp_dir,
+                "--target-dir",
+                wt_prefix,
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cli_res = json.loads(proc.stdout)
+        self.assertEqual(cli_res["verdict"], "BLOCKED")
+        self.assertEqual(cli_res["scope"]["files_scanned"], 1)
+        self.assertEqual({f["file"] for f in cli_res["findings"]}, {expected_rel_file})
+
+    def test_diff_only_and_explicit_files_inside_ngpowers_worktree(self) -> None:
+        repo_dir = Path(self.temp_dir) / "e2e"
+        repo_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-b", "master"], cwd=str(repo_dir), check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=str(repo_dir), check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(repo_dir), check=True)
+        (repo_dir / "README.md").write_text("# e2e\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md"], cwd=str(repo_dir), check=True, capture_output=True)
+        subprocess.run(["git", "commit", "--no-verify", "-m", "init"], cwd=str(repo_dir), check=True, capture_output=True)
+
+        wt_rel = ".ngpowers/workspaces/TASK-153/e2e"
+        wt_dir = Path(self.temp_dir) / ".ngpowers" / "workspaces" / "TASK-153" / "e2e"
+        wt_dir.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feat/TASK-153", str(wt_dir), "master"],
+            cwd=str(repo_dir),
+            check=True,
+            capture_output=True,
+        )
+        try:
+            fake_key = "AKIA" + "1234567890ABCDEF"
+            client_rs = wt_dir / "qaapi" / "src" / "client.rs"
+            client_rs.parent.mkdir(parents=True, exist_ok=True)
+            client_rs.write_text(
+                "pub fn build_client() {\n"
+                "    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            inner_target = wt_dir / "target" / "debug" / "gen.rs"
+            inner_target.parent.mkdir(parents=True, exist_ok=True)
+            inner_target.write_text(f'const K: &str = "{fake_key}";\n', encoding="utf-8")
+            inner_ngp = wt_dir / ".ngpowers" / "internal.py"
+            inner_ngp.parent.mkdir(parents=True, exist_ok=True)
+            inner_ngp.write_text(f'KEY = "{fake_key}"\n', encoding="utf-8")
+
+            res_diff = scan_owasp_security(
+                project_root=self.temp_dir,
+                target_dir=wt_rel,
+                diff_only=True,
+            )
+            self.assertEqual(res_diff["verdict"], "BLOCKED", res_diff)
+            self.assertEqual(res_diff["scope"]["mode"], "diff_only")
+            self.assertEqual(res_diff["scope"]["files_scanned"], 1, res_diff)
+            self.assertEqual({f["file"] for f in res_diff["findings"]}, {f"{wt_rel}/qaapi/src/client.rs"})
+
+            res_explicit = scan_owasp_security(
+                project_root=self.temp_dir,
+                files=[f"{wt_rel}/qaapi/src/client.rs"],
+            )
+            self.assertEqual(res_explicit["verdict"], "BLOCKED", res_explicit)
+            self.assertEqual(res_explicit["scope"]["mode"], "explicit_files")
+            self.assertEqual(res_explicit["scope"]["files_scanned"], 1, res_explicit)
+            self.assertEqual({f["file"] for f in res_explicit["findings"]}, {f"{wt_rel}/qaapi/src/client.rs"})
+        finally:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(wt_dir)],
+                cwd=str(repo_dir),
+                capture_output=True,
+            )
 
 
 if __name__ == "__main__":

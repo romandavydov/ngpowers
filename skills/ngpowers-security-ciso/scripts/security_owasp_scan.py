@@ -1103,16 +1103,26 @@ class CisoSecurityScanner:
         return abs_files
 
     @staticmethod
-    def _is_under_any_root(file_path: str, roots: List[str]) -> bool:
+    def _find_enclosing_root(file_path: str, roots: List[str]) -> Optional[str]:
+        """Return the deepest root directory from `roots` enclosing `file_path`."""
         abs_f = os.path.normcase(os.path.abspath(file_path))
+        best_root: Optional[str] = None
+        best_len = -1
         for r in roots:
-            abs_r = os.path.normcase(os.path.abspath(r))
+            abs_r_raw = os.path.abspath(r)
+            abs_r = os.path.normcase(abs_r_raw)
             try:
                 if os.path.normcase(os.path.commonpath([abs_r, abs_f])) == abs_r:
-                    return True
+                    if len(abs_r) > best_len:
+                        best_len = len(abs_r)
+                        best_root = abs_r_raw
             except ValueError:
                 continue
-        return False
+        return best_root
+
+    @classmethod
+    def _is_under_any_root(cls, file_path: str, roots: List[str]) -> bool:
+        return cls._find_enclosing_root(file_path, roots) is not None
 
     def _collect_target_files(
         self,
@@ -1127,7 +1137,7 @@ class CisoSecurityScanner:
         collected: List[Tuple[str, str, str]] = []
         seen_paths: Set[str] = set()
 
-        def _maybe_add(full_p: str) -> None:
+        def _maybe_add(full_p: str, scope_base: Optional[str] = None, explicit_file: bool = False) -> None:
             abs_p = os.path.abspath(full_p)
             norm_p = os.path.normcase(abs_p)
             if norm_p in seen_paths or not os.path.isfile(abs_p):
@@ -1142,11 +1152,20 @@ class CisoSecurityScanner:
                 rel_p = os.path.relpath(abs_p, self.project_root).replace("\\", "/")
             except ValueError:
                 rel_p = abs_p.replace("\\", "/")
-            if self._has_ignored_dir_segment(rel_p):
+            if scope_base:
+                try:
+                    scope_rel_p = os.path.relpath(abs_p, scope_base).replace("\\", "/")
+                except ValueError:
+                    scope_rel_p = rel_p
+            else:
+                scope_rel_p = rel_p
+            if not explicit_file and self._has_ignored_dir_segment(scope_rel_p):
                 return
-            if self._is_excluded_path(rel_p, self.exclude_paths):
+            if self._is_excluded_path(rel_p, self.exclude_paths) or (
+                scope_rel_p != rel_p and self._is_excluded_path(scope_rel_p, self.exclude_paths)
+            ):
                 return
-            if not self.include_tests and self._is_test_file(rel_p):
+            if not self.include_tests and self._is_test_file(scope_rel_p):
                 return
             seen_paths.add(norm_p)
             collected.append((abs_p, rel_p, ext))
@@ -1157,7 +1176,7 @@ class CisoSecurityScanner:
                 if not f_item:
                     continue
                 cand = f_item if os.path.isabs(f_item) else os.path.join(self.project_root, f_item)
-                _maybe_add(cand)
+                _maybe_add(cand, explicit_file=True)
             return collected, "explicit_files"
 
         scope_roots = self._resolve_scope_roots(target_dir=target_dir, service=service)
@@ -1213,9 +1232,14 @@ class CisoSecurityScanner:
                         branch_name=task_branch,
                     )
                     for df in diff_files:
-                        if (target_dir or service) and not self._is_under_any_root(df, scope_roots):
+                        enclosing_scope = self._find_enclosing_root(df, scope_roots)
+                        if (target_dir or service) and enclosing_scope is None:
                             continue
-                        _maybe_add(df)
+                        scope_base = self._find_enclosing_root(
+                            df,
+                            [r for r in (enclosing_scope, repo["path"]) if r],
+                        )
+                        _maybe_add(df, scope_base=scope_base)
                 return collected, "diff_only"
             # Non-git fallback when no Git repository exists in scope
             scope_mode = "full_fallback_no_git"
@@ -1229,13 +1253,23 @@ class CisoSecurityScanner:
                 for d in dirs:
                     if d in IGNORED_DIRS:
                         continue
-                    sub_rel = os.path.relpath(os.path.join(root, d), self.project_root).replace("\\", "/")
-                    if self._is_excluded_path(sub_rel, self.exclude_paths):
+                    sub_full = os.path.join(root, d)
+                    try:
+                        sub_rel = os.path.relpath(sub_full, self.project_root).replace("\\", "/")
+                    except ValueError:
+                        sub_rel = sub_full.replace("\\", "/")
+                    try:
+                        sub_scope_rel = os.path.relpath(sub_full, walk_base).replace("\\", "/")
+                    except ValueError:
+                        sub_scope_rel = sub_rel
+                    if self._is_excluded_path(sub_rel, self.exclude_paths) or (
+                        sub_scope_rel != sub_rel and self._is_excluded_path(sub_scope_rel, self.exclude_paths)
+                    ):
                         continue
                     kept_dirs.append(d)
                 dirs[:] = kept_dirs
                 for file_name in walk_files:
-                    _maybe_add(os.path.join(root, file_name))
+                    _maybe_add(os.path.join(root, file_name), scope_base=walk_base)
 
         return collected, scope_mode
 

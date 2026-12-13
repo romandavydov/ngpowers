@@ -88,6 +88,14 @@ BINOP_MUTATIONS = {
 }
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+DEFAULT_BASELINE_TIMEOUT = 120.0
+DEFAULT_MAX_IMPORTED_TESTS = 6
+STANDARD_TEST_BASES = frozenset({"TestCase", "IsolatedAsyncioTestCase", "object"})
+SETUP_TEARDOWN_METHODS = frozenset({"setUp", "tearDown", "setUpClass", "tearDownClass"})
+
+
+class TimeBudgetExceeded(Exception):
+    """Raised when the overall wall-clock budget is exhausted before mutating a target."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -357,16 +365,190 @@ def get_git_changed_lines(project_root: str, mode: str, since_ref: Optional[str]
     return parse_git_diff_lines(res.stdout)
 
 
-def discover_tests_for_target(project_root: str, target_rel: str, tests_dir: str = "tests") -> List[str]:
-    """Auto-map a Python target file to relevant test files by stem and import scan."""
+def _imports_stem(node: ast.AST, stem: str) -> Tuple[Set[str], bool]:
+    """Return (imported_local_names, has_wildcard) if an import statement references stem."""
+    names: Set[str] = set()
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            if alias.name == stem or alias.name.endswith(f".{stem}"):
+                names.add(alias.asname or alias.name.split(".")[0])
+        return names, False
+    if isinstance(node, ast.ImportFrom):
+        mod = node.module or ""
+        if mod == stem or mod.endswith(f".{stem}"):
+            for alias in node.names:
+                if alias.name == "*":
+                    return names, True
+                names.add(alias.asname or alias.name)
+            return names, False
+    return names, False
+
+
+def _ast_references_stem(node: ast.AST, symbols: Set[str], stem: str) -> bool:
+    """Return True if an AST subtree uses imported stem symbols, imports stem, or names stem.py."""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and sub.id in symbols:
+            return True
+        if isinstance(sub, (ast.Import, ast.ImportFrom)):
+            imp_names, wildcard = _imports_stem(sub, stem)
+            if wildcard or imp_names:
+                return True
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            if sub.value == stem or f"{stem}.py" in sub.value:
+                return True
+    return False
+
+
+def _called_names(node: ast.AST) -> Tuple[Set[str], Set[str]]:
+    """Collect direct function call names and self.<method> call names in an AST subtree."""
+    direct: Set[str] = set()
+    self_attrs: Set[str] = set()
+    for sub in ast.walk(node):
+        if not isinstance(sub, ast.Call):
+            continue
+        func = sub.func
+        if isinstance(func, ast.Name):
+            direct.add(func.id)
+        elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "self":
+            self_attrs.add(func.attr)
+    return direct, self_attrs
+
+
+def _base_name(expr: ast.expr) -> str:
+    if isinstance(expr, ast.Name):
+        return expr.id
+    if isinstance(expr, ast.Attribute):
+        return expr.attr
+    return ""
+
+
+def _narrow_test_file_for_stem(root: Path, test_file: Path, stem: str, test_runner: str) -> List[str]:
+    """Narrow a multi-test file down to test methods/functions that reference stem."""
+    rel = test_file.relative_to(root).as_posix()
+    try:
+        source = test_file.read_text(encoding="utf-8", errors="ignore")
+        tree = ast.parse(source, filename=rel)
+    except (OSError, SyntaxError):
+        return [rel]
+
+    mod_dotted = ""
+    if test_runner == "unittest":
+        rel_parts = Path(rel).with_suffix("").parts
+        if not rel_parts or not all(p.isidentifier() for p in rel_parts):
+            return [rel]
+        mod_dotted = ".".join(rel_parts)
+
+    top_symbols: Set[str] = set()
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            imp_names, wildcard = _imports_stem(stmt, stem)
+            if wildcard:
+                return [rel]
+            top_symbols.update(imp_names)
+
+    top_funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    if test_runner == "unittest" and any(fn.name.startswith("test_") for fn in top_funcs):
+        return [rel]
+
+    top_calls = {fn.name: _called_names(fn)[0] for fn in top_funcs}
+    tainted_top: Set[str] = {
+        fn.name for fn in top_funcs if _ast_references_stem(fn, top_symbols, stem)
+    }
+    changed = True
+    while changed:
+        changed = False
+        for fn_name, calls in top_calls.items():
+            if fn_name not in tainted_top and (calls & tainted_top):
+                tainted_top.add(fn_name)
+                changed = True
+
+    matched: List[str] = []
+    total_tests = 0
+
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.ClassDef):
+            continue
+        methods = [n for n in stmt.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        test_methods = [m for m in methods if m.name.startswith("test_")]
+        if not test_methods:
+            continue
+        total_tests += len(test_methods)
+
+        non_standard_base = any(_base_name(b) not in STANDARD_TEST_BASES for b in stmt.bases)
+        if non_standard_base:
+            for m in test_methods:
+                matched.append(
+                    f"{mod_dotted}.{stmt.name}.{m.name}"
+                    if test_runner == "unittest"
+                    else f"{rel}::{stmt.name}::{m.name}"
+                )
+            continue
+
+        non_test_methods = [m for m in methods if not m.name.startswith("test_")]
+        method_calls = {m.name: _called_names(m) for m in non_test_methods}
+        tainted_methods: Set[str] = set()
+        for m in non_test_methods:
+            direct_c, _ = method_calls[m.name]
+            if _ast_references_stem(m, top_symbols, stem) or (direct_c & tainted_top):
+                tainted_methods.add(m.name)
+
+        changed = True
+        while changed:
+            changed = False
+            for m_name, (_, self_c) in method_calls.items():
+                if m_name not in tainted_methods and (self_c & tainted_methods):
+                    tainted_methods.add(m_name)
+                    changed = True
+
+        class_tainted = bool(tainted_methods & SETUP_TEARDOWN_METHODS)
+        for m in test_methods:
+            if class_tainted:
+                hit = True
+            else:
+                direct_c, self_c = _called_names(m)
+                hit = (
+                    _ast_references_stem(m, top_symbols, stem)
+                    or bool(direct_c & tainted_top)
+                    or bool(self_c & tainted_methods)
+                )
+            if hit:
+                matched.append(
+                    f"{mod_dotted}.{stmt.name}.{m.name}"
+                    if test_runner == "unittest"
+                    else f"{rel}::{stmt.name}::{m.name}"
+                )
+
+    if test_runner != "unittest":
+        for fn in top_funcs:
+            if fn.name.startswith("test_"):
+                total_tests += 1
+                if fn.name in tainted_top:
+                    matched.append(f"{rel}::{fn.name}")
+
+    if 0 < len(matched) < total_tests:
+        return matched
+    return [rel]
+
+
+def discover_tests_for_target(
+    project_root: str,
+    target_rel: str,
+    tests_dir: str = "tests",
+    test_runner: str = "unittest",
+    preferred_tests: Optional[Set[str]] = None,
+    max_imported_files: Optional[int] = DEFAULT_MAX_IMPORTED_TESTS,
+) -> List[str]:
+    """Auto-map a Python target file to relevant test files/methods by stem and AST import scan."""
     root = Path(project_root)
     tdir = root / tests_dir
     if not tdir.is_dir():
         return []
 
     stem = Path(target_rel).stem
+    stem_tokens = [tok for tok in stem.split("_") if len(tok) >= 3]
+    preferred = preferred_tests or set()
     direct: List[str] = []
-    imported: List[str] = []
+    imported: List[Tuple[str, Path, int]] = []
     import_re = re.compile(rf"\b(?:import|from)\s+{re.escape(stem)}\b")
 
     for test_file in sorted(tdir.glob("test_*.py")):
@@ -376,12 +558,30 @@ def discover_tests_for_target(project_root: str, target_rel: str, tests_dir: str
             continue
         try:
             content = test_file.read_text(encoding="utf-8", errors="ignore")
+            size_bytes = test_file.stat().st_size
         except OSError:
             continue
         if import_re.search(content):
-            imported.append(rel)
+            imported.append((rel, test_file, size_bytes))
 
-    return direct + imported
+    if direct:
+        return direct
+
+    imported.sort(
+        key=lambda item: (
+            0 if item[0] in preferred else 1,
+            0 if any(tok in item[1].stem for tok in stem_tokens) else 1,
+            item[2],
+            item[0],
+        )
+    )
+    if max_imported_files is not None and max_imported_files > 0:
+        imported = imported[:max_imported_files]
+
+    selected: List[str] = []
+    for _, test_file, _ in imported:
+        selected.extend(_narrow_test_file_for_stem(root, test_file, stem, test_runner))
+    return selected
 
 
 def _build_test_cmd(test_runner: str, test_files: Sequence[str], tests_dir: str = "tests") -> List[str]:
@@ -443,6 +643,8 @@ def run_mutations_for_file(
     min_timeout: float = 5.0,
     max_mutants: Optional[int] = None,
     verbose: bool = False,
+    baseline_timeout: float = DEFAULT_BASELINE_TIMEOUT,
+    deadline: Optional[float] = None,
 ) -> TargetSummary:
     """Execute mutation testing on a single Python file with guaranteed source restoration."""
     abs_path = Path(project_root) / target_rel
@@ -472,7 +674,16 @@ def run_mutations_for_file(
     _clear_pycache_for(abs_path)
 
     # Sanity check: baseline tests must pass before mutating
-    base_status, base_dur, base_details = _run_test_suite(cmd, project_root, timeout_sec=max(min_timeout * 4, 60.0))
+    eff_base_timeout = max(min_timeout * 4, baseline_timeout)
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeBudgetExceeded(f"budget exhausted before {target_rel}")
+        eff_base_timeout = min(eff_base_timeout, remaining)
+
+    base_status, base_dur, base_details = _run_test_suite(cmd, project_root, timeout_sec=eff_base_timeout)
+    if base_status == "TIMEOUT" and deadline is not None and time.monotonic() >= deadline:
+        raise TimeBudgetExceeded(f"budget exhausted during baseline for {target_rel}")
     if base_status != "PASS":
         raise RuntimeError(
             f"Baseline tests failed for {target_rel} before mutation ({base_status}): {base_details}"
@@ -502,16 +713,23 @@ def run_mutations_for_file(
     survived = 0
     timeout = 0
     errors = 0
+    executed = 0
     survived_details: List[Dict[str, object]] = []
     t_start = time.monotonic()
 
     try:
         for idx, mutant in enumerate(mutants, 1):
+            if deadline is not None:
+                rem = deadline - time.monotonic()
+                if rem <= 0 or rem < min(mutant_timeout, max(base_dur, 1.0)):
+                    break
+
             mutated_src = apply_mutant_to_source(original_source, mutant)
             abs_path.write_text(mutated_src, encoding="utf-8")
             _clear_pycache_for(abs_path)
 
             outcome, dur, _ = _run_test_suite(cmd, project_root, timeout_sec=mutant_timeout)
+            executed += 1
             if outcome == "FAIL":
                 killed += 1
                 tag = "KILLED"
@@ -545,7 +763,7 @@ def run_mutations_for_file(
     total_dur = round(time.monotonic() - t_start, 2)
     return TargetSummary(
         file_path=target_rel,
-        total=len(mutants),
+        total=executed,
         killed=killed,
         survived=survived,
         timeout=timeout,
@@ -673,6 +891,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--max-mutants", type=int, default=None, help="Cap mutants per target file (for fast local runs).")
     parser.add_argument("--timeout-factor", type=float, default=3.0, help="Mutant timeout multiplier over baseline.")
     parser.add_argument("--min-timeout", type=float, default=5.0, help="Minimum timeout per mutant in seconds.")
+    parser.add_argument("--baseline-timeout", type=float, default=None, help="Baseline test suite timeout in seconds.")
+    parser.add_argument("--max-duration", type=float, default=None, help="Overall wall-clock budget in seconds.")
     parser.add_argument("--save-baseline", action="store_true", help="Save/update baseline JSON from this run.")
     parser.add_argument("--check-baseline", action="store_true", help="Fail if any target regresses below baseline.")
     parser.add_argument("--baseline-file", default=None, help="Path to baseline JSON (default: .ngpowers/mutation-baseline.json).")
@@ -685,10 +905,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     project_root = os.path.abspath(args.project_root)
 
+    diff_mode = "staged" if args.staged else ("since" if args.since else ("diff" if args.diff else None))
+
     cfg: Dict[str, object] = {}
     if args.config:
         cfg_path = args.config if os.path.isabs(args.config) else os.path.join(project_root, args.config)
         cfg = load_mutation_config(cfg_path)
+    elif (diff_mode is not None or bool(args.target)) and yaml is not None:
+        default_cfg = os.path.join(project_root, ".ngpowers", "mutation.yml")
+        if os.path.isfile(default_cfg):
+            cfg = load_mutation_config(default_cfg)
 
     exclude_patterns = list(cfg.get("exclude_patterns", ["*/__pycache__/*", "tests/*"]))
     baseline_rel = args.baseline_file or str(cfg.get("baseline_file", ".ngpowers/mutation-baseline.json"))
@@ -696,19 +922,45 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     timeout_factor = float(cfg.get("timeout_factor", args.timeout_factor))
     min_timeout = float(cfg.get("min_timeout_seconds", args.min_timeout))
     test_runner = str(cfg.get("test_runner", args.runner))
+    baseline_timeout = (
+        args.baseline_timeout
+        if args.baseline_timeout is not None
+        else float(cfg.get("baseline_timeout_seconds", DEFAULT_BASELINE_TIMEOUT))
+    )
+    max_duration = (
+        args.max_duration
+        if args.max_duration is not None
+        else (float(cfg["max_duration_seconds"]) if cfg.get("max_duration_seconds") is not None else None)
+    )
+    deadline = (time.monotonic() + max_duration) if (max_duration is not None and max_duration > 0) else None
+
+    cfg_tests_map: Dict[str, List[str]] = {}
+    for item in cfg.get("targets", []) or []:
+        if isinstance(item, dict) and item.get("path") and item.get("tests"):
+            cfg_tests_map[str(item["path"]).replace("\\", "/")] = list(item["tests"])
 
     # Build plan: list of (target_rel, test_files, allowed_lines, target_min_score)
     plan: List[Tuple[str, List[str], Optional[Set[int]], Optional[float]]] = []
 
-    diff_mode = "staged" if args.staged else ("since" if args.since else ("diff" if args.diff else None))
     if diff_mode:
         changed_map = get_git_changed_lines(project_root, diff_mode, since_ref=args.since)
+        preferred_tests = {p for p in changed_map if p.startswith("tests/") and p.endswith(".py")}
         for rel_path, lines_set in sorted(changed_map.items()):
             if not rel_path.endswith(".py") or is_excluded(rel_path, exclude_patterns):
                 continue
             if not os.path.isfile(os.path.join(project_root, rel_path)):
                 continue
-            mapped_tests = list(args.tests) if args.tests else discover_tests_for_target(project_root, rel_path)
+            mapped_tests = (
+                list(args.tests)
+                if args.tests
+                else cfg_tests_map.get(rel_path)
+                or discover_tests_for_target(
+                    project_root,
+                    rel_path,
+                    test_runner=test_runner,
+                    preferred_tests=preferred_tests,
+                )
+            )
             plan.append((rel_path, mapped_tests, lines_set, args.min_score))
     elif args.target:
         for raw_target in args.target:
@@ -718,7 +970,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 rel = f.relative_to(project_root).as_posix()
                 if is_excluded(rel, exclude_patterns):
                     continue
-                mapped_tests = list(args.tests) if args.tests else discover_tests_for_target(project_root, rel)
+                mapped_tests = (
+                    list(args.tests)
+                    if args.tests
+                    else cfg_tests_map.get(rel)
+                    or discover_tests_for_target(project_root, rel, test_runner=test_runner)
+                )
                 plan.append((rel, mapped_tests, None, args.min_score))
     elif cfg.get("targets"):
         for item in cfg["targets"]:
@@ -727,7 +984,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             rel = str(item["path"]).replace("\\", "/")
             if not os.path.isfile(os.path.join(project_root, rel)):
                 continue
-            mapped_tests = list(item.get("tests") or []) or discover_tests_for_target(project_root, rel)
+            mapped_tests = list(item.get("tests") or []) or discover_tests_for_target(
+                project_root, rel, test_runner=test_runner
+            )
             t_min = float(item["min_score"]) if item.get("min_score") is not None else args.min_score
             plan.append((rel, mapped_tests, None, t_min))
     else:
@@ -739,28 +998,67 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     summaries: List[TargetSummary] = []
-    for rel, test_files, allowed_lines, _ in plan:
+    executed_entries: List[Tuple[str, Optional[float], TargetSummary]] = []
+    failures: List[str] = []
+
+    for rel, test_files, allowed_lines, t_min in plan:
+        if deadline is not None and time.monotonic() >= deadline:
+            print(
+                f"[NGPowers Mutate] Time budget ({max_duration:.0f}s) reached; "
+                f"evaluated {len(summaries)}/{len(plan)} target(s).",
+                flush=True,
+            )
+            break
+
         scope_label = f"{len(allowed_lines)} diff line(s)" if allowed_lines is not None else "full file"
-        tests_label = ", ".join(test_files) if test_files else "discover(tests/)"
+        if not test_files:
+            tests_label = "discover(tests/)"
+        elif len(test_files) > 4:
+            tests_label = f"{', '.join(test_files[:3])} (+{len(test_files) - 3} more)"
+        else:
+            tests_label = ", ".join(test_files)
         print(f"[NGPowers Mutate] Target: {rel} ({scope_label}) | Tests: {tests_label}", flush=True)
-        summary = run_mutations_for_file(
-            project_root=project_root,
-            target_rel=rel,
-            test_files=test_files,
-            allowed_lines=allowed_lines,
-            test_runner=test_runner,
-            timeout_factor=timeout_factor,
-            min_timeout=min_timeout,
-            max_mutants=args.max_mutants,
-            verbose=args.verbose,
-        )
+        try:
+            summary = run_mutations_for_file(
+                project_root=project_root,
+                target_rel=rel,
+                test_files=test_files,
+                allowed_lines=allowed_lines,
+                test_runner=test_runner,
+                timeout_factor=timeout_factor,
+                min_timeout=min_timeout,
+                max_mutants=args.max_mutants,
+                verbose=args.verbose,
+                baseline_timeout=baseline_timeout,
+                deadline=deadline,
+            )
+        except TimeBudgetExceeded:
+            print(
+                f"[NGPowers Mutate] Time budget ({max_duration:.0f}s) reached; "
+                f"evaluated {len(summaries)}/{len(plan)} target(s).",
+                flush=True,
+            )
+            break
+        except RuntimeError as exc:
+            print(f"  -> SKIPPED: {exc}", file=sys.stderr, flush=True)
+            failures.append(f"{rel}: {exc}")
+            continue
+
         summaries.append(summary)
+        executed_entries.append((rel, t_min, summary))
         print(
             f"  -> Score: {summary.score:.2f}% "
             f"(killed={summary.killed}, timeout={summary.timeout}, survived={summary.survived}, "
             f"total={summary.total}, {summary.duration_sec:.1f}s)",
             flush=True,
         )
+        if deadline is not None and time.monotonic() >= deadline:
+            print(
+                f"[NGPowers Mutate] Time budget ({max_duration:.0f}s) reached; "
+                f"evaluated {len(summaries)}/{len(plan)} target(s).",
+                flush=True,
+            )
+            break
 
     tot_killed = sum(s.killed for s in summaries)
     tot_timeout = sum(s.timeout for s in summaries)
@@ -797,14 +1095,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         save_baseline(summaries, baseline_path)
         print(f"[NGPowers Mutate] Baseline saved to: {baseline_path}")
 
-    failures: List[str] = []
     if args.check_baseline:
         failures.extend(check_baseline_regressions(summaries, baseline_path, tolerance=args.tolerance))
 
     if args.min_score is not None and overall_score < args.min_score:
         failures.append(f"Overall score {overall_score:.2f}% < min_score {args.min_score:.2f}%")
 
-    for (rel, _, _, t_min), s in zip(plan, summaries):
+    for rel, t_min, s in executed_entries:
         if t_min is not None and s.total > 0 and s.score < t_min:
             failures.append(f"{rel}: score {s.score:.2f}% < target min_score {t_min:.2f}%")
 

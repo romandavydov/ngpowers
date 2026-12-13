@@ -8,6 +8,7 @@
 #   NGPOWERS_SKILL_AUDIT_SCANNERS  -> override --scanners (default: auto)
 #   SKIP_MUTATION=1                -> skip mutation testing
 #   NGPOWERS_MUTATION_STRICT=1     -> fail push if diff mutation score < 70%
+#   NGPOWERS_MUTATION_MAX_DURATION -> wall-clock budget in seconds for pre-push mutation run (default: 90)
 
 BASE_REF="origin/main"
 if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
@@ -69,9 +70,10 @@ STRICT_FLAGS="--advisory"
 if [ "$NGPOWERS_MUTATION_STRICT" = "1" ]; then
     STRICT_FLAGS="--min-score 70"
 fi
+MUTATION_MAX_DURATION="${NGPOWERS_MUTATION_MAX_DURATION:-90}"
 
 if command -v ngpowers >/dev/null 2>&1; then
-    ngpowers mutate --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    ngpowers mutate --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
     exit $?
 fi
 
@@ -80,12 +82,12 @@ if [ -z "$PYTHON_EXEC" ]; then
 fi
 
 if [ -f ".ngpowers/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
-    "$PYTHON_EXEC" ".ngpowers/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    "$PYTHON_EXEC" ".ngpowers/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
     exit $?
 elif [ -f ".agents/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
-    "$PYTHON_EXEC" ".agents/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    "$PYTHON_EXEC" ".agents/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
     exit $?
 elif [ -f "skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
-    "$PYTHON_EXEC" "skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 $STRICT_FLAGS
+    "$PYTHON_EXEC" "skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
     exit $?
 fi
