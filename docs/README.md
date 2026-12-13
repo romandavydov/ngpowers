@@ -10,7 +10,7 @@
 | :--- | :--- | :--- |
 | Понять, **как устроен NGPowers внутри** и за счет чего экономятся токены, защищаются гейты и удерживается качество кода | [benefits-and-architecture.md](benefits-and-architecture.md) | — |
 | Решить, ставить **только PDLC**, **только PSLC** или **полный E2E**, выбрать `--scope project` или `--scope global` | [adoption-modes.md](adoption-modes.md) | Любой из `10` пресетов |
-| Стартап / пет-проект: минимум церемоний, быстрые правки `Fast Track` и `Hotfix` | [01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md) | `pdlc-lite` (`7` навыков) |
+| Стартап / пет-проект: минимум церемоний, быстрые правки `Fast Track` и `Hotfix` | [01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md) | `pdlc-lite` (`9` навыков) |
 | Разработать фичу по полному циклу **Фаз 0–4** с живыми и дельта-спеками SDD 2.0, TDD и изолированным worktree | [02-full-pdlc-feature-lifecycle.md](cases/02-full-pdlc-feature-lifecycle.md) | `pdlc-standard` / `pdlc-strict` |
 | Разбить крупный эпик на волны подзадач и запустить **параллельных субагентов** без конфликтов | [03-epic-decomposition-and-parallel-agents.md](cases/03-epic-decomposition-and-parallel-agents.md) | `pdlc-standard` + `Spec Store` |
 | Подключить NGPowers к **легаси-проекту без документации**: Reverse-SDD, поиск дрейфа и нечестных тестов | [04-legacy-onboarding-and-reverse-sdd.md](cases/04-legacy-onboarding-and-reverse-sdd.md) | `pdlc-standard` / `pdlc-delivery` |
@@ -59,7 +59,7 @@ flowchart LR
   7. Внутренняя безопасность фреймворка (Guardrails, Kill-Switch, защита от Path Traversal и Command Injection, SQLite `WAL`, non-editable wheel).
   8. Наблюдаемость (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
   9. Lean Harness: `mcp_mode: compact`, `agent_roster: lean`, хуки `agy_hooks.py`, `context-audit`, `hygiene`, `code-map`, `run-compact` и `harness-eval`.
-* **[adoption-modes.md](adoption-modes.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`7–24` базовых навыков при `include_admin_skills: false`, до `33` с `admin` и до `50` со стеками/events), сравнение `--scope project` и `--scope global`, профилирование FastMCP (`compact`: `pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `events`; `--mode full`: `pslc=34`, `pdlc=53`, `e2e=70`, `76` с `events`), `agent_roster: lean | full`, сценарии постепенного апгрейда через `ngpowers reconfigure` и безопасного отключения через `ngpowers uninstall`.
+* **[adoption-modes.md](adoption-modes.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`9–30` базовых навыков при `include_admin_skills: false`, до `35` с `admin` и до `51` со стеками/events), сравнение `--scope project` и `--scope global`, профилирование FastMCP (`compact`: `pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `events`; `--mode full`: `pslc=34`, `pdlc=53`, `e2e=70`, `76` с `events`), `agent_roster: lean | full`, сценарии постепенного апгрейда через `ngpowers reconfigure` и безопасного отключения через `ngpowers uninstall`.
 
 ### Практические кейсы использования
 1. **[01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md)** — минимизация рутины в маленькой команде: `pdlc-lite`, `Intent-Lite`, двухфазный `Fast Track` и экстренный `Hotfix` с автопостмортемом.

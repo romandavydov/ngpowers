@@ -55,8 +55,8 @@ skills:
     stack: null
     addon: null
   ngpowers-grill-me:
-    pack: admin
-    subscope: all
+    pack: pdlc
+    subscope: discovery
     min_depth: lite
     stack: null
     addon: null
@@ -107,7 +107,7 @@ skills:
     pack: pdlc
     subscope: delivery
     min_depth: strict
-    stack: go
+    stack: null
     addon: null
   ngpowers-plan:
     pack: pdlc
@@ -152,20 +152,20 @@ skills:
     stack: null
     addon: null
   ngpowers-artifact-reverse-generator:
-    pack: admin
+    pack: pdlc
     subscope: delivery
     min_depth: standard
     stack: null
     addon: null
   ngpowers-changelog-generator:
-    pack: admin
+    pack: pdlc
     subscope: delivery
     min_depth: standard
     stack: null
     addon: null
 
   ngpowers-sdlc-analytics:
-    pack: admin
+    pack: pdlc
     subscope: all
     min_depth: standard
     stack: null

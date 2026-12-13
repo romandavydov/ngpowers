@@ -15,7 +15,7 @@
 profile:
   mcp_mode: "compact"           # compact (7-13 фасадов) | full (34-76 инструментов)
   agent_roster: "lean"          # lean (<= 4 стековых субагентов) | full (все 9)
-  include_admin_skills: false   # скрывает 9 редких admin-навыков (bootstrap, diagnostics, update и др.)
+  include_admin_skills: false   # скрывает 5 редких admin-навыков (bootstrap, diagnostics, update и др.)
 ```
 
 ```bash

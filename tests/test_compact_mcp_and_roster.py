@@ -95,7 +95,14 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         )
         self.assertNotIn("ngpowers-agent-installer", default_skills)
         self.assertNotIn("ngpowers-bootstrap", default_skills)
-        self.assertNotIn("ngpowers-architecture-resilience-audit", default_skills)  # stack: go!
+        self.assertNotIn("ngpowers-update", default_skills)
+        self.assertNotIn("ngpowers-diagnostics", default_skills)
+        self.assertNotIn("ngpowers-skill-creator", default_skills)
+        self.assertIn("ngpowers-grill-me", default_skills)
+        self.assertIn("ngpowers-changelog-generator", default_skills)
+        self.assertIn("ngpowers-artifact-reverse-generator", default_skills)
+        self.assertIn("ngpowers-sdlc-analytics", default_skills)
+        self.assertNotIn("ngpowers-architecture-resilience-audit", default_skills)  # min_depth: strict!
 
         admin_skills = set(
             profile_manager.resolve_enabled_skills(
@@ -105,6 +112,7 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         )
         self.assertIn("ngpowers-agent-installer", admin_skills)
         self.assertIn("ngpowers-bootstrap", admin_skills)
+        self.assertIn("ngpowers-skill-creator", admin_skills)
 
     def test_lean_roster_compact_gemini_and_no_cursor_mdc_leak(self):
         proj = os.path.join(self.tmp.name, "poly_lean_proj")

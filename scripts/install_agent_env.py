@@ -1238,6 +1238,9 @@ def install_ngpowers(
     quiet: bool = False,
     onboard_pslc: bool = False,
     events_toggle: Optional[str] = None,
+    org_mode: Optional[str] = None,
+    agent_roster: Optional[str] = None,
+    include_admin_skills: Optional[bool] = None,
 ) -> Dict[str, Any]:
     ngpowers_root = get_framework_root()
     target_dir = os.path.abspath(target_dir)
@@ -1283,6 +1286,21 @@ def install_ngpowers(
         resolved_profile["install_scope"] = install_scope
     if preset:
         resolved_profile = apply_preset(preset, resolved_profile)
+
+    # Re-apply explicit overrides after apply_preset so --preset never clobbers explicit flags or profile values
+    explicit_org = org_mode if org_mode is not None else (profile or {}).get("org_mode")
+    if explicit_org is not None:
+        resolved_profile["org_mode"] = str(explicit_org)
+    explicit_roster = agent_roster if agent_roster is not None else (profile or {}).get("agent_roster")
+    if explicit_roster is not None:
+        resolved_profile["agent_roster"] = str(explicit_roster)
+    explicit_admin = (
+        include_admin_skills
+        if include_admin_skills is not None
+        else (profile or {}).get("include_admin_skills")
+    )
+    if explicit_admin is not None:
+        resolved_profile["include_admin_skills"] = bool(explicit_admin)
 
     # Orthogonal ngpowers-events addon toggle (`--events on|off`)
     addons_list = [str(a).strip().lower() for a in (resolved_profile.get("addons") or []) if str(a).strip()]
@@ -1755,6 +1773,9 @@ def update_ngpowers(
     preset: Optional[str] = None,
     install_scope: Optional[str] = None,
     quiet: bool = False,
+    org_mode: Optional[str] = None,
+    agent_roster: Optional[str] = None,
+    include_admin_skills: Optional[bool] = None,
 ) -> Dict[str, Any]:
     if not quiet:
         print(f"[NGPowers Installer] Updating NGPowers framework at: {target_dir}")
@@ -1765,6 +1786,9 @@ def update_ngpowers(
         preset=preset,
         install_scope=install_scope,
         quiet=quiet,
+        org_mode=org_mode,
+        agent_roster=agent_roster,
+        include_admin_skills=include_admin_skills,
     )
     if not quiet:
         print("[OK] NGPowers framework updated successfully (Stale skills auto-cleaned, user config preserved).")
@@ -1925,6 +1949,31 @@ def main() -> None:
     parser.add_argument("--no-cli", dest="cli", action="store_false", help="Skip pip editable CLI registration")
     parser.add_argument("--onboard-pslc", action="store_true", help="Automatically run AI-PSLC operational onboarding for pslc/e2e profiles")
     parser.add_argument("--events", choices=["on", "off"], default=None, help="Enable or disable the orthogonal ngpowers-events addon")
+    parser.add_argument(
+        "--org-mode",
+        choices=["solo", "small_team", "platform_enabling"],
+        default=None,
+        help="Explicitly override profile org_mode (preserved across --preset)",
+    )
+    parser.add_argument(
+        "--agent-roster",
+        choices=["lean", "full"],
+        default=None,
+        help="Explicitly override profile agent_roster mode",
+    )
+    parser.add_argument(
+        "--include-admin-skills",
+        dest="include_admin_skills",
+        action="store_true",
+        default=None,
+        help="Include pack:admin framework skills",
+    )
+    parser.add_argument(
+        "--no-include-admin-skills",
+        dest="include_admin_skills",
+        action="store_false",
+        help="Exclude pack:admin framework skills",
+    )
     parser.add_argument("--json", action="store_true", help="Output as JSON.")
     args = parser.parse_args()
 
@@ -1937,8 +1986,17 @@ def main() -> None:
         args.action
     )
 
+    has_explicit_override = any(
+        v is not None for v in (args.org_mode, args.agent_roster, args.include_admin_skills)
+    )
     wizard_profile = None
-    use_wizard = (args.interactive or action in ("init", "reconfigure")) and not args.non_interactive and not args.preset and not args.events and sys.stdin.isatty()
+    use_wizard = (
+        (args.interactive or (action in ("init", "reconfigure") and not has_explicit_override))
+        and not args.non_interactive
+        and not args.preset
+        and not args.events
+        and sys.stdin.isatty()
+    )
     if use_wizard:
         wizard_profile = run_interactive_wizard(target_dir)
 
@@ -1953,6 +2011,9 @@ def main() -> None:
             quiet=args.quiet,
             onboard_pslc=args.onboard_pslc,
             events_toggle=args.events,
+            org_mode=args.org_mode,
+            agent_roster=args.agent_roster,
+            include_admin_skills=args.include_admin_skills,
         )
     elif action == "update":
         res = update_ngpowers(
@@ -1962,6 +2023,9 @@ def main() -> None:
             preset=args.preset,
             install_scope=args.scope,
             quiet=args.quiet,
+            org_mode=args.org_mode,
+            agent_roster=args.agent_roster,
+            include_admin_skills=args.include_admin_skills,
         )
     else:
         res = uninstall_ngpowers(target_dir)

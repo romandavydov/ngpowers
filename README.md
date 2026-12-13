@@ -32,18 +32,18 @@
 
 | Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (compact / full) | Когда выбирать |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `pdlc-lite` | `pdlc` | `lite` | 8 | `pdlc` (11 / 53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix` + CISO Maximum |
-| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 10 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
-| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 13 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям + CISO v3.0 |
-| `pdlc-standard` | `pdlc` | `standard` | 18 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
-| `pdlc-strict` | `pdlc` | `strict` | 18 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
+| `pdlc-lite` | `pdlc` | `lite` | 9 | `pdlc` (11 / 53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix` + CISO Maximum |
+| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 12 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
+| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 16 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям + CISO v3.0 |
+| `pdlc-standard` | `pdlc` | `standard` | 22 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
+| `pdlc-strict` | `pdlc` | `strict` | 23 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
 | `pslc-advisory` | `pslc` | `R1` | 10 | `pslc` (7 / 34) | Read-only триаж инцидентов и анализ runbook без изменений |
 | `pslc-supervised` | `pslc` | `R2` | 11 | `pslc` (7 / 34) | Runbooks и операции с обязательным HITL-подтверждением |
 | `pslc-autonomous` | `pslc` | `R4` | 11 | `pslc` (7 / 34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
-| `e2e-standard` | `e2e` | `standard` / `R2` | 25 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
-| `e2e-strict` | `e2e` | `strict` / `R3` | 25 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
+| `e2e-standard` | `e2e` | `standard` / `R2` | 29 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
+| `e2e-strict` | `e2e` | `strict` / `R3` | 30 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
 
-> По умолчанию `include_admin_skills: false` скрывает `9` редких мета-навыков (`pack: admin`: `bootstrap`, `update`, `agent-installer`, `skill-creator`, `sdlc-analytics`, `changelog-generator` и др.), `agent_roster: lean` монтирует `≤ 4` релевантных ролевых субагентов (во всех IDE; `full` — все `9`), а `mcp_mode: compact` сжимает поверхность MCP до `7–13` фасадов (`pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `--events on`). При `--mode full` доступны профили `pdlc` (53), `pslc` (34) и `e2e` (70; `76` с `--events on`). Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
+> По умолчанию `include_admin_skills: false` скрывает `5` редких мета-навыков (`pack: admin`: `bootstrap`, `update`, `agent-installer`, `diagnostics`, `skill-creator`), `agent_roster: lean` монтирует `≤ 4` релевантных ролевых субагентов (во всех IDE; `full` — все `9`), а `mcp_mode: compact` сжимает поверхность MCP до `7–13` фасадов (`pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `--events on`). При `--mode full` доступны профили `pdlc` (53), `pslc` (34) и `e2e` (70; `76` с `--events on`). Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
 
 ---
 
@@ -257,7 +257,7 @@ flowchart TD
 * **Локальные HTML-отчеты и дашборд (`state_db.py` + `agent_telemetry.py`):** генерирует автономные HTML-отчеты по отдельной фиче (`sdlc_report_<task_id>.html`) для прикрепления к PR/MR, а также общий дашборд проекта (`sdlc_dashboard.html`) с таймлайном фаз, статистикой дефектов и рейтингом наиболее часто ломающихся файлов (Hotspot File Radar).
 
 ### 4.7. Lean Harness (`v2.0.0`): Turn-0 бюджет, хуки Antigravity, гигиена и Harness Eval
-* **Сверхлёгкий Turn-0 профиль (`mcp_mode: compact`, `agent_roster: lean`, `include_admin_skills: false`):** снижает накладные расходы стартового контекста за счёт `7–13` доменных MCP-фасадов со строгим `Literal` enum `action`, `≤ 4` стековых профилей субагентов во всех IDE и скрытия `9` редких `admin`-навыков по умолчанию.
+* **Сверхлёгкий Turn-0 профиль (`mcp_mode: compact`, `agent_roster: lean`, `include_admin_skills: false`):** снижает накладные расходы стартового контекста за счёт `7–13` доменных MCP-фасадов со строгим `Literal` enum `action`, `≤ 4` стековых профилей субагентов во всех IDE и скрытия `5` редких `admin`-навыков по умолчанию.
 * **Детерминированные хуки Antigravity (`agy_hooks.py`):** генерируемый `.agents/plugins/ngpowers-mcp/hooks.json` (`SessionStart` и `PreToolUse`) выдаёт сжатую сводку активных задач/ворктри и блокирует прямые правки кода мимо worktree при `worktrees.mandatory: true` и деструктивные команды (`rm -rf .ngpowers`, опционально `kubectl delete pvc|secret`, настраиваемые паттерны `hooks:` в `config.yml`).
 * **Постоянный индекс и гигиена (`code-map`, `run-compact`, `context-audit`, `hygiene`):** `ngpowers code-map` формирует кэш символов `.ngpowers/code_map/`, `ngpowers run-compact` сжимает шумные логи с сохранением оригинала в `.ngpowers/logs/`, `ngpowers context-audit` / `prune-context` контролируют пороги `context_budget:`, а `ngpowers hygiene` ротирует `.jsonl` > `5 MB` в `.gz` и чистит пустые worktree.
 * **Автопроверка харнеса и `context_health` (`harness-selftest` / `harness-eval`):** проверяет 8 встроенных инвариантов (бюджеты Turn-0, контракт MCP-фасадов, хуки) и проектные сценарии из `.ngpowers/evals/*.yml`, а `ngpowers metrics export` включает метрики `context_health`. Подробнее — в [Кейсе 10](docs/cases/10-lean-harness-context-budget-and-hooks.md).

@@ -53,12 +53,19 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             str(ROOT),
         ))
         self.assertIn("ngpowers-coder", lite_skills)
+        self.assertIn("ngpowers-grill-me", lite_skills)
         self.assertIn("ngpowers-go", lite_skills)
         self.assertIn("ngpowers-security-ciso", lite_skills)
         self.assertNotIn("ngpowers-architecture-resilience-audit", lite_skills)
         self.assertIn("ngpowers-architecture-resilience-audit", strict_skills)
         self.assertIn("ngpowers-security-ciso", strict_skills)
         self.assertIn("ngpowers-pgo-performance", strict_skills)
+
+        strict_non_go = set(profile_manager.resolve_enabled_skills(
+            profile_manager.apply_preset("pdlc-strict", {"stacks": ["rust"]}),
+            str(ROOT),
+        ))
+        self.assertIn("ngpowers-architecture-resilience-audit", strict_non_go)
 
     def test_selective_junctions_auto_cleanup_and_global_scope(self):
         proj = os.path.join(self.tmp.name, "sample_go_app")
@@ -672,6 +679,116 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertIs(case_meta.get("subagent"), True)
         self.assertIs(case_meta.get("mainAgent"), False)
         self.assertEqual(case_meta.get("tools"), expected_write_tools)
+
+    def test_cli_and_reconfigure_explicit_org_roster_and_admin_overrides(self):
+        import yaml
+
+        proj = os.path.join(self.tmp.name, "cli_overrides_proj")
+        os.makedirs(proj, exist_ok=True)
+        Path(proj, "main.py").write_text("print('ok')\n", encoding="utf-8")
+
+        # 1. Explicit CLI flags must NOT be overwritten by --preset (pdlc-lite defaults org_mode=solo)
+        proc_install = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "install_agent_env.py"),
+                "install",
+                "--dir",
+                proj,
+                "--env",
+                "opencode",
+                "--preset",
+                "pdlc-lite",
+                "--org-mode",
+                "small_team",
+                "--agent-roster",
+                "full",
+                "--include-admin-skills",
+                "--no-cli",
+                "--non-interactive",
+                "--quiet",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(proc_install.returncode, 0, proc_install.stderr)
+
+        prof1 = yaml.safe_load(Path(proj, ".ngpowers", "profile.yml").read_text(encoding="utf-8"))["profile"]
+        self.assertEqual(prof1["org_mode"], "small_team")
+        self.assertEqual(prof1["agent_roster"], "full")
+        self.assertIs(prof1["include_admin_skills"], True)
+        self.assertTrue((Path(proj) / ".opencode" / "skills" / "ngpowers-bootstrap").exists())
+        self.assertTrue((Path(proj) / ".opencode" / "skills" / "ngpowers-grill-me").exists())
+        self.assertGreaterEqual(len(os.listdir(Path(proj, ".opencode", "agents"))), 9)
+        self.assertIn("org_mode=small_team", Path(proj, "AGENTS.md").read_text(encoding="utf-8"))
+
+        # 2. Reconfigure with --preset pdlc-standard (which defaults org_mode=small_team) + explicit overrides
+        proc_reconf = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "install_agent_env.py"),
+                "reconfigure",
+                "--dir",
+                proj,
+                "--env",
+                "opencode",
+                "--preset",
+                "pdlc-standard",
+                "--org-mode",
+                "solo",
+                "--agent-roster",
+                "lean",
+                "--no-include-admin-skills",
+                "--no-cli",
+                "--non-interactive",
+                "--quiet",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(proc_reconf.returncode, 0, proc_reconf.stderr)
+
+        prof2 = yaml.safe_load(Path(proj, ".ngpowers", "profile.yml").read_text(encoding="utf-8"))["profile"]
+        self.assertEqual(prof2["org_mode"], "solo")
+        self.assertEqual(prof2["agent_roster"], "lean")
+        self.assertIs(prof2["include_admin_skills"], False)
+        self.assertFalse((Path(proj) / ".opencode" / "skills" / "ngpowers-bootstrap").exists())
+        self.assertTrue((Path(proj) / ".opencode" / "skills" / "ngpowers-grill-me").exists())
+        self.assertLessEqual(len(os.listdir(Path(proj, ".opencode", "agents"))), 4)
+        self.assertIn("org_mode=solo", Path(proj, "AGENTS.md").read_text(encoding="utf-8"))
+
+        # 3. Omitting flags preserves default preset behavior
+        proj_def = os.path.join(self.tmp.name, "cli_default_proj")
+        os.makedirs(proj_def, exist_ok=True)
+        proc_def = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "install_agent_env.py"),
+                "install",
+                "--dir",
+                proj_def,
+                "--env",
+                "opencode",
+                "--preset",
+                "pdlc-lite",
+                "--no-cli",
+                "--non-interactive",
+                "--quiet",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(proc_def.returncode, 0, proc_def.stderr)
+        prof_def = yaml.safe_load(Path(proj_def, ".ngpowers", "profile.yml").read_text(encoding="utf-8"))["profile"]
+        self.assertEqual(prof_def["org_mode"], "solo")
+        self.assertEqual(prof_def["agent_roster"], "lean")
+        self.assertIs(prof_def["include_admin_skills"], False)
 
 
 if __name__ == "__main__":

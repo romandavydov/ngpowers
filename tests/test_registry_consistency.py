@@ -220,6 +220,44 @@ class TestRegistryConsistency(unittest.TestCase):
         extra = sorted(declared - actual)
         self.assertEqual((missing, extra), ([], []), f"pyproject.toml py-modules drift: missing={missing}, extra={extra}")
 
+    def test_skill_catalog_pack_and_stack_classification(self):
+        import profile_manager
+
+        catalog = profile_manager.load_skill_catalog(str(ROOT))
+        admin_skills = {name for name, meta in catalog.items() if meta.get("pack") == "admin"}
+        self.assertEqual(
+            admin_skills,
+            {
+                "ngpowers-agent-installer",
+                "ngpowers-bootstrap",
+                "ngpowers-update",
+                "ngpowers-diagnostics",
+                "ngpowers-skill-creator",
+            },
+        )
+
+        expected_pdlc = {
+            "ngpowers-grill-me": ("pdlc", "discovery", "lite"),
+            "ngpowers-changelog-generator": ("pdlc", "delivery", "standard"),
+            "ngpowers-artifact-reverse-generator": ("pdlc", "delivery", "standard"),
+            "ngpowers-sdlc-analytics": ("pdlc", "all", "standard"),
+        }
+        for skill_name, (exp_pack, exp_sub, exp_depth) in expected_pdlc.items():
+            meta = catalog[skill_name]
+            self.assertEqual(meta.get("pack"), exp_pack, skill_name)
+            self.assertEqual(meta.get("subscope"), exp_sub, skill_name)
+            self.assertEqual(meta.get("min_depth"), exp_depth, skill_name)
+
+        res_meta = catalog["ngpowers-architecture-resilience-audit"]
+        self.assertIsNone(res_meta.get("stack"))
+        strict_py = set(
+            profile_manager.resolve_enabled_skills(
+                profile_manager.apply_preset("pdlc-strict", {"stacks": ["python"]}),
+                str(ROOT),
+            )
+        )
+        self.assertIn("ngpowers-architecture-resilience-audit", strict_py)
+
 
 if __name__ == "__main__":
     unittest.main()

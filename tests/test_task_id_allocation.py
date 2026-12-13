@@ -189,6 +189,36 @@ class TaskIdAllocationTests(unittest.TestCase):
         self.assertEqual(proc_col.returncode, 1)
         self.assertEqual(json.loads(proc_col.stdout)["collisions_count"], 1)
 
+    def test_check_id_collisions_archive_epic_collision(self):
+        root, db = self._make_temp_project()
+        ep_dir = root / "docs" / "epics" / "ARCH-05_ui" / "tasks"
+        ep_dir.mkdir(parents=True)
+        arch_q = root / "docs" / "archive" / "2026" / "Q4"
+        arch_q.mkdir(parents=True)
+
+        # 1. Same normalized slug across archive and epic -> archived copy of same task, NOT a collision
+        (arch_q / "TASK-201_User-Auth").mkdir()
+        (ep_dir / "TASK-201_user_auth.md").write_text("# TASK-201: User Auth\n", encoding="utf-8")
+        clean_rep = db.check_id_collisions()
+        self.assertEqual(clean_rep["collisions_count"], 0, clean_rep)
+
+        # 2. Different normalized slug between archive and epic -> archive_epic_collision
+        (arch_q / "TASK-202_legacy_billing").mkdir()
+        (ep_dir / "TASK-202_new_checkout.md").write_text("# TASK-202: New Checkout\n", encoding="utf-8")
+        col_rep = db.check_id_collisions()
+        self.assertEqual(col_rep["status"], "collision_detected")
+        self.assertEqual(col_rep["collisions_count"], 1)
+        col = col_rep["collisions"][0]
+        self.assertEqual(col["task_id"], "TASK-202")
+        self.assertEqual(col["kind"], "archive_epic_collision")
+        self.assertIn("docs/epics/ARCH-05_ui/tasks/TASK-202_new_checkout.md", col["locations"])
+        self.assertIn("docs/archive/2026/Q4/TASK-202_legacy_billing", col["locations"])
+
+        diag = diagnose_sdlc.SDLCDiagnosticEngine(project_root=str(root)).run_diagnostics()
+        col_anoms = [a for a in diag["anomalies"] if a.get("type") == "TASK_ID_COLLISION"]
+        self.assertEqual(len(col_anoms), 1)
+        self.assertEqual(col_anoms[0]["details"]["kind"], "archive_epic_collision")
+
 
 if __name__ == "__main__":
     unittest.main()

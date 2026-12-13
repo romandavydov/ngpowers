@@ -1888,14 +1888,24 @@ class StateDB:
         }
 
     def check_id_collisions(self):
-        """Stateless check for duplicate task IDs across docs/epics/*/tasks/*.md and docs/active/*."""
-        project_root, prefix, active_docs_dir, epics_docs_dir, _archive = (
+        """Stateless check for duplicate task IDs across docs/epics/*/tasks/*.md, docs/active/*, and docs/archive/**."""
+        project_root, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir = (
             self._resolve_tracker_and_docs_dirs()
         )
-        entry_rx = re.compile(rf"^{re.escape(prefix)}[-_](\d+)(?:$|[^0-9])", re.IGNORECASE)
+        entry_rx = re.compile(rf"^{re.escape(prefix)}[-_](\d+)(?=$|[^0-9])(.*)$", re.IGNORECASE)
         canon_prefix = prefix.upper()
 
+        def _parse_id_and_slug(name):
+            stem = name[:-3] if name.lower().endswith(".md") else name
+            match = entry_rx.match(stem)
+            if not match:
+                return None, ""
+            tid = f"{canon_prefix}-{int(match.group(1))}"
+            norm_slug = re.sub(r"[\W_]+", "_", match.group(2).lower()).strip("_")
+            return tid, norm_slug
+
         epic_groups = {}
+        epic_entries = {}
         if os.path.isdir(epics_docs_dir):
             for epic_folder in sorted(os.listdir(epics_docs_dir)):
                 tasks_dir = os.path.join(epics_docs_dir, epic_folder, "tasks")
@@ -1904,11 +1914,11 @@ class StateDB:
                 for fname in sorted(os.listdir(tasks_dir)):
                     if not fname.endswith(".md"):
                         continue
-                    match = entry_rx.match(fname)
-                    if match:
-                        tid = f"{canon_prefix}-{int(match.group(1))}"
+                    tid, slug = _parse_id_and_slug(fname)
+                    if tid:
                         rel = os.path.relpath(os.path.join(tasks_dir, fname), project_root).replace("\\", "/")
                         epic_groups.setdefault(tid, []).append(rel)
+                        epic_entries.setdefault(tid, []).append((slug, rel))
 
         active_groups = {}
         if os.path.isdir(active_docs_dir):
@@ -1916,11 +1926,26 @@ class StateDB:
                 full_p = os.path.join(active_docs_dir, entry)
                 if not os.path.isdir(full_p):
                     continue
-                match = entry_rx.match(entry)
-                if match:
-                    tid = f"{canon_prefix}-{int(match.group(1))}"
+                tid, _ = _parse_id_and_slug(entry)
+                if tid:
                     rel = os.path.relpath(full_p, project_root).replace("\\", "/")
                     active_groups.setdefault(tid, []).append(rel)
+
+        archive_entries = {}
+        if os.path.isdir(archive_docs_dir):
+            for root, dirs, files in os.walk(archive_docs_dir):
+                for d in sorted(dirs):
+                    tid, slug = _parse_id_and_slug(d)
+                    if tid:
+                        rel = os.path.relpath(os.path.join(root, d), project_root).replace("\\", "/")
+                        archive_entries.setdefault(tid, []).append((slug, rel))
+                for fname in sorted(files):
+                    if not fname.endswith(".md"):
+                        continue
+                    tid, slug = _parse_id_and_slug(fname)
+                    if tid:
+                        rel = os.path.relpath(os.path.join(root, fname), project_root).replace("\\", "/")
+                        archive_entries.setdefault(tid, []).append((slug, rel))
 
         collisions = []
         for tid in sorted(epic_groups):
@@ -1931,6 +1956,25 @@ class StateDB:
             locs = sorted(active_groups[tid])
             if len(locs) > 1:
                 collisions.append({"task_id": tid, "kind": "active_duplicate", "locations": locs})
+        for tid in sorted(epic_entries):
+            arch_items = archive_entries.get(tid)
+            if not arch_items:
+                continue
+            ep_items = epic_entries[tid]
+            conflict_ep = [
+                e_rel for e_slug, e_rel in ep_items
+                if any(e_slug != a_slug for a_slug, _ in arch_items)
+            ]
+            conflict_arch = [
+                a_rel for a_slug, a_rel in arch_items
+                if any(e_slug != a_slug for e_slug, _ in ep_items)
+            ]
+            if conflict_ep and conflict_arch:
+                collisions.append({
+                    "task_id": tid,
+                    "kind": "archive_epic_collision",
+                    "locations": sorted(set(conflict_ep + conflict_arch)),
+                })
 
         return {
             "status": "success" if not collisions else "collision_detected",

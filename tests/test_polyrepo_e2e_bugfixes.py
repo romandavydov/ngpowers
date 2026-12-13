@@ -549,6 +549,38 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         self.assertEqual(checked, {"web/console-web/service_spec.md"})
         self.assertTrue(val["passed"], val)
 
+    def test_polyrepo_task_dir_prevents_false_orphan_db_record(self):
+        poly = self.tmp / "poly_task_dir_orphan"
+        ws_root = poly / ".ngpowers" / "workspaces"
+        ws_root.mkdir(parents=True, exist_ok=True)
+
+        # TASK-223: branch_name is feat/TASK-223_tf_x_y_fullscreen, worktree is polyrepo <ws>/<task_id>/signaliq-web
+        (ws_root / "TASK-223" / "signaliq-web").mkdir(parents=True, exist_ok=True)
+        (ws_root / "TASK-223" / "signaliq-web" / ".git").write_text("gitdir: ../../signaliq-web/.git/worktrees/TASK-223\n", encoding="utf-8")
+
+        # TASK-224: empty <ws>/TASK-224 dir without any .git -> SHOULD report ORPHAN_DB_RECORD
+        (ws_root / "TASK-224").mkdir(parents=True, exist_ok=True)
+
+        # TASK-225: <ws>/TASK-225/.git directly -> should NOT report ORPHAN_DB_RECORD
+        (ws_root / "TASK-225" / ".git").mkdir(parents=True, exist_ok=True)
+
+        db_path = str(poly / ".ngpowers" / "state.db")
+        db = state_db.StateDB(db_path)
+        db.init_task("TASK-223", "feat/TASK-223_tf_x_y_fullscreen")
+        db.update_task_state("TASK-223", phase=3, status="in_progress")
+        db.init_task("TASK-224", "feat/TASK-224_deleted_wt")
+        db.update_task_state("TASK-224", phase=3, status="in_progress")
+        db.init_task("TASK-225", "feat/TASK-225_direct_git")
+        db.update_task_state("TASK-225", phase=3, status="in_progress")
+        db.close()
+
+        engine = diagnose_sdlc.SDLCDiagnosticEngine(db_path=db_path, project_root=str(poly))
+        report = engine.run_diagnostics()
+        orphan_tids = {a["task_id"] for a in report["anomalies"] if a["type"] == "ORPHAN_DB_RECORD"}
+        self.assertNotIn("TASK-223", orphan_tids)
+        self.assertNotIn("TASK-225", orphan_tids)
+        self.assertIn("TASK-224", orphan_tids)
+
 
 if __name__ == "__main__":
     unittest.main()

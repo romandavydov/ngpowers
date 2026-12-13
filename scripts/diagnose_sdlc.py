@@ -388,6 +388,25 @@ class SDLCDiagnosticEngine:
             ]
         return discovered
 
+    def _has_valid_git_worktree(self, dir_path):
+        """Return True if dir_path or an immediate child directory contains a .git file or directory."""
+        if not dir_path or not os.path.isdir(dir_path) or is_junction_or_symlink(dir_path):
+            return False
+        if os.path.exists(os.path.join(dir_path, ".git")):
+            return True
+        try:
+            for entry in os.listdir(dir_path):
+                child = os.path.join(dir_path, entry)
+                if (
+                    os.path.isdir(child)
+                    and not is_junction_or_symlink(child)
+                    and os.path.exists(os.path.join(child, ".git"))
+                ):
+                    return True
+        except OSError:
+            return False
+        return False
+
     def _is_unstarted_branch(self, branch):
         """Return True if branch exists only at its initial creation commit without local commits or merges into target."""
         saw_branch = False
@@ -489,12 +508,23 @@ class SDLCDiagnosticEngine:
             wt = task_wts[0] if task_wts else None
 
             task_ws_dir = os.path.abspath(os.path.join(self.workspaces_dir, task_id))
+            polyrepo_ws_candidates = [task_ws_dir] + [
+                os.path.abspath(os.path.join(wr, task_id))
+                for wr in workspace_roots
+                if os.path.normcase(os.path.abspath(wr)) != os.path.normcase(self.workspaces_dir)
+            ]
+            has_polyrepo_wt = any(self._has_valid_git_worktree(cand) for cand in polyrepo_ws_candidates)
             branch_ws_dir = (
                 os.path.abspath(os.path.join(self.workspaces_dir, branch))
                 if branch and branch not in base_branches
                 else None
             )
-            expected_wt_path = task_ws_dir if os.path.exists(task_ws_dir) else branch_ws_dir
+            has_branch_wt = bool(branch_ws_dir and os.path.exists(branch_ws_dir))
+            expected_wt_path = (
+                task_ws_dir
+                if has_polyrepo_wt or os.path.exists(task_ws_dir)
+                else branch_ws_dir
+            )
 
             # Artifacts check (archive uses docs/archive/YYYY/QX/<task_id>_<slug>/)
             archived_doc_dir = None
@@ -542,7 +572,7 @@ class SDLCDiagnosticEngine:
                 })
 
             # --- Check B: ORPHAN_DB_RECORD ---
-            elif is_active and expected_wt_path and not os.path.exists(expected_wt_path) and not task_wts:
+            elif is_active and expected_wt_path and not has_polyrepo_wt and not has_branch_wt and not task_wts:
                 anomalies.append({
                     "task_id": task_id,
                     "branch": branch,
