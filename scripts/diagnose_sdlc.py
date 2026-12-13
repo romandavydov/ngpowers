@@ -741,6 +741,35 @@ class SDLCDiagnosticEngine:
                             ]
                             _append_orphan(entry, entry_path, ws_root, sub_wts=sub_info)
 
+        # 3. Stateless task ID collision check across docs/epics and docs/active
+        try:
+            col_db = StateDB(self.db_path)
+            try:
+                col_rep = col_db.check_id_collisions()
+            finally:
+                col_db.close()
+            for col in col_rep.get("collisions", []):
+                anomalies.append({
+                    "task_id": col["task_id"],
+                    "branch": "",
+                    "type": "TASK_ID_COLLISION",
+                    "severity": "CRITICAL",
+                    "category": "BLOCKING_ERROR",
+                    "title_ru": "Обнаружена коллизия идентификатора задачи",
+                    "description_en": f"Duplicate task ID {col['task_id']} ({col['kind']}) found in multiple locations.",
+                    "explanation_ru": (
+                        f"Идентификатор задачи {col['task_id']} ({col['kind']}) встречается сразу в нескольких "
+                        f"директориях/спеках: {', '.join(col['locations'])}."
+                    ),
+                    "details": {"kind": col["kind"], "locations": col["locations"]},
+                    "recommended_fix": (
+                        "Перенумеруйте дублирующуюся спецификацию через ngpowers state get-next-task-id "
+                        "и проверьте ngpowers state check-id-collisions"
+                    ),
+                })
+        except Exception:
+            pass
+
         report = {
             "timestamp": now.isoformat(),
             "target_branch": self.target_branch,

@@ -152,7 +152,9 @@ Create one file per subtask using [templates/subtask_spec.md](file:///.ngpowers/
 Resolve task IDs before creating subtask files:
 1. **User-supplied keys** (e.g., `TASK-101`, `PROJ-45`): use as given.
 2. **External tracker configured (Jira / GitHub Issues / GitLab):** ask confirmation before creating tickets.
-3. **Local mode (default):** compute free IDs via `ngpowers state get-next-task-id` (e.g., `EPIC-100`, `TASK-101`, `TASK-102`).
+3. **Local mode (default):** `ngpowers state get-next-task-id` scans `state.db`, `<active_dir>/`, `<epics_dir>/`, and `<archive_dir>/` (so committed `tasks/<TASK-ID>_*.md` specs act as the Single Source of Truth without creating premature rows in `tasks`).
+   - For parallel multi-epic or multi-worktree decomposition, atomically allocate a non-overlapping block via `ngpowers state get-next-task-id --count <N> --claim`.
+   - Run `ngpowers state check-id-collisions` (also run by `ngpowers diagnose`) to verify zero duplicate IDs across epics.
 
 ---
 

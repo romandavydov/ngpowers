@@ -15,7 +15,7 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
 - A `feature_id` is **mandatory** for commits, artifact directory naming, and SDLC tracking.
 - If the user provides an external tracker key (Jira, Redmine, YouTrack, GitHub Issues, etc.), use it (e.g., `PROJ-543`, `GH-12`).
 - If **no ticket key** is given:
-  - Compute the next free local ID:
+  - Compute the next free local ID (automatically avoids IDs in `state.db`, `<active_dir>/`, `<epics_dir>/`, and `<archive_dir>/`; pass `--claim` during parallel runs):
     ```bash
     ngpowers state get-next-task-id
     ```

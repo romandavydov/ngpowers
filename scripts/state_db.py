@@ -213,6 +213,13 @@ class StateDB:
         );""")
 
         cursor.execute("""
+        CREATE TABLE IF NOT EXISTS task_id_sequences (
+            prefix TEXT PRIMARY KEY,
+            last_number INTEGER NOT NULL DEFAULT 0,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
         CREATE TABLE IF NOT EXISTS episodic_memory (
             task_id TEXT PRIMARY KEY,
             objective TEXT DEFAULT '',
@@ -1748,9 +1755,7 @@ class StateDB:
         self.run_query(query, tuple(params), commit=True)
         return {"status": "success", "message": f"Updated task {task_id} state"}
 
-    def get_next_task_id(self):
-        """Calculate the next free <PREFIX>-<N> identifier scanning SQLite DB and active tasks directory."""
-        import re
+    def _resolve_tracker_and_docs_dirs(self):
         project_root = resolve_project_root_from_db(self.db_path)
         prefix = "TASK"
         try:
@@ -1758,30 +1763,180 @@ class StateDB:
             cfg = load_config(project_root)
             prefix = str(cfg.get("git", {}).get("tracker_prefix") or "TASK").strip() or "TASK"
             active_docs_dir = get_docs_path("active", project_root)
+            epics_docs_dir = get_docs_path("epics", project_root)
+            archive_docs_dir = get_docs_path("archive", project_root)
         except (ImportError, OSError, ValueError):
             active_docs_dir = os.path.join(project_root, "docs", "active")
+            epics_docs_dir = os.path.join(project_root, "docs", "epics")
+            archive_docs_dir = os.path.join(project_root, "docs", "archive")
+        return project_root, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir
 
+    def _scan_max_task_number(self, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir, cursor=None):
+        """Scan DB tables/sequences and active/epics/archive docs for the highest numeric suffix."""
         max_num = 0
-        id_rx = re.compile(rf"{re.escape(prefix)}[-_](\d+)", re.IGNORECASE)
+        id_rx = re.compile(rf"(?<![A-Za-z0-9]){re.escape(prefix)}[-_](\d+)(?![A-Za-z0-9])", re.IGNORECASE)
+        entry_rx = re.compile(rf"^{re.escape(prefix)}[-_](\d+)(?:$|[^0-9])", re.IGNORECASE)
 
-        # 1. Scan DB tasks and task_artifacts
-        rows_db = self.run_query("SELECT task_id FROM tasks UNION SELECT task_id FROM task_artifacts;")
+        # 1. Scan DB tasks, task_artifacts, and monotonic high-water sequence
+        sql_tasks = "SELECT task_id FROM tasks UNION SELECT task_id FROM task_artifacts;"
+        sql_seq = "SELECT last_number FROM task_id_sequences WHERE UPPER(prefix) = UPPER(?);"
+        if cursor is not None:
+            rows_db = cursor.execute(sql_tasks).fetchall()
+            seq_rows = cursor.execute(sql_seq, (prefix,)).fetchall()
+        else:
+            rows_db = self.run_query(sql_tasks)
+            seq_rows = self.run_query(sql_seq, (prefix,))
+
         for r in rows_db:
             if r[0]:
                 match = id_rx.search(r[0])
                 if match:
                     max_num = max(max_num, int(match.group(1)))
+        for r in seq_rows:
+            if r[0] is not None:
+                max_num = max(max_num, int(r[0]))
 
-        # 2. Scan active tasks filesystem dynamically
+        # 2. Scan active tasks filesystem
         if os.path.exists(active_docs_dir):
             for folder in os.listdir(active_docs_dir):
                 match = id_rx.search(folder)
                 if match:
                     max_num = max(max_num, int(match.group(1)))
 
-        next_num = max_num + 1
-        next_id = f"{prefix}-{next_num}"
-        return {"status": "success", "next_task_id": next_id, "next_number": next_num}
+        # 3. Scan decomposed epic task specs (<epics>/<epic>/tasks/*.md)
+        if os.path.exists(epics_docs_dir):
+            for epic_folder in os.listdir(epics_docs_dir):
+                tasks_dir = os.path.join(epics_docs_dir, epic_folder, "tasks")
+                if not os.path.isdir(tasks_dir):
+                    continue
+                for fname in os.listdir(tasks_dir):
+                    if not fname.endswith(".md"):
+                        continue
+                    match = entry_rx.match(fname)
+                    if match:
+                        max_num = max(max_num, int(match.group(1)))
+
+        # 4. Scan archived task folders and .md files recursively (ignore unrelated logs/assets)
+        if os.path.exists(archive_docs_dir):
+            for _root, dirs, files in os.walk(archive_docs_dir):
+                for entry in dirs:
+                    match = entry_rx.match(entry)
+                    if match:
+                        max_num = max(max_num, int(match.group(1)))
+                for fname in files:
+                    if not fname.endswith(".md"):
+                        continue
+                    match = entry_rx.match(fname)
+                    if match:
+                        max_num = max(max_num, int(match.group(1)))
+
+        return max_num
+
+    def get_next_task_id(self, count=1, claim=False):
+        """Calculate (and optionally atomically claim) the next free <PREFIX>-<N> ID(s)."""
+        count = int(count)
+        if count < 1:
+            raise ValueError("count must be >= 1")
+
+        project_root, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir = (
+            self._resolve_tracker_and_docs_dirs()
+        )
+
+        if claim:
+            conn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None)
+            try:
+                conn.execute("PRAGMA busy_timeout = 30000;")
+                conn.execute("BEGIN IMMEDIATE;")
+                cur = conn.cursor()
+                max_num = self._scan_max_task_number(
+                    prefix, active_docs_dir, epics_docs_dir, archive_docs_dir, cursor=cur
+                )
+                start_num = max_num + 1
+                end_num = start_num + count - 1
+                cur.execute(
+                    """
+                    INSERT INTO task_id_sequences (prefix, last_number, updated_at)
+                    VALUES (UPPER(?), ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(prefix) DO UPDATE SET
+                        last_number = MAX(task_id_sequences.last_number, excluded.last_number),
+                        updated_at = CURRENT_TIMESTAMP;
+                    """,
+                    (prefix, end_num),
+                )
+                conn.execute("COMMIT;")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK;")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                conn.close()
+        else:
+            max_num = self._scan_max_task_number(
+                prefix, active_docs_dir, epics_docs_dir, archive_docs_dir
+            )
+            start_num = max_num + 1
+
+        task_ids = [f"{prefix}-{start_num + i}" for i in range(count)]
+        return {
+            "status": "success",
+            "next_task_id": task_ids[0],
+            "next_number": start_num,
+            "task_ids": task_ids,
+            "claimed": bool(claim),
+        }
+
+    def check_id_collisions(self):
+        """Stateless check for duplicate task IDs across docs/epics/*/tasks/*.md and docs/active/*."""
+        project_root, prefix, active_docs_dir, epics_docs_dir, _archive = (
+            self._resolve_tracker_and_docs_dirs()
+        )
+        entry_rx = re.compile(rf"^{re.escape(prefix)}[-_](\d+)(?:$|[^0-9])", re.IGNORECASE)
+        canon_prefix = prefix.upper()
+
+        epic_groups = {}
+        if os.path.isdir(epics_docs_dir):
+            for epic_folder in sorted(os.listdir(epics_docs_dir)):
+                tasks_dir = os.path.join(epics_docs_dir, epic_folder, "tasks")
+                if not os.path.isdir(tasks_dir):
+                    continue
+                for fname in sorted(os.listdir(tasks_dir)):
+                    if not fname.endswith(".md"):
+                        continue
+                    match = entry_rx.match(fname)
+                    if match:
+                        tid = f"{canon_prefix}-{int(match.group(1))}"
+                        rel = os.path.relpath(os.path.join(tasks_dir, fname), project_root).replace("\\", "/")
+                        epic_groups.setdefault(tid, []).append(rel)
+
+        active_groups = {}
+        if os.path.isdir(active_docs_dir):
+            for entry in sorted(os.listdir(active_docs_dir)):
+                full_p = os.path.join(active_docs_dir, entry)
+                if not os.path.isdir(full_p):
+                    continue
+                match = entry_rx.match(entry)
+                if match:
+                    tid = f"{canon_prefix}-{int(match.group(1))}"
+                    rel = os.path.relpath(full_p, project_root).replace("\\", "/")
+                    active_groups.setdefault(tid, []).append(rel)
+
+        collisions = []
+        for tid in sorted(epic_groups):
+            locs = sorted(epic_groups[tid])
+            if len(locs) > 1:
+                collisions.append({"task_id": tid, "kind": "epic_duplicate", "locations": locs})
+        for tid in sorted(active_groups):
+            locs = sorted(active_groups[tid])
+            if len(locs) > 1:
+                collisions.append({"task_id": tid, "kind": "active_duplicate", "locations": locs})
+
+        return {
+            "status": "success" if not collisions else "collision_detected",
+            "collisions_count": len(collisions),
+            "collisions": collisions,
+        }
 
     def get_analytics_stats(self):
         """Calculate SDLC performance, CISO security and defect analytics from SQLite database."""
@@ -2325,6 +2480,10 @@ def main():
     p_getartdir.add_argument("--task", required=True)
 
     p_nexttask = subparsers.add_parser("get-next-task-id")
+    p_nexttask.add_argument("--count", type=int, default=1, help="Number of consecutive IDs to allocate")
+    p_nexttask.add_argument("--claim", action="store_true", help="Atomically claim the ID block in task_id_sequences")
+
+    subparsers.add_parser("check-id-collisions")
     
     p_report = subparsers.add_parser("report")
     p_report.add_argument("--task", required=True)
@@ -2393,7 +2552,13 @@ def main():
         elif args.command == "get-artifact-dir":
             res = db.get_artifact_dir(args.task)
         elif args.command == "get-next-task-id":
-            res = db.get_next_task_id()
+            res = db.get_next_task_id(count=args.count, claim=args.claim)
+        elif args.command == "check-id-collisions":
+            res = db.check_id_collisions()
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            if res.get("collisions_count", 0) > 0:
+                sys.exit(1)
+            return
         elif args.command == "report":
             res = db.get_feature_report(args.task)
         elif args.command == "export-feature-report":
