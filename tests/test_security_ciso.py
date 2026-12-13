@@ -22,7 +22,7 @@ for path_entry in (_scripts_dir, _ciso_scripts_dir, _go_sec_scripts_dir):
     if path_entry not in sys.path:
         sys.path.insert(0, path_entry)
 
-from security_owasp_scan import CisoSecurityScanner, scan_owasp_security, _is_valid_luhn
+from security_owasp_scan import CisoSecurityScanner, scan_owasp_security, _is_valid_luhn, _mask_rust_cfg_test_blocks
 from state_db import StateDB
 import triage_security
 
@@ -467,6 +467,293 @@ func runSafe(arg string) {
             self.assertEqual(clean_res["vulnerabilities_count"], 0)
         finally:
             shutil.rmtree(clean_dir, ignore_errors=True)
+
+    def test_is_test_file_recognizes_rust_and_polyglot_test_paths(self) -> None:
+        rust_test_paths = (
+            "tests.rs",
+            "src/tests.rs",
+            "crates/auth-lab/src/tests.rs",
+            "crates/auth-lab/src/queue_rbac_tests.rs",
+            "crates/auth-lab/src/queue_rbac_test.rs",
+            "crates/auth-lab/src/test_queue_rbac.rs",
+            "crates/auth-lab/tests/rbac_integration.rs",
+            r"crates\auth-lab\src\Queue_Rbac_Tests.RS",
+        )
+        for path in rust_test_paths:
+            self.assertTrue(
+                CisoSecurityScanner._is_test_file(path),
+                f"Expected Rust test file to be recognized: {path}",
+            )
+
+        other_test_paths = (
+            "services/auth/handler_test.go",
+            "services/auth/auth_test.py",
+            "tests/test_auth.py",
+            "web/app.spec.ts",
+            "web/app.test.tsx",
+            "pkg/__tests__/rbac.js",
+            "pkg/testdata/payload.json",
+        )
+        for path in other_test_paths:
+            self.assertTrue(
+                CisoSecurityScanner._is_test_file(path),
+                f"Expected test file to be recognized: {path}",
+            )
+
+        rust_prod_paths = (
+            "crates/auth-lab/src/queue_rbac.rs",
+            "crates/auth-lab/src/lib.rs",
+            "crates/auth-lab/src/main.rs",
+            "crates/auth-lab/src/attests.rs",
+            "crates/auth-lab/src/latest.rs",
+            "crates/auth-lab/src/contest_runner.rs",
+        )
+        for path in rust_prod_paths:
+            self.assertFalse(
+                CisoSecurityScanner._is_test_file(path),
+                f"Expected production Rust file NOT to be treated as test: {path}",
+            )
+
+    def test_rust_negative_security_tests_ignored_without_weakening_production(self) -> None:
+        # Covers Rust test modules (*_tests.rs, *_test.rs, tests.rs, tests/*.rs) and inline #[cfg(test)].
+        self._write_file(
+            "crates/auth-lab/src/queue_rbac_tests.rs",
+            """#[cfg(test)]
+mod queue_rbac_tests {
+    // [SCN-SEC-01] Negative security test verifying unsigned JWT is rejected with 401
+    #[test]
+    fn rejects_alg_none_token() {
+        let header = serde_json::json!({ "alg": "none", "typ": "JWT" });
+        assert_eq!(header["alg"], "none");
+    }
+}
+""",
+        )
+        self._write_file(
+            "crates/auth-lab/src/queue_rbac_test.rs",
+            '#[test]\nfn rejects_insecure_alg() { let h = r#"{"alg": "none"}"#; assert!(!h.is_empty()); }\n',
+        )
+        self._write_file(
+            "crates/auth-lab/src/tests.rs",
+            '#[test]\nfn rejects_alg_none() { let h = r#"{"alg": "none"}"#; assert!(!h.is_empty()); }\n',
+        )
+        self._write_file(
+            "crates/auth-lab/tests/integration_rbac.rs",
+            '#[test]\nfn int_rejects_alg_none() { let h = r#"{"alg": "none"}"#; assert!(!h.is_empty()); }\n',
+        )
+        self._write_file(
+            "crates/auth-lab/src/rbac.rs",
+            """pub fn verify_header<'a>(alg: &'a str) -> Result<(), &'static str> {
+    let brace = '}';
+    let quote = '"';
+    let _ = (brace, quote);
+    if alg == "HS256" { Ok(()) } else { Err("unauthorized") }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    // [SCN-SEC-01] Inline #[cfg(test)] negative security test with braces/strings/comments
+    #[test]
+    fn inline_rejects_alg_none<'a>() {
+        /* nested /* } */ comment */
+        let decoy = "}}";
+        let raw = r#"{"alg": "none", "extra": "}"}"#;
+        assert!(decoy.len() == 2 && !raw.is_empty());
+        assert!(verify_header("none").is_err());
+    }
+}
+
+#[cfg(test)]
+mod queue_rbac_tests;
+
+pub fn post_test_safe_fn() -> bool {
+    true
+}
+""",
+        )
+
+        # Default scan (include_tests=False) must pass cleanly
+        res_default = scan_owasp_security(project_root=self.temp_dir, include_tests=False)
+        self.assertEqual(res_default["verdict"], "PASSED", res_default["findings"])
+        self.assertEqual(res_default["vulnerabilities_count"], 0)
+
+        # --include-tests must still detect CISO-A07-002 inside all test files and inline #[cfg(test)]
+        res_with_tests = scan_owasp_security(project_root=self.temp_dir, include_tests=True)
+        self.assertEqual(res_with_tests["verdict"], "BLOCKED")
+        hit_files = {f["file"] for f in res_with_tests["findings"] if f["id"] == "CISO-A07-002"}
+        self.assertEqual(
+            hit_files,
+            {
+                "crates/auth-lab/src/queue_rbac_tests.rs",
+                "crates/auth-lab/src/queue_rbac_test.rs",
+                "crates/auth-lab/src/tests.rs",
+                "crates/auth-lab/tests/integration_rbac.rs",
+                "crates/auth-lab/src/rbac.rs",
+            },
+        )
+
+        # Production scanning must NOT be weakened by test exemptions or #[cfg(test)] spoofing
+        prod_dir = tempfile.mkdtemp(prefix="ngp_test_ciso_rs_prod_")
+        try:
+            def _write_prod(rel: str, txt: str) -> None:
+                p = Path(prod_dir) / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(txt, encoding="utf-8")
+
+            # 1. File ending in tests.rs without underscore (attests.rs) is production
+            _write_prod(
+                "crates/auth/src/attests.rs",
+                'pub fn bad_jwt() -> &\'static str { r#"{"alg": "none"}"# }\n',
+            )
+            # 2. Production code AFTER an inline #[cfg(test)] mod tests {} block
+            _write_prod(
+                "crates/auth/src/after_inline_cfg.rs",
+                """#[cfg(test)]
+mod tests {
+    fn safe_test() {}
+}
+
+pub fn prod_after_test_module() {
+    let _bad = r#"{"alg": "none"}"#;
+}
+""",
+            )
+            # 3. Spoofed #[cfg(test)] inside string, raw string, or comment must not suppress production scan
+            _write_prod(
+                "crates/auth/src/spoofed_cfg.rs",
+                """pub fn spoof() {
+    let _s = "#[cfg(test)]";
+    let _r = r#"#[cfg(test)] mod fake {"#;
+    // #[cfg(test)]
+    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);
+}
+""",
+            )
+            # 4. #[cfg(not(test))] is production-only code
+            _write_prod(
+                "crates/auth/src/cfg_not_mode.rs",
+                """#[cfg(not(test))]
+pub fn prod_only() {
+    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);
+}
+""",
+            )
+            # 5. Inline attribute on same line as vulnerable production code
+            _write_prod(
+                "crates/auth/src/inline_attr.rs",
+                '#[inline] pub fn bad_tls() { let _c = reqwest::Client::builder().danger_accept_invalid_certs(true); }\n',
+            )
+            # 6. #[cfg(test)] in match arm, call args, static array, struct field, and enum variant
+            _write_prod(
+                "crates/auth/src/match_arm.rs",
+                """pub fn check(m: u8) -> &'static str {
+    match m {
+        #[cfg(test)]
+        0 => "ok",
+        _ => r#"{"alg": "none"}"#,
+    }
+}
+""",
+            )
+            _write_prod(
+                "crates/auth/src/call_arg_comma.rs",
+                """pub fn g() {
+    foo(#[cfg(test)] 1, 2);
+    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);
+}
+""",
+            )
+            _write_prod(
+                "crates/auth/src/call_arg_last.rs",
+                """pub fn h() {
+    foo(1, #[cfg(test)] 2);
+    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);
+}
+""",
+            )
+            _write_prod(
+                "crates/auth/src/static_array.rs",
+                """static A: &[i32] = &[#[cfg(test)] 1, 2];
+static B: &[i32] = &[1, #[cfg(test)] 2];
+pub fn prod_after_arrays() {
+    let _c = reqwest::Client::builder().danger_accept_invalid_certs(true);
+}
+""",
+            )
+            _write_prod(
+                "crates/auth/src/struct_enum.rs",
+                """pub struct Cfg {
+    #[cfg(test)]
+    pub test_flag: bool,
+    pub prod_bad: &'static str,
+}
+pub enum Mode {
+    #[cfg(test)]
+    Test,
+    Prod,
+}
+pub fn prod_after_types() -> &'static str {
+    r#"{"alg": "none"}"#
+}
+""",
+            )
+
+            prod_res = scan_owasp_security(project_root=prod_dir, include_tests=False)
+            self.assertEqual(prod_res["verdict"], "BLOCKED")
+            prod_hit_files = {f["file"] for f in prod_res["findings"]}
+            self.assertEqual(
+                prod_hit_files,
+                {
+                    "crates/auth/src/attests.rs",
+                    "crates/auth/src/after_inline_cfg.rs",
+                    "crates/auth/src/spoofed_cfg.rs",
+                    "crates/auth/src/cfg_not_mode.rs",
+                    "crates/auth/src/inline_attr.rs",
+                    "crates/auth/src/match_arm.rs",
+                    "crates/auth/src/call_arg_comma.rs",
+                    "crates/auth/src/call_arg_last.rs",
+                    "crates/auth/src/static_array.rs",
+                    "crates/auth/src/struct_enum.rs",
+                },
+            )
+        finally:
+            shutil.rmtree(prod_dir, ignore_errors=True)
+
+    def test_mask_rust_cfg_test_blocks_edge_cases(self) -> None:
+        src = "\n".join([
+            "pub fn before<'a>(x: &'a str) -> &'static str {",
+            '    let q = \'"\';',
+            "    let esc = '\\'';",
+            "    let _ = (q, esc, x);",
+            '    "ok"',
+            "}",
+            "#[cfg(test)]",
+            "mod ext_tests;",
+            "#[cfg(test)]",
+            "const TEST_CASE: [u8; { 2 + 2 }] = [1, 2, 3, 4];",
+            "#[cfg(test)]",
+            "pub(crate) async fn generic_test<T, U>(a: T, b: U) where T: Send, U: Sync {",
+            '    let _ = (a, b, r#"{"alg": "none"}"#);',
+            "}",
+            "mod nested {",
+            "    #![cfg(test)]",
+            '    fn inner_test() { let _ = r##"{"alg": "none"}"##; }',
+            "}",
+            '#[cfg(test)] mod inline_t { fn t() { let _ = r#"{"alg": "none"}"#; } } pub fn prod_tail() { let _ = r#"{"alg": "none"}"#; }',
+        ])
+        masked = _mask_rust_cfg_test_blocks(src)
+        masked_lines = masked.splitlines()
+        self.assertEqual(len(masked_lines), len(src.splitlines()))
+        self.assertIn('pub fn before<\'a>', masked)
+        self.assertNotIn("ext_tests", masked)
+        self.assertNotIn("TEST_CASE", masked)
+        self.assertNotIn("generic_test", masked)
+        self.assertNotIn("inner_test", masked)
+        self.assertNotIn("inline_t", masked)
+        self.assertIn('pub fn prod_tail() { let _ = r#"{"alg": "none"}"#; }', masked)
 
 
 if __name__ == "__main__":

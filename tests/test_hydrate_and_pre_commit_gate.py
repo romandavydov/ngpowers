@@ -293,6 +293,78 @@ class TestHydrateAndPreCommitGateRegressions(unittest.TestCase):
         self.assertEqual(pre_commit_gate.resolve_task_for_branch(cur, "feat/add-metrics"), ("NEW-METRICS", 2))
         conn.close()
 
+    def test_pre_commit_gate_allows_rust_negative_security_tests_and_blocks_prod_findings(self):
+        repo = self.tmp_dir / "rust_sec_gate_repo"
+        _init_git_repo(
+            repo,
+            branch="feat/TASK-149_rbac_tests",
+            files={
+                ".ngpowers/config.yml": "version: '2.0'\ngovernance:\n  fail_mode: closed\ngit:\n  target_branch: main\n",
+                "Cargo.toml": "[workspace]\nmembers = [\"crates/auth-lab\"]\n",
+            },
+        )
+
+        crate_src = repo / "crates" / "auth-lab" / "src"
+        crate_src.mkdir(parents=True, exist_ok=True)
+
+        # 1. Dedicated Rust test modules (*_tests.rs, *_test.rs, tests.rs) with [SCN-SEC-01] negative JWT test
+        (crate_src / "queue_rbac_tests.rs").write_text(
+            "#[cfg(test)]\n"
+            "mod queue_rbac_tests {\n"
+            "    // [SCN-SEC-01] Negative security test verifying alg: \"none\" yields 401 Unauthorized\n"
+            "    #[test]\n"
+            "    fn rejects_alg_none_jwt() {\n"
+            '        let header = serde_json::json!({"alg": "none", "typ": "JWT"});\n'
+            '        let jwt_secret = "test_only_signing_key_12345";\n'
+            "        assert_eq!(header[\"alg\"], \"none\");\n"
+            "        assert!(!jwt_secret.is_empty());\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (crate_src / "queue_rbac_test.rs").write_text(
+            '#[test]\nfn rejects_none() { let h = r#"{"alg": "none"}"#; assert!(!h.is_empty()); }\n',
+            encoding="utf-8",
+        )
+        (crate_src / "tests.rs").write_text(
+            '#[test]\nfn module_tests_reject_none() { let h = r#"{"alg": "none"}"#; assert!(!h.is_empty()); }\n',
+            encoding="utf-8",
+        )
+        # 2. Production module with inline #[cfg(test)] negative security test
+        (crate_src / "rbac.rs").write_text(
+            "pub fn authorize_alg(alg: &str) -> bool {\n"
+            '    alg == "HS256"\n'
+            "}\n\n"
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    use super::*;\n\n"
+            "    #[test]\n"
+            "    fn rejects_alg_none() {\n"
+            '        let bad = r#"{"alg": "none"}"#;\n'
+            "        assert!(!bad.is_empty());\n"
+            '        assert!(!authorize_alg("none"));\n'
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual(_git(repo, "add", "crates").returncode, 0)
+        res_ok = self._run_pre_commit_gate(repo)
+        self.assertEqual(res_ok.returncode, 0, f"stderr={res_ok.stderr}\nstdout={res_ok.stdout}")
+
+        # 3. Staging an actual production vulnerability in rbac.rs must still block the commit
+        (crate_src / "rbac.rs").write_text(
+            "pub fn unsafe_default_header() -> &'static str {\n"
+            '    r#"{"alg": "none"}"#\n'
+            "}\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(_git(repo, "add", "crates/auth-lab/src/rbac.rs").returncode, 0)
+        res_blocked = self._run_pre_commit_gate(repo)
+        self.assertNotEqual(res_blocked.returncode, 0)
+        self.assertIn("CISO-A07-002", res_blocked.stderr)
+        self.assertIn("crates/auth-lab/src/rbac.rs", res_blocked.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

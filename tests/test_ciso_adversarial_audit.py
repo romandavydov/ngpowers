@@ -258,6 +258,13 @@ class TestCisoAdversarialAuditV3(unittest.TestCase):
             self.assertTrue(chain["valid"])
             self.assertGreaterEqual(chain["entries"], 3)
 
+    def test_surface_mapper_excludes_rust_test_files_and_keeps_production_rs(self):
+        self.assertTrue(ssm._is_test_path("crates/lab/src/queue_rbac_tests.rs"))
+        self.assertTrue(ssm._is_test_path("crates/lab/src/queue_rbac_test.rs"))
+        self.assertTrue(ssm._is_test_path("crates/lab/src/tests.rs"))
+        self.assertFalse(ssm._is_test_path("crates/lab/src/queue_rbac.rs"))
+        self.assertFalse(ssm._is_test_path("crates/lab/src/attests.rs"))
+
 
 if __name__ == "__main__":
     unittest.main()

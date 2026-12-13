@@ -234,11 +234,7 @@ class CodeReviewer:
             return True
         if (
             base.startswith("test_")
-            or base.endswith("_test.go")
-            or base.endswith("_test.py")
-            or base.endswith("_test.rs")
-            or base.endswith("tests.cs")
-            or base.endswith("test.cs")
+            or base.endswith(("_test.go", "_test.py", "_test.rs", "_tests.rs", "tests.cs", "test.cs"))
             or base in ("tests.rs", "verifyharness.cs")
             or ".spec." in base
             or ".test." in base

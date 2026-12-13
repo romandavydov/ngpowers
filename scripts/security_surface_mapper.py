@@ -83,7 +83,8 @@ def _is_test_path(rel_path: str) -> bool:
         "/tests/" in f"/{norm}"
         or "/__tests__/" in f"/{norm}"
         or base.startswith("test_")
-        or base.endswith(("_test.go", "_test.py"))
+        or base == "tests.rs"
+        or base.endswith(("_test.go", "_test.py", "_test.rs", "_tests.rs"))
         or ".spec." in base
         or ".test." in base
     )

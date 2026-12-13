@@ -507,6 +507,295 @@ _JSON_PAYMENT_CONTEXT_RE = re.compile(
 )
 
 _GENERIC_BASE_BRANCHES = frozenset({"", "main", "master", "develop", "dev", "trunk", "head"})
+_RUST_ITEM_OR_STMT_KEYWORDS = frozenset({
+    "mod", "fn", "struct", "enum", "trait", "impl", "const", "static", "type", "use", "extern", "macro_rules", "let",
+})
+_RUST_LEADING_MODIFIERS = frozenset({"async", "unsafe", "default"})
+
+
+def _skip_rust_non_code(text: str, pos: int) -> Optional[Tuple[int, bool]]:
+    """Skip Rust comments, strings, raw strings, or char literals starting at pos.
+
+    Returns (next_pos, is_comment) or None when pos starts normal code/lifetime tokens.
+    """
+    n = len(text)
+    ch = text[pos]
+
+    if ch == "/" and pos + 1 < n and text[pos + 1] == "/":
+        nl = text.find("\n", pos + 2)
+        return (n if nl == -1 else nl), True
+
+    if ch == "/" and pos + 1 < n and text[pos + 1] == "*":
+        depth = 1
+        j = pos + 2
+        while j < n and depth > 0:
+            if text[j] == "/" and j + 1 < n and text[j + 1] == "*":
+                depth += 1
+                j += 2
+            elif text[j] == "*" and j + 1 < n and text[j + 1] == "/":
+                depth -= 1
+                j += 2
+            else:
+                j += 1
+        return j, True
+
+    if ch in ("r", "b", "c") and (pos == 0 or not (text[pos - 1].isalnum() or text[pos - 1] == "_")):
+        if ch == "r":
+            j = pos + 1
+        elif pos + 1 < n and text[pos + 1] == "r":
+            j = pos + 2
+        else:
+            j = -1
+        if j != -1:
+            hashes = 0
+            while j < n and text[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and text[j] == '"':
+                closing = '"' + ("#" * hashes)
+                end_idx = text.find(closing, j + 1)
+                return (n if end_idx == -1 else end_idx + len(closing)), False
+
+    if ch == '"':
+        j = pos + 1
+        while j < n:
+            if text[j] == "\\":
+                j += 2
+                continue
+            if text[j] == '"':
+                return j + 1, False
+            j += 1
+        return n, False
+
+    # Distinguish char literals ('x', '\'', '\u{...}') from lifetimes ('a, 'static).
+    if ch == "'":
+        if pos + 1 < n and text[pos + 1] == "\\":
+            j = pos + 2
+            if j < n:
+                j += 1
+                limit = min(n, pos + 14)
+                while j < limit and text[j] not in ("\n", "\r"):
+                    if text[j] == "'":
+                        return j + 1, False
+                    j += 1
+        elif pos + 2 < n and text[pos + 1] not in ("'", "\\", "\n", "\r") and text[pos + 2] == "'":
+            return pos + 3, False
+
+    return None
+
+
+def _parse_rust_attribute(text: str, pos: int) -> Optional[Tuple[int, bool, str]]:
+    """Parse a Rust #[...] or #![...] attribute starting at pos.
+
+    Returns (next_pos, is_inner, normalized_body) or None if not an attribute.
+    """
+    n = len(text)
+    if pos >= n or text[pos] != "#":
+        return None
+
+    def _skip_ws_and_comments(idx: int) -> int:
+        while idx < n:
+            if text[idx].isspace():
+                idx += 1
+                continue
+            skipped = _skip_rust_non_code(text, idx)
+            if skipped is not None and skipped[1]:
+                idx = skipped[0]
+                continue
+            break
+        return idx
+
+    j = _skip_ws_and_comments(pos + 1)
+    is_inner = False
+    if j < n and text[j] == "!":
+        is_inner = True
+        j = _skip_ws_and_comments(j + 1)
+
+    if j >= n or text[j] != "[":
+        return None
+
+    j += 1
+    bracket_depth = 1
+    norm_parts: List[str] = []
+    while j < n and bracket_depth > 0:
+        skipped = _skip_rust_non_code(text, j)
+        if skipped is not None:
+            next_j, is_comment = skipped
+            if not is_comment:
+                norm_parts.append(text[j:next_j])
+            j = next_j
+            continue
+        ch = text[j]
+        if ch == "[":
+            bracket_depth += 1
+            norm_parts.append(ch)
+        elif ch == "]":
+            bracket_depth -= 1
+            if bracket_depth == 0:
+                return j + 1, is_inner, "".join(norm_parts)
+            norm_parts.append(ch)
+        elif not ch.isspace():
+            norm_parts.append(ch)
+        j += 1
+
+    return None
+
+
+def _mask_rust_cfg_test_blocks(content: str) -> str:
+    """Replace Rust #[cfg(test)] and #![cfg(test)] items with spaces while preserving line numbers."""
+    if "cfg" not in content or "test" not in content:
+        return content
+
+    n = len(content)
+    mode = "NONE"
+    spans: List[Tuple[int, int]] = []
+    brace_depth = 0
+    paren_depth = 0
+    bracket_depth = 0
+    mask_start = 0
+    target_brace = 0
+    target_paren = 0
+    target_bracket = 0
+    wait_lead_seen = False
+    wait_allow_comma_end = True
+
+    i = 0
+    while i < n:
+        skipped = _skip_rust_non_code(content, i)
+        if skipped is not None:
+            i = skipped[0]
+            continue
+
+        ch = content[i]
+        if ch == "#":
+            attr = _parse_rust_attribute(content, i)
+            if attr is not None:
+                attr_end, is_inner, attr_body = attr
+                if attr_body == "cfg(test)" and mode == "NONE":
+                    mask_start = i
+                    target_brace = brace_depth
+                    target_paren = paren_depth
+                    target_bracket = bracket_depth
+                    wait_lead_seen = False
+                    wait_allow_comma_end = True
+                    mode = "INNER_CFG" if is_inner else "WAIT_ITEM"
+                i = attr_end
+                continue
+
+        if mode == "WAIT_ITEM" and not wait_lead_seen:
+            if ch.isspace():
+                i += 1
+                continue
+            if ch.isalpha() or ch == "_":
+                j = i + 1
+                while j < n and (content[j].isalnum() or content[j] == "_"):
+                    j += 1
+                ident = content[i:j]
+                if ident == "pub":
+                    k = j
+                    while k < n:
+                        if content[k].isspace():
+                            k += 1
+                            continue
+                        sk = _skip_rust_non_code(content, k)
+                        if sk is not None and sk[1]:
+                            k = sk[0]
+                            continue
+                        break
+                    if k < n and content[k] == "(":
+                        k += 1
+                        p_depth = 1
+                        while k < n and p_depth > 0:
+                            sk = _skip_rust_non_code(content, k)
+                            if sk is not None:
+                                k = sk[0]
+                                continue
+                            if content[k] == "(":
+                                p_depth += 1
+                            elif content[k] == ")":
+                                p_depth -= 1
+                            k += 1
+                        i = k
+                    else:
+                        i = j
+                    continue
+                if ident in _RUST_LEADING_MODIFIERS:
+                    i = j
+                    continue
+                wait_lead_seen = True
+                wait_allow_comma_end = (target_paren > 0 or target_bracket > 0) or (
+                    ident not in _RUST_ITEM_OR_STMT_KEYWORDS
+                )
+                i = j
+                continue
+            wait_lead_seen = True
+            wait_allow_comma_end = True
+
+        if ch == "(":
+            paren_depth += 1
+        elif ch == ")":
+            paren_depth = max(0, paren_depth - 1)
+            if mode == "WAIT_ITEM" and paren_depth < target_paren:
+                spans.append((mask_start, i))
+                mode = "NONE"
+        elif ch == "[":
+            bracket_depth += 1
+        elif ch == "]":
+            bracket_depth = max(0, bracket_depth - 1)
+            if mode == "WAIT_ITEM" and bracket_depth < target_bracket:
+                spans.append((mask_start, i))
+                mode = "NONE"
+        elif ch == ",":
+            if (
+                mode == "WAIT_ITEM"
+                and wait_allow_comma_end
+                and brace_depth == target_brace
+                and paren_depth == target_paren
+                and bracket_depth == target_bracket
+            ):
+                spans.append((mask_start, i + 1))
+                mode = "NONE"
+        elif ch == "{":
+            if (
+                mode == "WAIT_ITEM"
+                and brace_depth == target_brace
+                and paren_depth == target_paren
+                and bracket_depth == target_bracket
+            ):
+                mode = "IN_BLOCK"
+            brace_depth += 1
+        elif ch == "}":
+            brace_depth = max(0, brace_depth - 1)
+            if mode == "IN_BLOCK" and brace_depth == target_brace:
+                spans.append((mask_start, i + 1))
+                mode = "NONE"
+            elif mode in ("WAIT_ITEM", "INNER_CFG") and brace_depth < target_brace:
+                spans.append((mask_start, i))
+                mode = "NONE"
+        elif ch == ";":
+            if (
+                mode == "WAIT_ITEM"
+                and brace_depth == target_brace
+                and paren_depth == target_paren
+                and bracket_depth == target_bracket
+            ):
+                spans.append((mask_start, i + 1))
+                mode = "NONE"
+
+        i += 1
+
+    if mode != "NONE":
+        spans.append((mask_start, n))
+
+    if not spans:
+        return content
+
+    chars = list(content)
+    for start, end in spans:
+        for idx in range(start, end):
+            if chars[idx] not in ("\n", "\r"):
+                chars[idx] = " "
+    return "".join(chars)
 
 
 class CisoSecurityScanner:
@@ -580,14 +869,14 @@ class CisoSecurityScanner:
             return True
         return (
             base.startswith("test_")
-            or base.endswith("_test.go")
-            or base.endswith("_test.py")
+            or base == "tests.rs"
+            or base.endswith(("_test.go", "_test.py", "_test.rs", "_tests.rs"))
             or ".spec." in base
             or ".test." in base
         )
 
     @staticmethod
-    def _is_comment_or_suppressed(line: str) -> bool:
+    def _is_comment_or_suppressed(line: str, ext: str = "") -> bool:
         stripped = line.strip()
         if not stripped:
             return True
@@ -597,9 +886,10 @@ class CisoSecurityScanner:
         else:
             inner = stripped
 
+        is_rust_attr = ext == ".rs" and (inner.startswith("#[") or inner.startswith("#!["))
         if (
             inner.startswith("//")
-            or inner.startswith("#")
+            or (inner.startswith("#") and not is_rust_attr)
             or inner.startswith("/*")
             or inner.startswith("*")
             or inner.startswith("--")
@@ -642,10 +932,14 @@ class CisoSecurityScanner:
             return file_findings
 
         lines = raw_content.splitlines()
+        if ext == ".rs" and not self.include_tests:
+            scan_lines = _mask_rust_cfg_test_blocks(raw_content).splitlines()
+        else:
+            scan_lines = lines
         sanitized_lines: List[str] = []
 
-        for line_idx, line in enumerate(lines, 1):
-            if self._is_comment_or_suppressed(line):
+        for line_idx, line in enumerate(scan_lines, 1):
+            if self._is_comment_or_suppressed(line, ext=ext):
                 sanitized_lines.append("")
                 continue
 
@@ -661,6 +955,7 @@ class CisoSecurityScanner:
                         key = (line_idx, rule["title"])
                         if key not in seen_keys:
                             seen_keys.add(key)
+                            orig_line = lines[line_idx - 1] if 0 < line_idx <= len(lines) else line
                             file_findings.append({
                                 "id": rule["id"],
                                 "file": rel_path,
@@ -668,7 +963,7 @@ class CisoSecurityScanner:
                                 "category": rule["category"],
                                 "title": rule["title"],
                                 "severity": rule["severity"],
-                                "snippet": line.strip()[:100],
+                                "snippet": orig_line.strip()[:100],
                             })
                         break
 

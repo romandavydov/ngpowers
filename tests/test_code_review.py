@@ -197,6 +197,20 @@ diff --git a/dist/vendor.min.js b/dist/vendor.min.js
         self.assertEqual(res_src["findings"][0]["file"], "web/js/modules/22_indicators_xray_lab.js")
         self.assertEqual(res_src["findings"][0]["line"], 41)
 
+    def test_skips_rust_plural_tests_rs_hunk_without_cfg_test_header(self):
+        diff_text = """diff --git a/crates/auth-lab/src/queue_rbac_tests.rs b/crates/auth-lab/src/queue_rbac_tests.rs
+--- a/crates/auth-lab/src/queue_rbac_tests.rs
++++ b/crates/auth-lab/src/queue_rbac_tests.rs
+@@ -2265,2 +2265,5 @@
++    let jwt_secret = "test_only_signing_key_12345";
++    let _client = reqwest::Client::builder().danger_accept_invalid_certs(true);
++    todo!("negative test fixture");
+"""
+        res = self.reviewer.review_diff(diff_text)
+        self.assertEqual(res.get("verdict"), "APPROVED")
+        self.assertEqual(res.get("high_severity_count"), 0)
+        self.assertEqual(res.get("total_findings"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
