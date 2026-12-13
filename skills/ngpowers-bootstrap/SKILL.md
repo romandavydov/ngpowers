@@ -1,6 +1,9 @@
 ---
 name: ngpowers-bootstrap
 description: 'Initialize NGPowers in any repo: zero-touch codebase scan, topology interview, parallel spec generation, config.yml, CODESTYLE.md, and Git hooks. Triggers: bootstrap, init ngpowers.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # NGPowers Project Bootstrap

@@ -1,6 +1,9 @@
 ---
 name: ngpowers-events-ops
 description: 'Work with the ngpowers-events backlog: review recommendation cards, run Event Doctor, and pick ide_inbox items into an isolated worktree. Triggers: events inbox, events review, events doctor.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Event-Driven Backlog & Doctor Operations

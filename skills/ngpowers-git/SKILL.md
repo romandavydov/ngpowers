@@ -1,6 +1,9 @@
 ---
 name: ngpowers-git
 description: 'Dynamic Git workflow, one-commit-per-SDLC-gate policy, Hotfix/Fast-Track protocols, branch integration, and Pre-Archival Safety Gate. Triggers: git commit, branch, merge, hotfix.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Dynamic Git Workflow & Phase-Gate Commit Policy

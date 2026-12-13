@@ -1,6 +1,9 @@
 ---
 name: ngpowers-security-ciso
 description: 'Adversarial CISO Security Auditor v3.0 (ASVS L3, OWASP Top 10/Agentic, 4-Hunter semantic audit, variant analysis, Anti-Rubber-Stamp gate). Triggers: security audit, CISO, OWASP, STRIDE.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Adversarial CISO Security Audit (v3.0 — Maximum by Default)

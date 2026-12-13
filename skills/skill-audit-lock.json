@@ -1,0 +1,225 @@
+{
+  "generated_at": "2026-12-13T12:29:20.334015+00:00",
+  "schema_version": "1.0",
+  "skills": {
+    "ngpowers-agent-installer": {
+      "SKILL.md": "9d978a943fcd0f6b9c67840f0137dbde4862a36b8db85aa17ee72a7aaa28c15b"
+    },
+    "ngpowers-agent-team": {
+      "SKILL.md": "9226c7068700fb3645ee95f566f2892e1a734278e0ed2abdcefc9d783acf71f0"
+    },
+    "ngpowers-api-specs-builder": {
+      "SKILL.md": "4fb775278c12d4bf4d3db772d7e30542f4f01cfa305ab479120158f16bab2959",
+      "scripts/validate_api_contract.py": "af8af9dc6c63aba99e64b15c8692617183b2eea04ca5affbe8fbf8656f500346"
+    },
+    "ngpowers-architecture-resilience-audit": {
+      "SKILL.md": "7ebf4434d38a162256819a77668d3901359d2a95802120dd633cbf9d1853b04e"
+    },
+    "ngpowers-artifact-reverse-generator": {
+      "SKILL.md": "3acde6a0b80ed20b403401016eaba52fcec3fb10e04ca62e9d8274119d4fcc2d",
+      "scripts/reverse_spec_gen.py": "17ac3bedd1afa371c1430dc9edbc8273ff2ec1adbd05faf57dd2325ed9c21342",
+      "scripts/sync_service_spec.py": "f6f1599733f1aa3ec6548bd50baf9cda5950e43e15ac814bf91012aa2dbcab6e"
+    },
+    "ngpowers-bootstrap": {
+      "SKILL.md": "b7d7d6033c9b03eb0aab54138e9d825222486e4202df8293c4cb7e93d9bdf357",
+      "references/bootstrap-deep-scan.md": "47f32ff6463ee50d54f6133e14d97b7f7ee5be339dfe65f42fd7cbd722dfb600",
+      "scripts/hydrate_state.py": "143690180a8fa2d711b743e28cc81ceaf62a8ad666aa606531c15491a75744ae",
+      "scripts/setup_hooks.py": "7ec1695c9ed8f3057fc037a2d0745364a9a9b11c9dee45ef0f108c0564777064"
+    },
+    "ngpowers-bundle-optimizer": {
+      "SKILL.md": "67931e5eb40c0c369215a5df5450fe83583a04c54ef716e02062c73efe4555f5",
+      "references/bundler-configs.md": "7126a28a39489de816df89303a30d6f409665cef5e948146f5486bcac8b0524d"
+    },
+    "ngpowers-business-alignment": {
+      "SKILL.md": "a3facf79f87ec693016c2df52265e4df62a74a17229562cf19a45dba5dc3586f"
+    },
+    "ngpowers-changelog-generator": {
+      "SKILL.md": "1a46331581e6fc1abcf065f29bf87fd25222aae2aeb9f850c5ebc493ad287447"
+    },
+    "ngpowers-code-review": {
+      "SKILL.md": "0686cbf2864fb954e568613336e19fd5c693265e3065d353377b05f3fae5344f"
+    },
+    "ngpowers-coder": {
+      "SKILL.md": "31a93fd2fa04a72a00cf6c12ab8277b823e2dd81d7b5e056498e45fccc9d93b9",
+      "scripts/compact_code_context.py": "0dcdd16f12004062eca9e5b39f106e76cf2355d39a146327e62c6b5edc45fc86",
+      "scripts/context_slice.py": "6739a8a2bfa5f1137839da742f90bfa83b34c8950613ccdfaba91989d13ecbb9",
+      "scripts/memory_bank.py": "34c3154705fcb28c05b030890fd54b9474ec5b35d7ef190c2b2d91016c17f20f",
+      "scripts/track_token_budget.py": "818d17b3d50d591f274ce467a205341e0abe73f1b033172931c4d26460ef6a1c",
+      "scripts/validate_coder.py": "ad71bd82dee8e3c3bd57222fb92d7b087ad40d8e626b72150ef3bb08301a2d26",
+      "scripts/validate_delta_compliance.py": "009442478e62ae987486baf6f0c2d618776ec2b9de2444dee5d88dcb8222493c"
+    },
+    "ngpowers-csharp": {
+      "SKILL.md": "69a0b02a39e26c291b9e655862d70737bae2146bddb7c1b8ee83c9f086ac888d",
+      "references/architecture-and-project-layout.md": "5332735b54777deb9f105e926b40cdaee7ad4853b542d0c6c10ea47fe4f73ce7",
+      "references/memory-gc-and-concurrency.md": "474d3c875868e9180ee31d12756a190e90b901c436bf313497a8dabfc2186179",
+      "references/testing-and-domain-invariants.md": "da6d86cffe6b403eceab5fb4066a049bd596d2af7acde1b78f2b2fad566e0cf3",
+      "scripts/triage_csharp.py": "67ad338ca3ac89d0d4c0cc04366670e4bd39886086347164edf1be2d48f39528"
+    },
+    "ngpowers-db-migration-verifier": {
+      "SKILL.md": "282fbb1cbc426c2e374e58b9f2bc9e28acd6e620f7ac0bddbe84481b1d1a71bc",
+      "scripts/triage_db.py": "c127ed7b3668ec7159e7494c6d262bdb8cab5b1df8b5db2dded7be28891ea8fc"
+    },
+    "ngpowers-decompose": {
+      "SKILL.md": "8f5c43f23f3aad36e6ec56ab9500fe73eb2ab9973c02838f2eb25829a376cb69",
+      "scripts/activate_subtask.py": "8094e9ba4337be72f6aa4c54ffe34ec35afb7e87bd09e2d87a577255c9d4a9d1"
+    },
+    "ngpowers-design": {
+      "SKILL.md": "0a14f70042aae9a193883883e179d2311aef2eaf5cdaf9f1f8e6949f0ca77082"
+    },
+    "ngpowers-diagnostics": {
+      "SKILL.md": "c51fb4fb71701e8da4db20041ae34b2c9b7bafdcf80643e6a5d4c4098b7c8e10"
+    },
+    "ngpowers-doc-craft": {
+      "SKILL.md": "8b8ed42e94e64e374f105e1d9ec0eafeb0a52ab72c9111b2f953f5a56cb378a9",
+      "references/artifact-profiles.md": "388e1970c8220ed0eb7eefa4f552a6031267e8aaec96c5b0e392937dd16993cd",
+      "references/scoring-rubric.md": "ff56611dc0ad6b0426fbcbbf1af6a39a15368b005d2e09fe4739bd261206c435",
+      "references/slop-patterns-en.md": "463f31f67fdc2f0834f682e3500667e5e9dd2c18ffa9ca1e2427705b3d756336",
+      "references/slop-patterns-ru.md": "87796d1bdad4505ec7728d54291dfac75d59302f1e878cb9274dc5a3739cdce7",
+      "scripts/check_doc_slop.py": "0d057ba12aeae388ed31ca773e6c11b0261c9061ab8adbe16007528b17f830d3"
+    },
+    "ngpowers-events-ops": {
+      "SKILL.md": "c7980db14c4b098d431985807ec7adcb1a79dc59e4cf23712eb3e17234e96e93"
+    },
+    "ngpowers-events-setup": {
+      "SKILL.md": "709be7a99df97b4c848faaa623eacd194959ba83cf7bacace3f6d6232560ca69"
+    },
+    "ngpowers-frontend": {
+      "SKILL.md": "3dd5e3ffc36df8abe522fecfaf60dd5d29a14cef9bd165cecbc0a5e7ba0f4876",
+      "scripts/triage_frontend.py": "4b9ea93f5fd837732f64be9b2c3b39cc27443a46a3bac6d81b144375a9678f99"
+    },
+    "ngpowers-git": {
+      "SKILL.md": "041558875dabceae01b79302b46976ff005e059cd56af02fe6d97ed82a5c6d1c",
+      "scripts/fast_track_change.py": "ca38758f71f14718930c7cf34ac629d738fd1107a6810c1bea14bc3527e94cf3",
+      "scripts/hotfix_gate.py": "c999916e09c87816d16a8d528ff3e8284209690b7296fb460e86aa2999a82778"
+    },
+    "ngpowers-go": {
+      "SKILL.md": "0bd5c19d9d8903c14c13ccbbb363587a8d3375b89e4f1189fe4cd0e758020141",
+      "scripts/triage_go.py": "e18b2124f9f7ee7d61501d8d6450681446167607f4032e390ecfa936d844ae3f"
+    },
+    "ngpowers-go-optimization": {
+      "SKILL.md": "b21fef7020c55972646942570ab119ecd373bad12438ef33257fd6b59b09853b"
+    },
+    "ngpowers-go-security-scanner": {
+      "SKILL.md": "69205396ccd95729af8a474c59201b12ad839c03f23e1f95ca3ea7ab26ef7782",
+      "scripts/triage_security.py": "3085731519821c9664023777bc07bda1ec02a71ed264304ccb489f1d8b393a00"
+    },
+    "ngpowers-grill-me": {
+      "SKILL.md": "eeab9b374c1f3765ee688a20f291741e55a295ff0310305cd20a8f1a17441ecf"
+    },
+    "ngpowers-js-security-scanner": {
+      "SKILL.md": "2e4e3de35c176b84ddf8e66ff4fed9ad71c3f37997fde982bb4c88adafecab28"
+    },
+    "ngpowers-learn": {
+      "SKILL.md": "88067d6e6a443b2a6d287dce01d6366183404e358ac0696fc67fe9e2d6718c59",
+      "references/proposal_template.md": "47d88455e9346070cad1ba832e46d000911cf42598c3c178976396f995b58ab9"
+    },
+    "ngpowers-mutation-testing": {
+      "SKILL.md": "754ba708ee91de67c885c9eb1bc1e5c35d1106b7b8360623a94d5577624add95",
+      "references/local-and-ci-workflows.md": "f80305f75df4bd30793ead68df3713ecc1bf2fb908775e2538a44c2028a3b766",
+      "references/patterns-and-antipatterns.md": "54f4c412bd72e40aa443eca4ce2cdd705a5aeeb2202f60aea5fb43553158176c",
+      "references/polyglot-engines-and-contracts.md": "9b53ca5f73c04a3e95795e6f871da3e52df348d05d0ca4427e0062fae993db0b",
+      "scripts/mutation_runner.py": "b902627039964bad7af9591feea233db33783d27fbd8a27d8aac2be46cbe5637"
+    },
+    "ngpowers-pgo-performance": {
+      "SKILL.md": "08c981b227699fa67498704e3992d20837ea714f7710a489747efc2fa3578164",
+      "examples/Dockerfile": "130ade589a0d12d89402bde82dfef97b83fa30cea948c54721079e280772d220"
+    },
+    "ngpowers-plan": {
+      "SKILL.md": "c60d76184e903d55f6e3fb8c2415338dd424b0d2256a70442a4d1aa936019caa",
+      "scripts/check_refactor_impact.py": "2af0881ed5db67bf66c242c1e70090cbde2e120b7b6985a4754e4595ad89ba2f",
+      "scripts/validate_plan.py": "68881cadb31488035e2eb71d36672adf999ecaf1f8c38aa72474bbf5fac3cb8c"
+    },
+    "ngpowers-playwright-e2e": {
+      "SKILL.md": "bce41c944ffbf81fb6ecd7dd7132d05ce200eb46f437ea63c200dbfec217f971",
+      "references/advanced-patterns.md": "b2545c1a5c415bd24bc3386473c013baf7260d984f3b6bf142cfcff09447ebbb",
+      "scripts/e2e_generator.py": "1f58dda588828f5eb00651688b9bc2b8deb513cf8666c3a9cb34debd953f607e"
+    },
+    "ngpowers-prd-generator": {
+      "SKILL.md": "6e06fac8e868caacabd1e7d95b6875adbc637fc943ab315118a55ba46d5a5595",
+      "scripts/validate_prd.py": "6c7feb95a25bcd456358a6b23988407ea335b3e10c4be8b05c5f75ba7dc2bd65"
+    },
+    "ngpowers-product-discovery": {
+      "SKILL.md": "cc290380487acbc63867ea0960ff162c669338cb6c062138e265855d57b04db2",
+      "references/ost_and_scoring_guide.md": "f61a0f78681fd60f3365a290123af339614ff92204164bc36b542421280b3a7e"
+    },
+    "ngpowers-pslc-change-risk": {
+      "SKILL.md": "b312298ce94ec7f297b70c8c709c7acce3dc344809445095e4c7a2931012b34e"
+    },
+    "ngpowers-pslc-drills": {
+      "SKILL.md": "927c732900df2aa5218fb31baa1636625fc04f768c548ab3b09b06cf2289f03d"
+    },
+    "ngpowers-pslc-incident": {
+      "SKILL.md": "43e19ff8e4f3a8af2c50db00c72444c023dcbca1f81d594aef2e7a6dacdc8668"
+    },
+    "ngpowers-pslc-knowledge": {
+      "SKILL.md": "34e29de13e071a3b9117b76b654855ad74bab7447b1b97819ee479851d5916e1"
+    },
+    "ngpowers-pslc-runbooks": {
+      "SKILL.md": "e0289a6962c11a107f6fda34390e0765e26f257dcfa941d37f18fb587c02f40c"
+    },
+    "ngpowers-pslc-service-readiness": {
+      "SKILL.md": "f5b6dce1eb9090be53a3a8b10c4c0fcd4188db669f1fa964192fed0f4f05a3d3"
+    },
+    "ngpowers-pslc-triage": {
+      "SKILL.md": "fd5c3a3ec76dc5d3eaf0d25fc4c16698ec0b90d41604de3f83d8ea37581802f0"
+    },
+    "ngpowers-purpose": {
+      "SKILL.md": "05da336d253ffb8f5baa07225c665d880b52f0258a53de2fab364ca3fb9f723b",
+      "references/discovery_catalog.yml": "60489dc6ab5b98b9a81f4eb088f7cb5a0c627cdb1d8984608591cc7908178640",
+      "scripts/validate_purpose.py": "a663f14c562a984e0621cceae3346df4a941d405444066905746b88ebf143456"
+    },
+    "ngpowers-rust": {
+      "SKILL.md": "9512c7d52fb05d3f7d948b22334f230faec31ad04b09b94577d96c22775e9c2d",
+      "references/architecture-and-workspace.md": "06cc265ff55687ab0f7580e5f654d516403ff43680386a1dca11cdb729ed07c2",
+      "references/memory-and-concurrency.md": "b9b6cfc53fe6799130d6c6dcf6403a200a422c91212a821ae22b6e9e3023468f",
+      "references/testing-and-fintech-invariants.md": "263bd5cab140023adc87e118fc733195490ac29e5590205f7dbb40e4772b08da",
+      "scripts/triage_rust.py": "b542c08962401e03691e7865a99e60eff4c4bf063514c5f27e9b7e55629a05ec"
+    },
+    "ngpowers-sdlc-analytics": {
+      "SKILL.md": "1769cffb69e5ba7a85dd11d29bf630f214ec7ac0c9610210d2fa542493a83eb6"
+    },
+    "ngpowers-security-ciso": {
+      "SKILL.md": "223542c6ba1776a62589f40bf3df25df21575338c81fcf73e1bb06fc935d28bd",
+      "references/asvs_and_agentic_security.md": "309f65abbe264220a2b3ba53cd04191179156b8155b1171483d04bfa30ed0167",
+      "references/fp_check_and_variants.md": "57e28ad4c67a9e20da0cbfd3aec032182b996a073955ce459fc14aa77c21cb31",
+      "references/hunting_playbooks.md": "a19a245bcac079e9e95851a0a5a0aa4d06cae9611fa6ecbbafb0f588f32ac416",
+      "scripts/security_owasp_scan.py": "168f874a4833cd4cb60e31a047c86973897064b4e0d099f1d17521de24531add"
+    },
+    "ngpowers-skill-creator": {
+      "SKILL.md": "8e157ed90ac14b5dce18e31f18a963245f17be99ff3f6439b11f14958ad6726f",
+      "references/authoring-checklist.md": "73d9bf3acfffb97929bfabf2ae5ad21a890896dfe467c315467e3a3b1c53e624",
+      "scripts/init_skill.py": "0af5020b6f645cce215d1eff946095f6f6a958227efc30e3b1732c51ea14e718",
+      "scripts/package_skill.py": "cb3263db354cc8c02a74094d6a0262e83e97348be54d6c3000f03c961898e236",
+      "scripts/quick_validate.py": "23851195641759df0c40873ee0f29b381166b9f10c02eece12ef2c6816e908f7"
+    },
+    "ngpowers-sql": {
+      "SKILL.md": "e3a466c729dcd7f05b975633693e1ebc98efd1708f380748806c5b16f6f2d4d1"
+    },
+    "ngpowers-ui-ux-brandbook-testing": {
+      "SKILL.md": "e3358276f059b05ae822fd7687130b2ed8374fdea73d395bfa04e9dfa4a321f1"
+    },
+    "ngpowers-update": {
+      "SKILL.md": "8d93e5e594636ee22582daf029aff6d5befc7d0b8dd2b9b6ebdcc291ae90a570"
+    },
+    "ngpowers-verify": {
+      "SKILL.md": "b43c66fed2419b6bfa87963526fde3d07a7e8be9ed1056a03bda2f2cdf6e40c8",
+      "scripts/archive_task.py": "09f09e1e0cb851fe189a80035f10e1b67a4a011298d0401aba304c96a6995ad2",
+      "scripts/detect_spec_drift.py": "7f52e34d60898ec554ada4d8a837901830cb32e9b1afe555adeaefa62fc89439",
+      "scripts/enforce_test_coverage.py": "e199a6e8cb4550426fde068b1a78a940451cad7c2c572414230b069ffb1ce20f",
+      "scripts/self_heal_loop.py": "7780fe64762d0f5a96f8095052f221890c3406e054a032f56a5daec2f8b2143b",
+      "scripts/validate_verify.py": "edd6868c8f904259cb74b06a0d55bbb56952ca78ec09ceda247348d9e1a69f91"
+    },
+    "ngpowers-webapp-testing": {
+      "SKILL.md": "235ef7a7583b06f5caa99aac9a3f1a8bd5a111b50b1e829448ece39612b5dd94",
+      "scripts/triage_qa.py": "66052659f891161ba5c174868ece934d764761d02bd6f77bae44dfbeab546f57",
+      "scripts/with_server.py": "e0e21aa418c80a914d4774213565a44c5360585653827fc6cb2250cb3486d6e9"
+    },
+    "ngpowers-worktrees": {
+      "SKILL.md": "dd873bfbc832f5213fa2992d0f68e67c657d72c76db367c722444974245b6714",
+      "apps.md": "60af3fd679e74d675e2631fb489b8a812cb31305d7f906c638a18e0451b4f863",
+      "scripts/allocate-ports.sh": "16c60f521855f039793234ecb98f75bae5e819ffd18110918cb265c2d499e56b",
+      "scripts/shutdown-services.sh": "070d0018599ac11ae2612a02cf4ac41a361297ee65f8ef41d80592f4ef2800a4",
+      "scripts/worktree_dashboard.py": "0e898b62b5b448dbe52f49a51325872dc97d2f2d4c3ffe379e0583761853a368"
+    }
+  }
+}

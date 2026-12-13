@@ -2,6 +2,8 @@
 name: ngpowers-go
 description: 'Go development standard for services, modules, and libraries (Clean Architecture, consumer interfaces, table-driven tests, triage). Triggers: go, golang, microservice.'
 license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Go Development (`ngpowers-go`)

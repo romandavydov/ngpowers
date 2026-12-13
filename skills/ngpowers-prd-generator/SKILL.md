@@ -1,6 +1,9 @@
 ---
 name: ngpowers-prd-generator
 description: 'Generate a detailed Product Requirement Document (PRD), auto-detecting Frontend, Backend, or Fullstack scope and stack skills. Triggers: generate PRD, write PRD.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Product Requirement Document (PRD) Generator

@@ -170,7 +170,7 @@ def install_git_hook(git_dir):
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="Install NGPowers Git hooks across project repositories.")
-    parser.add_argument("--with-pre-push", action="store_true", help="Also install optional diff-mutation pre-push hook.")
+    parser.add_argument("--with-pre-push", action="store_true", help="Also install skill security audit & diff-mutation pre-push hook.")
     args, _ = parser.parse_known_args()
 
     project_root = get_project_root()

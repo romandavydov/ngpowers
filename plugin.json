@@ -2,7 +2,7 @@
   "name": "ngpowers",
   "description": "Next-generation multi-agent PDLC & AI-PSLC framework for AI developer assistants",
   "version": "2.0.0",
-  "author": "custom",
+  "author": "Roman Davydov <roman@ngpowers.dev>",
   "license": "MIT",
   "skills": [
     "skills/ngpowers-agent-installer",

@@ -1,6 +1,9 @@
 ---
 name: ngpowers-agent-installer
 description: 'Install, update, and cleanly uninstall NGPowers skills, rules, and IDE MCP integrations across Antigravity, Cursor, Claude, and VS Code. Triggers: install ngpowers, setup agentenv, reconfigure.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # NGPowers Agent Installer

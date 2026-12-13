@@ -1,6 +1,9 @@
 ---
 name: ngpowers-architecture-resilience-audit
 description: 'Audit Go microservices for resilience patterns: context propagation, deadlines, retries with jitter, circuit breakers, idempotency, and graceful shutdown. Triggers: resilience audit, circuit breaker.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Architecture Resilience Audit

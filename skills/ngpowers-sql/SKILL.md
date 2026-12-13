@@ -1,6 +1,9 @@
 ---
 name: ngpowers-sql
-description: "SQL query, schema design, indexing, and migration standard for PostgreSQL, MySQL/MariaDB, SQLite, and ClickHouse. Triggers: sql, postgres, sqlite, миграции, запросы."
+description: 'SQL query, schema design, indexing, and migration standard for PostgreSQL, MySQL/MariaDB, SQLite, and ClickHouse. Triggers: sql, postgres, sqlite, миграции, запросы.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # SQL Development & Schema Design (`ngpowers-sql`)

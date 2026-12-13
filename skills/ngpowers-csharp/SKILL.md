@@ -2,6 +2,8 @@
 name: ngpowers-csharp
 description: 'C# / .NET standard (.NET 8/9/10, Clean Architecture, GC/memory control, Span/ArrayPool, concurrency, testing) for .cs/.csproj/.sln files. Triggers: csharp, dotnet.'
 license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # C# & .NET Development (`ngpowers-csharp`)

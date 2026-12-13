@@ -1,6 +1,9 @@
 ---
 name: ngpowers-verify
 description: '[Phase 4] Run tests, linters, independent code review, and CISO security audit, sync live service specs, generate walkthrough.md, and archive task. Triggers: verify, test, lint.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Phase 4: Verification, Spec Sync & Auto-Archiving

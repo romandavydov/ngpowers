@@ -1,6 +1,9 @@
 ---
 name: ngpowers-go-optimization
-description: "Practical Go performance optimization patterns (memory, allocations, concurrency, I/O, networking, compiler flags) based on goperf.dev. Triggers: go perf, pprof, оптимизация go, аллокации."
+description: 'Practical Go performance optimization patterns (memory, allocations, concurrency, I/O, networking, compiler flags) based on goperf.dev. Triggers: go perf, go allocations, оптимизация go, аллокации.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Go Performance Optimization (`ngpowers-go-optimization`)

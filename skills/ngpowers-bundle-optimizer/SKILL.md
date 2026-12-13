@@ -1,6 +1,9 @@
 ---
 name: ngpowers-bundle-optimizer
-description: "Audits and optimizes JS/CSS build chunks (Vite/Rollup, Webpack, Rspack, Next.js Turbopack) via code splitting, tree-shaking, and manualChunks (2026 standards). Triggers: bundle, vite, webpack, бандл, чанки."
+description: 'Audits and optimizes JS/CSS build chunks (Vite/Rollup, Webpack, Rspack, Next.js Turbopack) via code splitting, tree-shaking, and manualChunks (2026 standards). Triggers: bundle, vite, webpack, бандл, чанки.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Bundle Optimizer (`ngpowers-bundle-optimizer` — React SPA & Next.js 2026)
@@ -95,90 +98,15 @@ Identify the bundler from `package.json` and config files (`vite.config.ts`, `we
 
 ## 3. Bundler-Specific Optimizations
 
-### A. Pure React on Vite / Rollup (`vite.config.ts`)
-- **Vendor chunk isolation (`manualChunks`):** Split stable React core and large libraries into separate chunks so business-code deploys do not bust vendor HTTP caches:
-  ```ts
-  // vite.config.ts
-  import { defineConfig } from 'vite';
-  import react from '@vitejs/plugin-react';
+Full config templates live in [`references/bundler-configs.md`](references/bundler-configs.md):
 
-  export default defineConfig({
-    plugins: [react()],
-    build: {
-      target: 'es2022',
-      sourcemap: false,
-      chunkSizeWarningLimit: 500,
-      rollupOptions: {
-        output: {
-          manualChunks(id) {
-            if (!id.includes('node_modules')) return;
-            if (id.includes('react-dom') || id.includes('react-router') || id.includes('/react/')) {
-              return 'vendor-react';
-            }
-            if (id.includes('recharts') || id.includes('d3-')) {
-              return 'vendor-charts';
-            }
-            if (id.includes('@radix-ui') || id.includes('lucide-react')) {
-              return 'vendor-ui';
-            }
-          },
-        },
-      },
-    },
-  });
-  ```
-- **Intent prefetching (SPA):** Preload lazy route/modal chunks on `onMouseEnter` / `onFocus`:
+- **Pure React on Vite / Rollup (`vite.config.ts`):** Configure `build.rollupOptions.output.manualChunks` to isolate `vendor-react`, `vendor-charts`, and `vendor-ui` chunks, and prefetch lazy chunks on `onMouseEnter` / `onFocus`:
   ```tsx
   const loadChartChunk = () => import('@/components/HeavyAnalyticsChart');
   // <button onMouseEnter={loadChartChunk} onClick={() => setOpen(true)}>Open chart</button>
   ```
-
-### B. Pure React on Webpack / Rspack (`optimization.splitChunks`)
-- Configure `optimization.splitChunks.cacheGroups` to separate `framework` (`react`, `react-dom`), heavy UI/chart libraries, and shared async chunks:
-  ```js
-  optimization: {
-    usedExports: true,
-    splitChunks: {
-      chunks: 'all',
-      maxInitialRequests: 25,
-      minSize: 20000,
-      cacheGroups: {
-        reactVendor: {
-          test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/,
-          name: 'vendor-react',
-          priority: 40,
-        },
-        chartsVendor: {
-          test: /[\\/]node_modules[\\/](recharts|echarts|lightweight-charts)[\\/]/,
-          name: 'vendor-charts',
-          chunks: 'async',
-          priority: 30,
-        },
-      },
-    },
-  }
-  ```
-
-### C. Next.js 15/16+ (`next.config.ts` & RSC Boundaries)
-- **Barrel import optimization (`optimizePackageImports`):**
-  ```ts
-  experimental: {
-    optimizePackageImports: [
-      'lucide-react',
-      'recharts',
-      'date-fns',
-      '@radix-ui/react-dialog',
-      '@radix-ui/react-dropdown-menu',
-      '@radix-ui/react-select',
-      '@radix-ui/react-tabs',
-      '@radix-ui/react-tooltip',
-      '@radix-ui/react-popover',
-    ],
-  }
-  ```
-- **Isolate server code & i18n dictionaries:**
-  - Push `'use client'` boundaries down to interactive leaves; keep static markup, headings, SEO blocks, and stateless tables as Server Components.
-  - MUST NOT pass oversized unused JSON dictionaries (`next-intl` / `i18n`) or server SDKs through client props.
+- **Pure React on Webpack / Rspack:** Configure `optimization.splitChunks.cacheGroups` (`usedExports: true`) to separate framework and async chart vendors.
+- **Next.js 15/16+ (`next.config.ts` & RSC Boundaries):** Enable `experimental.optimizePackageImports` for icon/UI/chart libraries, push `'use client'` boundaries down to interactive leaves, and MUST NOT pass oversized unused JSON dictionaries (`next-intl` / `i18n`) or server SDKs through client props.
 
 ---
 

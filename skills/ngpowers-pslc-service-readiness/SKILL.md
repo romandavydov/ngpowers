@@ -1,10 +1,9 @@
 ---
 name: ngpowers-pslc-service-readiness
-description: >-
-  Day 0 Operational Readiness Review (ORR) and Day N Service Sunset lifecycle
-  (AI-PSLC): Git-as-Code service passports, dependency/blast-radius graphs,
-  SLO error budget governance, and safe service decommissioning gates.
+description: 'Day 0 Operational Readiness Review (ORR) and Day N Service Sunset lifecycle (AI-PSLC): Git-as-Code service passports, dependency/blast-radius graphs, SLO error budget governance, and safe service decommissioning gates.'
 license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Day 0 Operational Readiness Review (ORR) & Day N Sunset (`ngpowers-pslc-service-readiness`)

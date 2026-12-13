@@ -116,6 +116,8 @@ COMMAND_ALIASES: Dict[str, str] = {
     "security-owasp-scan": "security_owasp_scan.py",
     "security-surface": "security_surface_mapper.py",
     "validate-security-audit": "validate_security_audit.py",
+    "skill-audit": "skill_audit.py",
+    "audit-skills": "skill_audit.py",
     "reverse-spec": "reverse_spec_gen.py",
     "sync-spec": "sync_service_spec.py",
     "fast-track": "fast_track_change.py",

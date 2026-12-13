@@ -1,6 +1,9 @@
 ---
 name: ngpowers-update
 description: 'Non-destructively update and re-sync NGPowers configuration, Git hooks, worktrees, CISO rules, and PSDD specs to the latest framework version. Triggers: ngpowers update, sync environment.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # NGPowers Update & Re-Sync Engine

@@ -1,6 +1,9 @@
 ---
 name: ngpowers-changelog-generator
 description: 'Generate user-facing changelogs and release notes from Git commit history by grouping and filtering internal noise. Triggers: changelog, release notes.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Changelog Generator

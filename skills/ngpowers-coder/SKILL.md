@@ -1,6 +1,9 @@
 ---
 name: ngpowers-coder
-description: "[Phase 3] Implement task.md checklist strictly inside an isolated Git Worktree following local CODESTYLE.md and .ngpowers/config.yml. Triggers: implement, code, \"реализуй\", \"напиши код\"."
+description: '[Phase 3] Implement task.md checklist strictly inside an isolated Git Worktree following local CODESTYLE.md and .ngpowers/config.yml. Triggers: implement, code, "реализуй", "напиши код".'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Phase 3: Implementation (Coder)

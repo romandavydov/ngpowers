@@ -1,6 +1,9 @@
 ---
 name: ngpowers-playwright-e2e
 description: 'Playwright TypeScript E2E testing standards: Page Object Model (POM) fixtures, accessibility locators, network optimization, and flake elimination. Triggers: playwright e2e, page object.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Playwright E2E Testing Standards

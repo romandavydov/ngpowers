@@ -1,6 +1,9 @@
 ---
 name: ngpowers-js-security-scanner
-description: "Audits JavaScript/TypeScript dependencies (npm audit, OWASP) and React/Next.js client code for XSS, token storage, and open redirects. Triggers: npm audit, xss, безопасность js, аудит фронтенда."
+description: 'Audits JavaScript/TypeScript dependencies (npm audit, OWASP) and React/Next.js client code for XSS, token storage, and open redirects. Triggers: npm audit, xss, безопасность js, аудит фронтенда.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # JS / Frontend Security Scanner (`ngpowers-js-security-scanner`)

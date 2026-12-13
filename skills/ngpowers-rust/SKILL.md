@@ -2,6 +2,8 @@
 name: ngpowers-rust
 description: 'Rust development standard for high-performance services, crates, CLI, and real-time systems (Cargo Workspace, Ownership, Tokio/Axum, Testing). Triggers: rust, cargo.'
 license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Rust Development (`ngpowers-rust`)

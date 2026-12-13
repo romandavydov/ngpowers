@@ -1,6 +1,9 @@
 ---
 name: ngpowers-ui-ux-brandbook-testing
 description: 'Validate UI/UX, responsive layouts, WCAG AA/AAA theme contrast, and design-system token/CSS compliance. Triggers: ui ux testing, brandbook, design tokens, wcag contrast.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # UI/UX & Design-System Compliance Testing

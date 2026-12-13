@@ -1,13 +1,13 @@
 #!/bin/sh
-# NGPowers Optional Local Pre-Push Diff-Mutation Hook
-# Runs fast AST mutation testing ONLY on lines changed vs origin/main.
+# NGPowers Pre-Push Gate:
+# 1. Hybrid Skill Security & Quality Audit on modified skills vs BASE_REF.
+# 2. Fast AST diff-mutation testing on lines changed vs BASE_REF.
 # Controls:
-#   SKIP_MUTATION=1            -> skip hook completely
-#   NGPOWERS_MUTATION_STRICT=1 -> fail push if diff mutation score < 70%
-
-if [ "$SKIP_MUTATION" = "1" ]; then
-    exit 0
-fi
+#   SKIP_SKILL_AUDIT=1             -> skip skill audit gate
+#   NGPOWERS_SKILL_AUDIT_STRICT=1  -> fail push on MEDIUM+ skill findings (default: HIGH/CRITICAL)
+#   NGPOWERS_SKILL_AUDIT_SCANNERS  -> override --scanners (default: auto)
+#   SKIP_MUTATION=1                -> skip mutation testing
+#   NGPOWERS_MUTATION_STRICT=1     -> fail push if diff mutation score < 70%
 
 BASE_REF="origin/main"
 if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
@@ -16,6 +16,53 @@ if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
     else
         BASE_REF="HEAD~1"
     fi
+fi
+
+# Detect Python executable dynamically once for fallback runners
+PYTHON_EXEC=""
+if command -v python3 >/dev/null 2>&1; then
+    PYTHON_EXEC="python3"
+elif command -v python >/dev/null 2>&1; then
+    PYTHON_EXEC="python"
+elif command -v py >/dev/null 2>&1; then
+    PYTHON_EXEC="py"
+fi
+
+# 1. Hybrid Skill Security & Quality Audit Gate
+if [ "$SKIP_SKILL_AUDIT" != "1" ]; then
+    SKILL_FAIL_FLAG="--fail-on high"
+    if [ "$NGPOWERS_SKILL_AUDIT_STRICT" = "1" ]; then
+        SKILL_FAIL_FLAG="--fail-on medium"
+    fi
+    SKILL_SCANNERS="${NGPOWERS_SKILL_AUDIT_SCANNERS:-auto}"
+
+    AUDIT_RC=0
+    if command -v ngpowers >/dev/null 2>&1; then
+        ngpowers skill-audit --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
+        AUDIT_RC=$?
+    elif [ -n "$PYTHON_EXEC" ]; then
+        if [ -f ".ngpowers/scripts/skill_audit.py" ]; then
+            "$PYTHON_EXEC" ".ngpowers/scripts/skill_audit.py" --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
+            AUDIT_RC=$?
+        elif [ -f ".agents/scripts/skill_audit.py" ]; then
+            "$PYTHON_EXEC" ".agents/scripts/skill_audit.py" --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
+            AUDIT_RC=$?
+        elif [ -f "scripts/skill_audit.py" ]; then
+            "$PYTHON_EXEC" "scripts/skill_audit.py" --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
+            AUDIT_RC=$?
+        fi
+    fi
+
+    if [ "$AUDIT_RC" -ne 0 ]; then
+        echo "[NGPowers Pre-Push] Blocked: skill audit detected findings above threshold ($SKILL_FAIL_FLAG)." >&2
+        echo "[NGPowers Pre-Push] Run 'ngpowers skill-audit --since $BASE_REF' to inspect, or set SKIP_SKILL_AUDIT=1 to bypass." >&2
+        exit "$AUDIT_RC"
+    fi
+fi
+
+# 2. Optional Local Pre-Push Diff-Mutation Hook
+if [ "$SKIP_MUTATION" = "1" ]; then
+    exit 0
 fi
 
 STRICT_FLAGS="--advisory"
@@ -28,11 +75,7 @@ if command -v ngpowers >/dev/null 2>&1; then
     exit $?
 fi
 
-if command -v python3 >/dev/null 2>&1; then
-    PYTHON_EXEC="python3"
-elif command -v python >/dev/null 2>&1; then
-    PYTHON_EXEC="python"
-else
+if [ -z "$PYTHON_EXEC" ]; then
     exit 0
 fi
 

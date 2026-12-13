@@ -1,6 +1,9 @@
 ---
 name: ngpowers-artifact-reverse-generator
 description: 'Reverse-document existing code, Git diffs, or tracker tickets into SDLC artifacts (purpose.md, prd.md, task.md, walkthrough.md, service_spec.md). Triggers: reverse sdd, generate prd from code.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Artifact Reverse Generator (Reverse SDD)
@@ -64,3 +67,7 @@ Extract:
 1. Populate **`purpose.md`** from business goals and user stories.
 2. Draft technical specs in **`prd.md`** from Acceptance Criteria, highlighting DB schemas and API contracts for user review.
 3. Prepare **`task.md`** with unchecked `[ ]` items for execution by `/coder`.
+
+## Guardrails & Failure Handling
+- **Evidence-only rule:** MUST NOT fabricate API endpoints, database schemas, or Acceptance Criteria absent from the inspected diff or tracker ticket.
+- **Empty / Incomplete Input:** If `git diff` is empty or the ticket lacks clear Acceptance Criteria, stop and ask clarifying questions via `ngpowers-grill-me` before generating artifacts.

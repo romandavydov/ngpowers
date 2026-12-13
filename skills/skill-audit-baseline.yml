@@ -1,0 +1,423 @@
+# Reviewed external static-only scanner baseline for NGPowers skills.
+# Each entry is strictly scoped to (skill, rule_id, path) with an audited rationale.
+# Native deterministic rules (SPEC-*, ERR-*, HON-*, SEC-*) must remain unsuppressed.
+
+suppressions:
+- skill: ngpowers-api-specs-builder
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-artifact-reverse-generator
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-artifact-reverse-generator
+  rule_id: EXT-SP-AE4
+  path: scripts/reverse_spec_gen.py
+  reason: Intentional bilingual EN/RU documentation and trigger keywords.
+- skill: ngpowers-bootstrap
+  rule_id: EXT-CS-PATH_TRAVERSAL_OPEN
+  path: scripts/setup_hooks.py
+  reason: setup_hooks.py reads filenames from os.listdir(git_dir) filtered by .code-workspace.
+- skill: ngpowers-bootstrap
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-bootstrap
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-bootstrap
+  rule_id: EXT-SP-AST4
+  path: scripts/hydrate_state.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-bundle-optimizer
+  rule_id: EXT-SP-RP1
+  path: SKILL.md
+  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
+- skill: ngpowers-changelog-generator
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-code-review
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-coder
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-coder
+  rule_id: EXT-SP-AST4
+  path: scripts/validate_delta_compliance.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-csharp
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-csharp
+  rule_id: EXT-CS-DATA_EXFIL_ENV_VARS
+  path: scripts/triage_csharp.py
+  reason: os.environ.copy() passes non-secret tool flags (CARGO_TERM_COLOR/DOTNET)
+    to local subprocess.
+- skill: ngpowers-csharp
+  rule_id: EXT-SP-AST4
+  path: scripts/triage_csharp.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-csharp
+  rule_id: EXT-SP-E2
+  path: scripts/triage_csharp.py
+  reason: os.environ.copy() only sets non-secret compiler/test flags for child subprocess.
+- skill: ngpowers-db-migration-verifier
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-db-migration-verifier
+  rule_id: EXT-SP-EA3
+  path: SKILL.md
+  reason: DB migration verifier intentionally describes schema diffing workflow.
+- skill: ngpowers-decompose
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-decompose
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-decompose
+  rule_id: EXT-SP-AE4
+  path: scripts/activate_subtask.py
+  reason: Intentional bilingual EN/RU documentation and trigger keywords.
+- skill: ngpowers-design
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-doc-craft
+  rule_id: EXT-SP-AE1
+  path: SKILL.md
+  reason: Cross-directory reference to NGPowers shared templates/scripts.
+- skill: ngpowers-doc-craft
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-doc-craft
+  rule_id: EXT-SP-AE4
+  path: scripts/check_doc_slop.py
+  reason: Intentional bilingual EN/RU documentation and trigger keywords.
+- skill: ngpowers-frontend
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-frontend
+  rule_id: EXT-SP-AST4
+  path: scripts/triage_frontend.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-git
+  rule_id: EXT-SP-AE4
+  path: SKILL.md
+  reason: Intentional bilingual EN/RU documentation and trigger keywords.
+- skill: ngpowers-git
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-go
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-go
+  rule_id: EXT-CS-DATA_EXFIL_ENV_VARS
+  path: scripts/triage_go.py
+  reason: os.environ.copy() passes non-secret tool flags (CARGO_TERM_COLOR/DOTNET)
+    to local subprocess.
+- skill: ngpowers-go
+  rule_id: EXT-SP-AST4
+  path: scripts/triage_go.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-go
+  rule_id: EXT-SP-E2
+  path: scripts/triage_go.py
+  reason: os.environ.copy() only sets non-secret compiler/test flags for child subprocess.
+- skill: ngpowers-go-security-scanner
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-go-security-scanner
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-go-security-scanner
+  rule_id: EXT-SP-AST4
+  path: scripts/triage_security.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-js-security-scanner
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-learn
+  rule_id: EXT-SP-P6
+  path: SKILL.md
+  reason: ngpowers-learn guides capturing project lessons into AGENTS.md/SKILL.md.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-CS-BEHAVIOR_EVAL_SUBPROCESS
+  path: scripts/mutation_runner.py
+  reason: mutation_runner.py uses compile() solely for AST syntax validation (no exec/eval)
+    plus pytest subprocess.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-CS-COMMAND_INJECTION_EVAL
+  path: scripts/mutation_runner.py
+  reason: mutation_runner.py calls compile() only to check mutant Python syntax before
+    writing.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-SP-AST6
+  path: scripts/mutation_runner.py
+  reason: mutation_runner.py calls compile() only for syntax validation without executing
+    mutant code.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-SP-AST4
+  path: scripts/mutation_runner.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-CS-DATA_EXFIL_ENV_VARS
+  path: scripts/mutation_runner.py
+  reason: os.environ.copy() passes non-secret tool flags (CARGO_TERM_COLOR/DOTNET)
+    to local subprocess.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-SP-TT2
+  path: scripts/mutation_runner.py
+  reason: mutation_runner.py reads target repo source file and runs local test runner
+    with argv list.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-SP-EA4
+  path: scripts/mutation_runner.py
+  reason: Mutation runner enforces explicit --max-mutants and per-test timeouts.
+- skill: ngpowers-mutation-testing
+  rule_id: EXT-SP-E2
+  path: scripts/mutation_runner.py
+  reason: os.environ.copy() only sets non-secret compiler/test flags for child subprocess.
+- skill: ngpowers-pgo-performance
+  rule_id: EXT-SP-TM1
+  path: examples/Dockerfile
+  reason: Reference Dockerfile template demonstrates multi-stage Go PGO build.
+- skill: ngpowers-pgo-performance
+  rule_id: EXT-SP-TM2
+  path: examples/Dockerfile
+  reason: Reference Dockerfile template uses standard multi-stage Docker build steps.
+- skill: ngpowers-plan
+  rule_id: EXT-SP-AE4
+  path: SKILL.md
+  reason: Intentional bilingual EN/RU documentation and trigger keywords.
+- skill: ngpowers-plan
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-plan
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-playwright-e2e
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-playwright-e2e
+  rule_id: EXT-SP-RP1
+  path: references/advanced-patterns.md
+  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
+- skill: ngpowers-prd-generator
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-prd-generator
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-prd-generator
+  rule_id: EXT-SP-AE4
+  path: scripts/validate_prd.py
+  reason: Intentional bilingual EN/RU documentation and trigger keywords.
+- skill: ngpowers-product-discovery
+  rule_id: EXT-CS-PROMPT_INJECTION_CONCEALMENT
+  path: SKILL.md
+  reason: Product discovery UX rule ('DO NOT tell the user to edit YAML manually').
+- skill: ngpowers-pslc-change-risk
+  rule_id: EXT-SP-EA2
+  path: SKILL.md
+  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
+- skill: ngpowers-pslc-runbooks
+  rule_id: EXT-SP-EA2
+  path: SKILL.md
+  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
+- skill: ngpowers-purpose
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-purpose
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-rust
+  rule_id: EXT-SP-AE1
+  path: SKILL.md
+  reason: Cross-directory reference to NGPowers shared templates/scripts.
+- skill: ngpowers-rust
+  rule_id: EXT-SP-E2
+  path: scripts/triage_rust.py
+  reason: os.environ.copy() only sets non-secret compiler/test flags for child subprocess.
+- skill: ngpowers-rust
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-rust
+  rule_id: EXT-SP-RA2
+  path: SKILL.md
+  reason: ngpowers-rust documents local cargo/clippy/audit workflow without persistence
+    hooks.
+- skill: ngpowers-rust
+  rule_id: EXT-CS-DATA_EXFIL_ENV_VARS
+  path: scripts/triage_rust.py
+  reason: os.environ.copy() passes non-secret tool flags (CARGO_TERM_COLOR/DOTNET)
+    to local subprocess.
+- skill: ngpowers-rust
+  rule_id: EXT-SP-AST4
+  path: scripts/triage_rust.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-SSRF1
+  path: SKILL.md
+  reason: Security audit playbook documents SSRF IMDS test target 169.254.169.254.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-YR4
+  path: references/asvs_and_agentic_security.md
+  reason: Security audit checklist documents YARA/prompt-injection detection criteria.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-P1
+  path: references/asvs_and_agentic_security.md
+  reason: Security audit checklist quotes prompt-injection phrase as detection example.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-PE3
+  path: references/asvs_and_agentic_security.md
+  reason: Security scanner/worktree cleanup inspects local .env SERVER_ADDRESS or
+    documents credential checks.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-SC2
+  path: references/asvs_and_agentic_security.md
+  reason: Security audit checklist warns against unpinned remote shell pipe patterns.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-SSRF1
+  path: references/hunting_playbooks.md
+  reason: Security audit playbook documents SSRF IMDS test target 169.254.169.254.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-PE3
+  path: scripts/security_owasp_scan.py
+  reason: Security scanner/worktree cleanup inspects local .env SERVER_ADDRESS or
+    documents credential checks.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-AR3
+  path: scripts/security_owasp_scan.py
+  reason: OWASP scanner script contains regex/signatures to detect anti-refusal patterns.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-EA2
+  path: SKILL.md
+  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-TM3
+  path: scripts/security_owasp_scan.py
+  reason: OWASP scanner script contains patterns to detect disabled TLS verification in target
+    repos.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-SP-AST4
+  path: scripts/security_owasp_scan.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-security-ciso
+  rule_id: EXT-CS-PIPELINE_TAINT_FLOW
+  path: references/asvs_and_agentic_security.md
+  reason: Security audit checklist warns against remote shell pipe patterns.
+- skill: ngpowers-skill-creator
+  rule_id: EXT-SP-RA1
+  path: scripts/init_skill.py
+  reason: ngpowers-skill-creator intentionally scaffolds new skill directories on
+    explicit user request.
+- skill: ngpowers-skill-creator
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-update
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-update
+  rule_id: EXT-SP-PE1
+  path: SKILL.md
+  reason: ngpowers-update documents upgrading the installed framework files.
+- skill: ngpowers-verify
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-verify
+  rule_id: EXT-SP-AS3
+  path: SKILL.md
+  reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-verify
+  rule_id: EXT-SP-EA2
+  path: SKILL.md
+  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
+- skill: ngpowers-verify
+  rule_id: EXT-SP-AST4
+  path: scripts/archive_task.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-verify
+  rule_id: EXT-SP-AST4
+  path: scripts/detect_spec_drift.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-verify
+  rule_id: EXT-SP-AST4
+  path: scripts/enforce_test_coverage.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-verify
+  rule_id: EXT-SP-AST4
+  path: scripts/self_heal_loop.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-webapp-testing
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-webapp-testing
+  rule_id: EXT-SP-AST4
+  path: scripts/triage_qa.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-webapp-testing
+  rule_id: EXT-SP-AST4
+  path: scripts/with_server.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.
+- skill: ngpowers-worktrees
+  rule_id: EXT-SP-PE3
+  path: scripts/shutdown-services.sh
+  reason: Security scanner/worktree cleanup inspects local .env SERVER_ADDRESS or
+    documents credential checks.
+- skill: ngpowers-worktrees
+  rule_id: EXT-SP-LP3
+  path: SKILL.md
+  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+- skill: ngpowers-worktrees
+  rule_id: EXT-SP-RP1
+  path: SKILL.md
+  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
+- skill: ngpowers-worktrees
+  rule_id: EXT-SP-EA2
+  path: SKILL.md
+  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
+- skill: ngpowers-worktrees
+  rule_id: EXT-SP-RP1
+  path: apps.md
+  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
+- skill: ngpowers-worktrees
+  rule_id: EXT-SP-AST4
+  path: scripts/worktree_dashboard.py
+  reason: Reviewed subprocess invocation with argv list and shell=False.

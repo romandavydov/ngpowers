@@ -1,6 +1,9 @@
 ---
 name: ngpowers-pgo-performance
-description: "Profile-Guided Optimization (PGO) workflow for Go applications using production pprof CPU profiles. Triggers: pgo, pprof, профилирование go, производительность."
+description: 'Profile-Guided Optimization (PGO) workflow for Go applications using production pprof CPU profiles. Triggers: pgo, pprof, профилирование go, производительность.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Profile-Guided Optimization (`ngpowers-pgo-performance`)
@@ -52,3 +55,7 @@ Copy the `.pgo` file into the Docker build context and pass `-pgo` to `go build`
 - **Expected impact:** ~10% CPU reduction and up to 30% allocation reduction on high-load services.
 - **Cost-benefit trade-off:** For simple low-load microservices (~5% gain), recurring profile collection and CI/CD plumbing may not pay off; evaluate per service.
 - **Profile duration:** Short captures (e.g., 59s) yield noisy profiles and can paradoxically increase CPU usage. Use 6-minute captures for stable results.
+
+## Guardrails & Failure Handling
+- **Bind safely:** MUST NOT expose `net/http/pprof` on public `0.0.0.0` listeners or external ingress; bind strictly to `localhost` / internal admin ports.
+- **Preconditions & Fallback:** If Go version is `< 1.20` or the captured `default.pgo` file is empty/corrupt, stop and fall back to standard non-PGO build (`-pgo=off`) while reporting the capture failure.

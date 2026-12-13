@@ -1,6 +1,9 @@
 ---
 name: ngpowers-code-review
 description: 'Run comprehensive code review and audit on a Git diff or Pull Request covering quality, CISO security, resilience, and test coverage. Triggers: code review, review diff, check PR.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Comprehensive Code Review

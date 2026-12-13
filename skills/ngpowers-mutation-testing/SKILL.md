@@ -1,6 +1,9 @@
 ---
 name: ngpowers-mutation-testing
 description: 'Run mutation testing, configure diff-first runs, local hooks, baseline ratchets, and contract verification. Triggers: mutation testing, survived mutants, ngpowers mutate.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Mutation Testing (2026 Practices)

@@ -2,6 +2,8 @@
 name: ngpowers-pslc-knowledge
 description: 'Queryable Operational Knowledge Mesh and PDLC-PSLC bridge: curate runbooks/postmortems with lineage, enforce review SLAs, and sync readiness contracts.'
 license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Knowledge Mesh & Bidirectional PDLC-PSLC Bridge (`ngpowers-pslc-knowledge`)

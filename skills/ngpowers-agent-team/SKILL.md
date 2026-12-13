@@ -1,6 +1,9 @@
 ---
 name: ngpowers-agent-team
 description: 'Multi-role parallel subagent orchestration protocol (Architect, Dev, QA, Security) for M/L/XL tasks, cross-stack work, and Phase 4 Verify. Triggers: subagent, parallel team, orchestrate.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Multi-Agent Team Orchestration Protocol (Competence-Based)

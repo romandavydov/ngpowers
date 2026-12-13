@@ -1,6 +1,9 @@
 ---
 name: ngpowers-grill-me
 description: 'Run a targeted interactive interview to clarify business requirements, architectural trade-offs, or local project rules (CodeStyle/GitFlow). Triggers: grill me, clarify requirements.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Interactive Clarification Interview (Grill-Me Protocol)

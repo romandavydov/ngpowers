@@ -1,6 +1,9 @@
 ---
 name: ngpowers-decompose
 description: '[Phase Epic] Multi-role epic decomposer: scale triage, 5-lens As-Is/To-Be audit, contract design, vertical PR slicing with DAG, and DRY specs. Triggers: decompose, epic breakdown.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Master Decomposer & Multi-Role Requirements Engine

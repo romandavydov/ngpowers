@@ -1,6 +1,9 @@
 ---
 name: ngpowers-business-alignment
 description: 'Align technical requirements (PRD) with business goals, user value, ROI, scope boundaries, and SLA metrics. Triggers: business alignment, prd review, roi check.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Business Alignment Review

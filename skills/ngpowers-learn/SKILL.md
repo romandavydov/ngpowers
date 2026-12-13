@@ -1,6 +1,9 @@
 ---
 name: ngpowers-learn
 description: 'Retrospective self-learning workflow: analyze corrections, failures, and state.db signals to persist reusable lessons via HITL proposals. Triggers: learn, retrospective, save rule.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Retrospective Self-Learning (`/ngpowers-learn`)

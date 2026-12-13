@@ -2,6 +2,8 @@
 name: ngpowers-pslc-incident
 description: Day 2 incident lifecycle FSM (SEV1-SEV4), mitigation-first recovery, 5 Whys postmortems, recurring problem clustering, and SCN-OPS-* regression closure.
 license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Day 2 Incident Command, Postmortems & Problem Management (`ngpowers-pslc-incident`)

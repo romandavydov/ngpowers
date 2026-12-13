@@ -1,6 +1,9 @@
 ---
 name: ngpowers-api-specs-builder
 description: 'Design and validate OpenAPI 3.0 and Protobuf (Buf) schemas for API backward compatibility and contract accuracy. Triggers: openapi, protobuf, buf lint, api contract.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # API Specs Builder

@@ -1,6 +1,9 @@
 ---
 name: ngpowers-frontend
 description: 'Frontend development standard for React 19 and Next.js 15/16+ (App Router SSR), instant navigation, state management, a11y, and responsiveness. Triggers: react, nextjs, frontend.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # React 19 & Next.js 15/16+ Frontend Development (`ngpowers-frontend`)

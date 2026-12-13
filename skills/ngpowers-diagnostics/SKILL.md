@@ -1,6 +1,9 @@
 ---
 name: ngpowers-diagnostics
 description: 'Diagnose and repair stalled tasks, dirty/orphan Git worktrees, and SQLite state.db desynchronizations. Triggers: ngpowers diagnose, orphan worktree, state.db desync.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # NGPowers SDLC Diagnostics & Troubleshooting Engine

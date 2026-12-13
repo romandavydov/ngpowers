@@ -1,6 +1,9 @@
 ---
 name: ngpowers-plan
-description: "[Phase 2] Create a step-by-step technical implementation plan and checklist in task.md with parallel subagent markers and rollback plan. Triggers: plan, task list, \"составь план\", \"чек-лист задач\"."
+description: '[Phase 2] Create a step-by-step technical implementation plan and checklist in task.md with parallel subagent markers and rollback plan. Triggers: plan, task list, "составь план", "чек-лист задач".'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Phase 2: Technical Implementation Plan (`task.md`)

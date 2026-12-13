@@ -7,6 +7,10 @@ name = "ngpowers"
 version = "2.0.0"
 description = "NGPowers v2.0 Modular PDLC, AI-PSLC & Multi-Agent SDLC Orchestration Framework CLI"
 readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "Roman Davydov", email = "roman@ngpowers.dev" },
+]
 requires-python = ">=3.9"
 dependencies = [
     "PyYAML>=6.0",
@@ -15,6 +19,10 @@ dependencies = [
 [project.optional-dependencies]
 mcp = [
     "mcp>=1.0.0,<2.0.0",
+]
+audit = [
+    "skillspector>=2.13.0",
+    "cisco-ai-skill-scanner>=2.3.0",
 ]
 
 [project.scripts]
@@ -84,5 +92,6 @@ py-modules = [
     "pslc_onboard",
     "run_compact",
     "security_surface_mapper",
+    "skill_audit",
     "validate_security_audit",
 ]

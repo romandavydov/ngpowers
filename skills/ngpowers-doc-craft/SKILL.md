@@ -1,6 +1,9 @@
 ---
 name: ngpowers-doc-craft
-description: "Eliminate AI slop and enforce concise, verifiable RU/EN project docs (purpose, prd, task, walkthrough, specs, README). Triggers: anti-slop, deslop, нейрослоп, почисти текст."
+description: 'Eliminate AI slop and enforce concise, verifiable RU/EN project docs (purpose, prd, task, walkthrough, specs, README). Triggers: anti-slop, deslop, нейрослоп, почисти текст.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # NGPowers Doc Craft (`ngpowers-doc-craft`)

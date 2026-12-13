@@ -1,6 +1,9 @@
 ---
 name: ngpowers-events-setup
 description: 'Interactive setup guide for the ngpowers-events addon (daemon, data streams, trust boundaries, ide_inbox, L1-L5 gates, deduplication, and Doctor). Triggers: events init, setup events.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Event-Driven Automation Setup Guide (Grill-Me Protocol)

@@ -1,6 +1,9 @@
 ---
 name: ngpowers-db-migration-verifier
 description: 'Validate database migrations, indexes, and SQL queries for Zero-Downtime DDL, reversibility, and EXPLAIN plans. Triggers: db migration, zero-downtime ddl, explain analyze.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # DB Migration Verifier

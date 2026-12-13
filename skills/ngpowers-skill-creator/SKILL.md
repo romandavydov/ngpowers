@@ -1,8 +1,9 @@
 ---
 name: ngpowers-skill-creator
-description: >
-  Create and validate a new custom NGPowers skill (SKILL.md, references/, scripts/).
-  Triggers: create skill, new skill, "создай навык", "новый скилл".
+description: 'Create and validate a new custom NGPowers skill (SKILL.md, references/, scripts/). Triggers: create skill, new skill, "создай навык", "новый скилл".'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # NGPowers Skill Creator (`ngpowers-skill-creator`)

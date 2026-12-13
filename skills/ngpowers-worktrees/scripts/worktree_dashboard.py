@@ -228,11 +228,16 @@ def _list_git_worktrees(project_root):
 def _collect_worktree_changed_files(ws_path, branch_name, target_branch="main"):
     """Collect both uncommitted and branch-committed modified files in a worktree."""
     files = set(check_worktree_modified_files(ws_path))
-    if branch_name and branch_name != target_branch:
+    safe_target = str(target_branch or "main").strip()
+    if safe_target.startswith("-") or any(ch.isspace() for ch in safe_target):
+        raise ValueError(f"Unsafe target_branch: {target_branch!r}")
+    if branch_name and branch_name != safe_target:
+        diff_range = safe_target + "...HEAD"
         try:
             res = subprocess.run(
-                ["git", "diff", f"{target_branch}...HEAD", "--name-only"],
+                ["git", "diff", diff_range, "--name-only"],
                 cwd=ws_path,
+                shell=False,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -421,14 +426,19 @@ def render_dashboard_text(data):
 
     return "\n".join(lines)
 
-def watch_dashboard(interval_sec=3):
+def watch_dashboard(interval_sec=3, max_iterations=None):
     import time
+    iterations = 0
     try:
-        while True:
-            os.system('cls' if os.name == 'nt' else 'clear')
+        while max_iterations is None or iterations < max_iterations:
+            sys.stdout.write("\033[2J\033[H")
+            sys.stdout.flush()
             data = generate_dashboard_data()
             print(render_dashboard_text(data))
             print(f"\n[Watch Mode Active - Updating every {interval_sec}s. Press Ctrl+C to exit]")
+            iterations += 1
+            if max_iterations is not None and iterations >= max_iterations:
+                break
             time.sleep(interval_sec)
     except KeyboardInterrupt:
         print("\nExited watch mode.")

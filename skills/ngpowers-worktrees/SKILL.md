@@ -1,6 +1,9 @@
 ---
 name: ngpowers-worktrees
 description: 'Manage isolated parallel multi-agent development via Git Worktrees: spawn workspaces, inspect dashboards, detect overlaps, and auto-merge. Triggers: git worktree, spawn worktree.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # NGPowers Git Worktrees & Parallel Feature Development

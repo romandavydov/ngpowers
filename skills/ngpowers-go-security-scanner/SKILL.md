@@ -1,6 +1,9 @@
 ---
 name: ngpowers-go-security-scanner
-description: "Runs gosec, govulncheck, and OWASP/CISO triage wrappers to audit Go services for vulnerabilities, data races, and unsafe code. Triggers: gosec, govulncheck, безопасность go, аудит go."
+description: 'Runs gosec, govulncheck, and OWASP/CISO triage wrappers to audit Go services for vulnerabilities, data races, and unsafe code. Triggers: gosec, govulncheck, безопасность go, аудит go.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Go Security Scanner (`ngpowers-go-security-scanner`)

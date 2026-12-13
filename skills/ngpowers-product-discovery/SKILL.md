@@ -1,6 +1,9 @@
 ---
 name: ngpowers-product-discovery
 description: '[Phase -1 / PO] Continuous Product Discovery, signal synthesis, Opportunity Solution Trees, RICE/WSJF backlog scoring, HITL promotion, and Outcome Review. Triggers: product discovery, backlog.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Phase -1: Continuous Product Discovery & Evidence-Based Backlog

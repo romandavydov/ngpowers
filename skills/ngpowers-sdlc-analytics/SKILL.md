@@ -1,6 +1,9 @@
 ---
 name: ngpowers-sdlc-analytics
 description: 'Generate SDLC analytics, DORA metrics, per-feature HTML reports, and Enterprise UI dashboard from state.db. Triggers: sdlc analytics, dora metrics, feature report.'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # SDLC Analytics & Engineering Dashboard

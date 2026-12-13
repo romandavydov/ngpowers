@@ -1,6 +1,9 @@
 ---
 name: ngpowers-design
-description: "[Phase 1] Design technical architecture, data models, FSM, API contracts, and prd.md with Ground Truth file links. Triggers: design, architecture, API spec, \"спроектируй\", \"архитектура\"."
+description: '[Phase 1] Design technical architecture, data models, FSM, API contracts, and prd.md with Ground Truth file links. Triggers: design, architecture, API spec, "спроектируй", "архитектура".'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Phase 1: Technical Architecture & PRD Design

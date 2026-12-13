@@ -1,6 +1,9 @@
 ---
 name: ngpowers-purpose
-description: "[Phase 0] Define business goals, feature concept, and acceptance criteria in purpose.md without writing code. Triggers: purpose, business purpose, \"сформулируй цель\", \"зачем это нужно\"."
+description: '[Phase 0] Define business goals, feature concept, and acceptance criteria in purpose.md without writing code. Triggers: purpose, business purpose, "сформулируй цель", "зачем это нужно".'
+license: MIT
+metadata:
+  author: Roman Davydov <roman@ngpowers.dev>
 ---
 
 # Phase 0: Business Purpose & Concept
