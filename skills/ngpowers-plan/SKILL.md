@@ -38,6 +38,7 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
    - Save as `<project_root>/<artifact_dir>/task.md`.
 
 5. **Quality Gate:**
+   - Follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (crisp Russian task phrasing; check via `ngpowers check-doc-slop --file <artifact_dir>/task.md`).
    - Validate plan structure and file paths:
      ```bash
      ngpowers validate-plan --file <artifact_dir>/task.md

@@ -106,6 +106,13 @@ def validate_prd(file_path, project_root):
         if not check_file_link(link, project_root):
             broken_links.append(link)
 
+    slop_meta, slop_warnings, slop_issues = {}, [], []
+    try:
+        from check_doc_slop import evaluate_doc_slop
+        slop_meta, slop_warnings, slop_issues = evaluate_doc_slop(file_path, profile="prd", project_root=project_root)
+    except Exception:
+        pass
+
     issues = []
     if missing_sections:
         issues.append(f"Missing required sections or diagrams: {', '.join(missing_sections)}")
@@ -113,20 +120,29 @@ def validate_prd(file_path, project_root):
         issues.append(f"Unreplaced template placeholders found: {', '.join(found_placeholders)}")
     if broken_links:
         issues.append(f"Broken Ground Truth file links found: {', '.join(broken_links[:3])}")
+    issues.extend(slop_issues)
 
     if issues:
-        return {
+        payload = {
             "status": "blocked",
             "passed": False,
             "message": "Validation failed for prd.md",
-            "issues": issues
+            "issues": issues,
+            **slop_meta,
         }
+        if slop_warnings:
+            payload["warnings"] = slop_warnings
+        return payload
 
-    return {
+    payload = {
         "status": "success",
         "passed": True,
-        "message": f"prd.md validated successfully: {file_path}"
+        "message": f"prd.md validated successfully: {file_path}",
+        **slop_meta,
     }
+    if slop_warnings:
+        payload["warnings"] = slop_warnings
+    return payload
 
 def main():
     parser = argparse.ArgumentParser(description="Phase 1 prd.md Quality Gate Validator")

@@ -49,6 +49,7 @@ Identify:
 ngpowers validate-purpose --file <artifact_dir>/purpose.md
 ngpowers validate-prd --file <artifact_dir>/prd.md
 ngpowers validate-plan --file <artifact_dir>/task.md
+ngpowers check-doc-slop --dir <artifact_dir>
 ```
 
 ## Workflow B: Tracker Ticket to Specifications

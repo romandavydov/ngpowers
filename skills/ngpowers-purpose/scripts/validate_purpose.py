@@ -42,7 +42,15 @@ FORBIDDEN_PLACEHOLDERS = [
     r"\[Укажите роль\]"
 ]
 
-def validate_purpose(file_path):
+def _run_slop_gate(file_path, project_root=None):
+    try:
+        from check_doc_slop import evaluate_doc_slop
+        return evaluate_doc_slop(file_path, profile="purpose", project_root=project_root)
+    except Exception:
+        return {}, [], []
+
+
+def validate_purpose(file_path, project_root=None):
     if not os.path.exists(file_path):
         return {"status": "error", "message": f"File not found: {file_path}", "passed": False}
         
@@ -65,26 +73,37 @@ def validate_purpose(file_path):
         if re.search(ph, content, re.IGNORECASE):
             found_placeholders.append(ph)
 
-    if missing_sections or found_placeholders:
+    slop_meta, slop_warnings, slop_issues = _run_slop_gate(file_path, project_root=project_root)
+
+    if missing_sections or found_placeholders or slop_issues:
         issues = []
         if missing_sections:
             issues.append(f"Missing required sections: {', '.join(missing_sections)}")
         if found_placeholders:
             issues.append(f"Unreplaced template placeholders found: {', '.join(found_placeholders)}")
-        return {
+        issues.extend(slop_issues)
+        payload = {
             "status": "blocked",
             "passed": False,
             "message": "Validation failed for purpose.md",
-            "issues": issues
+            "issues": issues,
+            **slop_meta,
         }
+        if slop_warnings:
+            payload["warnings"] = slop_warnings
+        return payload
 
-    return {
+    payload = {
         "status": "success",
         "passed": True,
-        "message": f"purpose.md validated successfully: {file_path}"
+        "message": f"purpose.md validated successfully: {file_path}",
+        **slop_meta,
     }
+    if slop_warnings:
+        payload["warnings"] = slop_warnings
+    return payload
 
-def validate_product_intent(file_path):
+def validate_product_intent(file_path, project_root=None):
     """Lightweight product/discovery validation supporting both purpose.md and intent_lite.md."""
     if not os.path.exists(file_path):
         return {"status": "error", "message": f"File not found: {file_path}", "passed": False}
@@ -104,9 +123,18 @@ def validate_product_intent(file_path):
     if not any(k in lower for k in ("acceptance", "критери", "outcome")):
         issues.append("Missing acceptance criteria or expected outcome.")
 
+    slop_meta, slop_warnings, slop_issues = _run_slop_gate(file_path, project_root=project_root)
+    issues.extend(slop_issues)
+
     if issues:
-        return {"status": "blocked", "passed": False, "mode": "product", "message": "Product intent validation failed", "issues": issues}
-    return {"status": "success", "passed": True, "mode": "product", "message": f"Product intent validated: {file_path}"}
+        payload = {"status": "blocked", "passed": False, "mode": "product", "message": "Product intent validation failed", "issues": issues, **slop_meta}
+        if slop_warnings:
+            payload["warnings"] = slop_warnings
+        return payload
+    payload = {"status": "success", "passed": True, "mode": "product", "message": f"Product intent validated: {file_path}", **slop_meta}
+    if slop_warnings:
+        payload["warnings"] = slop_warnings
+    return payload
 
 
 def _is_intent_lite_file(file_path):
@@ -137,6 +165,7 @@ def main():
     args = parser.parse_args()
 
     purpose_file = args.file
+    project_root = None
 
     if not purpose_file and args.task:
         resolved_db = resolve_db_path(args.db)
@@ -157,7 +186,7 @@ def main():
         sys.exit(1)
 
     use_product_mode = (args.mode == "product") or _is_intent_lite_file(purpose_file)
-    res = validate_product_intent(purpose_file) if use_product_mode else validate_purpose(purpose_file)
+    res = validate_product_intent(purpose_file, project_root=project_root) if use_product_mode else validate_purpose(purpose_file, project_root=project_root)
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if not res.get("passed"):
         sys.exit(1)

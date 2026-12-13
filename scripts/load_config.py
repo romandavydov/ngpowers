@@ -262,6 +262,7 @@ def get_default_config():
             "archive_dir": "docs/archive",
             "mode": "local",
             "repo_url": "",
+            "anti_slop": {"mode": "advisory", "max_score": 25},
         },
         "git": {
             "strategy": "tracker_based",

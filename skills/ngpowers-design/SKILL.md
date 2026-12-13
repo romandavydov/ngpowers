@@ -44,6 +44,7 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
    - Save to `<project_root>/<artifact_dir>/prd.md`.
 
 5. **Quality Gate:**
+   - Follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (no AI slop or unmeasured claims; check via `ngpowers check-doc-slop --file <artifact_dir>/prd.md`).
    - Validate PRD structure and all Ground Truth links:
      ```bash
      ngpowers validate-prd --file <artifact_dir>/prd.md

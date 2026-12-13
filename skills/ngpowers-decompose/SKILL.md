@@ -16,7 +16,7 @@ Act as a unified **Staff+ Product & Engineering Architect** combining 5 competen
 > ### STRICT CONSTRAINTS (Read-Only Analysis & Zero-Bloat Mode)
 > 1. **ANALYSIS & SPEC ARCHITECTURE ONLY:** Read codebase/specs and generate decomposition artifacts in `<epics_dir>/...` (and, only upon explicit confirmation, initialize tasks in `<active_dir>/...`). Project documentation (`epic_decomposition.md`, `tasks/*.md`, `purpose.md`, `prd.md`, `task.md`) MUST be written in Russian.
 > 2. **NO SOURCE CODE EDITS:** You MUST NOT create, edit, or delete project source files (`.go`, `.ts`, `.tsx`, `.sql`, `.proto`), run codegen, or create git commits.
-> 3. **DRY SPECS (NO DUPLICATE DOCS):** You MUST NOT generate redundant files (`proposal.md` + `prd.md` + `architecture.md` + `tasks.md` in one folder). Follow: **1 Master Epic Doc + 1 Self-Contained Subtask Spec per Subtask**.
+> 3. **DRY SPECS & ANTI-SLOP:** You MUST NOT generate redundant files (`proposal.md` + `prd.md` + `architecture.md` + `tasks.md` in one folder). Follow: **1 Master Epic Doc + 1 Self-Contained Subtask Spec per Subtask**, adhering to [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (`ngpowers check-doc-slop`).
 
 ---
 
@@ -168,14 +168,7 @@ After generating `epic_decomposition.md` and `tasks/<task_id>_<slug>.md`:
    1. `(Recommended)` Keep artifacts in `<epics_dir>/` only (pick up later).
    2. Activate initial wave (`Wave 0` or specific `TASK-ID`) into `<active_dir>/`.
    3. Activate selected tasks or the entire epic into `<active_dir>/`.
-3. **Only when explicitly requested by the user**, run [activate_subtask.py](file:///.ngpowers/skills/ngpowers-decompose/scripts/activate_subtask.py) (or MCP tool `ngpowers_task(action="activate_subtask")`) to auto-generate valid `purpose.md`, `prd.md`, `task.md` in `<active_dir>/<task_id>_<slug>/` ready for Phase 3 (Coder):
+3. **Only when explicitly requested by the user**, run [activate_subtask.py](file:///.ngpowers/skills/ngpowers-decompose/scripts/activate_subtask.py) (or MCP `ngpowers_task(action="activate_subtask")`) to generate `purpose.md`, `prd.md`, `task.md` in `<active_dir>/<task_id>_<slug>/`:
    ```bash
-   # Activate a single subtask:
-   ngpowers activate-subtask --epic <EPIC-ID> --task <TASK-ID>
-
-   # Activate a specific wave (e.g., Wave 0):
-   ngpowers activate-subtask --epic <EPIC-ID> --wave 0
-
-   # Activate all subtasks in the epic:
-   ngpowers activate-subtask --epic <EPIC-ID> --all
+   ngpowers activate-subtask --epic <EPIC-ID> --task <TASK-ID>   # or --wave 0 | --all
    ```

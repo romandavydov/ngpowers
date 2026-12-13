@@ -53,7 +53,7 @@ PATH_PATTERNS = [
     r"(?<![A-Za-z0-9_])\.env(?:\.[A-Za-z0-9._-]+)?\b",
 ]
 
-def validate_plan(file_path):
+def validate_plan(file_path, project_root=None):
     if not os.path.exists(file_path):
         return {"status": "error", "message": f"File not found: {file_path}", "passed": False}
 
@@ -97,6 +97,13 @@ def validate_plan(file_path):
     # Verify Phase 3 file paths presence
     has_file_paths = any(re.search(pat, content, re.IGNORECASE) for pat in PATH_PATTERNS)
 
+    slop_meta, slop_warnings, slop_issues = {}, [], []
+    try:
+        from check_doc_slop import evaluate_doc_slop
+        slop_meta, slop_warnings, slop_issues = evaluate_doc_slop(file_path, profile="task", project_root=project_root)
+    except Exception:
+        pass
+
     issues = []
     if missing_sections:
         issues.append(f"Missing required sections: {', '.join(missing_sections)}")
@@ -107,20 +114,29 @@ def validate_plan(file_path):
             "Phase 3 checklist lacks explicit target file paths "
             "(e.g. internal/..., src/..., crates/..., deploy/..., scripts/... or file extensions like .go, .rs, .cs, .ts, .py, .yaml, .ps1, Dockerfile)"
         )
+    issues.extend(slop_issues)
 
     if issues:
-        return {
+        payload = {
             "status": "blocked",
             "passed": False,
             "message": "Validation failed for task.md",
-            "issues": issues
+            "issues": issues,
+            **slop_meta,
         }
+        if slop_warnings:
+            payload["warnings"] = slop_warnings
+        return payload
 
-    return {
+    payload = {
         "status": "success",
         "passed": True,
-        "message": f"task.md validated successfully: {file_path}"
+        "message": f"task.md validated successfully: {file_path}",
+        **slop_meta,
     }
+    if slop_warnings:
+        payload["warnings"] = slop_warnings
+    return payload
 
 def main():
     parser = argparse.ArgumentParser(description="Phase 2 task.md Quality Gate Validator")
@@ -147,7 +163,7 @@ def main():
         print(json.dumps({"status": "error", "message": "Either --file or --task must be provided"}, indent=2, ensure_ascii=False))
         sys.exit(1)
 
-    res = validate_plan(plan_file)
+    res = validate_plan(plan_file, project_root=project_root)
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if not res.get("passed"):
         sys.exit(1)

@@ -134,13 +134,32 @@ def validate_verify(task_id, project_root, resolved_db):
     if drift_info and strict_spec_drift:
         issues.append(drift_info)
 
+    slop_meta, slop_warnings, slop_issues = {}, [], []
+    try:
+        from check_doc_slop import evaluate_doc_slop
+        slop_meta, slop_warnings, slop_issues = evaluate_doc_slop(
+            walkthrough_file, profile="walkthrough", project_root=project_root
+        )
+    except Exception:
+        pass
+    issues.extend(slop_issues)
+
+    all_warnings: list = []
+    if drift_info and not strict_spec_drift:
+        all_warnings.append(drift_info)
+    all_warnings.extend(slop_warnings)
+
     if issues:
-        return {
+        payload = {
             "status": "blocked",
             "passed": False,
             "message": f"Verification Gate failed for task {task_id}",
-            "issues": issues
+            "issues": issues,
+            **slop_meta,
         }
+        if all_warnings:
+            payload["warnings"] = all_warnings
+        return payload
 
     res_payload = {
         "status": "success",
@@ -149,11 +168,13 @@ def validate_verify(task_id, project_root, resolved_db):
         "track": task_track,
         "message": f"Phase 4 Verification Gate PASSED for task {task_id}",
         "target_branch": target_branch,
-        "next_steps": f"Task verified. Merge branch into '{target_branch}' and run 'ngpowers worktree prune'."
+        "next_steps": f"Task verified. Merge branch into '{target_branch}' and run 'ngpowers worktree prune'.",
+        **slop_meta,
     }
     if drift_info:
         res_payload["drift_warning"] = drift_info
-        res_payload["warnings"] = [drift_info]
+    if all_warnings:
+        res_payload["warnings"] = all_warnings
     return res_payload
 
 def main():

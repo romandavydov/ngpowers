@@ -15,6 +15,8 @@ When `.ngpowers/config.yml` exists in the repository root, NGPowers is the **sol
 4. **Language Policy (Token Efficiency vs Human Readability):**
    - **Agent Layer (English):** All skills, rules, agent role profiles, inter-agent handoffs, scratchpads, internal notes, CLI/MCP payloads, code, and code comments MUST be written in concise English.
    - **Human Layer (Russian / User's Language):** All chat replies to the user and human-facing project documentation (`README.md`, `docs/`, `purpose.md`, `prd.md`, `task.md`, `service_spec.md`, `epic_decomposition.md`, `walkthrough.md`) MUST be written in Russian (or match the user's active language).
+5. **Anti-Slop Documentation Craft:**
+   - Human-facing artifacts (`purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md`, `epic_decomposition.md`, `README.md`) and English `SKILL.md` files MUST follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (no AI clichés, канцелярит, emoji-header spam, or unmeasured claims; check via `ngpowers check-doc-slop`).
 
 ---
 

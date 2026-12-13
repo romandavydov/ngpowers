@@ -41,6 +41,9 @@ documentation:
   archive_dir: "docs/archive"
   mode: "local" # local | separate_repo | custom
   repo_url: ""
+  anti_slop:
+    mode: "advisory" # off | advisory | strict
+    max_score: 25
 
 components:
   core:

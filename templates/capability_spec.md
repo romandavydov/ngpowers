@@ -17,7 +17,7 @@ target_service_spec: ../service_spec.md
 
 ---
 
-## 🎯 1. Обзор возможности и границы ответственности (Scope)
+## 1. Обзор возможности и границы ответственности (Scope)
 * **Назначение возможности:** [Какую бизнес-задачу решает данная возможность?]
 * **Ответственный сервис:** `[sample-service](file:///services/sample-service/service_spec.md)`
 * **Границы реализации (In-Scope):**
@@ -29,7 +29,7 @@ target_service_spec: ../service_spec.md
 
 ---
 
-## 🧭 2. Топология файлов и интерфейсы реализации (Ground Truth)
+## 2. Топология файлов и интерфейсы реализации (Ground Truth)
 > *Укажите только функциональные файлы, относящиеся к данной возможности. Тесты и моки не включаются.*
 
 * **[internal/usecase/capability_usecase.go](file:///internal/usecase/capability_usecase.go)** — Основная бизнес-логика возможности.
@@ -38,7 +38,7 @@ target_service_spec: ../service_spec.md
 
 ---
 
-## 🔌 3. Контракты API и события
+## 3. Контракты API и события
 * **REST Эндпоинты:**
   - `POST /api/v1/sample` -> [handler.go](file:///internal/handlers/http/capability_handler.go)
 * **События шины (Pub/Sub):**
@@ -47,7 +47,7 @@ target_service_spec: ../service_spec.md
 
 ---
 
-## 🧭 4. Сценарии поведения системы (Living BDD Baseline)
+## 4. Сценарии поведения системы (Living BDD Baseline)
 > [!NOTE]
 > Сюда консолидируются актуальные поведенческие сценарии после слияния дельта-спецификаций (`sync_delta_spec.py`).
 > Каждый сценарий содержит уникальный `SCN-ID`, тип проверки (`Type`) и ревизию (`Revision`).

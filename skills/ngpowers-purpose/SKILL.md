@@ -44,6 +44,7 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
    - **MUST NOT** leave raw template placeholders (`[роль пользователя]`, `[действие]`, `[результат]`, `[Название фичи]`). Populate every section with concrete content.
    - MUST complete section **5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)**.
 6. **Quality Gate:**
+   - Follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (no канцелярит, AI clichés, or unmeasured claims; verify via `ngpowers check-doc-slop --file <artifact_dir>/purpose.md`).
    - Validate the generated artifact:
      ```bash
      ngpowers validate-purpose --file <artifact_dir>/purpose.md

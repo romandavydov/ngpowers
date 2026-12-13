@@ -157,6 +157,9 @@ COMMAND_ALIASES: Dict[str, str] = {
     "harness-eval": "harness_eval.py",
     "harness-selftest": "harness_eval.py",
     "agy-hooks": "agy_hooks.py",
+    "check-doc-slop": "check_doc_slop.py",
+    "deslop": "check_doc_slop.py",
+    "doc-craft": "check_doc_slop.py",
 }
 
 

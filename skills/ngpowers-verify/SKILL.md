@@ -63,7 +63,7 @@ Inspect changed code and update:
 ---
 
 ### Step 4. Generate `walkthrough.md`
-1. Write `<artifact_dir>/walkthrough.md` (in Russian) covering:
+1. Write `<artifact_dir>/walkthrough.md` (in Russian) using [templates/walkthrough.md](file:///.ngpowers/templates/walkthrough.md) and [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (verify via `ngpowers check-doc-slop`), covering:
    - Component-by-component list of changes.
    - Test execution results.
    - CISO security assessment (STRIDE).

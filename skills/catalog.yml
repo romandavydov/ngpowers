@@ -12,6 +12,12 @@ skills:
     min_depth: lite
     stack: null
     addon: null
+  ngpowers-doc-craft:
+    pack: core
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
   ngpowers-git:
     pack: core
     subscope: all

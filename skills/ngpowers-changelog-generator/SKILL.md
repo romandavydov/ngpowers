@@ -54,5 +54,6 @@ Transform technical Git commit history into concise, customer-facing changelogs 
 ## Guidelines
 
 - Run from the Git repository root.
+- Follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) to eliminate hype adjectives and filler phrasing (`ngpowers check-doc-slop`).
 - Specify explicit tag or date ranges for deterministic output.
 - Review and edit generated notes before publishing or committing to `CHANGELOG.md`.

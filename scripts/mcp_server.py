@@ -2036,11 +2036,30 @@ def ngpowers_triage(
     )
 
 
+def _run_check_doc_slop(
+    file_path: str,
+    lang: str = "auto",
+    profile: str = "auto",
+    mode: str = "advisory",
+    max_score: int = 25,
+) -> str:
+    """Run deterministic anti-slop & documentation quality linter via ngpowers_spec compact facade."""
+    args = [
+        "--file", file_path,
+        "--lang", lang,
+        "--profile", profile,
+        "--mode", mode,
+        "--max-score", str(max_score),
+        "--json",
+    ]
+    return run_script("skills/ngpowers-doc-craft/scripts/check_doc_slop.py", args)
+
+
 def ngpowers_spec(
-    action: Literal["reverse_spec", "detect_drift", "validate_api", "sync_delta"] = "detect_drift",
+    action: Literal["reverse_spec", "detect_drift", "validate_api", "sync_delta", "check_slop"] = "detect_drift",
     params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Living specifications facade. Actions: reverse_spec(target_dir?, spec_type?), detect_drift(service?), validate_api(), sync_delta(delta, baseline?, dry_run?)."""
+    """Living specifications facade. Actions: reverse_spec(target_dir?, spec_type?), detect_drift(service?), validate_api(), sync_delta(delta, baseline?, dry_run?), check_slop(file_path, lang?, profile?, mode?, max_score?)."""
     return _dispatch_facade(
         "ngpowers_spec",
         action,
@@ -2049,6 +2068,7 @@ def ngpowers_spec(
             "detect_drift": ngpowers_detect_spec_drift,
             "validate_api": ngpowers_validate_api_contract,
             "sync_delta": ngpowers_sync_delta_spec,
+            "check_slop": _run_check_doc_slop,
         },
         params,
     )

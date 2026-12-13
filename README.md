@@ -28,20 +28,20 @@
 | **`stacks/*` & `org`** | Чистые языковые паки (`go`, `rust`, `csharp`, `frontend`, `python`, `sql`, `playwright-e2e`), opt-in аддоны, `ONTOLOGY.yml`, DORA/Bus-Factor & `Portfolio Radar` | `triage_*.py`, `metrics_exporter.py`, `semantic_context.py`, `portfolio_radar.py` |
 | **`addons: events`** | Ортогональный событийный аддон (`--events on\|off`): Tier 2 Pull-First демон без автозапуска ОС, `builtin_analyzer`, дашборд бэклога (`P4`), дедупликация, `Event Doctor` и `NO SYNTHETIC IN PROD` | `event_config.py`, `event_store.py`, `event_dedup.py`, `event_doctor.py`, `event_connectors.py`, `event_daemon.py`, `event_analyzer.py`, `event_dashboard.py`, `event_cli.py`, 2 навыка `ngpowers-events-*` |
 
-### 10 готовых пресетов (`50` навыков, `7–13` compact / до `76` full MCP-инструментов)
+### 10 готовых пресетов (`51` навык, `7–13` compact / до `76` full MCP-инструментов)
 
 | Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (compact / full) | Когда выбирать |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `pdlc-lite` | `pdlc` | `lite` | 7 | `pdlc` (11 / 53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix` + CISO Maximum |
-| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 9 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
-| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 12 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям + CISO v3.0 |
-| `pdlc-standard` | `pdlc` | `standard` | 17 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
-| `pdlc-strict` | `pdlc` | `strict` | 17 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
-| `pslc-advisory` | `pslc` | `R1` | 9 | `pslc` (7 / 34) | Read-only триаж инцидентов и анализ runbook без изменений |
-| `pslc-supervised` | `pslc` | `R2` | 10 | `pslc` (7 / 34) | Runbooks и операции с обязательным HITL-подтверждением |
-| `pslc-autonomous` | `pslc` | `R4` | 10 | `pslc` (7 / 34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
-| `e2e-standard` | `e2e` | `standard` / `R2` | 24 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
-| `e2e-strict` | `e2e` | `strict` / `R3` | 24 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
+| `pdlc-lite` | `pdlc` | `lite` | 8 | `pdlc` (11 / 53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix` + CISO Maximum |
+| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 10 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
+| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 13 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям + CISO v3.0 |
+| `pdlc-standard` | `pdlc` | `standard` | 18 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
+| `pdlc-strict` | `pdlc` | `strict` | 18 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
+| `pslc-advisory` | `pslc` | `R1` | 10 | `pslc` (7 / 34) | Read-only триаж инцидентов и анализ runbook без изменений |
+| `pslc-supervised` | `pslc` | `R2` | 11 | `pslc` (7 / 34) | Runbooks и операции с обязательным HITL-подтверждением |
+| `pslc-autonomous` | `pslc` | `R4` | 11 | `pslc` (7 / 34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
+| `e2e-standard` | `e2e` | `standard` / `R2` | 25 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
+| `e2e-strict` | `e2e` | `strict` / `R3` | 25 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
 
 > По умолчанию `include_admin_skills: false` скрывает `9` редких мета-навыков (`pack: admin`: `bootstrap`, `update`, `agent-installer`, `skill-creator`, `sdlc-analytics`, `changelog-generator` и др.), `agent_roster: lean` монтирует `≤ 4` релевантных ролевых субагентов (во всех IDE; `full` — все `9`), а `mcp_mode: compact` сжимает поверхность MCP до `7–13` фасадов (`pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `--events on`). При `--mode full` доступны профили `pdlc` (53), `pslc` (34) и `e2e` (70; `76` с `--events on`). Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
 
@@ -230,7 +230,7 @@ flowchart TD
 Документация в проекте поддерживается в актуальном состоянии как часть процесса сдачи кода:
 * **Гибкая топология спецификаций:** поддерживается как единый файл `service_spec.md` на сервис, так и модульная декомпозиция по бизнес-возможностям (`<service>/specs/<capability>.spec.md`) с корневым мастер-индексом и Mermaid-диаграммой связей.
 * **Механизм Delta Specs (`sync_delta_spec.py`):** в процессе задачи агент не переписывает глобальную спецификацию целиком (что приводило бы к потере контекста или конфликтам слияния), а описывает только дельту (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`), которая автоматически вливается в основную спецификацию при закрытии задачи.
-* **Контроль ссылок и дрейфа (`detect_spec_drift.py`, `validate_prd.py`):** валидаторы проверяют, что каждая ссылка `file:///...` в документации указывает на реально существующий файл, и отслеживают появление новых пакетов или эндпоинтов, не отраженных в `service_spec.md`.
+* **Контроль ссылок, дрейфа и анти-слоп (`detect_spec_drift.py`, `validate_prd.py`, `check_doc_slop.py`):** валидаторы проверяют, что каждая ссылка `file:///...` в документации указывает на реально существующий файл, отслеживают появление новых пакетов или эндпоинтов, не отраженных в `service_spec.md`, и проверяют артефакты (`ngpowers check-doc-slop`, навык `ngpowers-doc-craft`) на канцелярит, кальки и голословные утверждения.
 * **Обратное документирование (`reverse_spec_gen.py` и `/ngpowers-artifact-reverse-generator`):** позволяет автоматически построить первичные спецификации по уже написанному коду или `git diff` при подключении к легаси-проекту.
 
 ### 4.3. Изолированная параллельная разработка в Git Worktrees
@@ -428,10 +428,10 @@ flowchart TD
 NGPowers/
 ├── pyproject.toml               # Конфигурация пакета, [mcp] extras и CLI (ngpowers, ngp)
 ├── setup.py                     # Упаковка ассетов (scripts/skills/rules/templates/agents/.githooks) в share/ngpowers
-├── plugin.json                  # Манифест плагина и список 50 навыков
+├── plugin.json                  # Манифест плагина и список 51 навыка
 ├── agents/                      # 9 декларативных ролевых профилей субагентов (ngpowers-*.md, включая PO)
 ├── scripts/                     # Ядро автоматизации, CLI, Flow/Policy/ACP, PO/Observability, AI-PSLC v2, Bridge, Events, FastMCP и state_db.py
-├── skills/                      # Каталог 50 модульных навыков (catalog.yml + ngpowers-*, pslc-*, events-*)
+├── skills/                      # Каталог 51 модульного навыка (catalog.yml + ngpowers-*, pslc-*, events-*)
 ├── rules/                       # Базовые правила фреймворка и Language Policy (RULES.md, ngpowers.mdc)
 ├── templates/                   # Шаблоны спецификаций, product-контекст/OST/backlog, events_config.yml, security/, YAML flows, policies, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git-хуки (pre-commit, post-checkout, post-merge, опциональный pre-push)
