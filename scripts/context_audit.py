@@ -34,6 +34,7 @@ DEFAULT_DOC_CAP_BYTES = 32000
 ANTIGRAVITY_DOC_CAP_BYTES = 24000
 DOC_WARN_BYTES = 16384       # 16 KB
 DOC_FAIL_BYTES = 20480       # 20 KB
+SCOPED_RULE_WARN_BYTES = 12288  # 12 KB
 SKILL_DESC_WARN_BYTES = 250
 SKILLS_TOTAL_WARN_BYTES = 15360  # 15 KB
 SKILLS_TOTAL_FAIL_BYTES = 20480  # 20 KB
@@ -66,6 +67,7 @@ def _resolve_budgets(cfg: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any
         "doc_cap_bytes": doc_cap,
         "doc_warn_bytes": int(cb.get("doc_warn_bytes") or DOC_WARN_BYTES),
         "doc_fail_bytes": int(cb.get("doc_fail_bytes") or DOC_FAIL_BYTES),
+        "scoped_rule_warn_bytes": int(cb.get("scoped_rule_warn_bytes") or SCOPED_RULE_WARN_BYTES),
         "skill_desc_warn_bytes": int(cb.get("skill_desc_warn_bytes") or SKILL_DESC_WARN_BYTES),
         "skills_total_warn_bytes": int(cb.get("skills_total_warn_bytes") or SKILLS_TOTAL_WARN_BYTES),
         "skills_total_fail_bytes": int(cb.get("skills_total_fail_bytes") or SKILLS_TOTAL_FAIL_BYTES),
@@ -168,6 +170,26 @@ def _inspect_mcp_config(root: str, prof: Dict[str, Any]) -> Dict[str, Any]:
         "estimated_tool_count": estimated_tools,
         "tools": tool_names,
     }
+
+
+def _read_rule_trigger(rule_path: str) -> str:
+    """Returns frontmatter trigger mode ('always_on' when un-fronted or omitted)."""
+    try:
+        with open(rule_path, "r", encoding="utf-8", errors="replace") as f:
+            txt = f.read(4096)
+    except OSError:
+        return "always_on"
+    m = _FRONTMATTER_RE.match(txt)
+    if not m:
+        return "always_on"
+    try:
+        meta = yaml.safe_load(m.group(1)) or {}
+    except yaml.YAMLError:
+        return "always_on"
+    if isinstance(meta, dict):
+        trig = str(meta.get("trigger") or "").strip().lower()
+        return trig or "always_on"
+    return "always_on"
 
 
 def _check_broken_file_links(root: str, doc_name: str) -> List[Dict[str, Any]]:
@@ -309,6 +331,50 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
                     "target": f"{bl['file']}:{bl['line']}",
                     "message": f"Broken file:/// link in {bl['file']}:{bl['line']} -> {bl['target']}",
                 })
+
+    # 1c. Scoped workspace rules (.agents/rules/*.md)
+    scoped_rules_dir = os.path.join(root, ".agents", "rules")
+    scoped_rules_count = 0
+    scoped_rules_total_bytes = 0
+    scoped_rules_always_on_bytes = 0
+    if os.path.isdir(scoped_rules_dir):
+        for fn in sorted(os.listdir(scoped_rules_dir)):
+            if not fn.endswith(".md"):
+                continue
+            rp = os.path.join(scoped_rules_dir, fn)
+            if not os.path.isfile(rp):
+                continue
+            scoped_rules_count += 1
+            sz = os.path.getsize(rp)
+            scoped_rules_total_bytes += sz
+            rel_rule = f".agents/rules/{fn}"
+            if _read_rule_trigger(rp) == "always_on":
+                scoped_rules_always_on_bytes += sz
+            if sz > budgets["doc_cap_bytes"]:
+                failures.append({
+                    "rule": "SCOPED_RULE_EXCEEDED",
+                    "target": rel_rule,
+                    "bytes": sz,
+                    "cap_bytes": budgets["doc_cap_bytes"],
+                    "message": f"{rel_rule} is {sz} B (> {budgets['doc_cap_bytes']} B cap).",
+                })
+            elif sz > budgets["scoped_rule_warn_bytes"]:
+                warnings.append({
+                    "rule": "SCOPED_RULE_HIGH",
+                    "target": rel_rule,
+                    "bytes": sz,
+                    "message": f"{rel_rule} is {sz} B (> {budgets['scoped_rule_warn_bytes']} B warning threshold).",
+                })
+            rel_norm = os.path.normpath(rel_rule).replace("\\", "/")
+            if rel_norm not in seen_overlay_docs:
+                seen_overlay_docs.add(rel_norm)
+                for bl in _check_broken_file_links(root, rel_rule):
+                    broken_links.append(bl)
+                    warnings.append({
+                        "rule": "BROKEN_FILE_LINK",
+                        "target": f"{bl['file']}:{bl['line']}",
+                        "message": f"Broken file:/// link in {bl['file']}:{bl['line']} -> {bl['target']}",
+                    })
 
     # 2. Workspace skills count, per-skill description bytes, total description bytes
     skills_dir = _find_workspace_skills_dir(root)
@@ -505,7 +571,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "message": f"{len(tel_usage['dead_tools'])} MCP tool(s) had 0 spans across {tel_usage['mcp_spans']} MCP telemetry spans.",
         })
 
-    turn0_total_bytes = sum(doc_sizes.values()) + total_skill_desc_bytes
+    turn0_total_bytes = sum(doc_sizes.values()) + total_skill_desc_bytes + scoped_rules_always_on_bytes
     return {
         "passed": len(failures) == 0,
         "project_root": root,
@@ -515,6 +581,9 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
         "failures": failures,
         "metrics": {
             "doc_sizes_bytes": doc_sizes,
+            "scoped_rules_count": scoped_rules_count,
+            "scoped_rules_total_bytes": scoped_rules_total_bytes,
+            "scoped_rules_always_on_bytes": scoped_rules_always_on_bytes,
             "doc_cap_bytes": budgets["doc_cap_bytes"],
             "doc_fail_bytes": budgets["doc_fail_bytes"],
             "skills_total_fail_bytes": budgets["skills_total_fail_bytes"],

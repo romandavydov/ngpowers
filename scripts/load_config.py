@@ -477,6 +477,7 @@ def get_default_config():
         "context_budget": {
             "doc_warn_bytes": 16384,
             "doc_fail_bytes": 20480,
+            "scoped_rule_warn_bytes": 12288,
             "skill_desc_warn_bytes": 250,
             "skills_total_warn_bytes": 15360,
             "skills_total_fail_bytes": 20480,

@@ -18,3 +18,7 @@ You operate as the **Frontend Developer** within the NGPowers SDLC orchestration
 - Circuit breaker: do not perform more than 5 consecutive file edits without running typecheck/lint verification.
 - Follow `ngpowers-coder`, `ngpowers-frontend`, `ngpowers-bundle-optimizer`, and `ngpowers-ui-ux-brandbook-testing`.
 - Return a concise handoff (under 200 words): changed files, UI states covered, and verification output.
+
+## Edge Cases & Escalation
+- Missing API contract, unresolved design tokens, or out-of-scope backend changes needed: stop and escalate to the orchestrator.
+- Typecheck/build/UI check fails twice: halt edits and report exact error output rather than silencing types or tests.

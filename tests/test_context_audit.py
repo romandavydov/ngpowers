@@ -155,6 +155,86 @@ class TestContextAudit(unittest.TestCase):
         self.assertEqual(broken[0]["file"], "PLAYBOOK.md")
         self.assertEqual(broken[0]["line"], 2)
 
+    def test_context_audit_scoped_rules_budget_and_links(self):
+        proj = os.path.join(self.tmp.name, "scoped_proj")
+        os.makedirs(os.path.join(proj, ".agents", "rules", "ngpowers"), exist_ok=True)
+        Path(proj, "AGENTS.md").write_text("# Root\n", encoding="utf-8")
+        # Framework subdir file must be ignored by scoped_rules scan
+        Path(proj, ".agents", "rules", "ngpowers", "RULES.md").write_text("# Framework\n" + ("z" * 15000), encoding="utf-8")
+
+        # model_decision rule must not inflate turn0_total_bytes
+        Path(proj, ".agents", "rules", "domain.md").write_text(
+            "---\ntrigger: model_decision\ndescription: Domain rules\n---\n# Domain\n[ok](file:///AGENTS.md)\n",
+            encoding="utf-8",
+        )
+        # oversized always_on rule triggers SCOPED_RULE_HIGH and broken link warning
+        always_body = "# Always\n[bad](file:///missing_target.rs)\n" + ("w" * 13000)
+        Path(proj, ".agents", "rules", "always.md").write_text(always_body, encoding="utf-8")
+
+        rep = context_audit.audit_context(proj)
+        self.assertTrue(rep["passed"], rep)
+        self.assertEqual(rep["metrics"]["scoped_rules_count"], 2)
+        warn_rules = {w["rule"] for w in rep["warnings"]}
+        self.assertIn("SCOPED_RULE_HIGH", warn_rules)
+        self.assertIn("BROKEN_FILE_LINK", warn_rules)
+        agents_sz = rep["metrics"]["doc_sizes_bytes"]["AGENTS.md"]
+        always_sz = os.path.getsize(os.path.join(proj, ".agents", "rules", "always.md"))
+        self.assertEqual(rep["metrics"]["scoped_rules_always_on_bytes"], always_sz)
+        self.assertEqual(rep["metrics"]["turn0_total_bytes"], agents_sz + always_sz)
+
+        # Listing the same scoped rule in context_overlays must not duplicate BROKEN_FILE_LINK,
+        # and context_budget.scoped_rule_warn_bytes override must suppress SCOPED_RULE_HIGH.
+        os.makedirs(os.path.join(proj, ".ngpowers"), exist_ok=True)
+        Path(proj, ".ngpowers", "config.yml").write_text(
+            "version: '2.0'\ncontext_overlays:\n  - .agents/rules/always.md\n"
+            "context_budget:\n  scoped_rule_warn_bytes: 16000\n",
+            encoding="utf-8",
+        )
+        rep_ov = context_audit.audit_context(proj)
+        self.assertEqual(len(rep_ov["metrics"]["broken_file_links"]), 1, rep_ov["metrics"]["broken_file_links"])
+        self.assertNotIn("SCOPED_RULE_HIGH", {w["rule"] for w in rep_ov["warnings"]})
+
+        # > doc_cap_bytes triggers SCOPED_RULE_EXCEEDED failure
+        Path(proj, ".agents", "rules", "huge.md").write_text(
+            "---\ntrigger: model_decision\ndescription: Huge\n---\n" + ("h" * 25000),
+            encoding="utf-8",
+        )
+        rep2 = context_audit.audit_context(proj)
+        self.assertFalse(rep2["passed"])
+        self.assertIn("SCOPED_RULE_EXCEEDED", {f["rule"] for f in rep2["failures"]})
+
+    def test_quick_validate_warnings_and_strict_mode(self):
+        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-skill-creator" / "scripts"))
+        import quick_validate
+
+        valid, msg, warns = quick_validate.inspect_skill(str(ROOT / "skills" / "ngpowers-skill-creator"))
+        self.assertTrue(valid, msg)
+        self.assertEqual(warns, [])
+
+        sk_dir = Path(self.tmp.name) / "weak-skill"
+        sk_dir.mkdir(parents=True, exist_ok=True)
+        (sk_dir / "SKILL.md").write_text(
+            "---\nname: weak-skill\ndescription: " + ("d" * 260) + "\n---\n# Title\nConfigure desktop code block.\n",
+            encoding="utf-8",
+        )
+        valid_loose, _ = quick_validate.validate_skill(str(sk_dir), strict=False)
+        self.assertTrue(valid_loose)
+        _, _, weak_warns = quick_validate.inspect_skill(str(sk_dir))
+        self.assertEqual(len(weak_warns), 2, weak_warns)
+        valid_strict, strict_msg = quick_validate.validate_skill(str(sk_dir), strict=True)
+        self.assertFalse(valid_strict)
+        self.assertIn("Strict validation failed", strict_msg)
+
+        guard_dir = Path(self.tmp.name) / "guarded-skill"
+        guard_dir.mkdir(parents=True, exist_ok=True)
+        (guard_dir / "SKILL.md").write_text(
+            "---\nname: guarded-skill\ndescription: Concise description.\n---\n# Title\nNever guess inputs.\n",
+            encoding="utf-8",
+        )
+        valid_g, msg_g, warns_g = quick_validate.inspect_skill(str(guard_dir))
+        self.assertTrue(valid_g, msg_g)
+        self.assertEqual(warns_g, [])
+
 
 if __name__ == "__main__":
     unittest.main()

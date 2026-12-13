@@ -90,6 +90,14 @@ Orchestrator and installer (`install_agent_env.py` for Antigravity `.agents/agen
     - `ngpowers-code-reviewer` & `ngpowers-security`: `ngpowers_spec(action="detect_drift")`, `ngpowers_security(action="triage_security" | "owasp_scan" | "surface_map" | "validate_audit")`, `ngpowers_review(action="code_review")`.
 - **DevOps & SRE (`agent-devops`, `agent-sre`):** `git`, `ngpowers_task(action="hotfix" | "fast_track")`, `ngpowers_worktree(action="spawn" | "merge" | "conflicts")`, `ngpowers_ops(action="triage" | "runbook")`.
 
+### 1.5. Native Orchestration Mechanisms & Model Routing
+- **Mechanism Selection:**
+  - **Targeted Subagents (1–3 slices or parallel Phase 4 Verify):** Antigravity `invoke_subagent` / `define_subagent`, Claude Code `Agent` tool, or Cursor/OpenCode parallel subagents.
+  - **Code-Driven Fan-Out / Pipelines (many files, modules, or review angles):** Antigravity `run_workflow` or native IDE parallel batch/background agents aggregating results.
+  - **Shared-Board Collaboration:** Use `/swarm` (Antigravity) **only** when the user explicitly requests `/swarm`.
+- **Model Routing:** Assign reasoning-heavy roles (`Architect`, `Analyst`, `Code Reviewer`, `Security`) to the IDE's reasoning tier (e.g., Antigravity `inherit` or `pro`); assign mechanical triage, log aggregation, and browser UI checks to the fast/lightweight tier (e.g., Antigravity `flash` or `flash_lite`).
+- **Static Roster Budget:** Keep static mounted profiles `<= 4` (`agent_roster: lean`); spawn extra specialists dynamically via runtime subagent definitions (e.g., `define_subagent` / `run_workflow` in Antigravity) or native IDE delegation.
+
 ---
 
 ## 2. Risk & Component-Based Routing
