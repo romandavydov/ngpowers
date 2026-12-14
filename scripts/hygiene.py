@@ -175,7 +175,7 @@ def main() -> int:
     parser.add_argument("--prune-empty-worktrees", action="store_true", help="Prune empty stale worktree directories")
     parser.add_argument("--rotate-logs", action="store_true", help="Rotate oversized .jsonl logs (> max-mb) to .gz")
     parser.add_argument("--max-mb", type=float, default=5.0, help="Rotation threshold in MB (default: 5.0)")
-    parser.add_argument("--dir", "--project-root", dest="project_root", default=None, help="Target project root")
+    parser.add_argument("--dir", "--project-root", "--root", dest="project_root", default=None, help="Target project root")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
 

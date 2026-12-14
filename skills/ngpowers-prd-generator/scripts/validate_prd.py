@@ -156,11 +156,13 @@ def main():
     parser.add_argument("--file", help="Path to prd.md file")
     parser.add_argument("--task", help="Task ID to resolve artifact dir")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
 
-    resolved_db = resolve_db_path(args.db)
-    project_root = resolve_project_root_from_db(resolved_db)
+    resolved_db = resolve_db_path(args.db, project_root=args.project_root)
+    project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
     prd_file = args.file
 
     if not prd_file and args.task:

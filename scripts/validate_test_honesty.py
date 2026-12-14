@@ -423,7 +423,7 @@ def _default_project_root() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Static Test Honesty Gate (<0.5s)")
     parser.add_argument("pos_root", nargs="?", default=None, help="Optional positional root directory")
-    parser.add_argument("--root", default=None, help="Root directory of target codebase (defaults to active NGPowers project root)")
+    parser.add_argument("--root", "--project-root", "--dir", dest="root", default=None, help="Root directory of target codebase (defaults to active NGPowers project root)")
     parser.add_argument("--exclude", action="append", default=[], help="Substring path pattern(s) to exclude")
     parser.add_argument("--json", action="store_true", help="Print full JSON report")
     parser.add_argument("--report-only", action="store_true", help="Exit 0 even when violations exist")

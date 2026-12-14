@@ -2549,6 +2549,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         description="Hybrid NGPowers skill security, honesty, error, and spec auditor.",
     )
     parser.add_argument("--path", default=None, help="Path to skills directory or single skill directory.")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory.")
     parser.add_argument("--skill", action="append", default=[], help="Filter specific skill name(s).")
     parser.add_argument("--all", action="store_true", help="Audit all discovered skills.")
     parser.add_argument("--since", default=None, help="Git base ref (e.g. origin/main); audits only changed skills.")
@@ -2565,6 +2566,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default="terminal",
         help="Report output format.",
     )
+    parser.add_argument("--json", action="store_true", default=False, help="Shorthand for --format json.")
     parser.add_argument("--output", default=None, help="Write rendered report to file path.")
     parser.add_argument(
         "--fail-on",
@@ -2579,7 +2581,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--show-scanners", action="store_true", help="List available/missing scanners and upgrade commands.")
 
     args = parser.parse_args(list(argv) if argv is not None else None)
-    project_root = get_project_root()
+    project_root = os.path.abspath(args.project_root) if args.project_root else get_project_root()
 
     if args.show_scanners:
         _safe_print("Native Engine: ngpowers skill-audit v2.0.0 (built-in)")
@@ -2637,11 +2639,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _safe_print("[Skill Audit] ERROR: --require-external set but no external scanner executed.", stream=sys.stderr)
             return 2
 
-    if args.format == "markdown":
+    effective_format = "json" if args.json else args.format
+    if effective_format == "markdown":
         rendered = render_markdown(report)
-    elif args.format == "json":
+    elif effective_format == "json":
         rendered = render_json(report)
-    elif args.format == "sarif":
+    elif effective_format == "sarif":
         rendered = render_sarif(report)
     else:
         rendered = render_terminal(report)

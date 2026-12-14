@@ -170,18 +170,20 @@ def main():
     parser.add_argument("--task", help="Task ID to resolve artifact dir")
     parser.add_argument("--mode", choices=["standard", "product"], default="standard", help="Validation mode")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
 
     purpose_file = args.file
-    project_root = None
+    project_root = os.path.abspath(args.project_root) if args.project_root else None
 
     if not purpose_file and args.task:
-        resolved_db = resolve_db_path(args.db)
+        resolved_db = resolve_db_path(args.db, project_root=project_root)
         db = StateDB(resolved_db)
         res = db.get_artifact_dir(args.task)
         if res.get("status") == "success":
-            project_root = resolve_project_root_from_db(resolved_db)
+            project_root = project_root or resolve_project_root_from_db(resolved_db)
             cand_purpose = os.path.join(project_root, res["artifact_dir"], "purpose.md")
             cand_lite = os.path.join(project_root, res["artifact_dir"], "intent_lite.md")
             use_lite = os.path.isfile(cand_lite) and (args.mode == "product" or not os.path.isfile(cand_purpose))

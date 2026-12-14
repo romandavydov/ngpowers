@@ -492,7 +492,7 @@ def render_drift_report(res):
 def main():
     parser = argparse.ArgumentParser(description="Architectural Spec Drift & Sync Detector (GRACE / MoAI-ADK standard).")
     parser.add_argument("--component", "--service", dest="components", action="append", default=None, help="Optional component/service name or path to scope drift detection (repeatable).")
-    parser.add_argument("--dir", default=None, help="Optional project root directory.")
+    parser.add_argument("--dir", "--project-root", "--root", dest="dir", default=None, help="Optional project root directory.")
     parser.add_argument("--json", action="store_true", help="Output result as JSON.")
     args = parser.parse_args()
 

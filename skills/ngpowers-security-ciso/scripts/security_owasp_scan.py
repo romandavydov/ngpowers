@@ -1408,7 +1408,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="NGPowers CISO 2026 Security Scanner (OWASP Top 10:2026, Agentic/MCP, NHI, Supply Chain & PCI-DSS)."
     )
-    parser.add_argument("--dir", default=None, help="Target project root directory.")
+    parser.add_argument("--dir", "--project-root", "--root", dest="dir", default=None, help="Target project root directory.")
     parser.add_argument("--target-dir", dest="target_dir", default=None, help="Subdirectory path to scope the scan.")
     parser.add_argument("--service", default=None, help="Component/service name from .ngpowers/config.yml to scope the scan.")
     parser.add_argument("--diff-only", dest="diff_only", action="store_true", default=False, help="Scan only git-changed files in the target branch/component.")

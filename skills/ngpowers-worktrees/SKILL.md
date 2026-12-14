@@ -10,7 +10,7 @@ metadata:
 
 Isolated multi-agent parallel workspaces under `.ngpowers/workspaces/<branch-name>`, avoiding branch-switching collisions (`git checkout`).
 
-Managed via **`scripts/manage_worktree.py`**, FastMCP server `scripts/mcp_server.py`, and dashboard `scripts/worktree_dashboard.py`.
+Managed via **`scripts/manage_worktree.py`**, FastMCP server `scripts/mcp_server.py`, and dashboard `skills/ngpowers-worktrees/scripts/worktree_dashboard.py`.
 
 ## Core Lifecycle Commands
 

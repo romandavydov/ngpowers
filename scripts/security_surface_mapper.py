@@ -323,7 +323,7 @@ def build_security_surface(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="NGPowers Security Attack Surface & Coverage Ledger Mapper")
-    parser.add_argument("--dir", default=None, help="Target project root")
+    parser.add_argument("--dir", "--project-root", "--root", dest="dir", default=None, help="Target project root")
     parser.add_argument("--base", default="", help="Git base ref for differential surface mapping")
     parser.add_argument("--full", action="store_true", help="Force full repository scan instead of git diff")
     parser.add_argument("--include-tests", action="store_true", help="Include test files in surface map")

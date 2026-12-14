@@ -904,6 +904,7 @@ def _format_human_report(res: Dict[str, Any]) -> str:
 
 def main():
     parser = argparse.ArgumentParser(description="NGPowers Anti-Slop & Documentation Craft Linter")
+    parser.add_argument("paths", nargs="*", default=[], help="Optional positional markdown file(s) or directory path(s)")
     parser.add_argument("--file", action="append", default=[], help="Target markdown/text file (repeatable)")
     parser.add_argument("--dir", default=None, help="Directory to scan recursively for *.md files")
     parser.add_argument("--lang", choices=["auto", "ru", "en", "mixed"], default="auto", help="Language override")
@@ -917,7 +918,13 @@ def main():
     mode = args.mode or cfg["mode"]
     max_score = args.max_score if args.max_score is not None else cfg["max_score"]
 
-    targets: List[str] = list(args.file)
+    targets: List[str] = []
+    for p in args.paths:
+        if os.path.isdir(p):
+            targets.extend(_collect_markdown_files(p))
+        else:
+            targets.append(p)
+    targets.extend(args.file)
     if args.dir:
         if not os.path.isdir(args.dir):
             msg = {"status": "error", "passed": False, "message": f"Directory not found: {args.dir}"}
@@ -926,7 +933,7 @@ def main():
         targets.extend(_collect_markdown_files(args.dir))
 
     if not targets:
-        msg = {"status": "error", "passed": False, "message": "Provide --file or --dir to check."}
+        msg = {"status": "error", "passed": False, "message": "Provide positional path(s), --file, or --dir to check."}
         print(json.dumps(msg, indent=2, ensure_ascii=False) if args.json else msg["message"])
         sys.exit(1)
 

@@ -199,6 +199,8 @@ def main():
     parser.add_argument("pos_task", nargs="?", default=None, help="Task ID to validate Phase 4 (positional)")
     parser.add_argument("--task", default=None, help="Task ID to validate Phase 4")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
     task_id = args.task or args.pos_task
@@ -206,8 +208,8 @@ def main():
         print(json.dumps({"status": "error", "passed": False, "message": "Task ID is required (pass positional or --task)."}, indent=2, ensure_ascii=False))
         sys.exit(1)
 
-    resolved_db = resolve_db_path(args.db)
-    project_root = resolve_project_root_from_db(resolved_db)
+    resolved_db = resolve_db_path(args.db, project_root=args.project_root)
+    project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
 
     res = validate_verify(task_id, project_root, resolved_db)
     print(json.dumps(res, indent=2, ensure_ascii=False))

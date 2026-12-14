@@ -681,7 +681,7 @@ def prune_context(project_root: Optional[str] = None, dry_run: bool = True) -> D
 def main() -> int:
     parser = argparse.ArgumentParser(description="NGPowers Context Budget Audit & Prune Utility")
     parser.add_argument("action", choices=["audit", "prune"], default="audit", nargs="?")
-    parser.add_argument("--project-root", "--dir", dest="project_root", default=None, help="Target project root")
+    parser.add_argument("--project-root", "--dir", "--root", dest="project_root", default=None, help="Target project root")
     parser.add_argument("--strict", action="store_true", help="Fail (exit 1) on warnings as well as failures")
     parser.add_argument("--dry-run", action="store_true", default=True, help="Report pruning candidates without mutating")
     parser.add_argument("--apply", action="store_true", help="Apply safe context/log pruning")

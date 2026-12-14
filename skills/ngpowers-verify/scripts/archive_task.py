@@ -531,16 +531,23 @@ def archive_task(task_id, project_root, resolved_db, force=False):
 
 def main():
     parser = argparse.ArgumentParser(description="Automated Task Archiver for NGPowers")
-    parser.add_argument("--task", required=True, help="Task ID to archive")
+    parser.add_argument("pos_task", nargs="?", default=None, help="Task ID to archive (positional)")
+    parser.add_argument("--task", default=None, help="Task ID to archive")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
     parser.add_argument("--force", action="store_true", help="Overwrite existing archive directory if present")
+    parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
+    task_id = args.task or args.pos_task
+    if not task_id:
+        print(json.dumps({"status": "error", "message": "Task ID is required (pass positional or --task)."}, indent=2, ensure_ascii=False))
+        sys.exit(1)
 
-    resolved_db = resolve_db_path(args.db)
-    project_root = resolve_project_root_from_db(resolved_db)
+    resolved_db = resolve_db_path(args.db, project_root=args.project_root)
+    project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
 
-    res = archive_task(args.task, project_root, resolved_db, force=args.force)
+    res = archive_task(task_id, project_root, resolved_db, force=args.force)
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if res.get("status") != "success":
         sys.exit(1)

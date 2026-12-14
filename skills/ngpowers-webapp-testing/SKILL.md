@@ -12,7 +12,7 @@ Execute end-to-end, integration, and UI verification suites against local applic
 
 ## 1. Local Stack Lifecycle (`ngpowers with-server`)
 
-Use `ngpowers with-server` (`scripts/with_server.py`) whenever tests need one or more local servers started, port-checked, and cleanly torn down afterwards:
+Use `ngpowers with-server` (`skills/ngpowers-webapp-testing/scripts/with_server.py`) whenever tests need one or more local servers started, port-checked, and cleanly torn down afterwards:
 
 ```bash
 # Single service

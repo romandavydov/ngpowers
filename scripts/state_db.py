@@ -2,6 +2,7 @@
 import os
 import re
 import sys
+import difflib
 import sqlite3
 import json
 import argparse
@@ -2460,93 +2461,153 @@ class StateDB:
 
 
 
+_STATE_CLI_COMMANDS = (
+    "init-task",
+    "update-phase",
+    "write-handoff",
+    "add-defect",
+    "resolve-defect",
+    "add-vulnerability",
+    "mitigate-vulnerability",
+    "get-status",
+    "get-defects",
+    "get-vulnerabilities",
+    "get-handoffs",
+    "set-artifact-dir",
+    "get-artifact-dir",
+    "get-next-task-id",
+    "check-id-collisions",
+    "report",
+    "export-feature-report",
+    "stats",
+    "export-dashboard",
+)
+
+
+class _HelpfulStateParser(argparse.ArgumentParser):
+    """ArgumentParser subclass providing typo suggestions and subcommand hints."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        sys.stderr.write(f"{self.prog}: error: {message}\n")
+        if "invalid choice:" in message:
+            m = re.search(r"invalid choice: '([^']+)'", message)
+            if m:
+                matches = difflib.get_close_matches(m.group(1), _STATE_CLI_COMMANDS, n=3, cutoff=0.45)
+                if matches:
+                    sys.stderr.write(f"Did you mean: {', '.join(matches)}?\n")
+            sys.stderr.write(f"Available commands: {', '.join(_STATE_CLI_COMMANDS)}\n")
+        else:
+            sys.stderr.write("Tip: run 'ngpowers state <command> --help' for required flags.\n")
+        self.exit(2)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Local State Manager")
-    parser.add_argument("--db", default=None, help="Path to SQLite database file")
-    
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    
-    p_init = subparsers.add_parser("init-task")
+    common_parent = argparse.ArgumentParser(add_help=False)
+    common_parent.add_argument("--db", default=argparse.SUPPRESS, help="Path to SQLite database file")
+    common_parent.add_argument(
+        "--project-root",
+        "--root",
+        dest="project_root",
+        default=argparse.SUPPRESS,
+        help="Target project root directory",
+    )
+    common_parent.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Output JSON (always enabled)",
+    )
+
+    parser = _HelpfulStateParser(description="Local State Manager", parents=[common_parent])
+    subparsers = parser.add_subparsers(dest="command", required=True, parser_class=_HelpfulStateParser)
+
+    p_init = subparsers.add_parser("init-task", parents=[common_parent])
     p_init.add_argument("--task", required=True)
     p_init.add_argument("--branch", default=None)
     p_init.add_argument("--track", default="full")
     p_init.add_argument("--owner", default="")
     p_init.add_argument("--role", default="")
     p_init.add_argument("--artifact-dir", default="")
-    
-    p_phase = subparsers.add_parser("update-phase")
+
+    p_phase = subparsers.add_parser("update-phase", parents=[common_parent])
     p_phase.add_argument("--task", required=True)
     p_phase.add_argument("--phase", type=int, required=True)
     p_phase.add_argument("--status", default=None, choices=list(VALID_TASK_STATUSES), help="Optional task status (e.g. in_progress, plan_done, verify_done, completed)")
-    
-    p_hand = subparsers.add_parser("write-handoff")
+
+    p_hand = subparsers.add_parser("write-handoff", parents=[common_parent])
     p_hand.add_argument("--task", required=True)
     p_hand.add_argument("--from-role", required=True)
     p_hand.add_argument("--to-role", required=True)
     p_hand.add_argument("--action", required=True)
     p_hand.add_argument("--payload", required=True)
 
-    p_def = subparsers.add_parser("add-defect")
+    p_def = subparsers.add_parser("add-defect", parents=[common_parent])
     p_def.add_argument("--task", required=True)
     p_def.add_argument("--file", required=True)
     p_def.add_argument("--line", type=int, required=True)
     p_def.add_argument("--desc", required=True)
-    
-    p_redef = subparsers.add_parser("resolve-defect")
+
+    p_redef = subparsers.add_parser("resolve-defect", parents=[common_parent])
     p_redef.add_argument("--defect-id", type=int, required=True)
 
-    p_vuln = subparsers.add_parser("add-vulnerability")
+    p_vuln = subparsers.add_parser("add-vulnerability", parents=[common_parent])
     p_vuln.add_argument("--task", required=True)
     p_vuln.add_argument("--severity", choices=["critical", "high", "medium", "low"], default="medium")
     p_vuln.add_argument("--file", required=True)
     p_vuln.add_argument("--line", type=int, required=True)
     p_vuln.add_argument("--desc", required=True)
-    
-    p_stat = subparsers.add_parser("get-status")
-    p_stat.add_argument("--task", required=True)
-    
-    p_getdef = subparsers.add_parser("get-defects")
+
+    p_stat = subparsers.add_parser("get-status", parents=[common_parent])
+    p_stat.add_argument("pos_task", nargs="?", default=None, help="Task ID (positional)")
+    p_stat.add_argument("--task", default=None, help="Task ID")
+
+    p_getdef = subparsers.add_parser("get-defects", parents=[common_parent])
     p_getdef.add_argument("--task", required=True)
     p_getdef.add_argument("--status", choices=["open", "resolved"])
 
-    p_getvuln = subparsers.add_parser("get-vulnerabilities")
+    p_getvuln = subparsers.add_parser("get-vulnerabilities", parents=[common_parent])
     p_getvuln.add_argument("--task", required=True)
     p_getvuln.add_argument("--status", choices=list(VALID_VULNERABILITY_STATUSES))
 
-    p_gethand = subparsers.add_parser("get-handoffs")
+    p_gethand = subparsers.add_parser("get-handoffs", parents=[common_parent])
     p_gethand.add_argument("--task", required=True)
 
-    p_artdir = subparsers.add_parser("set-artifact-dir")
+    p_artdir = subparsers.add_parser("set-artifact-dir", parents=[common_parent])
     p_artdir.add_argument("--task", required=True)
     p_artdir.add_argument("--dir", required=True)
 
-    p_getartdir = subparsers.add_parser("get-artifact-dir")
-    p_getartdir.add_argument("--task", required=True)
+    p_getartdir = subparsers.add_parser("get-artifact-dir", parents=[common_parent])
+    p_getartdir.add_argument("pos_task", nargs="?", default=None, help="Task ID (positional)")
+    p_getartdir.add_argument("--task", default=None, help="Task ID")
 
-    p_nexttask = subparsers.add_parser("get-next-task-id")
+    p_nexttask = subparsers.add_parser("get-next-task-id", parents=[common_parent])
     p_nexttask.add_argument("--count", type=int, default=1, help="Number of consecutive IDs to allocate")
     p_nexttask.add_argument("--claim", action="store_true", help="Atomically claim the ID block in task_id_sequences")
 
-    subparsers.add_parser("check-id-collisions")
-    
-    p_report = subparsers.add_parser("report")
-    p_report.add_argument("--task", required=True)
-    
-    p_featreport = subparsers.add_parser("export-feature-report")
+    subparsers.add_parser("check-id-collisions", parents=[common_parent])
+
+    p_report = subparsers.add_parser("report", parents=[common_parent])
+    p_report.add_argument("pos_task", nargs="?", default=None, help="Task ID (positional)")
+    p_report.add_argument("--task", default=None, help="Task ID")
+
+    p_featreport = subparsers.add_parser("export-feature-report", parents=[common_parent])
     p_featreport.add_argument("--task", required=True)
     p_featreport.add_argument("--output", default=None, help="Output path for HTML report")
-    
-    p_mitvuln = subparsers.add_parser("mitigate-vulnerability")
+
+    p_mitvuln = subparsers.add_parser("mitigate-vulnerability", parents=[common_parent])
     p_mitvuln.add_argument("--id", type=int, required=True)
     p_mitvuln.add_argument("--status", choices=["mitigated", "false_positive"], default="mitigated")
-    
-    p_stats = subparsers.add_parser("stats")
-    
-    p_dash = subparsers.add_parser("export-dashboard")
+
+    subparsers.add_parser("stats", parents=[common_parent])
+
+    p_dash = subparsers.add_parser("export-dashboard", parents=[common_parent])
     p_dash.add_argument("--output", default=None, help="Output path for HTML report")
-    
+
     args = parser.parse_args()
-    resolved_db = resolve_db_path(args.db)
+    db_arg = getattr(args, "db", None)
+    proj_root = getattr(args, "project_root", None)
+    resolved_db = resolve_db_path(db_arg, project_root=proj_root)
     db = StateDB(resolved_db)
     
     try:
@@ -2584,7 +2645,10 @@ def main():
         elif args.command == "mitigate-vulnerability":
             res = db.mitigate_vulnerability(args.id, status=args.status)
         elif args.command == "get-status":
-            res = db.get_task_status(args.task)
+            task_id = args.task or getattr(args, "pos_task", None)
+            if not task_id:
+                parser.error("the following arguments are required: --task (or positional TASK_ID)")
+            res = db.get_task_status(task_id)
         elif args.command == "get-defects":
             res = db.get_defects(args.task, args.status)
         elif args.command == "get-vulnerabilities":
@@ -2594,7 +2658,10 @@ def main():
         elif args.command == "set-artifact-dir":
             res = db.set_artifact_dir(args.task, args.dir)
         elif args.command == "get-artifact-dir":
-            res = db.get_artifact_dir(args.task)
+            task_id = args.task or getattr(args, "pos_task", None)
+            if not task_id:
+                parser.error("the following arguments are required: --task (or positional TASK_ID)")
+            res = db.get_artifact_dir(task_id)
         elif args.command == "get-next-task-id":
             res = db.get_next_task_id(count=args.count, claim=args.claim)
         elif args.command == "check-id-collisions":
@@ -2604,7 +2671,10 @@ def main():
                 sys.exit(1)
             return
         elif args.command == "report":
-            res = db.get_feature_report(args.task)
+            task_id = args.task or getattr(args, "pos_task", None)
+            if not task_id:
+                parser.error("the following arguments are required: --task (or positional TASK_ID)")
+            res = db.get_feature_report(task_id)
         elif args.command == "export-feature-report":
             res = db.export_feature_html_report(args.task, args.output)
         elif args.command == "stats":
