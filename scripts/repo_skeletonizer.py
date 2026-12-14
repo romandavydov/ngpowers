@@ -20,7 +20,7 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 try:
-    from load_config import AGENT_ENV_DIRS, get_project_root, get_component_scope
+    from load_config import AGENT_ENV_DIRS, find_git_root, get_project_root, get_component_scope
 except ImportError:
     AGENT_ENV_DIRS = frozenset({
         ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
@@ -28,8 +28,10 @@ except ImportError:
     })
     def get_project_root():
         return os.getcwd()
-    def get_component_scope(component_name, project_root=None):
+    def get_component_scope(component_name, project_root=None, include_deps=False):
         return [component_name]
+    def find_git_root(start_dir, boundary_root=None):
+        return None
 
 
 # ----------------------------------------------------------------------
@@ -1314,6 +1316,40 @@ class RepoSkeletonizer:
 # CLI Interface
 # ----------------------------------------------------------------------
 
+def _resolve_component_git_head(scope_paths: List[str], project_root: str) -> str:
+    """Resolve short Git HEAD SHA for the repository enclosing `scope_paths` or `project_root`."""
+    import subprocess
+    candidates: List[str] = []
+    for sp in scope_paths or ["."]:
+        cand = sp if os.path.isabs(sp) else os.path.join(project_root, sp)
+        if os.path.exists(cand):
+            candidates.append(os.path.abspath(cand))
+    candidates.append(os.path.abspath(project_root))
+
+    git_root = None
+    for cand in candidates:
+        git_root = find_git_root(cand, boundary_root=project_root)
+        if git_root:
+            break
+    if not git_root and os.path.exists(os.path.join(project_root, ".git")):
+        git_root = os.path.abspath(project_root)
+    if not git_root:
+        return ""
+    try:
+        cp = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=git_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
+        return cp.stdout.strip() if cp.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
 def generate_code_map(
     component_name: str,
     project_root: Optional[str] = None,
@@ -1325,6 +1361,7 @@ def generate_code_map(
     scope = get_component_scope(component_name, root, include_deps=False) if component_name else ["."]
     skeletonizer = RepoSkeletonizer(root)
     res = skeletonizer.skeletonize_paths(scope, max_total_lines=max_lines)
+    head_sha = _resolve_component_git_head(scope, root)
 
     out_dir = os.path.join(root, ".ngpowers", "code_map")
     os.makedirs(out_dir, exist_ok=True)
@@ -1334,8 +1371,10 @@ def generate_code_map(
         f"# Code Map: `{component_name or 'core'}`",
         "",
         f"- **Files Indexed:** {res['files_count']} | **Lines:** {res['total_lines']} | **Tokens Saved:** {res['tokens_saved']}",
-        "",
     ]
+    if head_sha:
+        header_lines.append(f"- **Git HEAD:** `{head_sha}`")
+    header_lines.append("")
     body = res.get("markdown") or "_No supported source files indexed._\n"
     content = "\n".join(header_lines) + body.rstrip() + "\n"
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -1346,11 +1385,38 @@ def generate_code_map(
         "component": component_name or "core",
         "output_path": out_path,
         "rel_path": os.path.relpath(out_path, root).replace("\\", "/"),
+        "git_head": head_sha,
         "files_count": res["files_count"],
         "total_lines": res["total_lines"],
         "tokens_saved": res["tokens_saved"],
         "bytes": len(content.encode("utf-8")),
     }
+
+
+def refresh_component_code_maps(
+    components: List[str],
+    project_root: Optional[str] = None,
+    max_lines: int = 400,
+) -> List[str]:
+    """Refresh existing .ngpowers/code_map/<component>.md files without creating unrequested code maps."""
+    root = os.path.abspath(project_root or get_project_root())
+    map_dir = os.path.join(root, ".ngpowers", "code_map")
+    if not os.path.isdir(map_dir):
+        return []
+    refreshed: List[str] = []
+    seen = set()
+    for raw_c in components or []:
+        comp = str(raw_c or "").strip()
+        if not comp or comp.lower() in seen:
+            continue
+        seen.add(comp.lower())
+        safe_comp = re.sub(r"[^A-Za-z0-9._-]+", "_", comp).strip("_") or "core"
+        cand_map = os.path.join(map_dir, f"{safe_comp}.md")
+        if os.path.isfile(cand_map):
+            res = generate_code_map(comp, project_root=root, max_lines=max_lines)
+            if res.get("rel_path"):
+                refreshed.append(res["rel_path"])
+    return sorted(refreshed)
 
 
 def main():
@@ -1359,7 +1425,7 @@ def main():
     parser.add_argument("--service", help="Target component or service name to automatically scope AST skeletonization.")
     parser.add_argument("--component", help="Target component name for code-map generation.")
     parser.add_argument("--code-map", action="store_true", help="Write concise symbol index to .ngpowers/code_map/<component>.md")
-    parser.add_argument("--project-root", "--dir", dest="project_root", default=None, help="Target project root")
+    parser.add_argument("--project-root", "--dir", "--root", dest="project_root", default=None, help="Target project root")
     parser.add_argument("--max-lines", type=int, default=800, help="Maximum line budget across all skeletons.")
     parser.add_argument("--json", action="store_true", help="Output JSON response.")
     parser.add_argument("--output", "-o", help="Optional output path to write Markdown skeleton.")

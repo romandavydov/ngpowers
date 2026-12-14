@@ -2128,6 +2128,11 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
     if not removed:
         print(f"Error: Merged '{branch_name}' but failed to remove worktree cleanly.", file=sys.stderr)
         return False
+    try:
+        from repo_skeletonizer import refresh_component_code_maps
+        refresh_component_code_maps([os.path.basename(os.path.normpath(git_root))], project_root=project_root)
+    except Exception:
+        pass
     print(f"[OK] Full lifecycle merge complete for branch '{branch_name}'.")
     return True
 

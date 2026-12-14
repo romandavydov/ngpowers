@@ -243,6 +243,9 @@ context_budget:
   stale_memory_days: 30 # Flag memory_bank entries unverified for more than N days
   max_log_mb: 5.0 # Rotate .ngpowers/*.jsonl logs to .gz above this size
   max_cli_output_bytes: 4096 # Auto-compact stdout/stderr of heavy triage/mutate/security CLI commands above this byte limit
+  worktrees_max_total_gb: 20.0 # Warn when .ngpowers/workspaces/ real disk usage exceeds N GB
+  worktree_stale_days: 3 # Warn when worktrees remain untouched for more than N days
+  skill_binary_max_mb: 10.0 # Warn and skip hashing/staging binary or dataset files > N MB inside skills/
 
 # --- Anti-Loop Circuit Breaker ---
 circuit_breaker:

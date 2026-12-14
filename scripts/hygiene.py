@@ -153,20 +153,114 @@ def rotate_project_logs(
     return {"rotated": rotated, "count": len(rotated)}
 
 
+def inspect_worktree_usage(
+    project_root: Optional[str] = None,
+    stale_days: int = 3,
+) -> Dict[str, Any]:
+    """Measure real disk bytes under .ngpowers/workspaces/ (without traversing junctions/symlinks) and find stale worktrees."""
+    root = os.path.abspath(project_root or get_project_root())
+    cfg = load_config(root) or {}
+    wt_cfg = cfg.get("worktrees") if isinstance(cfg.get("worktrees"), dict) else {}
+    ws_rel = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces").strip()
+    ws_abs = os.path.abspath(ws_rel if os.path.isabs(ws_rel) else os.path.join(root, ws_rel))
+
+    if not os.path.isdir(ws_abs):
+        return {
+            "workspaces_dir": ws_abs,
+            "total_bytes": 0,
+            "total_gb": 0.0,
+            "active_worktrees_count": 0,
+            "stale_worktrees": [],
+        }
+
+    now_ts = datetime.now(timezone.utc).timestamp()
+    stale_cutoff_sec = max(1, int(stale_days)) * 86400.0
+    total_bytes = 0
+    worktree_roots: List[str] = []
+
+    for dirpath, dirnames, filenames in os.walk(ws_abs, topdown=True):
+        if is_junction_or_symlink(dirpath):
+            dirnames[:] = []
+            continue
+        is_root_ws = os.path.normcase(dirpath) == os.path.normcase(ws_abs)
+        if not is_root_ws and os.path.exists(os.path.join(dirpath, ".git")):
+            worktree_roots.append(dirpath)
+        for fn in filenames:
+            fp = os.path.join(dirpath, fn)
+            if is_junction_or_symlink(fp):
+                continue
+            try:
+                total_bytes += os.lstat(fp).st_size
+            except OSError:
+                pass
+        dirnames[:] = [
+            d for d in dirnames
+            if not is_junction_or_symlink(os.path.join(dirpath, d))
+        ]
+
+    stale_worktrees: List[Dict[str, Any]] = []
+    for wt_dir in sorted(worktree_roots):
+        newest_mtime = 0.0
+        wt_bytes = 0
+        try:
+            st_root = os.lstat(wt_dir)
+            newest_mtime = max(newest_mtime, st_root.st_mtime)
+        except OSError:
+            pass
+        for dp, dns, fns in os.walk(wt_dir, topdown=True):
+            if is_junction_or_symlink(dp):
+                dns[:] = []
+                continue
+            for fn in fns:
+                fp = os.path.join(dp, fn)
+                if is_junction_or_symlink(fp):
+                    continue
+                try:
+                    st_f = os.lstat(fp)
+                    wt_bytes += st_f.st_size
+                    if os.path.basename(dp) != ".git":
+                        newest_mtime = max(newest_mtime, st_f.st_mtime)
+                except OSError:
+                    pass
+            dns[:] = [d for d in dns if d != ".git" and not is_junction_or_symlink(os.path.join(dp, d))]
+        age_sec = max(0.0, now_ts - newest_mtime) if newest_mtime > 0 else 0.0
+        if age_sec > stale_cutoff_sec:
+            stale_worktrees.append({
+                "path": os.path.relpath(wt_dir, root).replace("\\", "/"),
+                "age_days": round(age_sec / 86400.0, 1),
+                "bytes": wt_bytes,
+            })
+
+    return {
+        "workspaces_dir": ws_abs,
+        "total_bytes": total_bytes,
+        "total_gb": round(total_bytes / (1024 ** 3), 3),
+        "active_worktrees_count": len(worktree_roots),
+        "stale_worktrees": stale_worktrees,
+    }
+
+
 def run_hygiene(
     project_root: Optional[str] = None,
     rotate_logs: bool = True,
     prune_worktrees: bool = True,
     max_mb: float = 5.0,
+    stale_days: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Runs configured log rotation and workspace hygiene actions."""
+    """Runs configured log rotation, workspace hygiene, and worktree usage audit."""
     root = os.path.abspath(project_root or get_project_root())
     max_bytes = max(1, int(float(max_mb) * 1024 * 1024))
+    if stale_days is None:
+        cb = (load_config(root) or {}).get("context_budget") or {}
+        eff_stale_days = int(cb.get("worktree_stale_days") or 3)
+    else:
+        eff_stale_days = int(stale_days)
     result: Dict[str, Any] = {"status": "ok", "project_root": root}
     if rotate_logs:
         result["logs"] = rotate_project_logs(root, max_bytes=max_bytes)
     if prune_worktrees:
         result["worktrees"] = prune_empty_worktrees(root)
+    result["worktrees_usage"] = inspect_worktree_usage(root, stale_days=eff_stale_days)
     return result
 
 
@@ -175,6 +269,7 @@ def main() -> int:
     parser.add_argument("--prune-empty-worktrees", action="store_true", help="Prune empty stale worktree directories")
     parser.add_argument("--rotate-logs", action="store_true", help="Rotate oversized .jsonl logs (> max-mb) to .gz")
     parser.add_argument("--max-mb", type=float, default=5.0, help="Rotation threshold in MB (default: 5.0)")
+    parser.add_argument("--stale-days", type=int, default=None, help="Stale worktree age threshold in days (default: config or 3)")
     parser.add_argument("--dir", "--project-root", "--root", dest="project_root", default=None, help="Target project root")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
@@ -187,6 +282,7 @@ def main() -> int:
         rotate_logs=do_rotate,
         prune_worktrees=do_prune,
         max_mb=args.max_mb,
+        stale_days=args.stale_days,
     )
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))

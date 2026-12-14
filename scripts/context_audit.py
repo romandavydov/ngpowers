@@ -21,6 +21,8 @@ if _script_dir not in sys.path:
 
 from load_config import (
     bootstrap_framework_paths,
+    get_component_scope,
+    get_docs_config,
     get_project_root,
     is_junction_or_symlink,
     load_config,
@@ -43,6 +45,9 @@ STATIC_AGENTS_WARN_COUNT = 4
 SERVICE_SPEC_WARN_BYTES = 30720  # 30 KB
 STALE_MEMORY_DAYS = 30
 OVERSIZED_LOG_BYTES = 5 * 1024 * 1024
+WORKTREES_MAX_TOTAL_GB = 20.0
+WORKTREE_STALE_DAYS = 3
+SKILL_BINARY_MAX_MB = 10.0
 
 _DOC_FILES = ("AGENTS.md", "GEMINI.md", "CLAUDE.md")
 _IDE_AGENT_DIRS = (
@@ -55,6 +60,7 @@ _IDE_AGENT_DIRS = (
 
 _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
 _FILE_LINK_RE = re.compile(r"file:///([^\s\)#>\"'`]+)")
+_CODE_MAP_HEAD_RE = re.compile(r"Git HEAD:\*\*\s*`([0-9a-fA-F]{4,40})`")
 
 
 def _resolve_budgets(cfg: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
@@ -76,6 +82,9 @@ def _resolve_budgets(cfg: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any
         "service_spec_warn_bytes": int(cb.get("service_spec_warn_bytes") or SERVICE_SPEC_WARN_BYTES),
         "stale_memory_days": int(cb.get("stale_memory_days") or STALE_MEMORY_DAYS),
         "oversized_log_bytes": int(float(cb.get("max_log_mb") or 5.0) * 1024 * 1024),
+        "worktrees_max_total_bytes": int(float(cb.get("worktrees_max_total_gb") or WORKTREES_MAX_TOTAL_GB) * (1024 ** 3)),
+        "worktree_stale_days": int(cb.get("worktree_stale_days") or WORKTREE_STALE_DAYS),
+        "skill_binary_max_bytes": int(float(cb.get("skill_binary_max_mb") or SKILL_BINARY_MAX_MB) * 1024 * 1024),
     }
 
 
@@ -261,6 +270,207 @@ def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, An
         "dead_tools": dead_tools,
         "observed_names": sorted(observed_mcp),
     }
+
+
+def _audit_worktree_usage(root: str, budgets: Dict[str, Any], warnings: List[Dict[str, Any]]) -> tuple[int, List[Dict[str, Any]]]:
+    """Audit total real disk bytes and stale worktree age under workspaces/."""
+    try:
+        from hygiene import inspect_worktree_usage
+        usage = inspect_worktree_usage(root, stale_days=budgets["worktree_stale_days"])
+    except Exception:
+        return 0, []
+    total_bytes = int(usage.get("total_bytes") or 0)
+    stale_wt = list(usage.get("stale_worktrees") or [])
+    if total_bytes > budgets["worktrees_max_total_bytes"]:
+        max_gb = round(budgets["worktrees_max_total_bytes"] / (1024 ** 3), 2)
+        cur_gb = round(total_bytes / (1024 ** 3), 2)
+        warnings.append({
+            "rule": "WORKTREE_DISK_BLOAT",
+            "bytes": total_bytes,
+            "message": f"Workspaces directory consumes {cur_gb} GB (> {max_gb} GB budget); run 'ngpowers worktree prune'.",
+        })
+    if stale_wt:
+        warnings.append({
+            "rule": "STALE_WORKTREES",
+            "count": len(stale_wt),
+            "targets": [w["path"] for w in stale_wt],
+            "message": f"Found {len(stale_wt)} stale worktree(s) untouched for > {budgets['worktree_stale_days']} day(s); run 'ngpowers worktree prune'.",
+        })
+    return total_bytes, stale_wt
+
+
+def _audit_skill_data_files(
+    root: str,
+    skills_dir: Optional[str],
+    max_bytes: int,
+    warnings: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Detect oversized data/DB/binary files inside workspace skills without following junctions to framework skills."""
+    if not skills_dir or not os.path.isdir(skills_dir):
+        return []
+    oversized: List[Dict[str, Any]] = []
+    skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "venv"}
+    for dp, dns, fns in os.walk(skills_dir, topdown=True):
+        if is_junction_or_symlink(dp):
+            dns[:] = []
+            continue
+        dns[:] = [
+            d for d in sorted(dns)
+            if d not in skip_dirs and not is_junction_or_symlink(os.path.join(dp, d))
+        ]
+        for fn in sorted(fns):
+            fp = os.path.join(dp, fn)
+            if is_junction_or_symlink(fp):
+                continue
+            try:
+                sz = os.lstat(fp).st_size
+            except OSError:
+                continue
+            if sz > max_bytes:
+                oversized.append({"file": os.path.relpath(fp, root).replace("\\", "/"), "bytes": sz})
+    if oversized:
+        warnings.append({
+            "rule": "OVERSIZED_SKILL_DATA_FILES",
+            "count": len(oversized),
+            "targets": [item["file"] for item in oversized],
+            "message": f"Found {len(oversized)} oversized asset(s) inside workspace skills/ (> {round(max_bytes / (1024 * 1024), 1)} MB).",
+        })
+    return oversized
+
+
+def _audit_active_artifacts(root: str, warnings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Flag active task/epic markdown artifacts that exceed documentation.size_budgets."""
+    docs_cfg = get_docs_config(root) or {}
+    sb = docs_cfg.get("size_budgets") if isinstance(docs_cfg.get("size_budgets"), dict) else {}
+    if str(sb.get("mode", "advisory")).strip().lower() == "off":
+        return []
+
+    limits = {
+        "purpose.md": int(sb.get("purpose_max_bytes") or 8192),
+        "prd.md": int(sb.get("prd_max_bytes") or 18432),
+        "task.md": int(sb.get("task_max_bytes") or 8192),
+        "walkthrough.md": int(sb.get("walkthrough_max_bytes") or 8192),
+        "epic_decomposition.md": int(sb.get("epic_max_bytes") or 24576),
+    }
+    subtask_max = int(sb.get("subtask_spec_max_bytes") or 12288)
+    oversized: List[Dict[str, Any]] = []
+
+    def _check_file(fpath: str, max_b: int) -> None:
+        if os.path.isfile(fpath):
+            sz = os.path.getsize(fpath)
+            if sz > max_b:
+                oversized.append({
+                    "file": os.path.relpath(fpath, root).replace("\\", "/"),
+                    "bytes": sz,
+                    "budget_bytes": max_b,
+                })
+
+    active_rel = str(docs_cfg.get("active_dir") or "docs/active")
+    active_abs = active_rel if os.path.isabs(active_rel) else os.path.join(root, active_rel)
+    if os.path.isdir(active_abs):
+        for entry in sorted(os.listdir(active_abs)):
+            t_dir = os.path.join(active_abs, entry)
+            if os.path.isdir(t_dir):
+                for fn in ("purpose.md", "prd.md", "task.md", "walkthrough.md"):
+                    _check_file(os.path.join(t_dir, fn), limits[fn])
+
+    epics_rel = str(docs_cfg.get("epics_dir") or "docs/epics")
+    epics_abs = epics_rel if os.path.isabs(epics_rel) else os.path.join(root, epics_rel)
+    if os.path.isdir(epics_abs):
+        for entry in sorted(os.listdir(epics_abs)):
+            e_dir = os.path.join(epics_abs, entry)
+            if os.path.isdir(e_dir):
+                _check_file(os.path.join(e_dir, "epic_decomposition.md"), limits["epic_decomposition.md"])
+                tasks_dir = os.path.join(e_dir, "tasks")
+                if os.path.isdir(tasks_dir):
+                    for fn in sorted(os.listdir(tasks_dir)):
+                        if fn.endswith(".md"):
+                            _check_file(os.path.join(tasks_dir, fn), subtask_max)
+
+    if oversized:
+        warnings.append({
+            "rule": "OVERSIZED_ACTIVE_ARTIFACTS",
+            "count": len(oversized),
+            "targets": [item["file"] for item in oversized],
+            "message": f"Found {len(oversized)} active/epic artifact(s) exceeding size budget.",
+        })
+    return oversized
+
+
+def _audit_code_maps(root: str, warnings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Detect .ngpowers/code_map/*.md files whose Git HEAD SHA lags behind their component repo HEAD."""
+    map_dir = os.path.join(root, ".ngpowers", "code_map")
+    if not os.path.isdir(map_dir):
+        return []
+    from repo_skeletonizer import _resolve_component_git_head
+
+    stale: List[Dict[str, Any]] = []
+    for fn in sorted(os.listdir(map_dir)):
+        if not fn.endswith(".md"):
+            continue
+        fp = os.path.join(map_dir, fn)
+        try:
+            with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                head_txt = f.read(1024)
+        except OSError:
+            continue
+        m = _CODE_MAP_HEAD_RE.search(head_txt)
+        if not m:
+            continue
+        map_sha = m.group(1).strip().lower()
+        comp = os.path.splitext(fn)[0]
+        scope_paths = get_component_scope(comp, root, include_deps=False) or ["."]
+        cur_sha = _resolve_component_git_head(scope_paths, root).lower()
+        if cur_sha and not (cur_sha.startswith(map_sha) or map_sha.startswith(cur_sha)):
+            stale.append({
+                "file": os.path.relpath(fp, root).replace("\\", "/"),
+                "component": comp,
+                "map_head": map_sha,
+                "current_head": cur_sha,
+            })
+    if stale:
+        warnings.append({
+            "rule": "STALE_CODE_MAPS",
+            "count": len(stale),
+            "targets": [item["file"] for item in stale],
+            "message": f"{len(stale)} code_map file(s) lag behind component Git HEAD; run 'ngpowers code-map --component <name>'.",
+        })
+    return stale
+
+
+def _audit_component_doc_drift(root: str, warnings: List[Dict[str, Any]]) -> List[str]:
+    """Detect components declared in config.yml missing from root GEMINI.md / AGENTS.md component tables."""
+    comps = resolve_component_paths(root)
+    if len(comps) == 1 and comps[0].get("name") == "core" and comps[0].get("raw_path") == ".":
+        return []
+    if not comps:
+        return []
+    doc_blobs: List[str] = []
+    for doc_name in ("GEMINI.md", "AGENTS.md"):
+        dp = os.path.join(root, doc_name)
+        if os.path.isfile(dp):
+            try:
+                with open(dp, "r", encoding="utf-8", errors="replace") as f:
+                    doc_blobs.append(f.read().lower())
+            except OSError:
+                pass
+    if not doc_blobs:
+        return []
+    combined = "\n".join(doc_blobs)
+    missing = [
+        c["name"]
+        for c in comps
+        if c["name"].lower() not in combined
+        and (c["raw_path"] == "." or c["raw_path"].lower() not in combined)
+    ]
+    if missing:
+        warnings.append({
+            "rule": "COMPONENT_DOC_DRIFT",
+            "count": len(missing),
+            "targets": missing,
+            "message": f"Component(s) declared in config.yml missing from GEMINI.md/AGENTS.md: {', '.join(missing)}.",
+        })
+    return missing
 
 
 def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
@@ -571,6 +781,13 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "message": f"{len(tel_usage['dead_tools'])} MCP tool(s) had 0 spans across {tel_usage['mcp_spans']} MCP telemetry spans.",
         })
 
+    # 9. Worktree disk usage & staleness, oversized skill data blobs, active artifacts, code_map & component drift
+    worktrees_total_bytes, stale_worktrees = _audit_worktree_usage(root, budgets, warnings)
+    oversized_skill_data = _audit_skill_data_files(root, skills_dir, budgets["skill_binary_max_bytes"], warnings)
+    oversized_active_artifacts = _audit_active_artifacts(root, warnings)
+    stale_code_maps = _audit_code_maps(root, warnings)
+    missing_components_in_docs = _audit_component_doc_drift(root, warnings)
+
     turn0_total_bytes = sum(doc_sizes.values()) + total_skill_desc_bytes + scoped_rules_always_on_bytes
     return {
         "passed": len(failures) == 0,
@@ -598,6 +815,12 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "oversized_specs": oversized_specs,
             "broken_file_links": broken_links,
             "empty_workspace_dirs": empty_ws_dirs,
+            "worktrees_total_bytes": worktrees_total_bytes,
+            "stale_worktrees": stale_worktrees,
+            "oversized_skill_data_files": oversized_skill_data,
+            "oversized_active_artifacts": oversized_active_artifacts,
+            "stale_code_maps": stale_code_maps,
+            "missing_components_in_docs": missing_components_in_docs,
             "memory_entries_count": len(mem_entries),
             "stale_memory_entries": stale_memory,
             "oversized_logs": oversized_logs,
@@ -652,6 +875,36 @@ def prune_context(project_root: Optional[str] = None, dry_run: bool = True) -> D
             "kind": "static_agents",
             "action": f"Run 'ngpowers update' with profile.agent_roster=lean (<={metrics['static_agents_warn_count']} agents)",
             "count": metrics["static_agents_count"],
+        })
+    if metrics.get("stale_worktrees"):
+        candidates.append({
+            "kind": "stale_worktrees",
+            "action": "Prune stale isolated worktrees via 'ngpowers worktree prune'",
+            "items": metrics["stale_worktrees"],
+        })
+    if metrics.get("oversized_skill_data_files"):
+        candidates.append({
+            "kind": "oversized_skill_data_files",
+            "action": "Move large (>10 MB) datasets/DBs outside .agents/skills/",
+            "items": metrics["oversized_skill_data_files"],
+        })
+    if metrics.get("oversized_active_artifacts"):
+        candidates.append({
+            "kind": "oversized_active_artifacts",
+            "action": "Trim or split active artifacts exceeding documentation.size_budgets",
+            "items": metrics["oversized_active_artifacts"],
+        })
+    if metrics.get("stale_code_maps"):
+        candidates.append({
+            "kind": "stale_code_maps",
+            "action": "Refresh stale .ngpowers/code_map/*.md via 'ngpowers code-map --component <name>'",
+            "items": metrics["stale_code_maps"],
+        })
+    if metrics.get("missing_components_in_docs"):
+        candidates.append({
+            "kind": "component_doc_drift",
+            "action": "Add missing config.yml components to GEMINI.md/AGENTS.md",
+            "items": metrics["missing_components_in_docs"],
         })
 
     applied: Dict[str, Any] = {}

@@ -68,6 +68,7 @@ TEXT_EXTENSIONS = frozenset({
     ".json", ".toml", ".txt", ".js", ".ts", ".mjs", ".cjs", ".go", ".rs",
 })
 SKIP_WALK_DIRS = frozenset({"__pycache__", ".git", ".pytest_cache", "node_modules", ".venv", "venv"})
+DEFAULT_MAX_SKILL_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
 
 _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
 _KEBAB_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -299,13 +300,18 @@ def collect_git_changed_skills(since_ref: str, project_root: str) -> Tuple[Set[s
     return affected, catalog_touched, changed
 
 
-def _collect_skill_files(skill_dir: Path) -> List[Path]:
+def _collect_skill_files(skill_dir: Path, max_file_bytes: int = DEFAULT_MAX_SKILL_FILE_BYTES) -> List[Path]:
     files: List[Path] = []
     for root, dirs, fnames in os.walk(skill_dir):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_WALK_DIRS and not d.endswith(".egg-info"))
         for fname in sorted(fnames):
             p = Path(root) / fname
             if p.suffix.lower() in (".pyc", ".pyo"):
+                continue
+            try:
+                if max_file_bytes > 0 and p.stat().st_size > max_file_bytes:
+                    continue
+            except OSError:
                 continue
             files.append(p)
     return files
@@ -578,6 +584,34 @@ def _analyze_spec(skill_dir: Path, skill_md_text: Optional[str]) -> Tuple[List[F
             message="Missing 'license' field in YAML frontmatter (recommended by agentskills.io).",
             remediation="Add 'license: MIT' (or matching SPDX identifier) to SKILL.md frontmatter.",
         ))
+
+    for cur_root, dirs, fnames in os.walk(skill_dir):
+        cur_p = Path(cur_root)
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in SKIP_WALK_DIRS and not d.endswith(".egg-info") and not (cur_p / d).is_symlink()
+        )
+        for fname in sorted(fnames):
+            fpath = cur_p / fname
+            if fpath.is_symlink():
+                continue
+            try:
+                fsize = fpath.stat().st_size
+            except OSError:
+                continue
+            if fsize > DEFAULT_MAX_SKILL_FILE_BYTES:
+                rel_f = fpath.relative_to(skill_dir).as_posix()
+                mb = round(fsize / (1024 * 1024), 2)
+                findings.append(Finding(
+                    rule_id="SPEC-010",
+                    dimension="spec",
+                    severity="MEDIUM",
+                    engine="native",
+                    file=rel_f,
+                    line=1,
+                    message=f"Oversized data/binary asset '{rel_f}' ({mb} MB > 10 MB) inside skill directory; excluded from hashing/staging.",
+                    remediation="Move large data/DB/binary files (>10 MB) outside skills/ (e.g. to data/ or external storage).",
+                ))
 
     return findings, meta_out
 
@@ -2144,6 +2178,11 @@ def _stage_clean_skills(
                         repo_rel = ""
                     if repo_rel not in tracked:
                         continue
+                try:
+                    if src_file.stat().st_size > DEFAULT_MAX_SKILL_FILE_BYTES:
+                        continue
+                except OSError:
+                    continue
                 shutil.copy2(src_file, target_dir / fname)
         staged_dirs.append(dst_skill)
 

@@ -419,6 +419,7 @@ def archive_task(task_id, project_root, resolved_db, force=False):
 
     # Forward Bridge Contract: publish OpsReadinessPackage & ChangePassport on archival
     readiness_pkg = None
+    resolved_svc = ""
     try:
         from pslc_bridge import publish_ops_readiness
         resolved_svc, resolved_delta = _resolve_archived_service_id(
@@ -464,6 +465,15 @@ def archive_task(task_id, project_root, resolved_db, force=False):
     archive_rel_dir_posix = archive_rel_dir.replace("\\", "/")
     db.set_artifact_dir(task_id, archive_rel_dir_posix)
     db.update_task_state(task_id, phase=4, status="completed")
+
+    refreshed_maps = []
+    try:
+        from repo_skeletonizer import refresh_component_code_maps
+        map_comps = list(resolved_task_components) if resolved_task_components else ([resolved_svc] if resolved_svc else [])
+        if map_comps:
+            refreshed_maps = refresh_component_code_maps(map_comps, project_root=project_root)
+    except Exception:
+        pass
 
     # Auto-cleanup merged worktrees, local feature branches, and mark task_worktrees as removed
     cleaned_worktrees = []
@@ -527,6 +537,8 @@ def archive_task(task_id, project_root, resolved_db, force=False):
         out_payload["cleaned_worktrees"] = cleaned_worktrees
     if readiness_pkg:
         out_payload["ops_readiness"] = readiness_pkg
+    if refreshed_maps:
+        out_payload["refreshed_code_maps"] = refreshed_maps
     return out_payload
 
 def main():
