@@ -137,6 +137,8 @@ COMMAND_ALIASES: Dict[str, str] = {
     "triage-qa": "triage_qa.py",
     "activate-subtask": "activate_subtask.py",
     "activate-task": "activate_subtask.py",
+    "run-preflight": "preflight_run.py",
+    "epic-plan": "preflight_run.py",
     "repo-skeletonizer": "repo_skeletonizer.py",
     "skeleton": "repo_skeletonizer.py",
     "self-heal-runner": "self_heal_runner.py",

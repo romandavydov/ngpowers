@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-14T19:58:16.804114+00:00",
+  "generated_at": "2026-12-14T20:17:10.352538+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -169,7 +169,8 @@
       "scripts/validate_purpose.py": "b03efcb37f6d5460204d5c1d5c70545f9870724af75938d873e7bb231604a933"
     },
     "ngpowers-run": {
-      "SKILL.md": "980e8ccefd5246171a636a0272952d95c759bb4d986ca6b69f518ab02c9e308f"
+      "SKILL.md": "8fab2bcb921a050f1f6f92a27348489a082a33b9e06fc634a6db44492d8cab1d",
+      "scripts/preflight_run.py": "3a4bdc932abb09547910820566a4319b0d7d02dd5969784c8f218775e8df1d0b"
     },
     "ngpowers-rust": {
       "SKILL.md": "9512c7d52fb05d3f7d948b22334f230faec31ad04b09b94577d96c22775e9c2d",
