@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-14T19:02:12.716617+00:00",
+  "generated_at": "2026-12-14T19:19:22.845146+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -182,7 +182,7 @@
       "SKILL.md": "1769cffb69e5ba7a85dd11d29bf630f214ec7ac0c9610210d2fa542493a83eb6"
     },
     "ngpowers-security-ciso": {
-      "SKILL.md": "223542c6ba1776a62589f40bf3df25df21575338c81fcf73e1bb06fc935d28bd",
+      "SKILL.md": "35d5ff4a576a6b95488537237ba6c05ff78d3872a0cd62876ceb856177d64f61",
       "references/asvs_and_agentic_security.md": "309f65abbe264220a2b3ba53cd04191179156b8155b1171483d04bfa30ed0167",
       "references/fp_check_and_variants.md": "57e28ad4c67a9e20da0cbfd3aec032182b996a073955ce459fc14aa77c21cb31",
       "references/hunting_playbooks.md": "a19a245bcac079e9e95851a0a5a0aa4d06cae9611fa6ecbbafb0f588f32ac416",
@@ -205,12 +205,12 @@
       "SKILL.md": "8d93e5e594636ee22582daf029aff6d5befc7d0b8dd2b9b6ebdcc291ae90a570"
     },
     "ngpowers-verify": {
-      "SKILL.md": "b43c66fed2419b6bfa87963526fde3d07a7e8be9ed1056a03bda2f2cdf6e40c8",
+      "SKILL.md": "169fb7b008728764636ccb83c201aa840506a128a35bff653da3bc86a8bb6ed1",
       "scripts/archive_task.py": "491047d7c71b6383e2ecfbac1c2c317c67699706830dd076b1d1b4cea8fb7a66",
-      "scripts/detect_spec_drift.py": "b3e726c3cadd3b9be3d9ac24acf5ea8ccdff8424f0cac1b72426364b621fbce2",
+      "scripts/detect_spec_drift.py": "e8a52f4ff304a9781ed369bbeb27f852803b2449b66e5863dc98c82fa351ee5b",
       "scripts/enforce_test_coverage.py": "e199a6e8cb4550426fde068b1a78a940451cad7c2c572414230b069ffb1ce20f",
       "scripts/self_heal_loop.py": "7780fe64762d0f5a96f8095052f221890c3406e054a032f56a5daec2f8b2143b",
-      "scripts/validate_verify.py": "83f951e9dd7ab21ed482ebe0e48e1d6d079edd44981d282d4f7c2a5d7e5a738b"
+      "scripts/validate_verify.py": "539bf0d9ce11785de88091405b82545409e0ecc07bc7d3d29be701d38a886854"
     },
     "ngpowers-webapp-testing": {
       "SKILL.md": "425a2f17ce72d8f61a6267e2cfe2e2e9f9c5c76af0ea56f95c5a6f800d98edfb",

@@ -122,7 +122,7 @@ def validate_verify(task_id, project_root, resolved_db):
             db_path=resolved_db,
         )
         scoped_components = task_scope.get("components") or None
-        drift_res = detect_all_spec_drift(project_root, components=scoped_components)
+        drift_res = detect_all_spec_drift(project_root, components=scoped_components, diff_only="auto")
         if drift_res.get("has_drift"):
             drift_info = f"Spec Drift Warning: {drift_res.get('drifting_components_count')} component(s) have code modified after service_spec.md."
     except Exception as e:

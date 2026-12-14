@@ -27,6 +27,7 @@ from load_config import (
     bootstrap_framework_paths,
     ensure_within_root,
     get_project_root,
+    get_security_config,
     get_target_branch,
 )
 
@@ -232,10 +233,70 @@ def _classify_file_surface(full_path: str, rel_path: str) -> Optional[Dict[str, 
     }
 
 
+_DEFAULT_HIGH_RISK_PATH_PATTERNS = (
+    "auth", "iam", "rbac", "oauth", "jwt", "crypto", "secret", "token",
+    "sql", "migration", "k8s", "helm", "terraform", "dockerfile",
+    ".github/workflows", "trading", "order", "execution", "wallet",
+    "payment", "billing", "exchange", "mcp", "gateway", "middleware",
+)
+
+
+def assess_diff_risk(
+    diff_files: List[str],
+    units: List[Dict[str, Any]],
+    removed_controls: List[Dict[str, Any]],
+    scan_mode: str = "differential",
+    project_root: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Classify risk profile and recommended CISO strictness for the current diff."""
+    sec_cfg = get_security_config(project_root) if project_root else {}
+    raw_patterns = (sec_cfg or {}).get("high_risk_path_patterns") or list(_DEFAULT_HIGH_RISK_PATH_PATTERNS)
+    patterns = [str(p).strip().lower() for p in raw_patterns if str(p).strip()]
+
+    high_risk_paths_touched: Set[str] = set()
+    for rel_p in diff_files:
+        norm = str(rel_p or "").replace("\\", "/").lower()
+        if not norm or _is_test_path(norm):
+            continue
+        if any(pat in norm for pat in patterns):
+            high_risk_paths_touched.add(str(rel_p).replace("\\", "/"))
+
+    has_high_unit = any(u.get("risk_tier") == "high_risk" for u in units)
+    reasons: List[str] = []
+    if scan_mode == "full_repo":
+        reasons.append("full_repo_scan")
+    if removed_controls:
+        reasons.append(f"removed_security_controls({len(removed_controls)})")
+    if has_high_unit:
+        reasons.append("high_risk_surface_units")
+    if high_risk_paths_touched:
+        reasons.append(f"high_risk_paths({len(high_risk_paths_touched)})")
+
+    if reasons:
+        risk_profile = "high"
+        recommended_strictness = "maximum"
+    elif units:
+        risk_profile = "standard"
+        recommended_strictness = "balanced"
+        reasons.append(f"medium_or_low_surface_units({len(units)})")
+    else:
+        risk_profile = "low"
+        recommended_strictness = "minimal"
+        reasons.append("no_attack_surface_or_sensitive_paths_touched")
+
+    return {
+        "risk_profile": risk_profile,
+        "recommended_strictness": recommended_strictness,
+        "risk_reasons": reasons,
+        "high_risk_paths_touched": sorted(high_risk_paths_touched),
+    }
+
+
 def build_security_surface(
     project_root: Optional[str] = None,
     base_ref: str = "",
     full_repo: bool = False,
+    diff_only: bool = False,
     include_tests: bool = False,
     output_dir: str = "",
 ) -> Dict[str, Any]:
@@ -244,7 +305,12 @@ def build_security_surface(
     eff_base = base_ref or get_target_branch(root) or "main"
 
     diff_files, removed_controls = _get_git_diff_files_and_removals(root, eff_base)
-    scan_mode = "full_repo" if (full_repo or not diff_files) else "differential"
+    if full_repo:
+        scan_mode = "full_repo"
+    elif diff_only:
+        scan_mode = "differential"
+    else:
+        scan_mode = "differential" if diff_files else "full_repo"
 
     candidate_rels: List[str] = []
     if scan_mode == "differential":
@@ -287,6 +353,14 @@ def build_security_surface(
         for idx, u in enumerate(units, start=1)
     ]
 
+    risk_meta = assess_diff_risk(
+        diff_files=diff_files,
+        units=units,
+        removed_controls=removed_controls,
+        scan_mode=scan_mode,
+        project_root=root,
+    )
+
     summary = {
         "scan_mode": scan_mode,
         "base_ref": eff_base,
@@ -294,6 +368,10 @@ def build_security_surface(
         "high_risk_count": sum(1 for u in units if u["risk_tier"] == "high_risk"),
         "medium_risk_count": sum(1 for u in units if u["risk_tier"] == "medium_risk"),
         "removed_security_controls_count": len(removed_controls),
+        "risk_profile": risk_meta["risk_profile"],
+        "recommended_strictness": risk_meta["recommended_strictness"],
+        "risk_reasons": risk_meta["risk_reasons"],
+        "high_risk_paths_touched": risk_meta["high_risk_paths_touched"],
     }
 
     surface_payload = {
@@ -326,6 +404,7 @@ def main() -> None:
     parser.add_argument("--dir", "--project-root", "--root", dest="dir", default=None, help="Target project root")
     parser.add_argument("--base", default="", help="Git base ref for differential surface mapping")
     parser.add_argument("--full", action="store_true", help="Force full repository scan instead of git diff")
+    parser.add_argument("--diff", "--changed-only", dest="diff_only", action="store_true", default=False, help="Strictly scan only git-changed files without falling back to full repo")
     parser.add_argument("--include-tests", action="store_true", help="Include test files in surface map")
     parser.add_argument("--output-dir", default="", help="Optional directory to persist attack_surface.json & coverage_ledger.json")
     parser.add_argument("--json", action="store_true", help="Output JSON (default)")
@@ -335,6 +414,7 @@ def main() -> None:
         project_root=args.dir,
         base_ref=args.base,
         full_repo=args.full,
+        diff_only=args.diff_only,
         include_tests=args.include_tests,
         output_dir=args.output_dir,
     )

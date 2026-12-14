@@ -33,10 +33,11 @@ ngpowers triage-security auto --json
 
 ### Phase 1: Attack Surface Mapping, Differential Regressions & Coverage Ledger
 ```bash
-ngpowers security-surface --output-dir .ngpowers/security --json
+ngpowers security-surface --diff --output-dir .ngpowers/security --json
 # For full-repository audits (not just PR diff):
 ngpowers security-surface --full --output-dir .ngpowers/security --json
 ```
+- **Risk-Adaptive CISO (`security.risk_adaptive: true`):** Inspect `summary.risk_profile` and `summary.recommended_strictness` in `coverage_ledger.json`. High-risk diffs (touching `auth`/`crypto`/`iam`/`sql`/`k8s`/`trading`/`execution`/`payment` paths, `high_risk` attack surface units, or `removed_security_controls`) require full **`maximum` (ASVS L3 6-phase)**; routine UI/CSS/refactor/docs diffs may use `recommended_strictness` (`balanced`/`minimal`) with `--strictness adaptive` (fail-closed back to `maximum` whenever high-risk paths or removed controls exist).
 - Inspect `.ngpowers/security/attack_surface.json` and `.ngpowers/security/coverage_ledger.json`.
 - **Mandatory Differential Check:** Review every entry in `removed_security_controls` (deleted auth, role, owner, tenant, validation, timeout, or `if err != nil` lines in `git diff`).
 - Load the matching stack invariant cards from [`templates/security/INDEX.md`](../../templates/security/INDEX.md) (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`).
@@ -73,7 +74,7 @@ Write `.ngpowers/security/security_audit.json` (schema in [`references/fp_check_
 ngpowers validate-security-audit \
   --report .ngpowers/security/security_audit.json \
   --ledger .ngpowers/security/coverage_ledger.json \
-  --task <TASK_ID> --strict --json
+  --task <TASK_ID> --strictness adaptive --strict --json
 ```
 - **`CRITICAL`/`HIGH` confirmed:** recorded in `state.db -> vulnerabilities`, verdict **`BLOCKED`** (`POL-SEC-001`).
 - **`MEDIUM`/`LOW`, `needs_validation`, and `missing_scanners`:** automatically persisted to `state.db -> product_signals` (`source_type: ciso_audit`, `category: quality`) for Product Owner prioritization (`ngpowers backlog prioritize`).

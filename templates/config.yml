@@ -203,6 +203,8 @@ product:
 # --- Adversarial Security & CISO v3.0 ---
 security:
   strictness: "maximum" # maximum (DEFAULT everywhere, orthogonal to pdlc_depth) | balanced | minimal
+  risk_adaptive: true # Auto-select maximum (ASVS L3 6-phase) on high-risk diffs (auth/crypto/iam/sql/k8s/trading/removed-controls) vs balanced/minimal on low-risk UI/docs/refactor diffs
+  high_risk_path_patterns: ["auth", "iam", "rbac", "oauth", "jwt", "crypto", "secret", "token", "sql", "migration", "k8s", "helm", "terraform", "dockerfile", ".github/workflows", "trading", "order", "execution", "wallet", "payment", "billing", "exchange", "mcp", "gateway", "middleware"]
   asvs_level: "L3" # L3 | L2 | L1 (OWASP ASVS verification target)
   require_all_applicable_scanners: true # missing scanner -> INCOMPLETE_COVERAGE (exit 2) in maximum
   block_on_severities: ["CRITICAL", "HIGH"] # Finding severities that block pre-commit/verify gates

@@ -387,6 +387,13 @@ def get_default_config():
         },
         "security": {
             "strictness": "maximum",
+            "risk_adaptive": True,
+            "high_risk_path_patterns": [
+                "auth", "iam", "rbac", "oauth", "jwt", "crypto", "secret", "token",
+                "sql", "migration", "k8s", "helm", "terraform", "dockerfile",
+                ".github/workflows", "trading", "order", "execution", "wallet",
+                "payment", "billing", "exchange", "mcp", "gateway", "middleware",
+            ],
             "asvs_level": "L3",
             "require_all_applicable_scanners": True,
             "block_on_severities": ["CRITICAL", "HIGH"],

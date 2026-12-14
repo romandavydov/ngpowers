@@ -33,6 +33,7 @@ from load_config import (
     get_project_root,
     is_workspace_master_index,
     resolve_component_paths,
+    resolve_repo_target_branch,
 )
 
 _IGNORED_DRIFT_DIRS = {
@@ -313,7 +314,44 @@ def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time
     return newer_norms
 
 
-def check_spec_drift_for_component(spec_path, project_root):
+def _collect_git_changed_file_norms(git_root, base_ref="", project_root=None):
+    """Collect normcase absolute paths changed in current branch/working tree inside `git_root`."""
+    changed = set()
+    if not git_root or not os.path.isdir(git_root):
+        return changed
+    eff_base = base_ref or resolve_repo_target_branch(git_root, project_root or git_root) or "main"
+    cmds = [
+        ["git", "-c", "core.quotepath=false", "diff", "--name-only", f"{eff_base}...HEAD"],
+        ["git", "-c", "core.quotepath=false", "diff", "--name-only", "HEAD"],
+        ["git", "-c", "core.quotepath=false", "diff", "--cached", "--name-only"],
+        ["git", "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"],
+    ]
+    for cmd in cmds:
+        try:
+            cp = subprocess.run(
+                cmd,
+                cwd=git_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+            if cp.returncode == 0 and cp.stdout:
+                for raw_ln in cp.stdout.splitlines():
+                    rel = raw_ln.strip().replace("\\", "/")
+                    if not rel:
+                        continue
+                    parts = [p for p in rel.split("/") if p]
+                    if any(p in _IGNORED_DRIFT_DIRS for p in parts):
+                        continue
+                    changed.add(os.path.normcase(os.path.abspath(os.path.join(git_root, rel))))
+        except Exception:
+            continue
+    return changed
+
+
+def check_spec_drift_for_component(spec_path, project_root, diff_only=False, base_ref=""):
     comp_dir = os.path.dirname(os.path.abspath(spec_path))
     rel_spec_path = _safe_relpath(spec_path, project_root)
     rel_comp_dir = _safe_relpath(comp_dir, project_root)
@@ -327,6 +365,14 @@ def check_spec_drift_for_component(spec_path, project_root):
 
     is_workspace_index = is_workspace_master_index(spec_path, spec_content, project_root=project_root)
     comp_git_root = find_git_root(comp_dir, boundary_root=project_root)
+
+    changed_norms = None
+    effective_diff = False
+    if diff_only and comp_git_root:
+        changed_norms = _collect_git_changed_file_norms(comp_git_root, base_ref=base_ref, project_root=project_root)
+        if diff_only is True or (diff_only == "auto" and changed_norms):
+            effective_diff = True
+
     spec_sha, spec_commit_time = _get_spec_git_info(spec_path, comp_git_root)
 
     # Batch-resolve all files newer than spec_commit_time + 60 in O(1) git calls
@@ -372,12 +418,15 @@ def check_spec_drift_for_component(spec_path, project_root):
             ext = os.path.splitext(file)[1].lower()
             if ext in (".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".rs", ".cs", ".sql", ".proto") and file not in ("service_spec.md", "frontend_spec.md"):
                 code_abs = os.path.join(root, file)
+                code_norm = os.path.normcase(os.path.abspath(code_abs))
+                if effective_diff and code_norm not in changed_norms:
+                    continue
                 rel_code = _safe_relpath(code_abs, project_root)
 
                 # 1. Batch Git commit timestamp check (or direct mtime outside git)
                 if spec_commit_time > 0:
                     if nearest_git:
-                        if os.path.normcase(os.path.abspath(code_abs)) in git_newer_cache.get(nearest_git, ()):
+                        if code_norm in git_newer_cache.get(nearest_git, ()):
                             newer_code_files.append(rel_code)
                     else:
                         code_commit_time = int(os.path.getmtime(code_abs)) if os.path.exists(code_abs) else 0
@@ -422,6 +471,7 @@ def check_spec_drift_for_component(spec_path, project_root):
     return {
         "component_dir": rel_comp_dir,
         "spec_file": rel_spec_path,
+        "scan_mode": "diff" if effective_diff else "full",
         "has_drift": has_drift,
         "newer_code_files_count": len(newer_code_files),
         "newer_code_files": newer_code_files,
@@ -431,7 +481,7 @@ def check_spec_drift_for_component(spec_path, project_root):
         "broken_pointers": broken_pointers
     }
 
-def detect_all_spec_drift(project_root=None, components=None):
+def detect_all_spec_drift(project_root=None, components=None, diff_only=False, base_ref=""):
     if not project_root:
         project_root = get_project_root()
 
@@ -440,15 +490,17 @@ def detect_all_spec_drift(project_root=None, components=None):
     total_drifting_components = 0
 
     for spec_path in specs:
-        res = check_spec_drift_for_component(spec_path, project_root)
+        res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref)
         if res.get("has_drift"):
             total_drifting_components += 1
         drift_results.append(res)
 
     has_any_drift = total_drifting_components > 0
+    overall_mode = "diff" if (any(r.get("scan_mode") == "diff" for r in drift_results) or diff_only is True) else "full"
 
     return {
         "status": "warning" if has_any_drift else "success",
+        "scan_mode": overall_mode,
         "has_drift": has_any_drift,
         "drifting_components_count": total_drifting_components,
         "total_specs_scanned": len(specs),
@@ -493,10 +545,14 @@ def main():
     parser = argparse.ArgumentParser(description="Architectural Spec Drift & Sync Detector (GRACE / MoAI-ADK standard).")
     parser.add_argument("--component", "--service", dest="components", action="append", default=None, help="Optional component/service name or path to scope drift detection (repeatable).")
     parser.add_argument("--dir", "--project-root", "--root", dest="dir", default=None, help="Optional project root directory.")
+    parser.add_argument("--diff", "--changed-only", dest="diff_only", action="store_true", default=None, help="Check drift only for git-changed code files (default when git changes exist).")
+    parser.add_argument("--full", "--all", dest="diff_only", action="store_false", help="Scan all code files in component(s).")
+    parser.add_argument("--base", default="", help="Optional Git base ref for diff scope.")
     parser.add_argument("--json", action="store_true", help="Output result as JSON.")
     args = parser.parse_args()
 
-    res = detect_all_spec_drift(project_root=args.dir, components=args.components)
+    diff_mode = "auto" if args.diff_only is None else args.diff_only
+    res = detect_all_spec_drift(project_root=args.dir, components=args.components, diff_only=diff_mode, base_ref=args.base)
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:

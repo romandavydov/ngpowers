@@ -53,6 +53,40 @@ def _has_active_risk_acceptance(db: StateDB, policy_id: str, task_id: str) -> bo
     return bool(row)
 
 
+def _resolve_effective_strictness(
+    requested_strictness: Optional[str],
+    sec_cfg: Dict[str, Any],
+    ledger: Optional[Dict[str, Any]],
+) -> tuple[str, str]:
+    """Resolve effective CISO strictness, failing closed to `maximum` when risk signals are present."""
+    raw = (requested_strictness or sec_cfg.get("strictness") or "maximum").strip().lower()
+    summary = ledger.get("summary") if isinstance(ledger, dict) and isinstance(ledger.get("summary"), dict) else {}
+    ledger_units = (ledger.get("units") or ledger.get("coverage_ledger") or []) if isinstance(ledger, dict) else []
+    has_high_risk = any(isinstance(u, dict) and u.get("risk_tier") == "high_risk" for u in ledger_units)
+    has_removed = int(summary.get("removed_security_controls_count") or 0) > 0
+    is_diff = summary.get("scan_mode") == "differential"
+    rec = str(summary.get("recommended_strictness") or "").strip().lower()
+
+    if raw == "adaptive":
+        if is_diff and rec in ("maximum", "balanced", "minimal"):
+            if has_high_risk or has_removed:
+                return "maximum", "adaptive_maximum_fail_closed_high_risk"
+            return rec, f"adaptive_{rec}_from_differential_ledger"
+        return "maximum", "adaptive_fail_closed_no_diff_ledger"
+
+    if (
+        requested_strictness is None
+        and bool(sec_cfg.get("risk_adaptive", False))
+        and is_diff
+        and rec in ("balanced", "minimal")
+        and not has_high_risk
+        and not has_removed
+    ):
+        return rec, "risk_adaptive_low_risk_diff"
+
+    return raw, "explicit_or_config"
+
+
 def validate_security_audit(
     report: Dict[str, Any],
     ledger: Optional[Dict[str, Any]] = None,
@@ -64,7 +98,7 @@ def validate_security_audit(
     """Deterministically validates a semantic CISO audit report and syncs findings to state.db & PO signals."""
     root = os.path.abspath(project_root or get_project_root())
     sec_cfg = get_security_config(root) or {}
-    eff_strictness = (strictness or sec_cfg.get("strictness") or "maximum").strip().lower()
+    eff_strictness, strictness_reason = _resolve_effective_strictness(strictness, sec_cfg, ledger)
     block_sevs = {str(s).upper() for s in (sec_cfg.get("block_on_severities") or ["CRITICAL", "HIGH"])}
     req_all_scanners = bool(sec_cfg.get("require_all_applicable_scanners", True)) if eff_strictness == "maximum" else False
     req_variants = bool(sec_cfg.get("require_variant_analysis", True)) if eff_strictness in ("maximum", "balanced") else False
@@ -76,7 +110,7 @@ def validate_security_audit(
     if eff_strictness != "maximum":
         append_audit_event(
             "security_strictness_downgrade",
-            {"task_id": task_id, "strictness": eff_strictness, "reason": "Non-maximum strictness active"},
+            {"task_id": task_id, "strictness": eff_strictness, "reason": strictness_reason},
             project_root=root,
         )
 
@@ -261,6 +295,7 @@ def validate_security_audit(
     return {
         "verdict": verdict,
         "strictness": eff_strictness,
+        "strictness_reason": strictness_reason,
         "errors": errors,
         "warnings": warnings,
         "counts": {
@@ -280,7 +315,8 @@ def main() -> None:
     parser.add_argument("--report", required=True, help="Path to security_audit.json")
     parser.add_argument("--ledger", default="", help="Optional path to coverage_ledger.json")
     parser.add_argument("--task", default="", help="Optional Task ID for state.db vulnerability registration")
-    parser.add_argument("--strictness", default=None, choices=["maximum", "balanced", "minimal"])
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--strictness", default=None, choices=["maximum", "balanced", "minimal", "adaptive"])
     parser.add_argument("--strict", action="store_true", help="Exit with code 1 when verdict is BLOCKED")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
@@ -297,6 +333,7 @@ def main() -> None:
         ledger=led_data,
         task_id=args.task,
         strictness=args.strictness,
+        project_root=args.project_root,
     )
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if args.strict and res["verdict"] == "BLOCKED":

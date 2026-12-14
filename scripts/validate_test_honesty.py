@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -365,9 +366,96 @@ def scan_e2e_spec(
     return violations
 
 
-def run_audit(root: str, exclude_patterns: List[str]) -> Dict:
+def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[str]]:
+    """Collect posix paths (relative to `root`) modified in git diff/working tree/untracked files."""
+    root_abs = os.path.abspath(root)
+    repo_paths: List[str] = []
+    seen_repos: Set[str] = set()
+    if os.path.exists(os.path.join(root_abs, ".git")):
+        seen_repos.add(os.path.normcase(root_abs))
+        repo_paths.append(root_abs)
+    try:
+        from load_config import discover_git_repos, resolve_repo_target_branch
+        for entry in discover_git_repos(root_abs):
+            r_abs = os.path.abspath(entry["path"])
+            r_norm = os.path.normcase(r_abs)
+            if r_norm not in seen_repos:
+                seen_repos.add(r_norm)
+                repo_paths.append(r_abs)
+    except Exception:
+        resolve_repo_target_branch = None
+
+    if not repo_paths:
+        return None
+
+    changed: Set[str] = set()
+    for r_abs in repo_paths:
+        if base_ref:
+            eff_base = base_ref
+        elif resolve_repo_target_branch is not None:
+            eff_base = resolve_repo_target_branch(r_abs, root_abs) or "main"
+        else:
+            eff_base = "main"
+
+        cmds = [
+            ["git", "-c", "core.quotepath=false", "diff", "--name-only", f"{eff_base}...HEAD"],
+            ["git", "-c", "core.quotepath=false", "diff", "--name-only", "HEAD"],
+            ["git", "-c", "core.quotepath=false", "diff", "--cached", "--name-only"],
+            ["git", "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"],
+        ]
+        for cmd in cmds:
+            try:
+                cp = subprocess.run(
+                    cmd,
+                    cwd=r_abs,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+                if cp.returncode == 0 and cp.stdout:
+                    for raw_ln in cp.stdout.splitlines():
+                        rel_git = raw_ln.strip()
+                        if not rel_git:
+                            continue
+                        abs_fp = os.path.abspath(os.path.join(r_abs, rel_git))
+                        try:
+                            rel_to_root = os.path.relpath(abs_fp, root_abs).replace("\\", "/")
+                        except ValueError:
+                            continue
+                        rel_to_root_norm = rel_to_root.replace("\\", "/")
+                        parts = [p for p in rel_to_root_norm.split("/") if p]
+                        if any(p in EXCLUDED_DIRS for p in parts):
+                            continue
+                        if not rel_to_root_norm.startswith("../") and rel_to_root_norm != "..":
+                            changed.add(rel_to_root_norm)
+            except Exception:
+                continue
+    return changed
+
+
+def run_audit(
+    root: str,
+    exclude_patterns: List[str],
+    diff_only: Any = False,
+    base_ref: str = "",
+) -> Dict:
     t0 = time.perf_counter()
     cfg = load_test_honesty_config(root)
+
+    changed_filter: Optional[Set[str]] = None
+    scan_mode = "full"
+    if diff_only is True:
+        changed = _collect_git_changed_files(root, base_ref=base_ref)
+        if changed is not None:
+            changed_filter = changed
+            scan_mode = "diff"
+    elif diff_only == "auto":
+        changed = _collect_git_changed_files(root, base_ref=base_ref)
+        if changed:
+            changed_filter = changed
+            scan_mode = "diff"
 
     tbls = [re.escape(t) for t in cfg.get("forbidden_sql_tables", []) if t]
     hooks = [re.escape(h) for h in cfg.get("forbidden_db_clean_hooks", []) if h]
@@ -388,11 +476,24 @@ def run_audit(root: str, exclude_patterns: List[str]) -> Dict:
                 pkg_rel = os.path.dirname(rel_fp)
                 go_pkgs.setdefault(pkg_rel, []).append(rel_fp)
             elif fn.endswith(".spec.ts"):
-                e2e_specs.append(rel_fp)
+                if changed_filter is None or rel_fp in changed_filter:
+                    e2e_specs.append(rel_fp)
 
     violations: List[Dict] = []
+    scanned_go_files = 0
     for pkg_rel, files in sorted(go_pkgs.items()):
-        violations.extend(scan_go_package(pkg_rel, files, root))
+        if changed_filter is not None:
+            pkg_changed = [f for f in files if f in changed_filter]
+            if not pkg_changed:
+                continue
+            scanned_go_files += len(pkg_changed)
+            # Scan whole package so helper assertions in sibling test files are recognized,
+            # then keep violations strictly on changed test files.
+            pkg_viols = scan_go_package(pkg_rel, files, root)
+            violations.extend(v for v in pkg_viols if v.get("file") in changed_filter)
+        else:
+            scanned_go_files += len(files)
+            violations.extend(scan_go_package(pkg_rel, files, root))
     for spec_rel in sorted(e2e_specs):
         violations.extend(scan_e2e_spec(spec_rel, root, cfg, re_fake_insert, re_hook_clean))
 
@@ -403,8 +504,9 @@ def run_audit(root: str, exclude_patterns: List[str]) -> Dict:
 
     return {
         "passed": len(violations) == 0,
+        "scan_mode": scan_mode,
         "elapsed_ms": elapsed_ms,
-        "scanned_go_test_files": sum(len(v) for v in go_pkgs.values()),
+        "scanned_go_test_files": scanned_go_files,
         "scanned_e2e_spec_files": len(e2e_specs),
         "total_violations": len(violations),
         "by_rule": by_rule,
@@ -424,20 +526,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Static Test Honesty Gate (<0.5s)")
     parser.add_argument("pos_root", nargs="?", default=None, help="Optional positional root directory")
     parser.add_argument("--root", "--project-root", "--dir", dest="root", default=None, help="Root directory of target codebase (defaults to active NGPowers project root)")
+    parser.add_argument("--diff", "--changed-only", dest="diff_only", action="store_true", default=None, help="Scan only git-changed test files (default when git changes exist)")
+    parser.add_argument("--full", "--all", dest="diff_only", action="store_false", help="Scan all test files across the entire repository")
+    parser.add_argument("--base", default="", help="Optional Git base ref for diff scope")
     parser.add_argument("--exclude", action="append", default=[], help="Substring path pattern(s) to exclude")
     parser.add_argument("--json", action="store_true", help="Print full JSON report")
     parser.add_argument("--report-only", action="store_true", help="Exit 0 even when violations exist")
     args = parser.parse_args()
 
     root = os.path.abspath(args.pos_root or args.root or _default_project_root())
-    result = run_audit(root, args.exclude)
+    diff_mode = "auto" if args.diff_only is None else args.diff_only
+    result = run_audit(root, args.exclude, diff_only=diff_mode, base_ref=args.base)
 
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:
         status = "PASSED" if result["passed"] else "BLOCKED"
         print(
-            f"[TestHonestyGate] {status} in {result['elapsed_ms']} ms | "
+            f"[TestHonestyGate] {status} (mode={result['scan_mode']}) in {result['elapsed_ms']} ms | "
             f"Go files: {result['scanned_go_test_files']}, E2E specs: {result['scanned_e2e_spec_files']} | "
             f"Violations: {result['total_violations']}"
         )
