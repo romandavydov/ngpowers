@@ -115,6 +115,12 @@ skills:
     min_depth: standard
     stack: null
     addon: null
+  ngpowers-run:
+    pack: pdlc
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: null
   ngpowers-coder:
     pack: pdlc
     subscope: delivery

@@ -3,6 +3,7 @@ import os
 import re
 import site
 import sys
+from typing import Any, Dict, Optional
 import yaml
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -263,6 +264,15 @@ def get_default_config():
             "mode": "local",
             "repo_url": "",
             "anti_slop": {"mode": "advisory", "max_score": 25},
+            "size_budgets": {
+                "mode": "advisory",
+                "purpose_max_bytes": 8192,
+                "prd_max_bytes": 18432,
+                "task_max_bytes": 8192,
+                "walkthrough_max_bytes": 8192,
+                "subtask_spec_max_bytes": 12288,
+                "epic_max_bytes": 24576,
+            },
         },
         "git": {
             "strategy": "tracker_based",
@@ -702,6 +712,80 @@ def get_docs_path(doc_type="active", project_root=None):
             return os.path.abspath(os.path.join(project_root, repo_url, rel))
 
     return os.path.abspath(os.path.join(project_root, rel))
+
+
+def extract_task_frontmatter(task_file: str) -> Dict[str, Any]:
+    """Parse optional YAML frontmatter from a task.md file, returning an empty dict on absence or error."""
+    if not task_file or not os.path.isfile(task_file):
+        return {}
+    try:
+        with open(task_file, "r", encoding="utf-8", errors="ignore") as f:
+            head = f.read(4096)
+        m = re.match(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", head, re.DOTALL)
+        if not m:
+            return {}
+        loaded = yaml.safe_load(m.group(1))
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def resolve_task_source_spec(
+    artifact_dir: str,
+    project_root: Optional[str] = None,
+    task_id: Optional[str] = None,
+    db: Any = None,
+) -> Optional[str]:
+    """Resolve the upstream epic subtask spec path from state.db (sdd_spec_id) or task.md frontmatter."""
+    raw_spec = ""
+    if db is not None and task_id:
+        try:
+            row = db.run_query(
+                "SELECT sdd_spec_id FROM tasks WHERE task_id = ? LIMIT 1;",
+                (task_id,),
+                fetch_all=False,
+            )
+            if row and row[0]:
+                raw_spec = str(row[0]).strip()
+        except Exception:
+            raw_spec = ""
+
+    if not raw_spec and artifact_dir:
+        base_dir = artifact_dir
+        if not os.path.isabs(base_dir) and project_root:
+            base_dir = os.path.join(project_root, base_dir)
+        fm = extract_task_frontmatter(os.path.join(base_dir, "task.md"))
+        raw_spec = str(fm.get("source_spec") or "").strip()
+
+    if not raw_spec:
+        return None
+    if raw_spec.startswith("file:///"):
+        raw_spec = raw_spec[len("file:///"):]
+    return raw_spec.replace("\\", "/")
+
+
+def find_epic_subtask_spec_by_task_id(task_id: str, project_root: Optional[str] = None) -> Optional[str]:
+    """Scan `<epics_dir>/*/tasks/` for a subtask markdown spec matching `<task_id>`."""
+    clean_id = str(task_id or "").strip()
+    if not clean_id:
+        return None
+    root = project_root or get_project_root()
+    epics_base = get_docs_path("epics", root)
+    if not os.path.isdir(epics_base):
+        return None
+
+    low_id = clean_id.lower()
+    for epic_entry in sorted(os.listdir(epics_base)):
+        tasks_dir = os.path.join(epics_base, epic_entry, "tasks")
+        if not os.path.isdir(tasks_dir):
+            continue
+        for fname in sorted(os.listdir(tasks_dir)):
+            if not fname.lower().endswith(".md"):
+                continue
+            stem = os.path.splitext(fname)[0].lower()
+            if stem == low_id or stem.startswith(f"{low_id}_") or stem.startswith(f"{low_id}-"):
+                return os.path.join(tasks_dir, fname)
+    return None
 
 def format_branch_name(task_id, description="", change_type="feature", project_root=None):
     cfg = load_config(project_root)

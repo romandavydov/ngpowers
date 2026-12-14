@@ -12,6 +12,7 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
 
 ## Task Identifier (`feature_id`) Requirements
 
+- **Epic-Slice Shortcut:** If `docs/epics/*/tasks/<feature_id>*.md` already exists, **STOP** — do NOT rewrite `purpose.md` or `prd.md`. Activate directly via `ngpowers activate-subtask --task <feature_id>` (or `/ngpowers-run <feature_id>`) to create a slim `epic_slice` `task.md` and jump to Phase 3.
 - A `feature_id` is **mandatory** for commits, artifact directory naming, and SDLC tracking.
 - If the user provides an external tracker key (Jira, Redmine, YouTrack, GitHub Issues, etc.), use it (e.g., `PROJ-543`, `GH-12`).
 - If **no ticket key** is given:

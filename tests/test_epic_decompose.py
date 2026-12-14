@@ -21,10 +21,12 @@ from load_config import bootstrap_framework_paths
 bootstrap_framework_paths()
 
 from activate_subtask import activate_subtask_spec, find_epic_subtask_specs
-from validate_delta_compliance import parse_declared_files_from_prd
+from load_config import find_epic_subtask_spec_by_task_id
+from state_db import StateDB, resolve_db_path
+from validate_coder import validate_coder
+from validate_delta_compliance import parse_declared_files_from_prd, validate_delta_compliance
 from validate_plan import validate_plan
-from validate_prd import validate_prd
-from validate_purpose import validate_purpose
+from validate_verify import validate_verify
 
 
 SAMPLE_SUBTASK_W0 = """# 🎯 Спецификация подзадачи: TASK-500 — Foundation: DB Schema & API Contracts
@@ -125,32 +127,87 @@ class TestEpicDecomposeActivation(unittest.TestCase):
         active_dir = os.path.join(self.temp_dir, "docs", "active")
         self.assertFalse(os.path.exists(active_dir), "docs/active must not exist before opt-in activation")
 
+        with open(os.path.join(self.temp_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write("version: '2.0'\nworktrees:\n  mandatory: false\n")
+
         res = activate_subtask_spec(self.spec_w0, project_root=self.temp_dir)
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["task_id"], "TASK-500")
+        self.assertEqual(res["track"], "epic_slice")
+        self.assertEqual(res["source_spec"], "docs/epics/EPIC-50_orders/tasks/TASK-500_foundation.md")
         self.assertEqual(res["current_phase"], 2)
 
         art_dir = os.path.join(self.temp_dir, res["artifact_dir"])
         purpose_file = os.path.join(art_dir, "purpose.md")
         prd_file = os.path.join(art_dir, "prd.md")
         task_file = os.path.join(art_dir, "task.md")
+        walkthrough_file = os.path.join(art_dir, "walkthrough.md")
 
-        # Validate Phase 0 (purpose.md)
-        v_purpose = validate_purpose(purpose_file)
-        self.assertTrue(v_purpose["passed"], f"purpose.md failed validation: {v_purpose}")
+        # Zero-duplication guarantee: only task.md is created
+        self.assertFalse(os.path.exists(purpose_file), "epic_slice must not duplicate purpose.md")
+        self.assertFalse(os.path.exists(prd_file), "epic_slice must not duplicate prd.md")
+        self.assertTrue(os.path.isfile(task_file))
 
-        # Validate Phase 1 (prd.md) including Ground Truth file links check
-        v_prd = validate_prd(prd_file, self.temp_dir)
-        self.assertTrue(v_prd["passed"], f"prd.md failed validation: {v_prd}")
-
-        # Validate Phase 2 (task.md)
+        # Validate Phase 2 (task.md) against source_spec
         v_plan = validate_plan(task_file)
         self.assertTrue(v_plan["passed"], f"task.md failed validation: {v_plan}")
 
-        # Validate Delta Compliance parser compatibility
-        declared = parse_declared_files_from_prd(prd_file)
+        # Validate Delta Compliance parser compatibility against source_spec
+        db_path = resolve_db_path(project_root=self.temp_dir)
+        db = StateDB(db_path)
+        self.assertEqual(db.get_task_track("TASK-500"), "epic_slice")
+        declared = parse_declared_files_from_prd(self.spec_w0, project_root=self.temp_dir)
         self.assertIn("db/migrations/001_orders.sql", declared)
         self.assertIn("internal/domain/order.go", declared)
+        v_delta = validate_delta_compliance("TASK-500", project_root=self.temp_dir, db_path=db_path)
+        self.assertTrue(v_delta["passed"], f"delta compliance failed: {v_delta}")
+
+        # Complete Phase 3 items and verify Phase 3 gate passes without purpose/prd
+        with open(task_file, "r", encoding="utf-8") as f:
+            task_txt = f.read()
+        with open(task_file, "w", encoding="utf-8") as f:
+            f.write(task_txt.replace("- [ ]", "- [x]").replace("- `[ ]`", "- `[x]`"))
+
+        v_coder = validate_coder("TASK-500", self.temp_dir, db_path)
+        self.assertTrue(v_coder["passed"], f"validate_coder failed for epic_slice: {v_coder}")
+
+        # Write concise walkthrough.md and verify Phase 4 gate passes without purpose/prd
+        with open(walkthrough_file, "w", encoding="utf-8") as f:
+            f.write(
+                "# Отчёт верификации: TASK-500\n\n"
+                "## 1. Сводка изменений\n"
+                "* Реализована миграция `db/migrations/001_orders.sql` и обновлена модель `internal/domain/order.go`.\n\n"
+                "## 2. Проверки\n"
+                "* Unit-тесты `go test ./...` пройдены: 12/12 PASS.\n"
+            )
+        v_verify = validate_verify("TASK-500", self.temp_dir, db_path)
+        self.assertTrue(v_verify["passed"], f"validate_verify failed for epic_slice: {v_verify}")
+
+    def test_epic_slice_blocks_when_source_spec_missing(self):
+        with open(os.path.join(self.temp_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write("version: '2.0'\nworktrees:\n  mandatory: false\n")
+
+        res = activate_subtask_spec(self.spec_w0, project_root=self.temp_dir)
+        art_dir = os.path.join(self.temp_dir, res["artifact_dir"])
+        task_file = os.path.join(art_dir, "task.md")
+        walkthrough_file = os.path.join(art_dir, "walkthrough.md")
+        with open(walkthrough_file, "w", encoding="utf-8") as f:
+            f.write("# Отчёт верификации: TASK-500\n\nПроверены модульные тесты заказа и миграция.\n" * 3)
+        db_path = resolve_db_path(project_root=self.temp_dir)
+
+        os.remove(self.spec_w0)
+        v_plan = validate_plan(task_file, project_root=self.temp_dir, task_id="TASK-500", resolved_db=db_path)
+        self.assertFalse(v_plan["passed"])
+        v_coder = validate_coder("TASK-500", self.temp_dir, db_path)
+        self.assertFalse(v_coder["passed"])
+        v_verify = validate_verify("TASK-500", self.temp_dir, db_path)
+        self.assertFalse(v_verify["passed"])
+
+    def test_find_epic_subtask_spec_by_task_id(self):
+        found = find_epic_subtask_spec_by_task_id("TASK-501", project_root=self.temp_dir)
+        self.assertIsNotNone(found)
+        self.assertTrue(found.endswith("TASK-501_checkout_api.md"))
+        self.assertIsNone(find_epic_subtask_spec_by_task_id("TASK-999", project_root=self.temp_dir))
 
 
 if __name__ == "__main__":

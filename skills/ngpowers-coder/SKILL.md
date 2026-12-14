@@ -22,7 +22,7 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
      ```bash
      ngpowers state get-artifact-dir --task <feature_id>
      ```
-   - Verify `purpose.md` (Phase 0), `prd.md` (Phase 1), and `task.md` (Phase 2) exist. If missing, complete prior phases first.
+   - Verify `task.md` exists; for `track=full` verify `purpose.md` and `prd.md`, and for `track=epic_slice` verify `source_spec` (in `task.md` frontmatter / `state.db`). If missing, complete prior phases or run `ngpowers activate-subtask --task <feature_id>`.
    - Load rules from `.ngpowers/config.yml` and `CODESTYLE.md` / `CONVENTIONS.md`.
    - **Shift-Left Security Invariants:** Before writing code, load the matching stack security card from `.ngpowers/templates/security/INDEX.md` (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`) and enforce all invariants proactively (parameterized SQL, tenant/owner filtering, fail-closed errors, timeouts, SSRF IP checks, `[SCN-SEC-*]` negative tests).
 

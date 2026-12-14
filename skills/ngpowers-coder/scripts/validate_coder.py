@@ -23,7 +23,7 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import bootstrap_framework_paths, resolve_project_root_from_db
+from load_config import bootstrap_framework_paths, resolve_project_root_from_db, resolve_task_source_spec
 from state_db import StateDB, resolve_db_path
 
 def check_task_phase3_completion(task_file):
@@ -66,17 +66,28 @@ def validate_coder(task_id, project_root, resolved_db):
     artifact_dir = os.path.join(project_root, artifact_rel)
 
     track = db.get_task_track(task_id) if hasattr(db, "get_task_track") else "full"
+    track_norm = str(track or "full").strip().lower()
     purpose_file = os.path.join(artifact_dir, "purpose.md")
     prd_file = os.path.join(artifact_dir, "prd.md")
     task_file = os.path.join(artifact_dir, "task.md")
+    source_spec = resolve_task_source_spec(artifact_dir, project_root=project_root, task_id=task_id, db=db)
+    source_spec_abs = (
+        (source_spec if os.path.isabs(source_spec) else os.path.join(project_root, source_spec))
+        if source_spec else ""
+    )
 
     prereq_issues = []
-    if track not in ("lite", "fast_track", "hotfix"):
+    if track_norm == "epic_slice":
+        if not source_spec:
+            prereq_issues.append("epic_slice task missing 'source_spec' reference")
+        elif not os.path.isfile(source_spec_abs):
+            prereq_issues.append(f"source_spec not found on disk: {source_spec}")
+    elif track_norm not in ("lite", "fast_track", "hotfix"):
         if not os.path.exists(purpose_file):
             prereq_issues.append("purpose.md (Phase 0) missing")
         if not os.path.exists(prd_file):
             prereq_issues.append("prd.md (Phase 1) missing")
-    if track not in ("fast_track", "hotfix") and not os.path.exists(task_file):
+    if track_norm not in ("fast_track", "hotfix") and not os.path.exists(task_file):
         prereq_issues.append("task.md (Phase 2) missing")
 
     if prereq_issues:
@@ -201,8 +212,8 @@ def validate_coder(task_id, project_root, resolved_db):
                 "Code must be developed in a Worktree."
             )
 
-    # Check delta compliance / scope creep when PRD exists
-    if os.path.exists(prd_file):
+    # Check delta compliance / scope creep when PRD or epic source_spec exists
+    if os.path.exists(prd_file) or (source_spec_abs and os.path.isfile(source_spec_abs)):
         try:
             from validate_delta_compliance import validate_delta_compliance
             if validated_targets:

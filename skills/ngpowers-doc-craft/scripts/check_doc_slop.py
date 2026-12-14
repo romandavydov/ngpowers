@@ -35,6 +35,14 @@ _bootstrap_ngpowers()
 
 DEFAULT_MODE = "advisory"
 DEFAULT_MAX_SCORE = 25
+DEFAULT_DOC_SIZE_BUDGETS: Dict[str, int] = {
+    "purpose": 8192,
+    "prd": 18432,
+    "task": 8192,
+    "walkthrough": 8192,
+    "subtask_spec": 12288,
+    "epic": 24576,
+}
 
 CATEGORY_WEIGHTS = {
     "ru_calque": 5,
@@ -257,6 +265,86 @@ def load_anti_slop_config(project_root: Optional[str] = None) -> Dict[str, Any]:
     except Exception:
         pass
     return cfg_out
+
+
+def load_doc_size_budget_config(project_root: Optional[str] = None) -> Dict[str, Any]:
+    """Read documentation.size_budgets settings from config.yml with safe defaults."""
+    cfg_out: Dict[str, Any] = {"mode": DEFAULT_MODE, "limits": dict(DEFAULT_DOC_SIZE_BUDGETS)}
+    try:
+        from load_config import load_config
+        cfg = load_config(project_root) if project_root else load_config()
+        doc_cfg = cfg.get("documentation", {}) if isinstance(cfg, dict) else {}
+        budgets = doc_cfg.get("size_budgets", {}) if isinstance(doc_cfg, dict) else {}
+        if isinstance(budgets, dict):
+            raw_mode = budgets.get("mode", DEFAULT_MODE)
+            if raw_mode is False:
+                mode = "off"
+            elif raw_mode is True:
+                mode = DEFAULT_MODE
+            else:
+                mode = str(raw_mode).strip().lower()
+            if mode in ("off", "advisory", "strict"):
+                cfg_out["mode"] = mode
+            for prof_key, default_limit in DEFAULT_DOC_SIZE_BUDGETS.items():
+                cfg_key = f"{prof_key}_max_bytes"
+                if cfg_key in budgets and budgets[cfg_key] is not None:
+                    cfg_out["limits"][prof_key] = max(0, int(budgets[cfg_key]))
+    except Exception:
+        pass
+    return cfg_out
+
+
+def evaluate_doc_size_budget(
+    file_path: str,
+    profile: str,
+    project_root: Optional[str] = None,
+) -> Tuple[Dict[str, Any], List[str], List[str]]:
+    """Evaluate artifact byte size against documentation.size_budgets.
+
+    Returns (meta_dict, advisory_warnings, strict_blocking_issues).
+    """
+    cfg = load_doc_size_budget_config(project_root)
+    mode = cfg["mode"]
+    max_bytes = int(cfg["limits"].get(profile, 0))
+
+    if not file_path or not os.path.isfile(file_path):
+        return {
+            "doc_bytes": 0,
+            "doc_budget_bytes": max_bytes,
+            "doc_budget_mode": mode,
+            "doc_budget_exceeded": False,
+        }, [], []
+
+    try:
+        doc_bytes = int(os.path.getsize(file_path))
+    except OSError:
+        doc_bytes = 0
+
+    if mode == "off" or max_bytes <= 0:
+        return {
+            "doc_bytes": doc_bytes,
+            "doc_budget_bytes": max_bytes,
+            "doc_budget_mode": mode,
+            "doc_budget_exceeded": False,
+        }, [], []
+
+    exceeded = doc_bytes > max_bytes
+    meta = {
+        "doc_bytes": doc_bytes,
+        "doc_budget_bytes": max_bytes,
+        "doc_budget_mode": mode,
+        "doc_budget_exceeded": exceeded,
+    }
+    if not exceeded:
+        return meta, [], []
+
+    msg = (
+        f"Doc size budget {mode}: {os.path.basename(file_path)} is {doc_bytes} B "
+        f"(limit {max_bytes} B for '{profile}'); trim duplicated prose and reference Ground Truth files/specs."
+    )
+    if mode == "strict":
+        return meta, [], [msg]
+    return meta, [msg], []
 
 
 def detect_profile(file_path: str) -> str:

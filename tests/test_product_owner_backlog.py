@@ -136,14 +136,16 @@ class TestProductOwnerBacklog(unittest.TestCase):
                 item_id=unval["item_id"], approver="alice-po", allow_experiment=True, project_root=tmp, db_path=db_path
             )
             self.assertEqual(allowed_exp["status"], "promoted")
+            self.assertEqual(allowed_exp["track"], "full")
             self.assertEqual(allowed_exp["recommended_next_skill"], "ngpowers-decompose")
 
-            # 7. Approve & Promote validated quick-win -> creates valid purpose.md
+            # 7. Approve & Promote validated quick-win (appetite="S") -> routes automatically to lite track
             app = be.approve_backlog_item(item_id=qw["item_id"], approver="alice-po", project_root=tmp, db_path=db_path)
             self.assertEqual(app["status"], "approved")
 
             promo = be.promote_backlog_item(item_id=qw["item_id"], project_root=tmp, db_path=db_path)
             self.assertEqual(promo["status"], "promoted")
+            self.assertEqual(promo["track"], "lite")
             purpose_abs = os.path.join(tmp, promo["purpose_path"])
             self.assertTrue(os.path.isfile(purpose_abs))
             val_res = validate_purpose.validate_purpose(purpose_abs)

@@ -12,7 +12,8 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
 
 ## Phase 1 Pipeline
 
-1. **Phase 0 Prerequisite Check:**
+1. **Phase 0 Prerequisite Check (and `epic_slice` / `lite` Shortcut):**
+   - If the task already has `track=epic_slice` (or `docs/epics/*/tasks/<feature_id>*.md` exists) or `track=lite` (`XS`/`S` scope), **SKIP `prd.md`** — `source_spec` or `task.md` is the SSOT.
    - Retrieve `artifact_dir` from `state.db`:
      ```bash
      ngpowers state get-artifact-dir --task <feature_id>

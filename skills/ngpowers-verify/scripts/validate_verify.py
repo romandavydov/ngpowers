@@ -20,7 +20,7 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import bootstrap_framework_paths, resolve_project_root_from_db
+from load_config import bootstrap_framework_paths, resolve_project_root_from_db, resolve_task_source_spec
 from state_db import StateDB, resolve_db_path
 
 def check_task_all_phases_completed(task_file):
@@ -68,8 +68,16 @@ def validate_verify(task_id, project_root, resolved_db):
     except Exception:
         task_track = "feature"
 
-    is_light_track = task_track.lower() in ("lite", "fast_track", "hotfix")
-    if not is_light_track:
+    is_light_track = task_track.lower() in ("lite", "epic_slice", "fast_track", "hotfix")
+    if task_track.lower() == "epic_slice":
+        source_spec = resolve_task_source_spec(artifact_dir, project_root=project_root, task_id=task_id, db=db)
+        if not source_spec:
+            prereq_issues.append("epic_slice task missing 'source_spec' reference")
+        else:
+            source_spec_abs = source_spec if os.path.isabs(source_spec) else os.path.join(project_root, source_spec)
+            if not os.path.isfile(source_spec_abs):
+                prereq_issues.append(f"source_spec not found on disk: {source_spec}")
+    elif not is_light_track:
         if not os.path.exists(purpose_file):
             prereq_issues.append("purpose.md (Phase 0) missing")
         if not os.path.exists(prd_file):
@@ -136,10 +144,19 @@ def validate_verify(task_id, project_root, resolved_db):
 
     slop_meta, slop_warnings, slop_issues = {}, [], []
     try:
-        from check_doc_slop import evaluate_doc_slop
-        slop_meta, slop_warnings, slop_issues = evaluate_doc_slop(
+        from check_doc_slop import evaluate_doc_size_budget, evaluate_doc_slop
+        s_meta, s_warn, s_iss = evaluate_doc_slop(
             walkthrough_file, profile="walkthrough", project_root=project_root
         )
+        b_meta, b_warn, b_iss = evaluate_doc_size_budget(
+            walkthrough_file, profile="walkthrough", project_root=project_root
+        )
+        slop_meta.update(s_meta)
+        slop_meta.update(b_meta)
+        slop_warnings.extend(s_warn)
+        slop_warnings.extend(b_warn)
+        slop_issues.extend(s_iss)
+        slop_issues.extend(b_iss)
     except Exception:
         pass
     issues.extend(slop_issues)

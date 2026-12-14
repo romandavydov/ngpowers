@@ -17,8 +17,7 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
      ```bash
      ngpowers state get-artifact-dir --task <feature_id>
      ```
-   - Verify `purpose.md` (Phase 0) and `prd.md` (Phase 1) exist and are complete in `<project_root>/<artifact_dir>/`.
-   - If incomplete, direct execution of [ngpowers-purpose](file:///.ngpowers/skills/ngpowers-purpose/SKILL.md) or [ngpowers-design](file:///.ngpowers/skills/ngpowers-design/SKILL.md) first.
+   - For `track=epic_slice`, activate via `ngpowers activate-subtask --task <feature_id>` (creates slim `task.md` referencing `source_spec` without `purpose.md`/`prd.md`). For `track=lite`, `prd.md` is skipped. For `track=full`, verify `purpose.md` and `prd.md` exist in `<project_root>/<artifact_dir>/`.
 
 2. **Update State & Memory Bank:**
    ```bash

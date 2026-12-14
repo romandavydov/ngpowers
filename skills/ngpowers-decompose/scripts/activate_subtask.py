@@ -30,7 +30,12 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import bootstrap_framework_paths, get_docs_path, get_project_root
+from load_config import (
+    bootstrap_framework_paths,
+    find_epic_subtask_spec_by_task_id,
+    get_docs_path,
+    get_project_root,
+)
 
 from state_db import StateDB, resolve_db_path
 from task_lifecycle import TaskLifecycleFSM
@@ -55,107 +60,31 @@ class SubtaskSpecParser:
         title_match = re.search(r"^#\s+.*?(?:—|-|:)\s*(.+)$", content, re.MULTILINE)
         title = title_match.group(1).strip() if title_match else stem
 
-        sections = cls._split_sections(content)
-        delta_lines = cls._extract_delta_lines(content, spec_path)
         checklist_lines = cls._extract_checklist_lines(content)
-        scenarios_block = cls._extract_section_by_keywords(
-            sections, ["сценарии приёмки", "bdd", "given", "инварианты", "критерии"]
-        )
-        contracts_block = cls._extract_section_by_keywords(
-            sections, ["технический дизайн", "контракты", "dto", "логика"]
-        )
-        passport_block = cls._extract_section_by_keywords(
-            sections, ["паспорт", "цель", "контекст"]
-        )
-        out_of_scope_block = cls._extract_out_of_scope(content)
         rollback_line = cls._extract_rollback(content)
 
         return {
             "task_id": task_id,
             "folder_name": stem,
             "title": title,
-            "raw_content": content,
-            "passport": passport_block or f"Реализация вертикального среза {task_id}: {title}.",
-            "contracts": contracts_block or "См. спецификацию контрактов и логики среза.",
-            "delta_lines": "\n".join(delta_lines),
-            "out_of_scope": out_of_scope_block or "Запрещено изменять модули и эндпоинты соседних подзадач эпика.",
             "checklist": "\n".join(checklist_lines),
-            "scenarios": scenarios_block or (
-                "* **[SCN-01] Базовый позитивный сценарий:**\n"
-                "  - **Given:** Валидные входные данные и активный сервис\n"
-                "  - **When:** Выполняется целевая операция подзадачи\n"
-                "  - **Then:** Возвращается успешный результат и сохраняется консистентность данных"
-            ),
             "rollback": rollback_line or "Откат коммитов ветки подзадачи (git revert) и удаление изолированного Git Worktree.",
         }
 
     @staticmethod
-    def _split_sections(content: str) -> List[Tuple[str, str]]:
-        parts = re.split(r"^##\s+", content, flags=re.MULTILINE)
-        result = []
-        for part in parts[1:]:
-            lines = part.strip().splitlines()
-            if not lines:
-                continue
-            header = lines[0].strip()
-            body = "\n".join(lines[1:]).strip()
-            result.append((header, body))
-        return result
-
-    @staticmethod
-    def _extract_section_by_keywords(sections: List[Tuple[str, str]], keywords: List[str]) -> str:
-        for header, body in sections:
-            h_low = header.lower()
-            if any(kw in h_low for kw in keywords):
-                return body.strip()
-        return ""
-
-    @staticmethod
-    def _extract_delta_lines(content: str, spec_path: str) -> List[str]:
-        lines = []
-        for line in content.splitlines():
-            stripped = line.strip()
-            if any(tag in stripped for tag in ("[ADDED]", "[MODIFIED]", "[REMOVED]")):
-                lines.append(stripped)
-        if not lines:
-            rel_spec = os.path.basename(spec_path)
-            lines.append(f"- **[MODIFIED]** `internal/service/handler.go` — Реализация логики согласно {rel_spec}")
-        return lines
-
-    @staticmethod
     def _extract_checklist_lines(content: str) -> List[str]:
         items = []
-        in_scope_or_plan = False
         for line in content.splitlines():
             stripped = line.strip()
-            if stripped.startswith("## ") or stripped.startswith("### "):
-                low = stripped.lower()
-                in_scope_or_plan = any(
-                    k in low for k in ("план реализации", "checklist", "in-scope", "критерии", "шаг")
-                )
             if stripped.startswith("- [ ]") or stripped.startswith("- `[ ]`"):
                 if "ЗАПРЕЩЕНО" not in stripped:
                     items.append(f"    {stripped}")
         if not items:
             items = [
-                "    - `[ ]` Реализовать слой данных / репозиторий согласно контракту: `internal/repository/`",
-                "    - `[ ]` Реализовать бизнес-логику / сервис или клиентский стейт: `internal/usecase/` / `src/features/`",
-                "    - `[ ]` Реализовать транспортный обработчик / UI-компонент и покрыть unit-тестами: `internal/handlers/`",
+                "    - `[ ]` Реализовать изменения согласно `source_spec` и `Delta Specs`",
+                "    - `[ ]` Покрыть изменения unit-тестами по сценариям приёмки",
             ]
         return items
-
-    @staticmethod
-    def _extract_out_of_scope(content: str) -> str:
-        out_lines = []
-        capture = False
-        for line in content.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("### ") or stripped.startswith("## "):
-                capture = "out-of-scope" in stripped.lower() or "ограничения и запреты" in stripped.lower()
-                continue
-            if capture and stripped.startswith("-"):
-                out_lines.append(stripped)
-        return "\n".join(out_lines)
 
     @staticmethod
     def _extract_rollback(content: str) -> str:
@@ -168,124 +97,39 @@ class SubtaskSpecParser:
 
 
 class SubtaskArtifactBuilder:
-    """Builds gate-compliant Phase 0 (purpose.md), Phase 1 (prd.md), and Phase 2 (task.md) files."""
-
-    @staticmethod
-    def sanitize_ground_truth_links(delta_text: str, project_root: str) -> str:
-        """
-        Ensures file:/// links in prd.md only use the file:/// scheme if the target path
-        already exists on disk (for validate_prd.py compatibility), while preserving
-        markdown link format [name](path) for validate_delta_compliance.py.
-        """
-        def replace_link(match: re.Match) -> str:
-            label = match.group(1)
-            raw_target = match.group(2)
-            clean_path = raw_target.replace("file:///", "").replace("file://", "").split("#")[0].lstrip("/\\")
-            abs_candidate = os.path.join(project_root, clean_path)
-            if os.path.exists(abs_candidate):
-                return f"[{label}](file:///{clean_path.replace(os.sep, '/')})"
-            return f"[{label}]({clean_path.replace(os.sep, '/')})"
-
-        return re.sub(r"\[([^\]]+)\]\((file:///[^\)]+)\)", replace_link, delta_text)
+    """Builds a slim, zero-duplication Phase 2 task.md manifest referencing the epic subtask spec."""
 
     @classmethod
-    def build_purpose_md(cls, parsed: Dict[str, str], epic_spec_rel: str) -> str:
+    def build_task_md(cls, parsed: Dict[str, str], epic_spec_rel: str) -> str:
         task_id = parsed["task_id"]
         title = parsed["title"]
-        return f"""# Бизнес-цели и концепт: {task_id} — {title}
-
-## 1. Цели (Зачем и Для кого)
-* **Проблематика и контекст среза:** {parsed['passport']}
-* **Целевая аудитория:** Пользователи и потребители контрактов в рамках родительского эпика (`{epic_spec_rel}`).
-* **Бизнес-ценность:** Доставка изолированного, проверяемого вертикального PR-среза без блокировки смежных потоков разработки.
-
-### 1.1. Явные ограничения (Out-of-Scope)
-* **Что ЗАПРЕЩЕНО изменять:**
-{parsed['out_of_scope']}
-
-## 2. Пользовательские сценарии (User Stories)
-* **Сценарий 1:** Как потребитель функциональности эпика, я хочу получить реализованный срез «{title}» (`{task_id}`), чтобы система выполняла целевую операцию по утвержденному контракту.
-
-## 3. Пользовательский опыт (UX) и нефункциональные требования
-* **UX и поведение интерфейса / API:** Строгое соблюдение контрактов ввода-вывода, предсказуемые коды ошибок и консистентность состояний.
-* **Ожидаемая производительность:** Выполнение в рамках целевых SLA сервиса без деградации существующих запросов.
-
-## 4. Метрики успеха и аналитика
-* **Ключевые метрики (KPI):** 100% прохождение сценариев приёмки, отсутствие регрессий и соблюдение границ файлов `Delta Specs`.
-* **События аналитики и логирования:** Структурное логирование ошибок и ключевых переходов состояния.
-
-## 5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)
-{parsed['scenarios']}
-"""
-
-    @classmethod
-    def build_prd_md(cls, parsed: Dict[str, str], project_root: str) -> str:
-        task_id = parsed["task_id"]
-        title = parsed["title"]
-        safe_deltas = cls.sanitize_ground_truth_links(parsed["delta_lines"], project_root)
-        return f"""# Техническое проектирование (PRD): {task_id} — {title}
-
-## 1. Спецификации и требования
-* **Границы реализации (In-Scope):** Вертикальный срез `{task_id}` ({title}).
-* **Вне рамок реализации (Out-of-Scope):**
-{parsed['out_of_scope']}
-
-### 1.1. Дельта-спецификация изменений (Delta Specs)
-{safe_deltas}
-
-## 2. Архитектура системы и топология
-* **Взаимодействие компонентов:** Изолированная реализация вертикального среза в соответствии с архитектурой родительского эпика.
-
-```mermaid
-flowchart LR
-    Client["Caller / UI / Transport"] --> Handler["Transport / Component Layer"]
-    Handler --> UseCase["UseCase / Domain Logic ({task_id})"]
-    UseCase --> Repo["Repository / State Adapter"]
-```
-
-## 3. API-контракты и схемы
-{parsed['contracts']}
-
-## 4. Схема базы данных и индексы
-* **Схема БД и индексы:** Используются таблицы, миграции и индексы, определенные в секции контрактов подзадачи и фундаменте эпика (`Wave 0`).
-
-## 5. Конечный автомат (FSM)
-* **Состояния и переходы:** Переходы состояний и обработка конкурентных вызовов выполняются строго по бизнес-инвариантам подзадачи.
-
-## 6. Безопасность и модель угроз
-* **Аутентификация и валидация:** Строгая валидация входных DTO/параметров, проверка прав доступа (AuthZ), параметризованные запросы и защита от утечки чувствительных данных.
-
-## 7. Инварианты тестирования (QA)
-{parsed['scenarios']}
-"""
-
-    @classmethod
-    def build_task_md(cls, parsed: Dict[str, str]) -> str:
-        task_id = parsed["task_id"]
-        title = parsed["title"]
-        return f"""# Чек-лист задач: {task_id} — {title}
+        spec_name = os.path.basename(epic_spec_rel)
+        return f"""---
+task_id: {task_id}
+track: epic_slice
+source_spec: {epic_spec_rel}
+---
+# Чек-лист задач: {task_id} — {title}
 
 ## Подготовка к реализации
-* **Затронутые сервисы/папки:** Согласно разделу `Delta Specs` в `prd.md` для задачи `{task_id}`.
-* **Зависимости:** Утвержденные контракты родительского эпика.
+* **Спецификация подзадачи (SSOT):** [{spec_name}](file:///{epic_spec_rel})
+* **Затронутые сервисы/папки:** Согласно секции `Delta Specs` в `source_spec` (`{epic_spec_rel}`).
+* **Зависимости:** Утверждённые контракты родительского эпика.
 * **Стратегия отката:** {parsed['rollback']}
 
 ---
 
 ## Фазовые гейты SDLC
 
-- `[x]` Фаза 0: Согласование бизнес-целей и концепта
-    - `[x]` Сформировать документ purpose.md из спецификации подзадачи эпика
-- `[x]` Фаза 1: Архитектура и технический дизайн
-    - `[x]` Сформировать документ prd.md с контрактами и Delta Specs подзадачи
-- `[x]` Фаза 2: Составление плана реализации
-    - `[x]` Сформировать пошаговый чек-лист разработки task.md
+- `[x]` Фаза 0: Бизнес-цели и концепт (делегировано в `source_spec`)
+- `[x]` Фаза 1: Архитектура, контракты и Delta Specs (делегировано в `source_spec`)
+- `[x]` Фаза 2: План реализации сформирован (`task.md`)
 - `[ ]` Фаза 3: Локальная разработка кода
 {parsed['checklist']}
 - `[ ]` Фаза 4: Верификация и тестирование
     - `[ ]` Проверить сборку, компиляцию и пройти линтинг
     - `[ ]` Написать и запустить модульные/интеграционные тесты по сценариям приёмки
-    - `[ ]` Провести сканирование безопасности и сформировать отчет walkthrough.md
+    - `[ ]` Провести сканирование безопасности и сформировать отчёт `walkthrough.md`
 """
 
 
@@ -297,7 +141,7 @@ def activate_subtask_spec(
 ) -> Dict[str, object]:
     """
     Activates a single subtask specification from `docs/epics/<epic>/tasks/<task>.md`
-    into `docs/active/<task_folder>/{purpose,prd,task}.md` and registers it in `state.db`.
+    into a slim `docs/active/<task_folder>/task.md` (`track=epic_slice`) and registers it in `state.db`.
     """
     if not project_root:
         project_root = get_project_root()
@@ -316,34 +160,32 @@ def activate_subtask_spec(
     os.makedirs(target_dir, exist_ok=True)
 
     rel_spec = os.path.relpath(abs_spec, project_root).replace("\\", "/")
-    purpose_path = os.path.join(target_dir, "purpose.md")
-    prd_path = os.path.join(target_dir, "prd.md")
     task_path = os.path.join(target_dir, "task.md")
 
     created_files = []
-    for fpath, builder_fn in (
-        (purpose_path, lambda: SubtaskArtifactBuilder.build_purpose_md(parsed, rel_spec)),
-        (prd_path, lambda: SubtaskArtifactBuilder.build_prd_md(parsed, project_root)),
-        (task_path, lambda: SubtaskArtifactBuilder.build_task_md(parsed)),
-    ):
-        if overwrite or not os.path.exists(fpath):
-            with open(fpath, "w", encoding="utf-8") as f:
-                f.write(builder_fn())
-            created_files.append(os.path.relpath(fpath, project_root).replace("\\", "/"))
+    if overwrite or not os.path.exists(task_path):
+        with open(task_path, "w", encoding="utf-8") as f:
+            f.write(SubtaskArtifactBuilder.build_task_md(parsed, rel_spec))
+        created_files.append(os.path.relpath(task_path, project_root).replace("\\", "/"))
 
-    # Register in state.db & TaskLifecycleFSM at Phase 2 (SPEC_DRAFTED)
+    # Register in state.db & TaskLifecycleFSM at Phase 2 (SPEC_APPROVED, epic_slice track)
     resolved_db = resolve_db_path(db_path, project_root=project_root)
     db = StateDB(resolved_db)
     rel_artifact_dir = os.path.relpath(target_dir, project_root).replace("\\", "/")
 
-    db.init_task(task_id, f"feat/{folder_name}")
-    db.set_artifact_dir(task_id, rel_artifact_dir)
+    db.init_task(
+        task_id,
+        f"feat/{folder_name}",
+        track="epic_slice",
+        sdd_spec_id=rel_spec,
+        artifact_dir=rel_artifact_dir,
+    )
     db.update_phase(task_id, 2)
 
     try:
         fsm = TaskLifecycleFSM(project_root=project_root)
         fsm.init_task(task_id, title=parsed["title"], preserve_existing=True)
-        fsm.transition(task_id, "SPEC_DRAFTED", actor="activate_subtask", note=f"Activated from {rel_spec}", force=True)
+        fsm.transition(task_id, "SPEC_APPROVED", actor="activate_subtask", note=f"Activated epic_slice from {rel_spec}", force=True)
     except Exception:
         pass
 
@@ -351,6 +193,7 @@ def activate_subtask_spec(
         "status": "success",
         "task_id": task_id,
         "title": parsed["title"],
+        "track": "epic_slice",
         "source_spec": rel_spec,
         "artifact_dir": rel_artifact_dir,
         "created_files": created_files,
@@ -412,7 +255,7 @@ def main() -> None:
     parser.add_argument("--task", help="Filter by specific Task ID inside the epic (e.g. TASK-101)")
     parser.add_argument("--wave", help="Filter by specific Wave number inside the epic (e.g. 0, 1, 2)")
     parser.add_argument("--all", action="store_true", help="Activate all subtask specs inside the specified --epic")
-    parser.add_argument("--overwrite", action="store_true", help="Overwrite existing purpose.md / prd.md / task.md if already present")
+    parser.add_argument("--overwrite", action="store_true", help="Overwrite existing task.md if already present")
     parser.add_argument("--json", action="store_true", help="Output result as JSON")
 
     args = parser.parse_args()
@@ -437,6 +280,10 @@ def main() -> None:
         target_specs = find_epic_subtask_specs(
             args.epic, task_filter=args.task, wave_filter=args.wave, project_root=project_root
         )
+    elif args.task:
+        found_spec = find_epic_subtask_spec_by_task_id(args.task, project_root=project_root)
+        if found_spec:
+            target_specs = [found_spec]
     else:
         parser.print_help()
         sys.exit(1)

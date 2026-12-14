@@ -49,6 +49,14 @@ documentation:
   anti_slop:
     mode: "advisory" # off | advisory (warn only) | strict (block on score > max_score)
     max_score: 25 # Maximum allowed slop score for ngpowers check-doc-slop
+  size_budgets:
+    mode: "advisory" # off | advisory (warn only) | strict (block when artifact exceeds byte budget)
+    purpose_max_bytes: 8192 # Max bytes for purpose.md (8 KB)
+    prd_max_bytes: 18432 # Max bytes for prd.md (18 KB)
+    task_max_bytes: 8192 # Max bytes for task.md (8 KB)
+    walkthrough_max_bytes: 8192 # Max bytes for walkthrough.md (8 KB)
+    subtask_spec_max_bytes: 12288 # Max bytes for epic subtask spec (12 KB)
+    epic_max_bytes: 24576 # Max bytes for epic_decomposition.md (24 KB)
 
 # --- Monorepo / Polyrepo Component Map ---
 components:

@@ -289,6 +289,44 @@ class TestDocSlopAndCraft(unittest.TestCase):
         res = check_doc_slop.check_doc_slop(str(wt_template))
         self.assertEqual(res["grade"], "clean", f"templates/walkthrough.md not clean: {res}")
 
+    def test_artifact_size_budget_advisory_strict_and_off(self):
+        proj = Path(self.tmp.name) / "proj_budget"
+        p_file, prd_file, t_file, w_file, db_path = self._build_valid_artifacts(proj)
+        cfg_path = proj / ".ngpowers" / "config.yml"
+
+        # 1. Advisory mode with tiny budget: warns but passes
+        cfg_path.write_text(
+            "version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n"
+            "  size_budgets:\n    mode: advisory\n    purpose_max_bytes: 200\n    prd_max_bytes: 200\n    task_max_bytes: 200\n    walkthrough_max_bytes: 200\n",
+            encoding="utf-8",
+        )
+        r_pur = validate_purpose.validate_purpose(str(p_file), project_root=str(proj))
+        self.assertTrue(r_pur["passed"])
+        self.assertTrue(r_pur["doc_budget_exceeded"])
+        self.assertTrue(any("size budget" in w.lower() for w in r_pur.get("warnings", [])))
+
+        # 2. Strict mode with tiny budget: blocks oversized docs
+        cfg_path.write_text(
+            "version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n"
+            "  size_budgets:\n    mode: strict\n    purpose_max_bytes: 200\n    prd_max_bytes: 200\n    task_max_bytes: 200\n    walkthrough_max_bytes: 200\n",
+            encoding="utf-8",
+        )
+        self.assertFalse(validate_purpose.validate_purpose(str(p_file), project_root=str(proj))["passed"])
+        self.assertFalse(validate_prd.validate_prd(str(prd_file), str(proj))["passed"])
+        self.assertFalse(validate_plan.validate_plan(str(t_file), project_root=str(proj))["passed"])
+        self.assertFalse(validate_verify.validate_verify("TASK-77", str(proj), db_path)["passed"])
+
+        # 3. Off mode: passes with no budget warnings
+        cfg_path.write_text(
+            "version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n"
+            "  size_budgets:\n    mode: off\n    purpose_max_bytes: 200\n",
+            encoding="utf-8",
+        )
+        r_off = validate_purpose.validate_purpose(str(p_file), project_root=str(proj))
+        self.assertTrue(r_off["passed"])
+        self.assertFalse(r_off["doc_budget_exceeded"])
+        self.assertEqual(r_off["doc_budget_mode"], "off")
+
 
 if __name__ == "__main__":
     unittest.main()

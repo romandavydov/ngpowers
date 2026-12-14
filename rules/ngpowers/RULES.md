@@ -101,8 +101,9 @@ To support both monorepos and multi-repo layouts, store component documentation 
 
 1. **Phase Context Slicing:** Before reading task docs for a phase, request `ngpowers context-slice --task <TASK_ID> --phase <N>` (MCP: `ngpowers_context(action="phase")`). Never dump full historical archives or unrelated logs into context.
 2. **AST Summarization & Code Maps:** For files >300 lines, inspect via `ngpowers repo-skeletonizer <path>` (MCP: `ngpowers_context(action="skeleton" | "compact")`) and keep `.ngpowers/code_map/` fresh via `ngpowers code-map --component <name>`.
-3. **Budget & Output Hygiene:** Run noisy commands via `ngpowers run-compact -- <cmd>`, rotate/prune stale logs and empty worktrees via `ngpowers hygiene`, and verify Turn-0 budgets via `ngpowers context-audit` and `ngpowers harness-selftest`.
-4. **Circuit Breaker:** `track_token_budget.py` logs phase attempts in `state.db`. After 5 consecutive unresolved errors on a phase, halt automatically and escalate to the human.
+3. **Budget & Output Hygiene:** Run noisy commands via `ngpowers run-compact -- <cmd>`, rotate/prune stale logs and empty worktrees via `ngpowers hygiene`, and verify Turn-0 and artifact budgets (`documentation.size_budgets`: `purpose <= 8 KB`, `prd <= 18 KB`, `task <= 8 KB`, `walkthrough <= 8 KB`) via `ngpowers context-audit` and `ngpowers harness-selftest`.
+4. **Zero-Duplication Tracks:** Use `track=epic_slice` (`ngpowers activate-subtask --task <ID>` / `/ngpowers-run <ID>`) for decomposed epic subtasks (never rewrite `purpose.md`/`prd.md`) and `track=lite` for small `XS`/`S` tasks.
+5. **Circuit Breaker:** `track_token_budget.py` logs phase attempts in `state.db`. After 5 consecutive unresolved errors on a phase, halt automatically and escalate to the human.
 
 ---
 

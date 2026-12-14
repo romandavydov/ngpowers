@@ -27,7 +27,7 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import get_project_root, bootstrap_framework_paths
+from load_config import bootstrap_framework_paths, get_project_root, resolve_task_source_spec
 from state_db import StateDB, resolve_db_path
 
 def run_cmd(cmd, cwd=None):
@@ -259,9 +259,24 @@ def validate_delta_compliance(
         })
 
     artifact_rel = res["artifact_dir"]
-    prd_path = os.path.join(project_root, artifact_rel, "prd.md")
+    artifact_abs = artifact_rel if os.path.isabs(artifact_rel) else os.path.join(project_root, artifact_rel)
+    prd_path = os.path.join(artifact_abs, "prd.md")
+    spec_path = prd_path
+    spec_label = "prd.md"
+    if not os.path.exists(prd_path):
+        source_spec = resolve_task_source_spec(
+            artifact_abs,
+            project_root=project_root,
+            task_id=task_id,
+            db=db,
+        )
+        if source_spec:
+            cand_spec = source_spec if os.path.isabs(source_spec) else os.path.join(project_root, source_spec)
+            if os.path.isfile(cand_spec):
+                spec_path = cand_spec
+                spec_label = source_spec.replace("\\", "/")
 
-    declared_files = {_normalize_rel_path(d) for d in parse_declared_files_from_prd(prd_path, project_root=project_root)}
+    declared_files = {_normalize_rel_path(d) for d in parse_declared_files_from_prd(spec_path, project_root=project_root)}
     modified_records = []
     seen_mod_keys = set()
     root_abs = os.path.abspath(project_root)
@@ -359,7 +374,7 @@ def validate_delta_compliance(
         return {
             "status": "blocked",
             "passed": False,
-            "message": f"Scope Creep Warning: Modified files not declared in prd.md ({len(undeclared_changes)} files)",
+            "message": f"Scope Creep Warning: Modified files not declared in {spec_label} ({len(undeclared_changes)} files)",
             "undeclared_files": undeclared_changes,
             "declared_files": list(declared_files)
         }
@@ -367,7 +382,7 @@ def validate_delta_compliance(
     return {
         "status": "success",
         "passed": True,
-        "message": "Delta compliance check passed: All modified files match prd.md declarations.",
+        "message": f"Delta compliance check passed: All modified files match {spec_label} declarations.",
         "declared_count": len(declared_files),
         "actual_count": len(modified_records)
     }

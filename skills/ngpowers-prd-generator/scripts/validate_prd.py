@@ -108,8 +108,15 @@ def validate_prd(file_path, project_root):
 
     slop_meta, slop_warnings, slop_issues = {}, [], []
     try:
-        from check_doc_slop import evaluate_doc_slop
-        slop_meta, slop_warnings, slop_issues = evaluate_doc_slop(file_path, profile="prd", project_root=project_root)
+        from check_doc_slop import evaluate_doc_size_budget, evaluate_doc_slop
+        s_meta, s_warn, s_iss = evaluate_doc_slop(file_path, profile="prd", project_root=project_root)
+        b_meta, b_warn, b_iss = evaluate_doc_size_budget(file_path, profile="prd", project_root=project_root)
+        slop_meta.update(s_meta)
+        slop_meta.update(b_meta)
+        slop_warnings.extend(s_warn)
+        slop_warnings.extend(b_warn)
+        slop_issues.extend(s_iss)
+        slop_issues.extend(b_iss)
     except Exception:
         pass
 

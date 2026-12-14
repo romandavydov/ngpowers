@@ -714,10 +714,12 @@ def promote_backlog_item(
     os.makedirs(artifact_abs, exist_ok=True)
 
     branch_name = f"feat/{allocated_task_id}_{slug}"
+    appetite_norm = str(row[6] or "").strip().upper()
+    effective_track = "lite" if (depth == "lite" or appetite_norm in ("XS", "S")) else "full"
     db.init_task(
         task_id=allocated_task_id,
         branch_name=branch_name,
-        track="full" if depth != "lite" else "lite",
+        track=effective_track,
         accountable_human=eff_approver,
         owner_role="ngpowers-product-owner",
         artifact_dir=artifact_rel,
@@ -788,6 +790,7 @@ def promote_backlog_item(
         "status": "promoted",
         "item_id": item_id,
         "task_id": allocated_task_id,
+        "track": effective_track,
         "branch_name": branch_name,
         "artifact_dir": artifact_rel,
         "purpose_path": f"{artifact_rel}/purpose.md",
