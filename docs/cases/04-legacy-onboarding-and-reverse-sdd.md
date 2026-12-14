@@ -29,7 +29,7 @@ ngpowers reverse-spec --dir services/payments --type service --json
 ngpowers sync-spec --service services/payments
 ```
 
-После проверки и дополнения бизнес-инвариантов командой проверяем, что спецификация проходит нативный валидатор SDD 2.0 (frontmatter + ссылки `file:///`):
+После проверки и дополнения бизнес-инвариантов командой (живая спека фиксирует только текущее состояние без внутреннего `Delta Log` / ченджлога — историю хранит Git) проверяем, что спецификация проходит нативный валидатор SDD 2.0 (frontmatter + ссылки `file:///`):
 
 ```bash
 ngpowers validate-spec services/payments/service_spec.md --strict --json

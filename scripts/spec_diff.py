@@ -51,38 +51,13 @@ def preview_delta_diff(
         }
 
     with open(resolved_baseline, "r", encoding="utf-8", errors="ignore") as f:
-        before_lines = f.read().splitlines(keepends=True)
+        before_text = f.read()
+    before_lines = before_text.splitlines(keepends=True)
     sync_summary = syncer.sync_scenarios(delta_path, baseline_path=resolved_baseline, dry_run=True)
 
-    # Generate simulated post-sync text using a temporary copy in memory via helper or dry-run text reconstruction
     delta_scenarios = SpecParser.parse_spec_file(delta_path, root)
-    simulated = "".join(before_lines)
-    section_pattern = re.compile(r"(##\s*[^\n]*(?:Сценарии поведения системы|Living BDD Baseline)[\s\S]*?)(##|\Z)", re.MULTILINE)
-    if not section_pattern.search(simulated):
-        simulated = simulated.rstrip() + "\n\n---\n\n## 🧭 Сценарии поведения системы (Living BDD Baseline)\n\n"
-    for scn in delta_scenarios:
-        scn_block_re = re.compile(rf"(###\s*\[{re.escape(scn.scenario_id)}\][^\n]*\n[\s\S]*?)(?=###|##|\Z)", re.MULTILINE)
-        existing = scn_block_re.search(simulated)
-        if scn.status in ("DEPRECATED", "DEP"):
-            if existing:
-                updated_hdr = re.sub(
-                    r"###\s*\[" + re.escape(scn.scenario_id) + r"\]\s*([^\n\[]*)(?:\[[^\]]+\])?",
-                    lambda m: f"### [{scn.scenario_id}] {m.group(1).strip()} [DEPRECATED]",
-                    existing.group(1),
-                )
-                simulated = simulated[: existing.start()] + updated_hdr + simulated[existing.end() :]
-        else:
-            rendered = syncer.render_scenario_markdown(scn, status="ACTIVE")
-            if existing:
-                simulated = simulated[: existing.start()] + rendered + simulated[existing.end() :]
-            else:
-                sm = section_pattern.search(simulated)
-                if sm:
-                    sec_body = sm.group(1).rstrip()
-                    pos = sm.start() + len(sec_body)
-                    simulated = simulated[:pos] + "\n\n" + rendered + simulated[pos:]
-
-    after_lines = simulated.splitlines(keepends=True)
+    after_text, _ = syncer.apply_scenarios_to_content(before_text, delta_scenarios)
+    after_lines = after_text.splitlines(keepends=True)
     rel_base = os.path.relpath(resolved_baseline, root).replace("\\", "/")
     diff_text = "".join(
         difflib.unified_diff(

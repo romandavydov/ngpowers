@@ -76,6 +76,17 @@ def find_service_spec(service_dir):
         return spec_path
     return None
 
+def _match_topology_line(line: str, file_ref: str) -> bool:
+    """Matches a topology bullet line targeting `file_ref` without substring collisions on sibling filenames."""
+    norm_ref = file_ref.replace("\\", "/").lstrip("/")
+    file_basename = os.path.basename(norm_ref)
+    if norm_ref and (f"[{norm_ref}]" in line or f"file:///{norm_ref}" in line or f"/{norm_ref})" in line):
+        return True
+    if file_basename and (f"/{file_basename}" in line or f"[{file_basename}]" in line):
+        return True
+    return False
+
+
 def sync_service_spec(service_dir, deltas):
     spec_path = find_service_spec(service_dir)
     if not spec_path:
@@ -97,29 +108,45 @@ def sync_service_spec(service_dir, deltas):
         }
 
     topology_text = topology_section.group(1)
-    added_count = 0
-    new_entries = []
+    topo_lines = topology_text.splitlines()
+    entries_added = []
+    entries_updated = []
+    entries_removed = []
 
     for item in deltas:
+        action = str(item.get("action") or "ADDED").upper()
         file_ref = item["file"]
-        file_basename = os.path.basename(file_ref)
-        if file_basename and file_basename in topology_text:
+        formatted_entry = f"* **[{file_ref}]({item['link']})** — {item['description']}"
+        match_indices = [idx for idx, ln in enumerate(topo_lines) if _match_topology_line(ln, file_ref)]
+
+        if action == "REMOVED":
+            if match_indices:
+                removed_set = set(match_indices)
+                topo_lines = [ln for idx, ln in enumerate(topo_lines) if idx not in removed_set]
+                entries_removed.append(file_ref)
             continue
 
-        # Format line to insert into topology
-        entry = f"* **[{file_ref}]({item['link']})** — {item['description']}"
-        new_entries.append(entry)
+        if action == "MODIFIED":
+            if match_indices:
+                first_idx = match_indices[0]
+                topo_lines[first_idx] = formatted_entry
+                entries_updated.append(formatted_entry)
+            else:
+                topo_lines.append(formatted_entry)
+                entries_added.append(formatted_entry)
+            continue
 
-    if new_entries:
-        # Append new entries at the end of Section 2
-        sec_end = topology_section.end(1)
-        insertion_point = sec_end
-        if content[sec_end-2:sec_end] == "\n\n":
-            insertion_text = "\n".join(new_entries) + "\n\n"
-        else:
-            insertion_text = "\n" + "\n".join(new_entries) + "\n\n"
+        # ADDED (or default)
+        if not match_indices:
+            topo_lines.append(formatted_entry)
+            entries_added.append(formatted_entry)
 
-        updated_content = content[:sec_end].rstrip() + "\n" + "\n".join(new_entries) + "\n\n" + content[sec_end:].lstrip()
+    if entries_added or entries_updated or entries_removed:
+        sec_start, sec_end = topology_section.start(1), topology_section.end(1)
+        new_sec_body = "\n".join(topo_lines).rstrip()
+        tail = content[sec_end:].lstrip()
+        updated_content = content[:sec_start] + new_sec_body + ("\n\n" + tail if tail else "\n")
+        updated_content = re.sub(r"\n{3,}", "\n\n", updated_content).rstrip() + "\n"
         with open(spec_path, "w", encoding="utf-8") as f:
             f.write(updated_content)
 
@@ -127,15 +154,23 @@ def sync_service_spec(service_dir, deltas):
             "status": "success",
             "passed": True,
             "updated": True,
-            "message": f"Updated {spec_path} with {len(new_entries)} new topology entries.",
-            "entries_added": new_entries
+            "message": (
+                f"Updated {spec_path}: added={len(entries_added)}, "
+                f"updated={len(entries_updated)}, removed={len(entries_removed)}."
+            ),
+            "entries_added": entries_added,
+            "entries_updated": entries_updated,
+            "entries_removed": entries_removed,
         }
 
     return {
         "status": "success",
         "passed": True,
         "updated": False,
-        "message": f"{spec_path} is already up to date."
+        "message": f"{spec_path} is already up to date.",
+        "entries_added": [],
+        "entries_updated": [],
+        "entries_removed": [],
     }
 
 def main():

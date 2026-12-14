@@ -711,8 +711,9 @@ def ngpowers_e2e_gen(spec: str, output: str = "", scenario: str = "", force: boo
 def ngpowers_sync_delta_spec(delta: str, baseline: str = "", dry_run: bool = False) -> str:
     """
     Automated Delta SDD to Living Baseline Spec Consolidator.
-    Applies incremental scenario changes ([ADDED], [MODIFIED], [DEPRECATED]) from a delta spec
-    into the baseline specification (service_spec.md / spec.md).
+    Applies incremental scenario directives ([ADDED], [MODIFIED], [REMOVED], [DEPRECATED])
+    from a delta spec into the baseline specification (service_spec.md / *.spec.md).
+    [REMOVED] deletes obsolete scenarios in-place without keeping an in-spec changelog.
     :param delta: Path to Delta SDD specification file.
     :param baseline: Optional path to baseline specification file.
     :param dry_run: If true, performs merge in memory without writing to disk.

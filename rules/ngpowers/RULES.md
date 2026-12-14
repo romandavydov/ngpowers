@@ -60,6 +60,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 1. **Sync on Archive / Commit:** When adding packages or key architectural modules (Phase 3 Coder / Phase 4 Verify / Git Commit), the agent MUST update `<component_dir>/service_spec.md`.
 2. **Deep Recursive Topology:** Record all functional subpackages (e.g., `internal/repository/postgres/`, `internal/usecase/auth/`, `src/features/auth/ui/`) and key implementation files (`main.go`, `config.go`, Use Cases, Repositories, Handlers, Features, Widgets) with clickable `file:///...` links. Exclude generated code (`*.pb.go`), tests (`*_test.go`), mocks, and trivial DTOs.
 3. **Read-Before-Describe (Ground Truth):** When a component imports a shared workspace package (e.g., `pkg/auth`, `libs/crypto`), NEVER guess protocols or algorithms. Read the actual source files on disk first.
+4. **Current State Only (No In-Spec Changelog):** Living specs (`service_spec.md`, `frontend_spec.md`, `*.spec.md`) MUST reflect only the current state. Delta flags (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`, sunset-only `[DEPRECATED]`) are mutation directives for updating the baseline spec in-place (`[REMOVED]` physically deletes the entry) — NEVER keep a change history, `Delta Log`, or changelog inside living specs (Git stores change history, `Micro-ADR` stores rationale, `CHANGELOG.md` stores release notes).
 
 ---
 

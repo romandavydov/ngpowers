@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
 sync_delta_spec.py - Automated Delta SDD to Living Baseline Spec Consolidator.
-Applies incremental scenario changes ([ADDED], [MODIFIED], [DEPRECATED]) from a delta spec
-into the baseline specification (service_spec.md / spec.md), maintaining a single source of truth.
+Applies incremental scenario mutations ([ADDED], [MODIFIED], [REMOVED], [DEPRECATED])
+from a delta spec into the baseline specification (service_spec.md / *.spec.md),
+maintaining a strict Current State Only single source of truth (no in-spec changelog).
 """
 
 import os
@@ -99,6 +100,105 @@ class DeltaSpecSyncer:
         lines.append("")
         return "\n".join(lines)
 
+    def apply_scenarios_to_content(
+        self,
+        baseline_content: str,
+        delta_scenarios: List[Scenario],
+    ) -> Tuple[str, Dict[str, List[str]]]:
+        """Applies delta scenario directives to baseline Markdown text in memory (Current State Only)."""
+        added_ids: List[str] = []
+        modified_ids: List[str] = []
+        removed_ids: List[str] = []
+        deprecated_ids: List[str] = []
+
+        section_pattern = re.compile(
+            r"(##\s*[^\n]*(?:Сценарии поведения системы|Living BDD Baseline)[\s\S]*?)(##|\Z)",
+            re.MULTILINE,
+        )
+        updated_baseline = baseline_content
+
+        needs_baseline_section = any(
+            scn.status in ("ADDED", "ADD", "MODIFIED", "MOD") for scn in delta_scenarios
+        )
+        if needs_baseline_section and not section_pattern.search(updated_baseline):
+            updated_baseline = (
+                updated_baseline.rstrip()
+                + "\n\n---\n\n## 🧭 Сценарии поведения системы (Living BDD Baseline)\n"
+                + "> [!NOTE]\n"
+                + "> Автоматически консолидированные поведенческие сценарии.\n\n"
+            )
+
+        for scn in delta_scenarios:
+            scn_block_re = re.compile(
+                rf"(###\s*\[{re.escape(scn.scenario_id)}\][^\n]*\n[\s\S]*?)(?=###|##|\Z)",
+                re.MULTILINE,
+            )
+            existing_match = scn_block_re.search(updated_baseline)
+
+            if scn.status in ("ADDED", "ADD", "MODIFIED", "MOD"):
+                is_add = scn.status in ("ADDED", "ADD")
+                rendered = self.render_scenario_markdown(scn, status="ACTIVE")
+                if existing_match:
+                    updated_baseline = (
+                        updated_baseline[:existing_match.start()]
+                        + rendered
+                        + updated_baseline[existing_match.end():]
+                    )
+                    modified_ids.append(scn.scenario_id)
+                else:
+                    s_match = section_pattern.search(updated_baseline)
+                    if s_match:
+                        sec_body = s_match.group(1).rstrip()
+                        insert_pos = s_match.start() + len(sec_body)
+                        updated_baseline = (
+                            updated_baseline[:insert_pos]
+                            + "\n\n"
+                            + rendered
+                            + updated_baseline[insert_pos:]
+                        )
+                    else:
+                        updated_baseline = updated_baseline.rstrip() + "\n\n" + rendered
+                    if is_add:
+                        added_ids.append(scn.scenario_id)
+                    else:
+                        modified_ids.append(scn.scenario_id)
+
+            elif scn.status in ("REMOVED", "REM", "DELETED", "DEL"):
+                if existing_match:
+                    updated_baseline = (
+                        updated_baseline[:existing_match.start()]
+                        + updated_baseline[existing_match.end():]
+                    )
+                    removed_ids.append(scn.scenario_id)
+
+            elif scn.status in ("DEPRECATED", "DEP"):
+                if existing_match:
+                    existing_text = existing_match.group(1)
+
+                    def repl_dep(m):
+                        title = m.group(1).strip()
+                        return f"### [{scn.scenario_id}] {title} [DEPRECATED]"
+
+                    updated_header = re.sub(
+                        r"###\s*\[" + re.escape(scn.scenario_id) + r"\]\s*([^\n\[]*)(?:\[[^\]]+\])?",
+                        repl_dep,
+                        existing_text,
+                    )
+                    updated_baseline = (
+                        updated_baseline[:existing_match.start()]
+                        + updated_header
+                        + updated_baseline[existing_match.end():]
+                    )
+                    deprecated_ids.append(scn.scenario_id)
+
+        cleaned_md = re.sub(r"\n{3,}", "\n\n", updated_baseline).rstrip() + "\n"
+        return cleaned_md, {
+            "added": added_ids,
+            "modified": modified_ids,
+            "removed": removed_ids,
+            "deprecated": deprecated_ids,
+        }
+
     def sync_scenarios(
         self,
         delta_path: str,
@@ -109,7 +209,6 @@ class DeltaSpecSyncer:
         if not os.path.exists(delta_path):
             raise FileNotFoundError(f"Delta spec not found: {delta_path}")
 
-        # Parse delta scenarios and metadata
         with open(delta_path, "r", encoding="utf-8", errors="ignore") as f:
             delta_content = f.read()
 
@@ -139,97 +238,20 @@ class DeltaSpecSyncer:
                 "baseline_file": resolved_baseline,
                 "added": [],
                 "modified": [],
+                "removed": [],
                 "deprecated": []
             }
 
         with open(resolved_baseline, "r", encoding="utf-8", errors="ignore") as f:
             baseline_content = f.read()
 
-        added_ids = []
-        modified_ids = []
-        deprecated_ids = []
-
-        # Find or create Living BDD Baseline section (Section 4 in capability specs or Section 6 in service specs)
-        section_pattern = re.compile(r"(##\s*[^\n]*(?:Сценарии поведения системы|Living BDD Baseline)[\s\S]*?)(##|\Z)", re.MULTILINE)
-        section_match = section_pattern.search(baseline_content)
-
-        if not section_match:
-            # Append Section if missing
-            baseline_content = baseline_content.rstrip() + "\n\n---\n\n## 🧭 Сценарии поведения системы (Living BDD Baseline)\n> [!NOTE]\n> Автоматически консолидированные поведенческие сценарии.\n\n"
-            section_match = section_pattern.search(baseline_content)
-
-        updated_baseline = baseline_content
-
-        for scn in delta_scenarios:
-            # Pattern to match existing scenario block:
-            # ### [SCN-ID] Title [STATUS]
-            # ... up to next '###' or '##' or EOF
-            scn_block_re = re.compile(
-                rf"(###\s*\[{re.escape(scn.scenario_id)}\][^\n]*\n[\s\S]*?)(?=###|##|\Z)",
-                re.MULTILINE
-            )
-
-            existing_match = scn_block_re.search(updated_baseline)
-
-            if scn.status in ("ADDED", "ADD"):
-                rendered = self.render_scenario_markdown(scn, status="ACTIVE")
-                if existing_match:
-                    # If already exists, replace it
-                    updated_baseline = updated_baseline[:existing_match.start()] + rendered + updated_baseline[existing_match.end():]
-                    modified_ids.append(scn.scenario_id)
-                else:
-                    # Append inside Section 6
-                    s_match = section_pattern.search(updated_baseline)
-                    if s_match:
-                        sec_body = s_match.group(1).rstrip()
-                        insert_pos = s_match.start() + len(sec_body)
-                        updated_baseline = (
-                            updated_baseline[:insert_pos] +
-                            "\n\n" + rendered +
-                            updated_baseline[insert_pos:]
-                        )
-                    else:
-                        updated_baseline = updated_baseline.rstrip() + "\n\n" + rendered
-                    added_ids.append(scn.scenario_id)
-
-            elif scn.status in ("MODIFIED", "MOD"):
-                rendered = self.render_scenario_markdown(scn, status="ACTIVE")
-                if existing_match:
-                    updated_baseline = updated_baseline[:existing_match.start()] + rendered + updated_baseline[existing_match.end():]
-                    modified_ids.append(scn.scenario_id)
-                else:
-                    # If not found in baseline, append it as new active scenario
-                    s_match = section_pattern.search(updated_baseline)
-                    if s_match:
-                        sec_body = s_match.group(1).rstrip()
-                        insert_pos = s_match.start() + len(sec_body)
-                        updated_baseline = (
-                            updated_baseline[:insert_pos] +
-                            "\n\n" + rendered +
-                            updated_baseline[insert_pos:]
-                        )
-                    else:
-                        updated_baseline = updated_baseline.rstrip() + "\n\n" + rendered
-                    modified_ids.append(scn.scenario_id)
-
-            elif scn.status in ("DEPRECATED", "DEP"):
-                if existing_match:
-                    existing_text = existing_match.group(1)
-
-                    def repl_dep(m):
-                        title = m.group(1).strip()
-                        return f"### [{scn.scenario_id}] {title} [DEPRECATED]"
-
-                    updated_header = re.sub(
-                        r"###\s*\[" + re.escape(scn.scenario_id) + r"\]\s*([^\n\[]*)(?:\[[^\]]+\])?",
-                        repl_dep,
-                        existing_text
-                    )
-                    updated_baseline = updated_baseline[:existing_match.start()] + updated_header + updated_baseline[existing_match.end():]
-                    deprecated_ids.append(scn.scenario_id)
+        cleaned_md, changes = self.apply_scenarios_to_content(baseline_content, delta_scenarios)
+        added_ids = changes["added"]
+        modified_ids = changes["modified"]
+        removed_ids = changes["removed"]
+        deprecated_ids = changes["deprecated"]
 
         if not dry_run:
-            cleaned_md = re.sub(r"\n{3,}", "\n\n", updated_baseline).rstrip() + "\n"
             with open(resolved_baseline, "w", encoding="utf-8") as f:
                 f.write(cleaned_md)
 
@@ -243,6 +265,8 @@ class DeltaSpecSyncer:
             "added_scenarios": added_ids,
             "modified_count": len(modified_ids),
             "modified_scenarios": modified_ids,
+            "removed_count": len(removed_ids),
+            "removed_scenarios": removed_ids,
             "deprecated_count": len(deprecated_ids),
             "deprecated_scenarios": deprecated_ids
         }
@@ -288,6 +312,7 @@ def main():
         print(f" Baseline Spec : {res['baseline_file']}")
         print(f" Added         : {res['added_count']} ({', '.join(res['added_scenarios']) or 'None'})")
         print(f" Modified      : {res['modified_count']} ({', '.join(res['modified_scenarios']) or 'None'})")
+        print(f" Removed       : {res.get('removed_count', 0)} ({', '.join(res.get('removed_scenarios', [])) or 'None'})")
         print(f" Deprecated    : {res['deprecated_count']} ({', '.join(res['deprecated_scenarios']) or 'None'})")
         print("=" * 70 + "\n")
 

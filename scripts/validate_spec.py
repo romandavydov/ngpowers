@@ -182,7 +182,7 @@ def validate_spec_file(
             block_end = m.end() + next_h2.start()
         block = content[m.start():block_end]
 
-        if "[DEPRECATED]" not in block and "[DELETED]" not in block:
+        if not any(tag in block for tag in ("[DEPRECATED]", "[DEP]", "[REMOVED]", "[REM]", "[DELETED]", "[DEL]")):
             has_given = bool(re.search(r"\bGiven\b", block, re.IGNORECASE))
             has_when = bool(re.search(r"\bWhen\b", block, re.IGNORECASE))
             has_then = bool(re.search(r"\bThen\b", block, re.IGNORECASE))
@@ -207,7 +207,7 @@ def validate_spec_file(
                 rel_path,
                 1,
                 "Delta spec contains zero ### [SCN-*] blocks.",
-                "Add at least one ### [SCN-...] scenario with [ADDED], [MODIFIED], or [DEPRECATED].",
+                "Add at least one ### [SCN-...] scenario with [ADDED], [MODIFIED], [REMOVED], or [DEPRECATED].",
             )
         )
 
@@ -307,7 +307,29 @@ def validate_spec_file(
             )
         )
 
-    # 7. Oversized service_spec.md soft warning (> 30 KB)
+    # 7. Anti-changelog check for living specs (Current State Only)
+    is_living_spec = not is_delta and (
+        is_service_spec or is_cap_spec or os.path.basename(abs_path) == "frontend_spec.md"
+    )
+    if is_living_spec:
+        changelog_hdr_re = re.compile(
+            r"^#{2,3}\s+[^\n]*(?:Дельта-история изменений|Delta Log|История изменений|Change\s*Log|Changelog|Revision History)\b",
+            re.IGNORECASE | re.MULTILINE,
+        )
+        for m in changelog_hdr_re.finditer(content):
+            line_no = content[: m.start()].count("\n") + 1
+            issues.append(
+                _issue(
+                    "warning",
+                    "IN_SPEC_CHANGELOG_DETECTED",
+                    rel_path,
+                    line_no,
+                    "Living specifications must reflect Current State Only without an in-spec changelog section.",
+                    "Remove the change history section; track changes in Git history, rationale in Micro-ADRs, and release notes in CHANGELOG.md.",
+                )
+            )
+
+    # 8. Oversized service_spec.md soft warning (> 30 KB)
     if is_service_spec and not is_workspace_index:
         byte_size = len(content.encode("utf-8"))
         if byte_size > 30720:

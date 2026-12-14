@@ -129,6 +129,39 @@ version: 1.2.0
         self.assertIn("SCN-AUTH-002: Brand New Scenario", final_content)
         self.assertTrue(final_content.strip().endswith("});"))
 
+    def test_skips_removed_and_deprecated_scenarios(self):
+        spec_content = """---
+id: SPEC-AUTH-001
+version: 1.3.0
+---
+### [SCN-AUTH-001] Active Login [ACTIVE]
+- **Type:** E2E
+- **Revision:** 1.3.0
+- **Given** user on login
+- **When** submits valid form
+- **Then** logged in
+
+### [SCN-AUTH-002] Deleted Legacy Flow [REMOVED]
+- **Type:** E2E
+- **Revision:** 1.3.0
+
+### [SCN-AUTH-003] Sunset Legacy Flow [DEPRECATED]
+- **Type:** E2E
+- **Revision:** 1.3.0
+"""
+        spec_path = os.path.join(self.test_dir, "auth.delta.md")
+        with open(spec_path, "w", encoding="utf-8") as f:
+            f.write(spec_content)
+
+        out_file = os.path.join(self.test_dir, "tests", "e2e", "auth.spec.ts")
+        res = self.generator.generate_for_spec(spec_path, output_file=out_file)
+        self.assertEqual(res["generated_scenarios"], ["SCN-AUTH-001"])
+        self.assertEqual(res["skipped_scenarios"], ["SCN-AUTH-002", "SCN-AUTH-003"])
+        with open(out_file, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertNotIn("SCN-AUTH-002", content)
+        self.assertNotIn("SCN-AUTH-003", content)
+
 
 if __name__ == "__main__":
     unittest.main()

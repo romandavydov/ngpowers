@@ -392,6 +392,54 @@ test('SCN-INLINE-001: Dashboard check', { tag: ['@scenario:SCN-INLINE-001', '@re
         self.assertGreaterEqual(report.items[0].assertions_count, 1)
         self.assertTrue(report.summary["passed"])
 
+    def test_removed_status_distinct_from_deprecated_and_flagged_if_tested(self):
+        spec_content = """---
+id: SPEC-REM-001
+version: 2.0.0
+type: delta_spec
+---
+
+## 1. Изменения спецификации (Spec Diff)
+- **[REM]** `SCN-REM-001`: Deleted scenario
+- **[DEP]** `SCN-DEP-001`: Sunset scenario
+
+## 2. Сценарии поведения
+### [SCN-REM-001] Removed Feature
+- **Type:** E2E
+- **Revision:** 2.0.0
+
+### [SCN-REM-002] Still Tested Removed Feature [REMOVED]
+- **Type:** E2E
+- **Revision:** 2.0.0
+
+### [SCN-DEP-001] Sunset Feature
+- **Type:** E2E
+- **Revision:** 2.0.0
+"""
+        with open(os.path.join(self.specs_dir, "rem.delta.md"), "w", encoding="utf-8") as f:
+            f.write(spec_content)
+
+        test_content = """import { test, expect } from '@playwright/test';
+test('SCN-REM-002: Stale test', { tag: ['@scenario:SCN-REM-002', '@rev:2.0.0'] }, async () => {
+  expect(true).toBe(true);
+});
+"""
+        with open(os.path.join(self.tests_dir, "rem.spec.ts"), "w", encoding="utf-8") as f:
+            f.write(test_content)
+
+        engine = TraceabilityEngine(project_root=self.test_dir)
+        report = engine.build_matrix(custom_specs_dirs=[self.specs_dir], custom_tests_dirs=[self.tests_dir])
+        items_by_id = {item.scenario_id: item for item in report.items}
+
+        self.assertEqual(items_by_id["SCN-REM-001"].spec_status, "REMOVED")
+        self.assertEqual(items_by_id["SCN-REM-001"].status, "REMOVED")
+        self.assertEqual(items_by_id["SCN-REM-002"].spec_status, "REMOVED")
+        self.assertEqual(items_by_id["SCN-REM-002"].status, "REMOVED_COVERED")
+        self.assertEqual(items_by_id["SCN-DEP-001"].spec_status, "DEPRECATED")
+        self.assertEqual(items_by_id["SCN-DEP-001"].status, "DEPRECATED")
+        self.assertTrue(report.summary["passed"])
+        self.assertEqual(report.summary["deprecated_covered"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -172,8 +172,9 @@ def generate_baseline_spec(target_dir, spec_type="service"):
         lines.append("* Публичных функций не обнаружено.")
     lines.append("")
 
-    lines.append("## 5. Дельта-история изменений (Delta Log)")
-    lines.append("- **[INITIAL_IMPORT]** Первичная реверсивная выжимка спецификации из репозитория.")
+    lines.append("## 5. Правила актуализации спецификации")
+    lines.append("> [!IMPORTANT]")
+    lines.append("> Спецификация отражает только актуальное состояние системы (Current State Only). Новые модули добавляйте, изменённые — перезаписывайте на месте, удалённые — удаляйте. Историю изменений внутри спеки вести НЕ нужно (историю хранит Git).")
     lines.append("")
     lines.append("## 🧪 6. Сценарии поведения системы (Living BDD Baseline)")
     lines.append("")

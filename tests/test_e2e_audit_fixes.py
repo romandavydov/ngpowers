@@ -238,8 +238,76 @@ class TestE2EAuditRegressions(unittest.TestCase):
 
         spec_path = Path(res["output_path"])
         self.assertTrue(spec_path.is_file())
+        spec_txt = spec_path.read_text(encoding="utf-8")
+        self.assertNotIn("Delta Log", spec_txt)
+        self.assertNotIn("Дельта-история изменений", spec_txt)
+        self.assertNotIn("INITIAL_IMPORT", spec_txt)
         val = validate_spec.validate_spec_file(str(spec_path), project_root=str(proj), strict=True)
         self.assertTrue(val["passed"], f"reverse-spec output failed strict validate-spec: {val['issues']}")
+        self.assertEqual(val["warning_count"], 0, f"Unexpected warnings in reverse-spec output: {val['issues']}")
+
+    def test_validate_spec_warns_on_in_spec_changelog_and_allows_removed_without_gwt(self):
+        proj = self.tmp / "changelog_warn_proj"
+        svc = proj / "services" / "auth"
+        svc.mkdir(parents=True)
+        spec_file = svc / "service_spec.md"
+        spec_file.write_text(
+            "---\nid: auth\nservice: auth\nversion: 1.0.0\n---\n"
+            "# Auth\n\n## 5. Дельта-история изменений (Delta Log)\n- added X\n\n"
+            "## 6. Сценарии поведения системы (Living BDD Baseline)\n\n"
+            "### [SCN-AUTH-001] Old [REMOVED]\n- **Type:** E2E\n- **Revision:** 1.0.0\n",
+            encoding="utf-8",
+        )
+        res = validate_spec.validate_spec_file(str(spec_file), project_root=str(proj), strict=True)
+        self.assertTrue(res["passed"], f"Unexpected strict error: {res['issues']}")
+        rules = {iss["rule"] for iss in res["issues"]}
+        self.assertIn("IN_SPEC_CHANGELOG_DETECTED", rules)
+        self.assertNotIn("INCOMPLETE_BDD_SCENARIO", rules)
+
+    def test_sync_service_spec_handles_added_modified_and_removed(self):
+        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-artifact-reverse-generator" / "scripts"))
+        import sync_service_spec
+
+        proj = self.tmp / "svc_sync_proj"
+        svc = proj / "services" / "orders"
+        (svc / "internal").mkdir(parents=True)
+        (svc / "internal" / "handler.go").write_text("package internal\n", encoding="utf-8")
+        (svc / "internal" / "auth_handler.go").write_text("package internal\n", encoding="utf-8")
+        (svc / "internal" / "repo.go").write_text("package internal\n", encoding="utf-8")
+
+        spec_file = svc / "service_spec.md"
+        spec_file.write_text(
+            "---\nid: orders\nservice: orders\nversion: 1.0.0\n---\n"
+            "# Orders\n\n"
+            "## 2. Топология кодовой базы, пакеты и ключевые файлы\n"
+            "* **[internal/handler.go](file:///internal/handler.go)** — Legacy handler\n"
+            "* **[internal/auth_handler.go](file:///internal/auth_handler.go)** — Auth middleware\n\n"
+            "## 6. Сценарии поведения системы (Living BDD Baseline)\n",
+            encoding="utf-8",
+        )
+
+        prd_file = proj / "prd.md"
+        prd_file.write_text(
+            "## 1.1. Дельта-спецификация изменений (Delta Specs)\n"
+            "- **[ADDED]** `[internal/repo.go](file:///internal/repo.go)` — Order repository\n"
+            "- **[MODIFIED]** `[internal/auth_handler.go](file:///internal/auth_handler.go)` — Updated JWT auth\n"
+            "- **[REMOVED]** `[internal/handler.go](file:///internal/handler.go)` — Removed legacy handler\n",
+            encoding="utf-8",
+        )
+
+        deltas = sync_service_spec.parse_delta_specs_from_prd(str(prd_file))
+        res = sync_service_spec.sync_service_spec(str(svc), deltas)
+        self.assertTrue(res["updated"])
+        self.assertEqual(len(res["entries_added"]), 1)
+        self.assertEqual(len(res["entries_updated"]), 1)
+        self.assertEqual(res["entries_removed"], ["internal/handler.go"])
+
+        updated_txt = spec_file.read_text(encoding="utf-8")
+        self.assertNotIn("internal/handler.go", updated_txt)
+        self.assertIn("internal/auth_handler.go", updated_txt)
+        self.assertIn("Updated JWT auth", updated_txt)
+        self.assertNotIn("Auth middleware", updated_txt)
+        self.assertIn("internal/repo.go", updated_txt)
 
     def test_def09_readme_and_adoption_modes_counts_match_codebase(self):
         disk_skills = len([d for d in (ROOT / "skills").iterdir() if d.is_dir() and d.name.startswith("ngpowers-")])

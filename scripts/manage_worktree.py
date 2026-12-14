@@ -2100,7 +2100,11 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
         for d_path in delta_candidates:
             if os.path.isfile(d_path):
                 sync_res = syncer.sync_scenarios(d_path)
-                print(f"[OK] Delta Spec '{os.path.basename(d_path)}' synced into baseline: {sync_res.get('added_count')} added, {sync_res.get('modified_count')} modified.")
+                print(
+                    f"[OK] Delta Spec '{os.path.basename(d_path)}' synced into baseline: "
+                    f"{sync_res.get('added_count', 0)} added, {sync_res.get('modified_count', 0)} modified, "
+                    f"{sync_res.get('removed_count', 0)} removed."
+                )
     except Exception as e:
         print(f"Warning: Delta spec sync error: {e}", file=sys.stderr)
 

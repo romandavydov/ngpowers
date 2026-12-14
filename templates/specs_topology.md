@@ -21,7 +21,7 @@
            └─ Границы бизнес-возможности, Use Cases, Living BDD Baseline сценарии.
 
 Уровень 3: Task Delta Spec (docs/active/<task_id>/<capability>.delta.md)
-           └─ Инкрементальное изменение (ADD/MOD/DEP) в рамках конкретной задачи.
+           └─ Директивы мутации базовой спеки (ADD/MOD/REM/DEP) для конкретной задачи (не запись в ченджлог).
 ```
 
 ---

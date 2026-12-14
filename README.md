@@ -230,7 +230,7 @@ flowchart TD
 ### 4.2. Живые спецификации (Living & Capability Specs) и отсутствие рассинхронизации с кодом
 Документация в проекте поддерживается в актуальном состоянии как часть процесса сдачи кода:
 * **Гибкая топология спецификаций:** поддерживается как единый файл `service_spec.md` на сервис, так и модульная декомпозиция по бизнес-возможностям (`<service>/specs/<capability>.spec.md`) с корневым мастер-индексом и Mermaid-диаграммой связей.
-* **Механизм Delta Specs (`sync_delta_spec.py`):** в процессе задачи агент не переписывает глобальную спецификацию целиком (что приводило бы к потере контекста или конфликтам слияния), а описывает только дельту (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`), которая автоматически вливается в основную спецификацию при закрытии задачи.
+* **Механизм Delta Specs (`sync_delta_spec.py`) и режим Current State Only:** в процессе задачи агент не переписывает глобальную спецификацию целиком, а описывает дельту (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`, либо `[DEPRECATED]` только на время sunset-окна). Эти флаги — **директивы обновления** базовой спеки, а не записи ченджлога: при закрытии задачи `sync_delta_spec.py` добавляет новое, перезаписывает изменённое на месте и физически удаляет `[REMOVED]`-сценарии, а `sync_service_spec.py` обновляет или удаляет строки топологии в `service_spec.md`. История изменений внутри живой спеки не ведётся (историю хранит Git, обоснование решений — `Micro-ADR`, релизные заметки — `CHANGELOG.md`).
 * **Контроль ссылок, дрейфа и анти-слоп (`detect_spec_drift.py`, `validate_prd.py`, `check_doc_slop.py`):** валидаторы проверяют, что каждая ссылка `file:///...` в документации указывает на реально существующий файл, отслеживают появление новых пакетов или эндпоинтов, не отраженных в `service_spec.md`, и проверяют артефакты (`ngpowers check-doc-slop`, навык `ngpowers-doc-craft`) на канцелярит, кальки и голословные утверждения.
 * **Обратное документирование (`reverse_spec_gen.py` и `/ngpowers-artifact-reverse-generator`):** позволяет автоматически построить первичные спецификации по уже написанному коду или `git diff` при подключении к легаси-проекту.
 
@@ -341,7 +341,7 @@ flowchart TD
 | `ngpowers impact-analyzer` | Построение графа зависимостей и расчет радиуса поражения по текущему `git diff` |
 | `ngpowers reverse-spec --dir <path>` | Реверс-инжиниринг существующего кода с генерацией черновика `service_spec.md` |
 | `ngpowers sync-spec --service <path>` | Синхронизация дерева файлов и пакетов в `service_spec.md` |
-| `ngpowers sync-delta-spec --delta <file> [--baseline <file>]` | Автоматическое слияние секций `[ADDED]/[MODIFIED]/[REMOVED]` из `.delta.md` в живую спецификацию |
+| `ngpowers sync-delta-spec --delta <file> [--baseline <file>]` | Применение директив `[ADDED]/[MODIFIED]/[REMOVED]/[DEPRECATED]` из `.delta.md` к живой спецификации (Current State Only) |
 | `ngpowers detect-spec-drift` | Проверка расхождений между реальной структурой кода и `service_spec.md` |
 | `ngpowers check-doc-slop --file <path> [--profile <kind>] [--mode advisory\|strict]` | Детерминированный анти-слоп линтер RU/EN документации (`ngpowers-doc-craft`; алиасы `deslop`, `doc-craft`) |
 | `ngpowers fast-track --action <start\|close> [--desc "..."] [--file <path>] [--repo-dir <comp>] [--task <ID>]` | Двухфазный атомарный протокол мелких правок без создания полного PRD (с автовыводом `--repo-dir` в polyrepo) |

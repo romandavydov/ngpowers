@@ -1,6 +1,6 @@
 ---
 name: ngpowers-run
-description: 'Execute a task or epic wave via the leanest track (epic_slice, lite, full) with pre-flight drift checks and parallel batching. Triggers: ngpowers-run, run task, run epic, execute wave, "выполни задачу", "выполни эпик".'
+description: 'Execute task or epic wave via leanest track (epic_slice/lite/full) with pre-flight drift checks and parallel batches. Triggers: run task, run epic, execute wave, выполни задачу, выполни эпик.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

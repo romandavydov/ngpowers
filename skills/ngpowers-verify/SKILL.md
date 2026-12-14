@@ -57,11 +57,11 @@ Execute all 6 steps sequentially without skipping:
 Inspect changed code and update:
 1. **Local Service Specs (`<service_dir>/service_spec.md`):**
    - For EVERY created/modified service or app (e.g., `services/orders`, `services/auth`, `apps/web`), locate or create `<service_dir>/service_spec.md`.
-   - Document added/modified packages, key source files (`main.go`, `handler.go`, `service.go`, `repository.go`), gRPC/REST endpoints, DTOs, and DB tables with clickable `file:///` links.
+   - Add added/modified packages, key source files (`main.go`, `handler.go`, `service.go`, `repository.go`), gRPC/REST endpoints, DTOs, and DB tables with clickable `file:///` links, update changed entries in-place, and delete removed ones.
 2. **Global Workspace Master Index (`<PROJECT_ROOT>/service_spec.md`):**
    - Update the **Mermaid C4 diagram** of inter-service relations and data flows.
    - Update the **Workspace Component Tree** with clickable links to all service specs.
-   - Update the **Last Updated** date & note (e.g., `2026-08-10 (Внедрение TASK-41 Order Processing Service)`).
+   - Overwrite the single **Last Updated** date (`YYYY-MM-DD`) in-place; MUST NOT append a task changelog or change history inside `service_spec.md` (Git stores history; `Micro-ADR` stores rationale).
 
 ---
 

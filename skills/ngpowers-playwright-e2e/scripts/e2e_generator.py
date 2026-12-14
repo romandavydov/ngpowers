@@ -171,7 +171,7 @@ class E2EGenerator:
                 FILE_HEADER_TEMPLATE.format(spec_id=spec_id, spec_title=scenarios[0].title or spec_id)
             ]
             for scn in scenarios:
-                if scn.status == "DEPRECATED":
+                if scn.status in ("DEPRECATED", "REMOVED"):
                     skipped_scenarios.append(scn.scenario_id)
                     continue
                 content_parts.append(self.generate_test_stub(scn))
@@ -186,7 +186,7 @@ class E2EGenerator:
             # File exists: non-destructively append new test cases before the final closing brace
             new_stubs = []
             for scn in scenarios:
-                if scn.status == "DEPRECATED":
+                if scn.status in ("DEPRECATED", "REMOVED"):
                     skipped_scenarios.append(scn.scenario_id)
                     continue
 

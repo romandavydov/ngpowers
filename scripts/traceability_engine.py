@@ -58,7 +58,7 @@ class Scenario:
     title: str
     spec_file: str
     test_type: str = "E2E"  # E2E | Integration | Unit
-    status: str = "ACTIVE"  # ADDED | MODIFIED | DEPRECATED | ACTIVE
+    status: str = "ACTIVE"  # ADDED | MODIFIED | REMOVED | DEPRECATED | ACTIVE
     revision: str = "1.0.0"
     steps: List[str] = field(default_factory=list)
     content_hash: str = ""
@@ -89,8 +89,8 @@ class MatrixItem:
     scenario_id: str
     spec_id: str
     title: str
-    status: str  # COVERED | DRIFT_WARNING | TAUTOLOGY_WARNING | UNCOVERED | DEPRECATED_COVERED
-    spec_status: str  # ADDED | MODIFIED | DEPRECATED | ACTIVE
+    status: str  # COVERED | DRIFT_WARNING | TAUTOLOGY_WARNING | UNCOVERED | REMOVED_COVERED | DEPRECATED_COVERED
+    spec_status: str  # ADDED | MODIFIED | REMOVED | DEPRECATED | ACTIVE
     test_type: str
     spec_file: str
     spec_revision: str
@@ -140,12 +140,12 @@ class SpecParser:
     """Parses YAML metadata and Given/When/Then scenarios from Markdown specs."""
 
     SCENARIO_HEADER_RE = re.compile(
-        r"^###\s*\[(?P<id>[A-Z0-9_\-]+)\]\s*(?P<title>.*?)(?:\[(?P<status>ADDED|MODIFIED|DEPRECATED|ACTIVE|ADD|MOD|DEP)\])?\s*$",
+        r"^###\s*\[(?P<id>[A-Z0-9_\-]+)\]\s*(?P<title>.*?)(?:\[(?P<status>ADDED|MODIFIED|REMOVED|DELETED|DEPRECATED|ACTIVE|ADD|MOD|REM|DEL|DEP)\])?\s*$",
         re.MULTILINE
     )
 
     DIFF_LINE_RE = re.compile(
-        r"^-\s*\[(?P<action>ADD|MOD|DEP|ADDED|MODIFIED|DEPRECATED)\]\s*`?(?P<id>[A-Z0-9_\-]+)`?:\s*(?P<desc>.*)$",
+        r"^-\s*\*{0,2}\[(?P<action>ADD|MOD|REM|DEL|DEP|ADDED|MODIFIED|REMOVED|DELETED|DEPRECATED)\]\*{0,2}\s*`?(?P<id>[A-Z0-9_\-]+)`?:\s*(?P<desc>.*)$",
         re.MULTILINE
     )
 
@@ -196,6 +196,8 @@ class SpecParser:
                 diff_statuses[scn_id] = "ADDED"
             elif act in ("MOD", "MODIFIED"):
                 diff_statuses[scn_id] = "MODIFIED"
+            elif act in ("REM", "REMOVED", "DEL", "DELETED"):
+                diff_statuses[scn_id] = "REMOVED"
             elif act in ("DEP", "DEPRECATED"):
                 diff_statuses[scn_id] = "DEPRECATED"
 
@@ -209,7 +211,9 @@ class SpecParser:
                 op = "ADDED"
             elif "[MODIFIED]" in htxt or "[MOD]" in htxt:
                 op = "MODIFIED"
-            elif "[DEPRECATED]" in htxt or "[DEP]" in htxt or "[REMOVED]" in htxt or "[DELETED]" in htxt:
+            elif "[REMOVED]" in htxt or "[REM]" in htxt or "[DELETED]" in htxt or "[DEL]" in htxt:
+                op = "REMOVED"
+            elif "[DEPRECATED]" in htxt or "[DEP]" in htxt:
                 op = "DEPRECATED"
             section_ops.append((hm.start(), op))
 
@@ -236,7 +240,9 @@ class SpecParser:
                 status = "ADDED"
             elif status_tag in ("MOD", "MODIFIED"):
                 status = "MODIFIED"
-            elif status_tag in ("DEP", "DEPRECATED", "REMOVED", "DELETED"):
+            elif status_tag in ("REM", "REMOVED", "DEL", "DELETED"):
+                status = "REMOVED"
+            elif status_tag in ("DEP", "DEPRECATED"):
                 status = "DEPRECATED"
             elif status_tag in ("ACTIVE",):
                 status = "ACTIVE"
@@ -817,9 +823,9 @@ class TraceabilityEngine:
             matching_tests = tests_by_scenario.get(scn_id, [])
 
             if not matching_tests:
-                if scn.status == "DEPRECATED":
-                    # Deprecated and not tested is fine
-                    status = "DEPRECATED"
+                if scn.status in ("DEPRECATED", "REMOVED"):
+                    # Deprecated or removed and not tested is fine
+                    status = scn.status
                 else:
                     status = "UNCOVERED"
                     uncovered_count += 1
@@ -827,7 +833,11 @@ class TraceabilityEngine:
                 total_assertions = 0
             else:
                 total_assertions = sum(t.assertions_count for t in matching_tests)
-                if scn.status == "DEPRECATED":
+                if scn.status == "REMOVED":
+                    status = "REMOVED_COVERED"
+                    deprecated_count += 1
+                    reasons = ["Scenario is marked REMOVED in delta spec, but test(s) still target it."]
+                elif scn.status == "DEPRECATED":
                     status = "DEPRECATED_COVERED"
                     deprecated_count += 1
                     reasons = ["Scenario is marked DEPRECATED in spec, but test(s) still target it."]
@@ -943,7 +953,9 @@ def generate_markdown_report(report: MatrixReport) -> str:
             "TAUTOLOGY_WARNING": "🟠 `TAUTOLOGY_WARN`",
             "UNCOVERED": "🔴 `UNCOVERED`",
             "DEPRECATED_COVERED": "⚪ `DEP_COVERED`",
-            "DEPRECATED": "⚪ `DEPRECATED`"
+            "DEPRECATED": "⚪ `DEPRECATED`",
+            "REMOVED_COVERED": "⚪ `REM_COVERED`",
+            "REMOVED": "⚪ `REMOVED`"
         }.get(item.status, item.status)
 
         tests_str = "<br>".join([
@@ -1017,7 +1029,9 @@ def print_cli_summary(report: MatrixReport) -> None:
             "DRIFT_WARNING": "[WARN]",
             "UNCOVERED": "[FAIL]",
             "DEPRECATED_COVERED": "[DEP] ",
-            "DEPRECATED": "[SKIP]"
+            "DEPRECATED": "[SKIP]",
+            "REMOVED_COVERED": "[REM] ",
+            "REMOVED": "[SKIP]"
         }.get(item.status, "[INFO]")
         tests_count = len(item.tests)
         print(f" {prefix} {item.scenario_id:<16} | {item.status:<14} | tests: {tests_count} | {item.title}")

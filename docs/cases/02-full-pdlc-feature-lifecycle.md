@@ -113,6 +113,6 @@ ngpowers state export-feature-report --task TASK-42 --output .ngpowers/reports/T
 ```
 
 **Измеримые плюсы на этом цикле:**
-* Агент не переписывает весь `service_spec.md`, а вливает верифицированную дельту `promo.delta.md` только при закрытии задачи.
+* Агент не переписывает весь `service_spec.md`, а применяет директивы `promo.delta.md` (`[ADDED]`/`[MODIFIED]`/`[REMOVED]`) при закрытии задачи, поддерживая живую спеку в актуальном состоянии без внутреннего ченджлога.
 * Любой обход рамок ТЗ или удаление теста перехватываются до коммита и до `merge`.
 * `scratchpad.md`, `.lifecycle.json`, `decisions.md` и история в `state.db` не вызывают ложных срабатываний `validate-coder`.

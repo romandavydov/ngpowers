@@ -10,7 +10,7 @@ Use the matching profile when auditing or writing each NGPowers document. Lead w
 | `prd` | `prd.md` | Delta Specs, C4 Mermaid, API/DB contracts, FSM, STRIDE threats, QA invariants | Keep `1` file per `[ADDED]`/`[MODIFIED]`/`[REMOVED]` line with `file:///` links; zero raw DDL/code dumps; preserve `[SCN-SEC-*]` IDs |
 | `task` | `task.md` | Concrete file+symbol steps, `[Parallel Subagent]` tags, rollback plan, SDLC gates | Keep Phase 0–4 checkboxes (`- [ ]`, `- [x]`) and exact file paths required by `validate_plan.py` |
 | `walkthrough` | `walkthrough.md` | Actual diff summary, executed commands + exit codes/coverage, CISO verdict, spec sync | Report only observed test results and files; no hollow praise («всё работает идеально»); preserve `file:///` links |
-| `spec` | `service_spec.md`, `frontend_spec.md`, `*.spec.md` | Domain invariants, recursive package/file topology, contracts, BDD baseline | Read code before describing; protect YAML frontmatter, `file:///` links, and `—` list descriptions |
+| `spec` | `service_spec.md`, `frontend_spec.md`, `*.spec.md` | Domain invariants, recursive package/file topology, contracts, BDD baseline | Current state only (no in-spec changelog — Git tracks history); read code before describing; protect YAML frontmatter, `file:///` links, and `—` list descriptions |
 | `epic` | `epic_decomposition.md`, `subtask_spec.md` | As-Is/To-Be gap matrix, wave DAG, self-contained PR slice scope | Preserve `[ADDED]`/`[MODIFIED]`/`[REMOVED]`, Wave/Depends On metadata, and OUT-OF-SCOPE bans |
 | `adr` | `micro_adr.md`, `docs/adr/*.md` | Context, decision, rejected alternatives, concrete trade-offs | State trade-offs explicitly (Pros + Cons); never hide drawbacks behind buzzwords |
 
