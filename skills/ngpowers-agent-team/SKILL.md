@@ -152,21 +152,17 @@ Persist all phase transitions, defects, vulnerabilities, and handoffs in `.ngpow
 
 ## 5. Circuit Breakers & Token Budgets
 
-### 5.1. Per-Phase Token Budgets
-- **XS:** Dev 30k tokens | Verify: Skipped.
-- **S:** Dev 60k tokens | Verify: 30k tokens.
-- **M:** Dev 120k tokens | Verify: 60k tokens.
-- **L:** Dev 250k tokens | Verify: 120k tokens.
+### 5.1. Fan-Out Caps, Zero Busy-Polling & Model Routing
+- **Dev Fan-Out Cap:** Spawn at most `3` parallel Dev subagents per component/repository (`circuit_breaker.max_parallel_dev_subagents`); execute `lite` or single-component small tasks directly without dev fan-out.
+- **Zero Busy-Polling:** NEVER poll `manage_task(status/list)` or shell `Get-Process`/`sleep` in a loop for background commands; set `NotificationTimeoutSeconds` and wait for reactive wakeup (max 2 checks after timeout).
+- **Model Routing:** Assign mechanical verification, lint/test aggregation, doc-slop checks, and browser checks to `flash`; reserve reasoning tier (`inherit`/`pro`) for architecture, complex implementation, and adversarial security audit.
 
 ### 5.2. Failure Limits
 1. **Edit Limit:** MUST NOT exceed **5 consecutive file edits** without a passing compile and lint run.
 2. **Triage Loop Limit:** MUST NOT exceed **5 consecutive triage runs** (`ngpowers triage-go`, `ngpowers triage-rust`, `ngpowers triage-csharp`, `ngpowers triage-frontend`) returning the identical error without code changes.
 
 ### 5.3. Stop Protocol
-On exceeding token or failure limits, the subagent MUST:
-1. Immediately halt tool calls and execution.
-2. Generate a stop payload matching `templates/handoffs/circuit_breaker.json`.
-3. Record the halt via `write-handoff` and escalate to a human.
+On exceeding failure limits, the subagent MUST halt, emit a `templates/handoffs/circuit_breaker.json` payload via `write-handoff`, and escalate to a human.
 
 ---
 

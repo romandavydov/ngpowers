@@ -12,17 +12,106 @@ import os
 import re
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-from load_config import bootstrap_framework_paths, get_project_root
+from load_config import bootstrap_framework_paths, get_project_root, load_config
 
 bootstrap_framework_paths()
 
 _ERR_LINE_RE = re.compile(r"\b(error|err|fail|failed|fatal|panic|exception|traceback)\b", re.IGNORECASE)
+DEFAULT_CLI_COMPACT_BYTES = 4096
+
+
+def _select_compact_lines(
+    all_lines: List[str],
+    returncode: int,
+    max_error_lines: int,
+) -> Tuple[List[str], List[str]]:
+    limit = max(1, int(max_error_lines))
+    err_lines = [ln for ln in all_lines if _ERR_LINE_RE.search(ln)]
+    if err_lines:
+        tail_lines = err_lines[-limit:]
+    else:
+        tail_lines = all_lines[-limit:] if returncode != 0 else all_lines[-min(5, limit):]
+    return err_lines, tail_lines
+
+
+def _resolve_compact_limit_bytes(
+    project_root: Optional[str] = None,
+    max_bytes: Optional[int] = None,
+) -> int:
+    if max_bytes is not None:
+        return int(max_bytes)
+    env_val = os.environ.get("NGPOWERS_COMPACT_MAX_BYTES", "").strip()
+    if env_val:
+        try:
+            return int(env_val)
+        except ValueError:
+            pass
+    try:
+        cfg = load_config(project_root) if project_root else load_config()
+        cb = cfg.get("context_budget", {}) if isinstance(cfg, dict) else {}
+        if isinstance(cb, dict) and cb.get("max_cli_output_bytes") is not None:
+            return int(cb["max_cli_output_bytes"])
+    except Exception:
+        pass
+    return DEFAULT_CLI_COMPACT_BYTES
+
+
+def compact_text_output(
+    text: str,
+    project_root: Optional[str] = None,
+    label: str = "cli",
+    exit_code: int = 0,
+    max_bytes: Optional[int] = None,
+    max_error_lines: int = 30,
+) -> Tuple[str, bool, Optional[str]]:
+    """Persist noisy text output to .ngpowers/logs/ and return a byte-capped summary."""
+    raw_bytes = len(text.encode("utf-8", errors="replace"))
+    limit_bytes = _resolve_compact_limit_bytes(project_root=project_root, max_bytes=max_bytes)
+    if limit_bytes <= 0 or raw_bytes <= limit_bytes:
+        return text, False, None
+
+    root = os.path.abspath(project_root or get_project_root())
+    logs_dir = os.path.join(root, ".ngpowers", "logs")
+    os.makedirs(logs_dir, exist_ok=True)
+
+    safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(label or "cli")).strip("_") or "cli"
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    log_path = os.path.join(logs_dir, f"compact_{safe_label}_{ts}_{os.getpid()}.log")
+    with open(log_path, "w", encoding="utf-8", errors="replace") as f:
+        f.write(text)
+    rel_log_path = os.path.relpath(log_path, root).replace("\\", "/")
+
+    all_lines = text.splitlines()
+    _, tail_lines = _select_compact_lines(all_lines, exit_code, max_error_lines)
+    header = (
+        f"[NGPowers Auto-Compact] {safe_label} "
+        f"(exit={exit_code}, bytes={raw_bytes}, lines={len(all_lines)}) -> full log: {rel_log_path}"
+    )
+
+    body_lines = list(tail_lines)
+    while True:
+        candidate = header if not body_lines else f"{header}\n--- Key/Tail Lines ---\n" + "\n".join(body_lines)
+        if len(candidate.encode("utf-8", errors="replace")) <= limit_bytes:
+            return candidate, True, rel_log_path
+        if len(body_lines) > 1:
+            body_lines.pop(0)
+        elif len(body_lines) == 1:
+            # Truncate single overlong line while keeping header and log path intact
+            avail = max(0, limit_bytes - len(f"{header}\n--- Key/Tail Lines ---\n...".encode("utf-8")))
+            trimmed = body_lines[0].encode("utf-8", errors="replace")[:avail].decode("utf-8", errors="ignore")
+            body_lines[0] = f"{trimmed}..." if trimmed else "..."
+            final_cand = f"{header}\n--- Key/Tail Lines ---\n{body_lines[0]}"
+            if len(final_cand.encode("utf-8", errors="replace")) <= limit_bytes:
+                return final_cand, True, rel_log_path
+            return header[:limit_bytes], True, rel_log_path
+        else:
+            return header[:limit_bytes], True, rel_log_path
 
 
 def run_compact_command(
@@ -61,12 +150,7 @@ def run_compact_command(
         f.write(combined)
 
     all_lines = combined.splitlines()
-    limit = max(1, int(max_error_lines))
-    err_lines = [ln for ln in all_lines if _ERR_LINE_RE.search(ln)]
-    if err_lines:
-        tail_lines = err_lines[-limit:]
-    else:
-        tail_lines = all_lines[-limit:] if proc.returncode != 0 else all_lines[-min(5, limit):]
+    err_lines, tail_lines = _select_compact_lines(all_lines, proc.returncode, max_error_lines)
 
     return {
         "exit_code": proc.returncode,

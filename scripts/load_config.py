@@ -497,8 +497,13 @@ def get_default_config():
             "service_spec_warn_bytes": 30720,
             "stale_memory_days": 30,
             "max_log_mb": 5.0,
+            "max_cli_output_bytes": 4096,
         },
-        "circuit_breaker": {"max_file_edits_without_check": 5, "max_triage_errors": 5},
+        "circuit_breaker": {
+            "max_file_edits_without_check": 5,
+            "max_triage_errors": 5,
+            "max_parallel_dev_subagents": 3,
+        },
     }
 
 

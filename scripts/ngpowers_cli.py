@@ -5,6 +5,7 @@ Separates FRAMEWORK_ROOT (where NGPowers code & skills reside) from PROJECT_ROOT
 Allows executing any NGPowers core or skill script from any target repository without broken paths or hardlinks.
 """
 
+import io
 import os
 import sys
 import json
@@ -541,6 +542,38 @@ def print_help() -> None:
         print(f"  {alias:26s} -> {script}")
 
 
+AUTO_COMPACT_SCRIPTS = frozenset({
+    "triage_go.py",
+    "triage_rust.py",
+    "triage_csharp.py",
+    "triage_frontend.py",
+    "triage_db.py",
+    "triage_security.py",
+    "triage_qa.py",
+    "mutation_runner.py",
+    "enforce_test_coverage.py",
+    "security_owasp_scan.py",
+})
+
+
+def _should_auto_compact(script_path: str, script_args: list) -> bool:
+    """Return True when a heavy CLI script's text output should be auto-compacted."""
+    if os.path.basename(script_path) not in AUTO_COMPACT_SCRIPTS:
+        return False
+    if os.environ.get("NGPOWERS_NO_COMPACT", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    args_list = [str(a) for a in (script_args or [])]
+    if any(flag in args_list for flag in ("--no-compact", "--raw", "--json", "-h", "--help")):
+        return False
+    for i, tok in enumerate(args_list):
+        low = tok.lower()
+        if low in ("--format=json", "--format=sarif"):
+            return False
+        if low == "--format" and i + 1 < len(args_list) and args_list[i + 1].lower() in ("json", "sarif"):
+            return False
+    return True
+
+
 def execute_script(script_path: str, script_args: list) -> None:
     """Executes a resolved NGPowers Python script in the context of the current PROJECT_ROOT and FRAMEWORK_ROOT."""
     import time
@@ -554,22 +587,68 @@ def execute_script(script_path: str, script_args: list) -> None:
     if script_dir not in sys.path:
         sys.path.insert(0, script_dir)
 
+    raw_args = list(script_args or [])
+    compact_enabled = _should_auto_compact(script_path, raw_args)
+    forwarded_args = [a for a in raw_args if a not in ("--no-compact", "--raw")]
+
     t0 = time.perf_counter()
     status = "OK"
     err_msg = ""
+    exit_code = 0
+    orig_stdout, orig_stderr = sys.stdout, sys.stderr
+    out_buf = io.StringIO() if compact_enabled else None
+    err_buf = io.StringIO() if compact_enabled else None
+
     try:
-        sys.argv = [script_path] + script_args
+        if compact_enabled:
+            sys.stdout = out_buf  # type: ignore[assignment]
+            sys.stderr = err_buf  # type: ignore[assignment]
+        sys.argv = [script_path] + forwarded_args
         runpy.run_path(script_path, run_name="__main__")
     except SystemExit as exc:
         if exc.code not in (None, 0):
             status = "ERROR"
             err_msg = f"exit={exc.code}"
+            exit_code = exc.code if isinstance(exc.code, int) else 1
         raise
     except Exception as exc:
         status = "ERROR"
         err_msg = str(exc)
+        exit_code = 1
         raise
     finally:
+        if compact_enabled:
+            sys.stdout = orig_stdout
+            sys.stderr = orig_stderr
+            out_text = out_buf.getvalue() if out_buf is not None else ""
+            err_text = err_buf.getvalue() if err_buf is not None else ""
+            combined = out_text
+            if err_text:
+                if combined and not combined.endswith("\n"):
+                    combined += "\n"
+                combined += err_text
+            if combined:
+                try:
+                    from run_compact import compact_text_output
+                    label = os.path.splitext(os.path.basename(script_path))[0]
+                    compacted, was_compacted, _ = compact_text_output(
+                        combined,
+                        project_root=project_root,
+                        label=label,
+                        exit_code=exit_code,
+                    )
+                    if was_compacted:
+                        orig_stdout.write(compacted + ("\n" if not compacted.endswith("\n") else ""))
+                    else:
+                        if out_text:
+                            orig_stdout.write(out_text)
+                        if err_text:
+                            orig_stderr.write(err_text)
+                except Exception:
+                    if out_text:
+                        orig_stdout.write(out_text)
+                    if err_text:
+                        orig_stderr.write(err_text)
         try:
             if os.path.isdir(os.path.join(project_root, ".ngpowers")):
                 from agent_telemetry import AgentTelemetry
@@ -578,7 +657,7 @@ def execute_script(script_path: str, script_args: list) -> None:
                     name=f"cli.{os.path.basename(script_path)}",
                     duration_ms=duration_ms,
                     status=status,
-                    attributes={"args": [str(a) for a in script_args[:5]]},
+                    attributes={"args": [str(a) for a in forwarded_args[:5]]},
                     error_message=err_msg or None,
                 )
         except Exception:

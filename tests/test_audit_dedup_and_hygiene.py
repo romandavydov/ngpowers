@@ -1,9 +1,12 @@
+import contextlib
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -13,6 +16,7 @@ sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
 import context_slice
 import hygiene
 import learn_context
+import ngpowers_cli
 import policy_engine
 import repo_skeletonizer
 import run_compact
@@ -155,6 +159,76 @@ class TestAuditDedupAndHygiene(unittest.TestCase):
         self.assertEqual(rc["exit_code"], 2)
         self.assertTrue(os.path.isfile(rc["log_path"]))
         self.assertTrue(any("ERROR: boom" in ln for ln in rc["tail_lines"]))
+
+    def test_compact_text_output_respects_threshold_and_persists_full_log(self):
+        small, was_comp, log_rel = run_compact.compact_text_output(
+            "short clean output\n",
+            project_root=self.repo,
+            label="triage_rust",
+            max_bytes=512,
+        )
+        self.assertFalse(was_comp)
+        self.assertIsNone(log_rel)
+        self.assertEqual(small, "short clean output\n")
+
+        noisy = "\n".join(f"compiling crate_{i} ... ok" for i in range(120)) + "\nERROR: assertion failed at lib.rs:42\n"
+        compacted, was_comp, log_rel = run_compact.compact_text_output(
+            noisy,
+            project_root=self.repo,
+            label="triage_rust",
+            exit_code=1,
+            max_bytes=600,
+        )
+        self.assertTrue(was_comp)
+        self.assertIsNotNone(log_rel)
+        self.assertLessEqual(len(compacted.encode("utf-8")), 600)
+        self.assertIn("[NGPowers Auto-Compact] triage_rust", compacted)
+        self.assertIn("ERROR: assertion failed at lib.rs:42", compacted)
+        full_log = os.path.join(self.repo, log_rel)
+        self.assertTrue(os.path.isfile(full_log))
+        self.assertIn("compiling crate_0", Path(full_log).read_text(encoding="utf-8"))
+
+    def test_ngpowers_cli_auto_compacts_heavy_scripts_and_respects_opt_outs(self):
+        self.assertTrue(ngpowers_cli._should_auto_compact("/tmp/triage_rust.py", []))
+        self.assertFalse(ngpowers_cli._should_auto_compact("/tmp/state_db.py", []))
+        self.assertFalse(ngpowers_cli._should_auto_compact("/tmp/triage_rust.py", ["--json"]))
+        self.assertFalse(ngpowers_cli._should_auto_compact("/tmp/triage_rust.py", ["--format", "json"]))
+        self.assertFalse(ngpowers_cli._should_auto_compact("/tmp/triage_rust.py", ["--no-compact"]))
+
+        fake_script = os.path.join(self.tmp.name, "triage_qa.py")
+        Path(fake_script).write_text(
+            "import sys\n"
+            "for i in range(150):\n"
+            "    print(f'verbose line {i} ' + ('x' * 40))\n"
+            "if '--fail' in sys.argv:\n"
+            "    print('ERROR: test failure line', file=sys.stderr)\n"
+            "    sys.exit(2)\n",
+            encoding="utf-8",
+        )
+        Path(self.repo, ".ngpowers", "config.yml").write_text(
+            "version: '2.0'\ncontext_budget:\n  max_cli_output_bytes: 512\n",
+            encoding="utf-8",
+        )
+
+        with patch.dict(os.environ, {"PROJECT_ROOT": self.repo}, clear=False):
+            # 1. Heavy output auto-compacted while preserving exit code 2
+            buf_out, buf_err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
+                with self.assertRaises(SystemExit) as cm:
+                    ngpowers_cli.execute_script(fake_script, ["--fail"])
+            self.assertEqual(cm.exception.code, 2)
+            out_txt = buf_out.getvalue()
+            self.assertIn("[NGPowers Auto-Compact] triage_qa", out_txt)
+            self.assertIn("ERROR: test failure line", out_txt)
+            self.assertLessEqual(len(out_txt.encode("utf-8")), 520)
+
+            # 2. --no-compact strips flag and returns raw full output
+            buf_out2, buf_err2 = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buf_out2), contextlib.redirect_stderr(buf_err2):
+                ngpowers_cli.execute_script(fake_script, ["--no-compact"])
+            self.assertIn("verbose line 0", buf_out2.getvalue())
+            self.assertIn("verbose line 149", buf_out2.getvalue())
+            self.assertNotIn("[NGPowers Auto-Compact]", buf_out2.getvalue())
 
 
 if __name__ == "__main__":

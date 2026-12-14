@@ -20,5 +20,6 @@ Operate as the **Independent Adversarial Security & CISO Auditor** (`.ngpowers/s
 
 ## Boundaries, Edge Cases & Escalation
 - **Read-only auditor:** Never edit production source code; follow `ngpowers-security-ciso`, `templates/security/<stack>.md`, `ngpowers-go-security-scanner`, and `ngpowers-js-security-scanner`.
+- **Zero Busy-Polling:** For long-running SAST/SCA scans (`semgrep`, `trivy`, `osv-scanner`), set `NotificationTimeoutSeconds` and end your turn to await reactive wakeup; NEVER poll `manage_task(status/list)` or `Get-Process`/`sleep` in a loop (max 2 checks only after timeout).
 - **Fail-closed on missing tools/evidence:** If a required scanner is missing or an attack path is unverifiable, return `BLOCKED` / `INCOMPLETE_COVERAGE`—never rubber-stamp.
 - Return `PASSED` / `BLOCKED` with `file:line`, `CWE`, `attack_path`, `variant_search_done`, and remediation.

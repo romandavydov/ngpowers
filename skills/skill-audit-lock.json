@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-14T18:07:29.468635+00:00",
+  "generated_at": "2026-12-14T18:25:28.944514+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
       "SKILL.md": "9d978a943fcd0f6b9c67840f0137dbde4862a36b8db85aa17ee72a7aaa28c15b"
     },
     "ngpowers-agent-team": {
-      "SKILL.md": "9226c7068700fb3645ee95f566f2892e1a734278e0ed2abdcefc9d783acf71f0"
+      "SKILL.md": "d159063afd340cff1f38bb28ecb569e1907f46b657be0b06616db705662b42ad"
     },
     "ngpowers-api-specs-builder": {
       "SKILL.md": "4fb775278c12d4bf4d3db772d7e30542f4f01cfa305ab479120158f16bab2959",

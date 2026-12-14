@@ -238,8 +238,10 @@ context_budget:
   service_spec_warn_bytes: 30720 # Warn when service_spec.md exceeds 30 KB (split into capability specs)
   stale_memory_days: 30 # Flag memory_bank entries unverified for more than N days
   max_log_mb: 5.0 # Rotate .ngpowers/*.jsonl logs to .gz above this size
+  max_cli_output_bytes: 4096 # Auto-compact stdout/stderr of heavy triage/mutate/security CLI commands above this byte limit
 
 # --- Anti-Loop Circuit Breaker ---
 circuit_breaker:
   max_file_edits_without_check: 5 # Max consecutive source edits without running build/lint/test
   max_triage_errors: 5 # Halt and escalate after N consecutive identical triage failures
+  max_parallel_dev_subagents: 3 # Maximum parallel dev subagents spawned per component/repository
