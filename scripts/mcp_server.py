@@ -522,7 +522,14 @@ def ngpowers_detect_spec_drift(service: str = "") -> str:
     return run_script("scripts/detect_spec_drift.py", args)
 
 @mcp.tool()
-def ngpowers_fast_track(desc: str, file: str = "", task_id: str = "", action: str = "start", branch: str = "") -> str:
+def ngpowers_fast_track(
+    desc: str,
+    file: str = "",
+    task_id: str = "",
+    action: str = "start",
+    branch: str = "",
+    repo_dir: str = "",
+) -> str:
     """
     Fast Track Micro-Change Protocol (two-phase): 'start' spawns worktree; 'close' verifies diff/syntax and merges.
     :param desc: Short description of micro-change.
@@ -530,6 +537,7 @@ def ngpowers_fast_track(desc: str, file: str = "", task_id: str = "", action: st
     :param task_id: Optional task ID.
     :param action: Phase ('start' or 'close').
     :param branch: Existing branch name (for 'close').
+    :param repo_dir: Optional target Git repository directory (for polyrepo workspaces).
     """
     args = ["--action", action, "--desc", desc, "--json"]
     if file:
@@ -538,6 +546,8 @@ def ngpowers_fast_track(desc: str, file: str = "", task_id: str = "", action: st
         args.extend(["--task", task_id])
     if branch:
         args.extend(["--branch", branch])
+    if repo_dir:
+        args.extend(["--repo-dir", repo_dir])
     return run_script("scripts/fast_track_change.py", args)
 
 @mcp.tool()

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-14T20:17:10.352538+00:00",
+  "generated_at": "2026-12-14T20:35:18.651348+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -89,7 +89,7 @@
     },
     "ngpowers-git": {
       "SKILL.md": "041558875dabceae01b79302b46976ff005e059cd56af02fe6d97ed82a5c6d1c",
-      "scripts/fast_track_change.py": "ca38758f71f14718930c7cf34ac629d738fd1107a6810c1bea14bc3527e94cf3",
+      "scripts/fast_track_change.py": "57763f17bf4084d2beabc81a6b26a2b3a3ea083c48a7fdd54c89954d86d798fd",
       "scripts/hotfix_gate.py": "c999916e09c87816d16a8d528ff3e8284209690b7296fb460e86aa2999a82778"
     },
     "ngpowers-go": {
