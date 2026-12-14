@@ -21,7 +21,8 @@ _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-from load_config import bootstrap_framework_paths, discover_git_repos, get_docs_path, get_project_root, load_profile
+from load_config import bootstrap_framework_paths, discover_git_repos, get_docs_path, get_project_root, load_profile, validate_safe_identifier
+from policy_engine import append_audit_event
 from state_db import StateDB, resolve_db_path
 
 bootstrap_framework_paths()
@@ -147,30 +148,40 @@ def publish_ops_readiness(
 
     eff_sha = (commit_sha or "").strip() or _detect_head_commit_sha(root, service_id=service_id, repo_dir=repo_dir)
 
-    db.run_query(
-        """
-        INSERT INTO service_catalog (service_id, owner, criticality, slo_json, protected_processes_json, runbook_refs_json, rollback_plan_ref, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(service_id) DO UPDATE SET
-            owner = excluded.owner,
-            criticality = excluded.criticality,
-            slo_json = excluded.slo_json,
-            protected_processes_json = excluded.protected_processes_json,
-            runbook_refs_json = excluded.runbook_refs_json,
-            rollback_plan_ref = excluded.rollback_plan_ref,
-            updated_at = CURRENT_TIMESTAMP;
-        """,
-        (
-            service_id,
-            eff_owner,
-            eff_crit,
-            json.dumps(slo_obj),
-            json.dumps(prot),
-            json.dumps(rbs),
-            eff_rb,
-        ),
-        commit=True,
+    catalog_unchanged = bool(
+        existing
+        and (existing[0] or "") == eff_owner
+        and (existing[1] or "medium") == eff_crit
+        and ex_slo == slo_obj
+        and ex_prot == prot
+        and ex_rbs == rbs
+        and (existing[5] or "") == eff_rb
     )
+    if not catalog_unchanged:
+        db.run_query(
+            """
+            INSERT INTO service_catalog (service_id, owner, criticality, slo_json, protected_processes_json, runbook_refs_json, rollback_plan_ref, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(service_id) DO UPDATE SET
+                owner = excluded.owner,
+                criticality = excluded.criticality,
+                slo_json = excluded.slo_json,
+                protected_processes_json = excluded.protected_processes_json,
+                runbook_refs_json = excluded.runbook_refs_json,
+                rollback_plan_ref = excluded.rollback_plan_ref,
+                updated_at = CURRENT_TIMESTAMP;
+            """,
+            (
+                service_id,
+                eff_owner,
+                eff_crit,
+                json.dumps(slo_obj),
+                json.dumps(prot),
+                json.dumps(rbs),
+                eff_rb,
+            ),
+            commit=True,
+        )
 
     passport_id = f"CP-{task_id}-{uuid.uuid4().hex[:6].upper()}"
     db.run_query(
@@ -462,9 +473,64 @@ def ingest_exchange_packages(
     return {"imported_files": imported, "count": len(imported)}
 
 
+def record_release_deployment(
+    service_id: str,
+    task_id: str = "",
+    environment: str = "prod",
+    status: str = "succeeded",
+    commit_sha: str = "",
+    project_root: Optional[str] = None,
+    db_path: Optional[str] = None,
+    repo_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Lightweight release deployment recorder feeding `deployments` and DORA metrics without full CI hooks."""
+    clean_svc = validate_safe_identifier(service_id or "generic-service", "service_id")
+    root = os.path.abspath(project_root or get_project_root())
+    db = StateDB(resolve_db_path(db_path, project_root=root))
+    eff_sha = (commit_sha or "").strip() or _detect_head_commit_sha(root, service_id=clean_svc, repo_dir=repo_dir)
+    deployment_id = f"DEP-{uuid.uuid4().hex[:8].upper()}"
+
+    cols_rows = db.run_query("PRAGMA table_info(deployments);", fetch_all=True) or []
+    col_names = {r[1] for r in cols_rows if len(r) > 1}
+    if "commit_sha" in col_names:
+        db.run_query(
+            "INSERT INTO deployments (deployment_id, task_id, service_id, environment, status, commit_sha) VALUES (?, ?, ?, ?, ?, ?);",
+            (deployment_id, task_id, clean_svc, environment, status, eff_sha),
+            commit=True,
+        )
+    else:
+        db.run_query(
+            "INSERT INTO deployments (deployment_id, task_id, service_id, environment, status) VALUES (?, ?, ?, ?, ?);",
+            (deployment_id, task_id, clean_svc, environment, status),
+            commit=True,
+        )
+
+    append_audit_event(
+        "release_deployment_recorded",
+        {
+            "deployment_id": deployment_id,
+            "service_id": clean_svc,
+            "task_id": task_id,
+            "environment": environment,
+            "status": status,
+            "commit_sha": eff_sha,
+        },
+        project_root=root,
+    )
+    return {
+        "status": "recorded",
+        "deployment_id": deployment_id,
+        "service_id": clean_svc,
+        "task_id": task_id,
+        "environment": environment,
+        "deployment_status": status,
+        "commit_sha": eff_sha,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="NGPowers Bidirectional PDLC <-> AI-PSLC Bridge")
-    parser.add_argument("action", choices=["publish-readiness", "emit-feedback", "warnings", "ingest"])
+    parser.add_argument("action", choices=["publish-readiness", "emit-feedback", "warnings", "ingest", "record-deploy"])
     parser.add_argument("--task", default="", help="Task ID")
     parser.add_argument("--service", default="", help="Service ID")
     parser.add_argument("--incident", default="", help="Incident ID")
@@ -478,7 +544,10 @@ def main() -> None:
     parser.add_argument("--delta-spec", default="", help="Associated Delta SDD spec path")
     parser.add_argument("--owner", default="", help="Accountable service owner")
     parser.add_argument("--criticality", default=None, help="Optional service criticality override")
+    parser.add_argument("--env", default="prod", choices=["local", "stage", "prod"], help="Deployment target environment")
+    parser.add_argument("--status", default="succeeded", choices=["succeeded", "failed", "rolled_back", "degraded"], help="Deployment outcome status")
     parser.add_argument("--exchange-dir", default="", help="Optional shared exchange directory path")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
 
@@ -495,6 +564,7 @@ def main() -> None:
             runbook_refs=args.runbooks,
             rollback_plan_ref=args.rollback,
             owner=args.owner,
+            project_root=args.project_root,
             exchange_dir=ex_dir_arg,
         )
     elif args.action == "emit-feedback":
@@ -504,12 +574,22 @@ def main() -> None:
             category=args.category,
             summary=args.summary,
             affected_files=args.files,
+            project_root=args.project_root,
             exchange_dir=ex_dir_arg,
         )
     elif args.action == "ingest":
-        res = ingest_exchange_packages(exchange_dir=ex_dir_arg)
+        res = ingest_exchange_packages(project_root=args.project_root, exchange_dir=ex_dir_arg)
+    elif args.action == "record-deploy":
+        res = record_release_deployment(
+            service_id=args.service or "generic-service",
+            task_id=args.task,
+            environment=args.env,
+            status=args.status,
+            commit_sha=args.commit_sha,
+            project_root=args.project_root,
+        )
     else:
-        res = get_service_ops_warnings(service_id=args.service)
+        res = get_service_ops_warnings(service_id=args.service, project_root=args.project_root)
 
     print(json.dumps(res, indent=2, ensure_ascii=False))
 

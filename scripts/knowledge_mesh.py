@@ -7,6 +7,7 @@ and review SLA staleness enforcement.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -53,6 +54,32 @@ def _tokenize(text: str) -> List[str]:
     return [t.lower() for t in TOKEN_RE.findall(text or "")]
 
 
+def _node_content_hash(
+    node_type: str,
+    service_id: str,
+    title: str,
+    lineage_obj: Dict[str, Any],
+    review_sla_days: int,
+    file_path: str,
+    tags: List[str],
+    summary: str,
+    status: str = "active",
+) -> str:
+    payload = {
+        "node_type": node_type,
+        "service_id": service_id,
+        "title": title,
+        "lineage": lineage_obj,
+        "review_sla_days": int(review_sla_days),
+        "file_path": file_path,
+        "tags": sorted({str(t).strip().lower() for t in tags if str(t).strip()}),
+        "summary": summary,
+        "status": status,
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def add_node(
     title: str,
     node_type: str = "ops_guide",
@@ -66,7 +93,7 @@ def add_node(
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Creates or updates a Knowledge Mesh node with lineage and review SLA."""
+    """Creates or updates a Knowledge Mesh node with content-hash idempotency (zero audit spam on unchanged nodes)."""
     root = os.path.abspath(project_root or get_project_root())
     db = StateDB(resolve_db_path(db_path, project_root=root))
 
@@ -74,6 +101,77 @@ def add_node(
     nid = node_id.strip() or f"KM-{uuid.uuid4().hex[:8].upper()}"
     clean_tags = sorted({str(t).strip().lower() for t in (tags or []) if str(t).strip()})
     lineage_obj = lineage if isinstance(lineage, dict) else {}
+    eff_sla = max(1, int(review_sla_days))
+    clean_title = title.strip() or nid
+
+    existing = db.run_query(
+        """
+        SELECT node_type, service_id, title, lineage_json, review_sla_days,
+               status, file_path, tags_json, summary
+        FROM knowledge_mesh_nodes
+        WHERE node_id = ?;
+        """,
+        (nid,),
+        fetch_all=False,
+    )
+    if existing:
+        ex_service = existing[1] or ""
+        ex_file_path = existing[6] or ""
+        ex_summary = existing[8] or ""
+        eff_service = service_id if service_id != "" else ex_service
+        eff_file_path = file_path if file_path != "" else ex_file_path
+        eff_summary = summary if summary != "" else ex_summary
+
+        try:
+            ex_lineage = json.loads(existing[3] or "{}")
+            if not isinstance(ex_lineage, dict):
+                ex_lineage = {}
+        except Exception:
+            ex_lineage = {}
+        try:
+            raw_tags = json.loads(existing[7] or "[]")
+            ex_tags = sorted({str(t).strip().lower() for t in raw_tags if str(t).strip()}) if isinstance(raw_tags, list) else []
+        except Exception:
+            ex_tags = []
+
+        ex_hash = _node_content_hash(
+            existing[0] or "ops_guide",
+            ex_service,
+            existing[2] or "",
+            ex_lineage,
+            int(existing[4] or 30),
+            ex_file_path,
+            ex_tags,
+            ex_summary,
+            existing[5] or "active",
+        )
+        new_hash = _node_content_hash(
+            ntype,
+            eff_service,
+            clean_title,
+            lineage_obj,
+            eff_sla,
+            eff_file_path,
+            clean_tags,
+            eff_summary,
+            "active",
+        )
+        if ex_hash == new_hash:
+            return {
+                "status": "unchanged",
+                "changed": False,
+                "node_id": nid,
+                "node_type": ntype,
+                "service_id": eff_service,
+                "title": clean_title,
+                "file_path": eff_file_path,
+                "tags": clean_tags,
+                "review_sla_days": eff_sla,
+            }
+    else:
+        eff_service = service_id
+        eff_file_path = file_path
+        eff_summary = summary
 
     db.run_query(
         """
@@ -97,30 +195,31 @@ def add_node(
         (
             nid,
             ntype,
-            service_id,
-            title.strip() or nid,
+            eff_service,
+            clean_title,
             json.dumps(lineage_obj, ensure_ascii=False),
-            max(1, int(review_sla_days)),
-            file_path,
+            eff_sla,
+            eff_file_path,
             json.dumps(clean_tags, ensure_ascii=False),
-            summary,
+            eff_summary,
         ),
         commit=True,
     )
     append_audit_event(
         "knowledge_node_upserted",
-        {"node_id": nid, "node_type": ntype, "service_id": service_id, "title": title},
+        {"node_id": nid, "node_type": ntype, "service_id": eff_service, "title": clean_title},
         project_root=root,
     )
     return {
         "status": "saved",
+        "changed": True,
         "node_id": nid,
         "node_type": ntype,
-        "service_id": service_id,
-        "title": title.strip() or nid,
-        "file_path": file_path,
+        "service_id": eff_service,
+        "title": clean_title,
+        "file_path": eff_file_path,
         "tags": clean_tags,
-        "review_sla_days": max(1, int(review_sla_days)),
+        "review_sla_days": eff_sla,
     }
 
 
@@ -414,6 +513,8 @@ def sync_seed_file(
                     files_to_load.append(os.path.join(km_dir, fn))
 
     synced_ids: List[str] = []
+    changed_count = 0
+    unchanged_count = 0
     for fpath in files_to_load:
         try:
             with open(fpath, "r", encoding="utf-8") as f:
@@ -424,25 +525,38 @@ def sync_seed_file(
         for item in items:
             if not isinstance(item, dict) or not str(item.get("title", "")).strip():
                 continue
+            title_str = str(item["title"]).strip()
+            ntype_str = str(item.get("node_type") or item.get("type") or "ops_guide")
+            svc_str = str(item.get("service_id") or item.get("service") or "")
+            raw_nid = str(item.get("node_id") or item.get("id") or "").strip()
+            if not raw_nid:
+                raw_key = f"{svc_str}|{ntype_str}|{title_str}"
+                raw_nid = f"KM-SEED-{hashlib.sha256(raw_key.encode('utf-8')).hexdigest()[:10].upper()}"
             res = add_node(
-                title=str(item["title"]),
-                node_type=str(item.get("node_type") or item.get("type") or "ops_guide"),
-                service_id=str(item.get("service_id") or item.get("service") or ""),
+                title=title_str,
+                node_type=ntype_str,
+                service_id=svc_str,
                 file_path=str(item.get("file_path") or item.get("path") or ""),
                 summary=str(item.get("summary") or ""),
                 tags=list(item.get("tags") or []),
                 lineage=item.get("lineage") if isinstance(item.get("lineage"), dict) else {},
                 review_sla_days=int(item.get("review_sla_days") or item.get("sla_days") or 60),
-                node_id=str(item.get("node_id") or item.get("id") or ""),
+                node_id=raw_nid,
                 project_root=root,
                 db_path=resolved_db,
             )
             synced_ids.append(res["node_id"])
+            if res.get("changed"):
+                changed_count += 1
+            else:
+                unchanged_count += 1
 
     return {
         "status": "synced",
         "files_processed": len(files_to_load),
         "synced_count": len(synced_ids),
+        "changed_count": changed_count,
+        "unchanged_count": unchanged_count,
         "node_ids": synced_ids,
     }
 
@@ -464,6 +578,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=10, help="Max results")
     parser.add_argument("--reviewer", default="", help="Reviewer identity")
     parser.add_argument("--notes", default="", help="Review notes")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
 
@@ -479,6 +594,7 @@ def main() -> None:
             tags=args.tags,
             review_sla_days=args.sla_days,
             node_id=args.id,
+            project_root=args.project_root,
         )
     elif args.action == "query":
         res = query_nodes(
@@ -486,19 +602,20 @@ def main() -> None:
             query=args.query,
             node_type=args.filter_type,
             limit=args.limit,
+            project_root=args.project_root,
         )
     elif args.action == "stale":
-        res = list_stale_nodes(service_id=args.service)
+        res = list_stale_nodes(service_id=args.service, project_root=args.project_root)
     elif args.action == "review":
         if not args.id or not args.reviewer:
             parser.error("review requires --id and --reviewer")
-        res = review_node(args.id, args.reviewer, notes=args.notes)
+        res = review_node(args.id, args.reviewer, notes=args.notes, project_root=args.project_root)
     elif args.action == "sync":
-        res = sync_seed_file(seed_file=args.file)
+        res = sync_seed_file(seed_file=args.file, project_root=args.project_root)
     else:
         if not args.id:
             parser.error("lineage requires --id")
-        res = get_lineage(args.id)
+        res = get_lineage(args.id, project_root=args.project_root)
 
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if isinstance(res, dict) and res.get("status") == "error":

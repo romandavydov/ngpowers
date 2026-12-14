@@ -208,8 +208,14 @@ def check_pslc_completeness(
     ) or []
     dep_cnt_row = db.run_query("SELECT COUNT(*) FROM deployments;", fetch_all=False)
     cp_cnt_row = db.run_query("SELECT COUNT(*) FROM change_passports;", fetch_all=False)
+    tasks_cnt_row = db.run_query("SELECT COUNT(*) FROM tasks;", fetch_all=False)
+    inc_cnt_row = db.run_query("SELECT COUNT(*) FROM incidents;", fetch_all=False)
+    ca_cnt_row = db.run_query("SELECT COUNT(*) FROM change_assessments;", fetch_all=False)
     dep_cnt = int(dep_cnt_row[0]) if dep_cnt_row else 0
     cp_cnt = int(cp_cnt_row[0]) if cp_cnt_row else 0
+    tasks_cnt = int(tasks_cnt_row[0]) if tasks_cnt_row else 0
+    inc_cnt = int(inc_cnt_row[0]) if inc_cnt_row else 0
+    ca_cnt = int(ca_cnt_row[0]) if ca_cnt_row else 0
 
     km_stale = list_stale_nodes(project_root=root, db_path=resolved_db)
     km_active = int(km_stale.get("total_active", 0))
@@ -340,11 +346,33 @@ def check_pslc_completeness(
             ),
         })
 
+    dormant_pslc = bool(
+        scope == "e2e"
+        and tasks_cnt >= 5
+        and dep_cnt == 0
+        and inc_cnt == 0
+        and ca_cnt == 0
+    )
+    if dormant_pslc:
+        gaps.append({
+            "code": "PSLC_DORMANT_IN_E2E",
+            "severity": "INFO",
+            "message": (
+                f"lifecycle_scope='e2e' with {tasks_cnt} PDLC tasks, but 0 deployments, incidents, "
+                "or change assessments recorded."
+            ),
+            "recommended_fix": (
+                "Switch to 'ngpowers profile set --lifecycle pdlc' to save Turn-0 tokens, "
+                "or record releases via 'ngpowers bridge record-deploy --service <id>'"
+            ),
+        })
+
     healthy = len(gaps) == 0
     return {
         "status": "healthy" if healthy else "incomplete",
         "healthy": healthy,
         "lifecycle_scope": scope,
+        "dormant_pslc": dormant_pslc,
         "org_mode": prof.get("org_mode", "small_team"),
         "runtime_mode": runtime_mode or "unset",
         "detected_runtime_mode": detected_runtime["primary_mode"],
@@ -359,6 +387,9 @@ def check_pslc_completeness(
             "knowledge_freshness_pct": km_freshness,
             "deployments_count": dep_cnt,
             "change_passports_count": cp_cnt,
+            "tasks_count": tasks_cnt,
+            "incidents_count": inc_cnt,
+            "change_assessments_count": ca_cnt,
             "unintegrated_deploy_files_count": len(unintegrated),
         },
         "unintegrated_deploy_files": [
