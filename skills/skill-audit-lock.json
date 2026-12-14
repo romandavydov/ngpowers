@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-14T18:25:28.944514+00:00",
+  "generated_at": "2026-12-14T18:42:14.377002+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -206,7 +206,7 @@
     },
     "ngpowers-verify": {
       "SKILL.md": "b43c66fed2419b6bfa87963526fde3d07a7e8be9ed1056a03bda2f2cdf6e40c8",
-      "scripts/archive_task.py": "09f09e1e0cb851fe189a80035f10e1b67a4a011298d0401aba304c96a6995ad2",
+      "scripts/archive_task.py": "8506902f5b7abab452737502ffa435ee8934ecb95f6ba1faf3289cd128c4defe",
       "scripts/detect_spec_drift.py": "7f52e34d60898ec554ada4d8a837901830cb32e9b1afe555adeaefa62fc89439",
       "scripts/enforce_test_coverage.py": "e199a6e8cb4550426fde068b1a78a940451cad7c2c572414230b069ffb1ce20f",
       "scripts/self_heal_loop.py": "7780fe64762d0f5a96f8095052f221890c3406e054a032f56a5daec2f8b2143b",
@@ -218,7 +218,7 @@
       "scripts/with_server.py": "e0e21aa418c80a914d4774213565a44c5360585653827fc6cb2250cb3486d6e9"
     },
     "ngpowers-worktrees": {
-      "SKILL.md": "dd873bfbc832f5213fa2992d0f68e67c657d72c76db367c722444974245b6714",
+      "SKILL.md": "f11c986b8e947dcc7c5ce7f1d13cb3f4b016040f37edb51af8e980be29486b80",
       "apps.md": "60af3fd679e74d675e2631fb489b8a812cb31305d7f906c638a18e0451b4f863",
       "scripts/allocate-ports.sh": "16c60f521855f039793234ecb98f75bae5e819ffd18110918cb265c2d499e56b",
       "scripts/shutdown-services.sh": "070d0018599ac11ae2612a02cf4ac41a361297ee65f8ef41d80592f4ef2800a4",

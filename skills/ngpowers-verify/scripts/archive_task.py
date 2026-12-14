@@ -313,7 +313,7 @@ def archive_task(task_id, project_root, resolved_db, force=False):
                         comp_name=repo_entry.get("component"),
                         from_registry=False,
                     )
-            elif not registered_wts:
+            elif not registered_wts and os.path.exists(os.path.join(project_root, ".git")):
                 _add_wt_target(project_root, project_root, branch_name, comp_name=None, from_registry=False)
 
         # Snapshot branch changed files before pre-archival merge alters branch ancestry
@@ -435,7 +435,11 @@ def archive_task(task_id, project_root, resolved_db, force=False):
                     break
             if not primary_repo_dir:
                 primary_repo_dir = resolved_task_repos[0]["path"]
-        resolved_sha = _git_stdout(primary_repo_dir, ["rev-parse", "--short", "HEAD"]) if primary_repo_dir else ""
+        resolved_sha = (
+            _git_stdout(primary_repo_dir, ["rev-parse", "--short", "HEAD"])
+            if (primary_repo_dir and os.path.exists(os.path.join(primary_repo_dir, ".git")))
+            else ""
+        )
         resolved_changed = pre_merge_changed_files
         if not resolved_changed and primary_repo_dir:
             resolved_changed = _collect_repo_changed_files(

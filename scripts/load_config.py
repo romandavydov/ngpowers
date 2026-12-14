@@ -477,6 +477,8 @@ def get_default_config():
             "mandatory": True,
             "workspace_dir": ".ngpowers/workspaces",
             "node_modules_mode": "auto",
+            "cargo_target_dir": "auto",
+            "python_venv_mode": "auto",
         },
         "hooks": {
             "enabled": True,
@@ -1196,8 +1198,31 @@ def normalize_node_modules_mode(raw_mode) -> str:
     return _NODE_MODULES_MODE_ALIASES.get(key, "auto")
 
 
+_PYTHON_VENV_MODE_ALIASES = {
+    "auto": "auto",
+    "symlink": "symlink",
+    "junction": "symlink",
+    "off": "off",
+    "none": "off",
+    "skip": "off",
+    "false": "off",
+}
+
+
+def normalize_python_venv_mode(raw_mode) -> str:
+    """Normalize worktrees.python_venv_mode configuration values to canonical names."""
+    if raw_mode is False:
+        return "off"
+    if raw_mode is None or raw_mode is True:
+        return "auto"
+    key = str(raw_mode).strip().lower()
+    if not key:
+        return "off"
+    return _PYTHON_VENV_MODE_ALIASES.get(key, "auto")
+
+
 def get_worktree_settings(project_root=None):
-    """Return resolved worktree settings (`mandatory`, `workspace_dir`, `workspace_dir_rel`, `node_modules_mode`) from config.yml."""
+    """Return resolved worktree settings (`mandatory`, `workspace_dir`, `workspace_dir_rel`, `node_modules_mode`, `cargo_target_dir`, `python_venv_mode`) from config.yml."""
     root_abs = os.path.abspath(project_root or get_project_root())
     cfg = load_config(root_abs)
     wt_cfg = cfg.get("worktrees") if isinstance(cfg.get("worktrees"), dict) else {}
@@ -1205,11 +1230,16 @@ def get_worktree_settings(project_root=None):
     raw_ws = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces").strip() or ".ngpowers/workspaces"
     ws_abs = os.path.abspath(raw_ws if os.path.isabs(raw_ws) else os.path.join(root_abs, raw_ws))
     nm_mode = normalize_node_modules_mode(wt_cfg.get("node_modules_mode", "auto"))
+    raw_cargo = wt_cfg.get("cargo_target_dir", "auto")
+    cargo_mode = "off" if raw_cargo is False else (str(raw_cargo or "auto").strip() or "auto")
+    venv_mode = normalize_python_venv_mode(wt_cfg.get("python_venv_mode", "auto"))
     return {
         "mandatory": mandatory,
         "workspace_dir": ws_abs,
         "workspace_dir_rel": raw_ws.replace("\\", "/").rstrip("/"),
         "node_modules_mode": nm_mode,
+        "cargo_target_dir": cargo_mode,
+        "python_venv_mode": venv_mode,
     }
 
 

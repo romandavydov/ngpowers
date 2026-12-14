@@ -21,6 +21,7 @@ try:
         get_project_root as _cfg_get_project_root,
         is_junction_or_symlink,
         normalize_node_modules_mode,
+        normalize_python_venv_mode,
     )
     bootstrap_framework_paths()
 except ImportError:
@@ -48,6 +49,18 @@ except ImportError:
             "none": "skip",
         }
         return aliases.get(str(raw_mode or "auto").strip().lower(), "auto")
+
+    def normalize_python_venv_mode(raw_mode):
+        if raw_mode is False:
+            return "off"
+        if raw_mode is None or raw_mode is True:
+            return "auto"
+        key = str(raw_mode).strip().lower()
+        if not key or key in ("off", "none", "skip", "false"):
+            return "off"
+        if key in ("symlink", "junction"):
+            return "symlink"
+        return "auto"
 
     def is_junction_or_symlink(path):
         if not path:
@@ -612,11 +625,228 @@ def resolve_db_path(repo_dir=None):
     return os.path.join(project_root, db_dir, "state.db")
 
 def auto_prune_worktrees(project_root):
-    """Run git worktree prune to clear stale metadata."""
+    """Run git worktree prune to clear stale metadata when project_root is a Git repo."""
+    if not project_root or not os.path.exists(os.path.join(project_root, ".git")):
+        return
     run_cmd(["git", "worktree", "prune"], cwd=project_root)
 
-def _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=None):
-    """Create sibling directory junctions next to workspace_dir for polyrepo depends_on components."""
+
+def _parse_link_tasks(link_tasks):
+    """Parse ['comp=TASK-ID', ...] or dict into {comp_lower: (comp_raw, task_id)}."""
+    parsed = {}
+    if not link_tasks:
+        return parsed
+    if isinstance(link_tasks, dict):
+        for k, v in link_tasks.items():
+            ck = str(k or "").strip()
+            tv = str(v or "").strip()
+            if ck and tv:
+                parsed[ck.lower()] = (ck, tv)
+        return parsed
+    items = [link_tasks] if isinstance(link_tasks, str) else list(link_tasks)
+    for raw in items:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        if "=" not in s:
+            raise ValueError(f"Invalid --link-task format '{s}': expected '<component>=<TASK-ID>'")
+        comp_raw, tid_raw = s.split("=", 1)
+        ck = comp_raw.strip()
+        tv = tid_raw.strip()
+        if not ck or not tv:
+            raise ValueError(f"Invalid --link-task format '{s}': expected '<component>=<TASK-ID>'")
+        parsed[ck.lower()] = (ck, tv)
+    return parsed
+
+
+def _resolve_upstream_task_worktree(project_root, comp_name, upstream_task_id, db_path=None):
+    """Locate an active upstream task's worktree directory for a polyrepo dependency component."""
+    comp_low = str(comp_name or "").strip().lower()
+    tid = str(upstream_task_id or "").strip()
+    if not comp_low or not tid:
+        return None
+    resolved_db = db_path or resolve_db_path(project_root)
+    if resolved_db and os.path.isfile(resolved_db):
+        try:
+            from state_db import StateDB
+            db = StateDB(resolved_db)
+            if hasattr(db, "get_task_worktrees"):
+                for wt in db.get_task_worktrees(tid, active_only=True):
+                    wt_comp = str(wt.get("component") or "").strip().lower()
+                    repo_base = os.path.basename(os.path.normpath(str(wt.get("repo_dir") or ""))).lower()
+                    wt_raw = str(wt.get("worktree_path") or "")
+                    wt_abs = os.path.abspath(wt_raw if os.path.isabs(wt_raw) else os.path.join(project_root, wt_raw))
+                    wt_base = os.path.basename(os.path.normpath(wt_abs)).lower()
+                    if comp_low in (wt_comp, repo_base, wt_base) and os.path.isdir(wt_abs):
+                        return wt_abs
+        except Exception:
+            pass
+    ws_root = _get_workspaces_root(project_root)
+    cand = os.path.join(ws_root, tid, comp_name)
+    if os.path.isdir(cand):
+        return os.path.abspath(cand)
+    return None
+
+
+def _ensure_git_info_exclude(workspace_dir, rel_path):
+    """Ensure a relative path (e.g. target or ml/venv) is excluded via git info/exclude."""
+    rel_clean = str(rel_path or "").replace("\\", "/").strip("/")
+    if not rel_clean:
+        return
+    chk_ok, _, _ = run_cmd(["git", "check-ignore", "-q", rel_clean], cwd=workspace_dir, quiet=True)
+    if chk_ok:
+        return
+    ex_ok, ex_out, _ = run_cmd(["git", "rev-parse", "--git-path", "info/exclude"], cwd=workspace_dir, quiet=True)
+    if not ex_ok or not ex_out.strip():
+        return
+    ex_raw = ex_out.strip()
+    ex_abs = ex_raw if os.path.isabs(ex_raw) else os.path.join(workspace_dir, ex_raw)
+    pattern = f"/{rel_clean}/" if "/" in rel_clean else f"{rel_clean}/"
+    try:
+        os.makedirs(os.path.dirname(ex_abs), exist_ok=True)
+        existing = ""
+        if os.path.isfile(ex_abs):
+            with open(ex_abs, "r", encoding="utf-8", errors="ignore") as ef:
+                existing = ef.read()
+        if pattern not in existing.splitlines():
+            with open(ex_abs, "a", encoding="utf-8") as ef:
+                if existing and not existing.endswith("\n"):
+                    ef.write("\n")
+                ef.write(f"{pattern}\n")
+    except OSError:
+        pass
+
+
+def _is_python_venv_dir(venv_path):
+    """Return True when `venv` looks like a real Python virtualenv directory."""
+    if not os.path.isdir(venv_path):
+        return False
+    markers = (
+        "pyvenv.cfg",
+        os.path.join("Scripts", "python.exe"),
+        os.path.join("Scripts", "python"),
+        os.path.join("bin", "python"),
+        os.path.join("bin", "python3"),
+    )
+    return any(os.path.exists(os.path.join(venv_path, m)) for m in markers)
+
+
+def _setup_worktree_cargo_target(project_root, git_root, workspace_dir, cargo_target_mode=None):
+    """Link worktree `target/` dirs to shared Cargo cache dirs for root and nested Cargo workspaces."""
+    if cargo_target_mode is False:
+        return {}
+    if cargo_target_mode is None:
+        try:
+            from load_config import get_worktree_settings
+            mode = str(get_worktree_settings(project_root).get("cargo_target_dir", "auto") or "auto").strip()
+        except Exception:
+            mode = "auto"
+    else:
+        mode = str(cargo_target_mode).strip()
+
+    low_mode = mode.lower()
+    if low_mode in ("", "off", "none", "false", "skip"):
+        return {}
+
+    proj_abs = os.path.abspath(project_root)
+    git_abs = os.path.abspath(git_root)
+    repo_slug = os.path.basename(os.path.normpath(git_abs))
+    is_child = os.path.normcase(git_abs) != os.path.normcase(proj_abs)
+    skip_dirs = {".git", "node_modules", ".venv", "venv", "target", "__pycache__"} | set(AGENT_ENV_DIRS)
+
+    linked = {}
+    for curr_dir, dirs, files in os.walk(workspace_dir, topdown=True):
+        dirs[:] = [
+            d for d in sorted(dirs)
+            if d not in skip_dirs and not is_junction_or_symlink(os.path.join(curr_dir, d))
+        ]
+        if "Cargo.toml" not in files:
+            continue
+
+        rel_dir = os.path.relpath(curr_dir, workspace_dir).replace("\\", "/")
+        if rel_dir == ".":
+            cache_slug = repo_slug
+        else:
+            rel_slug = re.sub(r"[^A-Za-z0-9._-]+", "_", rel_dir).strip("_")
+            cache_slug = f"{repo_slug}__{rel_slug}" if rel_slug else repo_slug
+
+        if low_mode == "auto":
+            shared_dir = os.path.join(proj_abs, ".ngpowers", "cache", "cargo-target", cache_slug)
+        elif low_mode == "main":
+            shared_dir = os.path.join(git_abs, "target") if rel_dir == "." else os.path.join(git_abs, rel_dir, "target")
+        else:
+            base_dir = mode if os.path.isabs(mode) else os.path.join(proj_abs, mode)
+            shared_dir = (
+                os.path.join(os.path.abspath(base_dir), cache_slug)
+                if (is_child or rel_dir != ".")
+                else os.path.abspath(base_dir)
+            )
+
+        os.makedirs(shared_dir, exist_ok=True)
+        wt_target = os.path.join(curr_dir, "target")
+        if not (os.path.exists(wt_target) or os.path.islink(wt_target) or is_junction_or_symlink(wt_target)):
+            if create_junction(shared_dir, wt_target):
+                rel_target = "target" if rel_dir == "." else f"{rel_dir}/target"
+                _ensure_git_info_exclude(workspace_dir, rel_target)
+                print(f"[Rust Cache] Linked shared Cargo target: {wt_target} -> {shared_dir}")
+        linked[rel_dir] = shared_dir
+        # Prune nested Cargo member crates under this workspace root (they share this `target/`)
+        dirs[:] = []
+
+    return linked
+
+
+def _setup_worktree_python_venvs(project_root, git_root, workspace_dir, python_venv_mode=None, sparse=False):
+    """Link existing `.venv` / `venv` virtualenvs from main repo into worktree via safe junctions."""
+    if python_venv_mode is False:
+        return {}
+    if python_venv_mode is None:
+        try:
+            from load_config import get_worktree_settings
+            mode = normalize_python_venv_mode(get_worktree_settings(project_root).get("python_venv_mode", "auto"))
+        except Exception:
+            mode = "auto"
+    else:
+        mode = normalize_python_venv_mode(python_venv_mode)
+
+    if mode == "off":
+        return {}
+
+    skip_dirs = {".git", "node_modules", "target", "__pycache__", ".venv", "venv"} | set(AGENT_ENV_DIRS)
+    linked = {}
+    for root, dirs, _ in os.walk(git_root, topdown=True):
+        cand_venvs = []
+        for vname in (".venv", "venv"):
+            if vname in dirs:
+                vpath = os.path.join(root, vname)
+                if vname == ".venv" or _is_python_venv_dir(vpath):
+                    cand_venvs.append(vname)
+
+        rel_dir = os.path.relpath(root, git_root)
+        target_parent = os.path.normpath(os.path.join(workspace_dir, rel_dir))
+        if cand_venvs and os.path.isdir(target_parent):
+            for vname in cand_venvs:
+                src_venv = os.path.join(root, vname)
+                dst_venv = os.path.join(target_parent, vname)
+                if not (os.path.exists(dst_venv) or os.path.islink(dst_venv) or is_junction_or_symlink(dst_venv)):
+                    if create_junction(src_venv, dst_venv):
+                        rel_dir_posix = rel_dir.replace("\\", "/")
+                        rel_venv = vname if rel_dir_posix == "." else f"{rel_dir_posix}/{vname}"
+                        _ensure_git_info_exclude(workspace_dir, rel_venv)
+                        linked[rel_venv] = src_venv
+                        print(f"[Python Venv] Linked shared virtualenv: {dst_venv} -> {src_venv}")
+
+        dirs[:] = [
+            d for d in sorted(dirs)
+            if d not in skip_dirs and not is_junction_or_symlink(os.path.join(root, d))
+        ]
+
+    return linked
+
+
+def _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=None, link_tasks=None):
+    """Create sibling directory junctions next to workspace_dir for polyrepo depends_on or --link-task."""
+    link_map = _parse_link_tasks(link_tasks)
     try:
         from load_config import load_config
         cfg = load_config(project_root) or {}
@@ -629,8 +859,8 @@ def _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, ser
     is_polyrepo = (proj_type == "polyrepo") or (
         os.path.normcase(git_root_abs) != os.path.normcase(proj_root_abs)
     )
-    if not is_polyrepo:
-        return
+    if not is_polyrepo and not link_map:
+        return {}
 
     raw_comps = cfg.get("components") or {}
     comp_map = {}
@@ -667,17 +897,34 @@ def _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, ser
     if isinstance(raw_deps, str):
         raw_deps = [raw_deps]
     dep_names = [str(d).strip() for d in raw_deps if str(d).strip()]
+    seen_low = {d.lower() for d in dep_names}
+    for comp_low, (comp_raw, _) in link_map.items():
+        if comp_low not in seen_low:
+            dep_names.append(comp_raw)
+            seen_low.add(comp_low)
 
     if not dep_names:
-        return
+        return {}
 
+    resolved_links = {}
     ws_parent = os.path.dirname(os.path.abspath(workspace_dir))
     for dep in dep_names:
-        _, dep_meta = comp_map.get(dep.lower(), (dep, {}))
-        dep_rel = str(dep_meta.get("path") or dep).strip()
-        if not dep_rel:
-            continue
-        src_dep = os.path.abspath(dep_rel if os.path.isabs(dep_rel) else os.path.join(proj_root_abs, dep_rel))
+        dep_low = dep.lower()
+        upstream_tid = link_map[dep_low][1] if dep_low in link_map else None
+        src_dep = None
+        if upstream_tid:
+            src_dep = _resolve_upstream_task_worktree(project_root, dep, upstream_tid)
+            if not src_dep:
+                print(
+                    f"[Wave Link] Warning: upstream worktree for '{dep}' in task '{upstream_tid}' not found; falling back to root.",
+                    file=sys.stderr,
+                )
+        if not src_dep:
+            _, dep_meta = comp_map.get(dep_low, (dep, {}))
+            dep_rel = str(dep_meta.get("path") or dep).strip()
+            if not dep_rel:
+                continue
+            src_dep = os.path.abspath(dep_rel if os.path.isabs(dep_rel) else os.path.join(proj_root_abs, dep_rel))
         if not os.path.isdir(src_dep):
             continue
         src_dep_norm = os.path.normcase(src_dep)
@@ -686,9 +933,17 @@ def _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, ser
         dest_name = os.path.basename(os.path.normpath(src_dep))
         dest_dep = os.path.join(ws_parent, dest_name)
         if os.path.exists(dest_dep) or os.path.islink(dest_dep) or is_junction_or_symlink(dest_dep):
-            continue
+            if upstream_tid and is_junction_or_symlink(dest_dep):
+                remove_junction_or_link(dest_dep)
+            else:
+                continue
         if create_junction(src_dep, dest_dep):
-            print(f"[Polyrepo Sibling] Linked dependency '{dest_name}' -> {src_dep}")
+            if upstream_tid:
+                print(f"[Wave Link] Linked '{dest_name}' -> {src_dep} (from {upstream_tid})")
+                resolved_links[dest_name] = upstream_tid
+            else:
+                print(f"[Polyrepo Sibling] Linked dependency '{dest_name}' -> {src_dep}")
+    return resolved_links
 
 
 def _get_workspaces_root(project_root):
@@ -727,7 +982,7 @@ def _get_configured_node_modules_mode(project_root):
         return "auto"
 
 
-def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None, node_modules_mode=None):
+def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None):
     branch_name = _validate_branch_name(branch_name)
     project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
@@ -822,8 +1077,12 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
             else:
                 print(f"[Sparse-Checkout] Warning: {sc_err}", file=sys.stderr)
 
-    # Create sibling junctions for declarative polyrepo depends_on relative imports
-    _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=service)
+    # Create sibling junctions for declarative polyrepo depends_on / lockstep --link-task overrides
+    _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=service, link_tasks=link_tasks)
+
+    # Link shared Rust Cargo target caches (root or monorepo subdirs) and Python virtualenvs
+    _setup_worktree_cargo_target(project_root, git_root, workspace_dir, cargo_target_mode=cargo_target_dir)
+    _setup_worktree_python_venvs(project_root, git_root, workspace_dir, python_venv_mode=python_venv_mode, sparse=sparse)
 
     # Walk through the target repository to find package.json and prepare node_modules
     effective_nm_mode = (
@@ -831,7 +1090,7 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
         if node_modules_mode
         else _get_configured_node_modules_mode(project_root)
     )
-    ignored_wt_dirs = {".git", "node_modules"} | set(AGENT_ENV_DIRS)
+    ignored_wt_dirs = {".git", "node_modules", ".venv", "venv", "target", "__pycache__"} | set(AGENT_ENV_DIRS)
     for root, dirs, files in os.walk(git_root):
         # Skip hidden folders and build caches
         dirs[:] = [d for d in dirs if d not in ignored_wt_dirs]
@@ -1396,12 +1655,34 @@ def remove_worktree(branch_name, repo_dir=None, force=False):
     return True
 
 def list_worktrees(repo_dir=None):
+    project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
-    auto_prune_worktrees(git_root)
-    success, stdout, _ = run_cmd(["git", "worktree", "list"], cwd=git_root)
-    if success:
-        print(stdout)
-    return success
+    if os.path.exists(os.path.join(git_root, ".git")):
+        auto_prune_worktrees(git_root)
+        success, stdout, _ = run_cmd(["git", "worktree", "list"], cwd=git_root)
+        if success:
+            print(stdout)
+        return success
+
+    try:
+        from load_config import discover_git_repos
+        repos = discover_git_repos(project_root)
+    except Exception:
+        repos = []
+    if not repos:
+        print("No Git repositories found in workspace.")
+        return True
+    all_ok = True
+    for repo in repos:
+        r_path = repo["path"]
+        comp = repo.get("component") or os.path.basename(r_path)
+        auto_prune_worktrees(r_path)
+        ok, stdout, _ = run_cmd(["git", "worktree", "list"], cwd=r_path)
+        if ok and stdout.strip():
+            print(f"[{comp}]")
+            print(stdout.rstrip())
+        all_ok = all_ok and ok
+    return all_ok
 
 def prune_worktrees(repo_dir=None, force=False):
     """Remove worktrees whose corresponding tasks are completed or archived."""
@@ -1497,7 +1778,7 @@ def prune_worktrees(repo_dir=None, force=False):
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
     return True
 
-def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None):
+def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None):
     """Programmatically setup a worktree workspace and initialize task state in SQLite."""
     print(f"Spawning isolated worktree workspace for branch: {branch_name} (service='{service or 'all'}')...")
     requested_task_id = task_id
@@ -1508,6 +1789,9 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
         sparse=sparse,
         task_id=requested_task_id,
         node_modules_mode=node_modules_mode,
+        link_tasks=link_tasks,
+        cargo_target_dir=cargo_target_dir,
+        python_venv_mode=python_venv_mode,
     )
     if not success:
         return False
@@ -1613,6 +1897,38 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
             "created_at": datetime.now().isoformat(),
             "workspace_path": os.path.relpath(workspace_dir, project_root)
         }
+        wt_target_link = os.path.join(workspace_dir, "target")
+        if os.path.isfile(os.path.join(workspace_dir, "Cargo.toml")) and is_junction_or_symlink(wt_target_link):
+            manifest["cargo_target_dir"] = os.path.realpath(wt_target_link)
+
+        cargo_dirs = {}
+        venv_dirs = {}
+        scan_skip = {".git", "node_modules", "target", "__pycache__", ".venv", "venv"} | set(AGENT_ENV_DIRS)
+        for cur_dir, cur_sub, cur_files in os.walk(workspace_dir, topdown=True):
+            rel_cur = os.path.relpath(cur_dir, workspace_dir).replace("\\", "/")
+            if "Cargo.toml" in cur_files:
+                t_link = os.path.join(cur_dir, "target")
+                if is_junction_or_symlink(t_link):
+                    cargo_dirs[rel_cur] = os.path.realpath(t_link)
+            for vname in (".venv", "venv"):
+                if vname in cur_sub:
+                    v_link = os.path.join(cur_dir, vname)
+                    if is_junction_or_symlink(v_link):
+                        rel_v = vname if rel_cur == "." else f"{rel_cur}/{vname}"
+                        venv_dirs[rel_v] = os.path.realpath(v_link)
+            cur_sub[:] = [
+                d for d in sorted(cur_sub)
+                if d not in scan_skip and not is_junction_or_symlink(os.path.join(cur_dir, d))
+            ]
+
+        if cargo_dirs and (len(cargo_dirs) > 1 or "." not in cargo_dirs):
+            manifest["cargo_target_dirs"] = cargo_dirs
+        if venv_dirs:
+            manifest["python_venvs"] = venv_dirs
+
+        parsed_links = _parse_link_tasks(link_tasks)
+        if parsed_links:
+            manifest["linked_tasks"] = {raw_c: tid for _, (raw_c, tid) in parsed_links.items()}
         with open(manifest_path, "w", encoding="utf-8") as mf:
             json.dump(manifest, mf, indent=2, ensure_ascii=False)
         print(f"Created task manifest file: .ngpowers_task.json")
@@ -1815,6 +2131,276 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
     print(f"[OK] Full lifecycle merge complete for branch '{branch_name}'.")
     return True
 
+
+def _resolve_wave_task_ids(task_ids=None, epic=None, project_root=None, db_path=None):
+    ordered = []
+    seen = set()
+    if task_ids:
+        raw_items = [task_ids] if isinstance(task_ids, str) else list(task_ids)
+        for item in raw_items:
+            for part in str(item or "").split(","):
+                tid = part.strip()
+                if tid and tid.upper() not in seen:
+                    seen.add(tid.upper())
+                    ordered.append(tid)
+        return ordered
+
+    if epic and db_path and os.path.isfile(db_path):
+        from state_db import StateDB
+        db = StateDB(db_path)
+        pat = f"%{str(epic).strip()}%"
+        rows = db.run_query(
+            """
+            SELECT t.task_id
+            FROM tasks t
+            LEFT JOIN task_artifacts ta ON t.task_id = ta.task_id
+            WHERE LOWER(COALESCE(t.status, 'active')) NOT IN ('completed', 'archived', 'closed', 'merged', 'cancelled')
+              AND (COALESCE(t.sdd_spec_id, '') LIKE ? OR COALESCE(ta.artifact_dir, '') LIKE ?)
+            ORDER BY t.created_at ASC, t.task_id ASC;
+            """,
+            (pat, pat),
+            fetch_all=True,
+        ) or []
+        for r in rows:
+            tid = str(r[0] or "").strip()
+            if tid and tid.upper() not in seen:
+                seen.add(tid.upper())
+                ordered.append(tid)
+    return ordered
+
+
+def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_merge=False, as_json=False):
+    """Synchronously validate and merge an ordered wave of lockstep tasks across polyrepo worktrees."""
+    root = os.path.abspath(project_root or get_project_root())
+    db_path = resolve_db_path(root)
+    ordered_tasks = _resolve_wave_task_ids(task_ids=task_ids, epic=epic, project_root=root, db_path=db_path)
+    if not ordered_tasks:
+        payload = {
+            "status": "error",
+            "passed": False,
+            "message": "No tasks specified or active tasks matched for merge-wave.",
+        }
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(payload["message"], file=sys.stderr)
+        return payload
+
+    if not os.path.isfile(db_path):
+        payload = {"status": "error", "passed": False, "message": f"state.db not found at {db_path}"}
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(payload["message"], file=sys.stderr)
+        return payload
+
+    from load_config import find_task_worktrees, resolve_repo_target_branch, should_use_pull_requests
+    from state_db import StateDB
+
+    db = StateDB(db_path)
+    use_pr = should_use_pull_requests(root)
+
+    # Phase A: Pre-flight validation across ALL tasks in the wave (zero mutations)
+    wave_plan = []
+    preflight_errors = []
+    for tid in ordered_tasks:
+        if hasattr(db, "reconcile_task_worktrees"):
+            db.reconcile_task_worktrees(project_root=root, task_id=tid)
+        reg_wts = db.get_task_worktrees(tid, active_only=True) if hasattr(db, "get_task_worktrees") else []
+        db_branch = db.get_task_branch(tid) if hasattr(db, "get_task_branch") else ""
+
+        wt_targets = []
+        seen_wt = set()
+        for rwt in reg_wts:
+            r_raw = str(rwt.get("repo_dir") or ".")
+            r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root, r_raw))
+            w_raw = str(rwt.get("worktree_path") or "")
+            w_abs = os.path.abspath(w_raw if os.path.isabs(w_raw) else os.path.join(root, w_raw)) if w_raw else ""
+            br = str(rwt.get("branch_name") or db_branch or "").strip()
+            key = (os.path.normcase(r_abs), br)
+            if br and key not in seen_wt:
+                seen_wt.add(key)
+                wt_targets.append({
+                    "repo_abs": r_abs,
+                    "worktree_path": w_abs,
+                    "branch_name": br,
+                    "component": rwt.get("component") or None,
+                })
+
+        if not wt_targets and db_branch:
+            for dwt in find_task_worktrees(root, task_id=tid, branch_name=db_branch, resolved_db=db_path):
+                r_abs = os.path.abspath(dwt.get("repo_root") or root)
+                w_abs = os.path.abspath(dwt["path"])
+                key = (os.path.normcase(r_abs), db_branch)
+                if key not in seen_wt:
+                    seen_wt.add(key)
+                    wt_targets.append({
+                        "repo_abs": r_abs,
+                        "worktree_path": w_abs,
+                        "branch_name": db_branch,
+                        "component": dwt.get("component") or None,
+                    })
+
+        if not wt_targets:
+            preflight_errors.append(f"{tid}: no active worktree or branch found")
+            continue
+
+        track = (db.get_task_track(tid) or "").strip().lower()
+        is_fast = tid.startswith(("FAST-", "HOTFIX-")) or track in ("fast_track", "lite", "hotfix")
+        if not force:
+            for wt in wt_targets:
+                w_dir = wt["worktree_path"]
+                if w_dir and os.path.isdir(w_dir):
+                    ok_st, st_out, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=w_dir, quiet=True)
+                    if ok_st and st_out.strip():
+                        dirty = [
+                            ln for ln in st_out.splitlines()
+                            if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
+                        ]
+                        if dirty:
+                            preflight_errors.append(
+                                f"{tid} ({os.path.basename(wt['repo_abs'])}): uncommitted changes in worktree ({len(dirty)} file(s))"
+                            )
+            if not is_fast:
+                try:
+                    from validate_verify import validate_verify
+                    v_res = validate_verify(tid, root, db_path)
+                    if not v_res.get("passed"):
+                        preflight_errors.append(f"{tid}: verify gate failed — {v_res.get('message')}")
+                except Exception as exc:
+                    preflight_errors.append(f"{tid}: verify gate error — {exc}")
+
+        wave_plan.append({"task_id": tid, "targets": wt_targets, "is_fast": is_fast})
+
+    if preflight_errors:
+        payload = {
+            "status": "blocked",
+            "passed": False,
+            "tasks": ordered_tasks,
+            "preflight_errors": preflight_errors,
+            "message": f"Wave merge aborted at pre-flight ({len(preflight_errors)} issue(s)); zero branches merged.",
+        }
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"[BLOCKED] {payload['message']}", file=sys.stderr)
+            for err in preflight_errors:
+                print(f"  - {err}", file=sys.stderr)
+        return payload
+
+    # Phase B: Ordered merge & archival across wave
+    merged_tasks = []
+    results = []
+    for item in wave_plan:
+        tid = item["task_id"]
+        wt_targets = item["targets"]
+        is_fast = item["is_fast"]
+        task_mode = "local_merge"
+
+        for wt in wt_targets:
+            r_abs = wt["repo_abs"]
+            br = wt["branch_name"]
+            has_origin, _, _ = run_cmd(["git", "remote", "get-url", "origin"], cwd=r_abs, quiet=True)
+            if use_pr and not local_merge and has_origin:
+                task_mode = "pull_request"
+                p_ok, _, p_err = run_cmd(["git", "push", "-u", "origin", br], cwd=r_abs)
+                if not p_ok:
+                    payload = {
+                        "status": "error",
+                        "passed": False,
+                        "failed_task": tid,
+                        "merged_tasks": merged_tasks,
+                        "results": results,
+                        "message": f"Failed pushing '{br}' in '{r_abs}': {p_err}",
+                    }
+                    if as_json:
+                        print(json.dumps(payload, indent=2, ensure_ascii=False))
+                    return payload
+                continue
+
+            t_br = _validate_branch_name(resolve_repo_target_branch(r_abs, root, component=wt["component"]))
+            co_ok, _, co_err = run_cmd(["git", "checkout", t_br], cwd=r_abs)
+            if not co_ok:
+                payload = {
+                    "status": "error",
+                    "passed": False,
+                    "failed_task": tid,
+                    "merged_tasks": merged_tasks,
+                    "results": results,
+                    "message": f"Failed checking out '{t_br}' in '{r_abs}': {co_err}",
+                }
+                if as_json:
+                    print(json.dumps(payload, indent=2, ensure_ascii=False))
+                return payload
+            m_ok, _, m_err = run_cmd(
+                ["git", "merge", br, "--no-ff", "-m", f"Merge branch '{br}' into {t_br}"],
+                cwd=r_abs,
+            )
+            if not m_ok:
+                payload = {
+                    "status": "error",
+                    "passed": False,
+                    "failed_task": tid,
+                    "merged_tasks": merged_tasks,
+                    "results": results,
+                    "message": f"Merge conflict merging '{br}' into '{t_br}' in '{r_abs}': {m_err}",
+                }
+                if as_json:
+                    print(json.dumps(payload, indent=2, ensure_ascii=False))
+                return payload
+
+        if task_mode == "local_merge":
+            if is_fast:
+                db.update_task_state(tid, phase=4, status="completed")
+            else:
+                try:
+                    from archive_task import archive_task
+                    arc_res = archive_task(tid, root, db_path, force=force)
+                    if arc_res.get("status") != "success":
+                        payload = {
+                            "status": "error",
+                            "passed": False,
+                            "failed_task": tid,
+                            "merged_tasks": merged_tasks,
+                            "results": results,
+                            "message": f"Archival failed for {tid}: {arc_res.get('message', '')}",
+                        }
+                        if as_json:
+                            print(json.dumps(payload, indent=2, ensure_ascii=False))
+                        return payload
+                except Exception as exc:
+                    payload = {
+                        "status": "error",
+                        "passed": False,
+                        "failed_task": tid,
+                        "merged_tasks": merged_tasks,
+                        "results": results,
+                        "message": f"Archival exception for {tid}: {exc}",
+                    }
+                    if as_json:
+                        print(json.dumps(payload, indent=2, ensure_ascii=False))
+                    return payload
+
+            for wt in wt_targets:
+                if wt["worktree_path"] and os.path.exists(wt["worktree_path"]):
+                    remove_worktree(wt["branch_name"], repo_dir=wt["repo_abs"], force=True)
+
+        merged_tasks.append(tid)
+        results.append({"task_id": tid, "mode": task_mode, "worktrees": len(wt_targets), "status": "merged"})
+
+    payload = {
+        "status": "success",
+        "passed": True,
+        "merged_tasks": merged_tasks,
+        "results": results,
+        "message": f"Wave merge completed for {len(merged_tasks)} task(s): {', '.join(merged_tasks)}",
+    }
+    if as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print(f"[OK] {payload['message']}")
+    return payload
+
 def main():
     parent_parser = argparse.ArgumentParser(add_help=False)
     parent_parser.add_argument(
@@ -1827,6 +2413,7 @@ def main():
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     nm_choices = ["auto", "isolate", "cow", "hardlink", "copy", "offline_install", "symlink", "skip"]
+    venv_choices = ["auto", "symlink", "off"]
 
     add_parser = subparsers.add_parser("add", help="Add a new isolated worktree workspace.", parents=[parent_parser])
     add_parser.add_argument("branch", help="Name of the branch to create/checkout.")
@@ -1838,6 +2425,23 @@ def main():
         choices=nm_choices,
         default=None,
         help="Strategy for JS/TS node_modules in the worktree (default from config: auto).",
+    )
+    add_parser.add_argument(
+        "--link-task",
+        action="append",
+        default=None,
+        help="Link sibling polyrepo dependency to an active upstream task worktree (<component>=<TASK-ID>).",
+    )
+    add_parser.add_argument(
+        "--cargo-target-dir",
+        default=None,
+        help="Shared Cargo target cache mode/path (auto | main | off | <path>).",
+    )
+    add_parser.add_argument(
+        "--python-venv-mode",
+        choices=venv_choices,
+        default=None,
+        help="Strategy for Python .venv/venv in the worktree (default from config: auto).",
     )
 
     spawn_parser = subparsers.add_parser("spawn", help="Spawn an isolated worktree and initialize SDLC task state.", parents=[parent_parser])
@@ -1852,11 +2456,35 @@ def main():
         default=None,
         help="Strategy for JS/TS node_modules in the worktree (default from config: auto).",
     )
+    spawn_parser.add_argument(
+        "--link-task",
+        action="append",
+        default=None,
+        help="Link sibling polyrepo dependency to an active upstream task worktree (<component>=<TASK-ID>).",
+    )
+    spawn_parser.add_argument(
+        "--cargo-target-dir",
+        default=None,
+        help="Shared Cargo target cache mode/path (auto | main | off | <path>).",
+    )
+    spawn_parser.add_argument(
+        "--python-venv-mode",
+        choices=venv_choices,
+        default=None,
+        help="Strategy for Python .venv/venv in the worktree (default from config: auto).",
+    )
 
     merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge/PR -> Archive -> Teardown.", parents=[parent_parser])
     merge_parser.add_argument("branch", help="Name of the branch workspace to merge.")
     merge_parser.add_argument("--force", action="store_true", help="Bypass verification quality gate.")
     merge_parser.add_argument("--local-merge", action="store_true", help="Force local git merge instead of remote PR push.")
+
+    wave_parser = subparsers.add_parser("merge-wave", help="Validate and merge an ordered wave of lockstep tasks.", parents=[parent_parser])
+    wave_parser.add_argument("--tasks", nargs="+", default=None, help="Ordered task IDs (space or comma separated).")
+    wave_parser.add_argument("--epic", default=None, help="Epic ID to discover active tasks when --tasks is omitted.")
+    wave_parser.add_argument("--force", action="store_true", help="Bypass verification quality gate.")
+    wave_parser.add_argument("--local-merge", action="store_true", help="Force local git merge instead of remote PR push.")
+    wave_parser.add_argument("--json", action="store_true", help="Output result as JSON.")
 
     remove_parser = subparsers.add_parser("remove", help="Remove an existing worktree workspace.", parents=[parent_parser])
     remove_parser.add_argument("branch", help="Name of the branch workspace to remove.")
@@ -1883,13 +2511,26 @@ def main():
     sparse = getattr(args, "sparse", False)
     node_modules_mode = getattr(args, "node_modules_mode", None)
 
+    link_tasks = getattr(args, "link_task", None)
+    cargo_target_dir = getattr(args, "cargo_target_dir", None)
+    python_venv_mode = getattr(args, "python_venv_mode", None)
+
     ok = True
     if args.command == "add":
-        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None), node_modules_mode=node_modules_mode))
+        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None), node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode))
     elif args.command == "spawn":
-        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse, node_modules_mode=node_modules_mode))
+        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse, node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode))
     elif args.command == "merge":
         ok = bool(merge_worktree(args.branch, force, repo_dir, local_merge=getattr(args, "local_merge", False)))
+    elif args.command == "merge-wave":
+        res = merge_wave(
+            task_ids=getattr(args, "tasks", None),
+            epic=getattr(args, "epic", None),
+            force=force,
+            local_merge=getattr(args, "local_merge", False),
+            as_json=getattr(args, "json", False),
+        )
+        ok = bool(res.get("passed"))
     elif args.command == "remove":
         ok = bool(remove_worktree(args.branch, repo_dir, force=force))
     elif args.command == "list":

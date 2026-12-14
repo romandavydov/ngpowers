@@ -19,10 +19,12 @@ Create a worktree and initialize its SQLite task state:
 ```bash
 ngpowers worktree spawn <branch-name> --task-id TASK-105 --title "User Auth Service"
 ```
-- **Multi-Repo / Microservices:** When the Git repo lives in a subdirectory (e.g., `services/notify-svc`), MUST pass `--repo-dir`:
+- **Multi-Repo / Microservices:** When the Git repo lives in a subdirectory (e.g., `services/notify-svc`), MUST pass `--repo-dir` (and `--link-task <dep>=<UPSTREAM-TASK-ID>` for lockstep polyrepo waves):
   ```bash
-  ngpowers worktree spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc
+  ngpowers worktree spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc --link-task quant-sdk=TASK-104
   ```
+- **Shared Rust Cargo Cache:** `worktrees.cargo_target_dir` (`auto` by default, or `--cargo-target-dir`) links `target/` (both at repo root and in nested monorepo Cargo workspaces) to `.ngpowers/cache/cargo-target/<slug>`, preventing multi-GB `target/` duplication across worktrees.
+- **Shared Python Virtualenv (`worktrees.python_venv_mode`):** `auto` by default (`--python-venv-mode auto|symlink|off`) links existing `.venv`/`venv` directories from the main repo into each worktree via junction/symlink, adds `git info/exclude` rules, and unlinks safely on teardown without deleting the main venv.
 - **MCP:** `ngpowers_worktree(action="spawn", params={"branch": "feat/auth", "title": "User Auth"})`
 - **Behavior:** Creates branch and worktree under `.ngpowers/workspaces/<branch-name>`, prepares `node_modules` safely across Windows, macOS, and Linux (`worktrees.node_modules_mode: auto` isolates ESM/Vite/Vitest/Jest/Next.js packages with a local `realpath` tree via CoW/hardlinks while keeping legacy junctions/symlinks for plain CJS packages), creates polyrepo `depends_on` sibling links next to the worktree, copies `.env` files with port offsets, preserves existing task phase/branch when spawning additional component worktrees, and registers each worktree in SQLite `task_worktrees` (skipping `sparse-checkout` when `--repo-dir` is already an isolated child repo).
 
@@ -41,9 +43,10 @@ ngpowers worktree overlaps
 ```
 - **MCP:** `ngpowers_worktree(action="conflicts")`
 
-### 4. Seamless Feature Completion & Merge (`merge`)
+### 4. Seamless Feature Completion & Merge (`merge` / `merge-wave`)
 ```bash
 ngpowers worktree merge <branch-name>
+ngpowers worktree merge-wave --tasks TASK-104,TASK-105 --local-merge
 ```
 - **MCP:** `ngpowers_worktree(action="merge", params={"branch": "feat/auth"})`
 - **Automated steps:**
@@ -70,3 +73,4 @@ ngpowers worktree prune
 4. **Multi-Repo Archival:** `ngpowers archive --task <TASK_ID>` validates, merges, and pushes every active `task_worktrees` branch, then automatically removes the merged worktrees, deletes merged local branches, and marks `task_worktrees.status = 'removed'`.
 5. **Git metadata cleanup:** On `already checked out` errors, run `git worktree prune`.
 6. **Cross-platform ports & services:** `ngpowers worktree spawn` automatically applies `.env` port offsets on all OSes; optional helper scripts in `apps.md` (`allocate-ports.sh`, `shutdown-services.sh`) target POSIX environments (`lsof`/`kill`).
+7. **Cross-Stack Dependency Cache Matrix:** JS/TS `node_modules` uses CoW/hardlinks (or CJS junction); Rust uses shared `cargo_target_dir`; Python uses `.venv`/`venv` junction; Go (`GOMODCACHE`/`GOCACHE`) and NuGet/Gradle/Maven package caches are already global; `.NET` (`obj/`/`bin/`) and Gradle/Maven (`build/`/`target/`) stay isolated per worktree to prevent concurrent build corruption.
