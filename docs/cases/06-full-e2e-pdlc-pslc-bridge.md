@@ -2,7 +2,7 @@
 
 **Контекст команды:** зрелая инженерная организация с несколькими сервисами (`checkout-svc`, `payments-svc`), едиными требованиями комплаенса (`strict` governance), общим `Spec Store`, регулярными деплоями и желанием автоматически превращать боевые инциденты в регрессионные сценарии и тесты.
 
-**Выбранный режим:** `e2e-strict` (`30` навыков по умолчанию / `35` с `include_admin_skills: true`, MCP-профиль `e2e`: `12` компактных фасадов / `70` в `--mode full`; с `--events on`: `13` / `76`, `--scope global` для чистоты репозиториев).
+**Выбранный режим:** `e2e-strict` (`31` навык по умолчанию / `36` с `include_admin_skills: true`, MCP-профиль `e2e`: `12` компактных фасадов / `70` в `--mode full`; с `--events on`: `13` / `76`, `--scope global` для чистоты репозиториев).
 
 ---
 
@@ -64,7 +64,7 @@ ngpowers bridge emit-feedback --incident INC-77 --service checkout-svc --categor
 
 **Что происходит автоматически без ручного копирования из тикетов:**
 1. Создаётся артефакт `docs/active/OPS-INC-77/ops_inc-77.delta.md` с готовой секцией `### [ADDED] [SCN-OPS-INC-77]` (`Given / When / Then`), которая проходит `ngpowers validate-spec --strict`.
-2. Обновляется узел в таблице `knowledge_mesh_nodes` со SLA на ревью.
+2. Обновляется узел в таблице `knowledge_mesh_nodes` со SLA на ревью (события `knowledge_node_upserted` автоматически дедуплицируются по content hash, а прагматичные PSLC-хуки подсказывают незакрытые gaps без лишнего шума).
 3. Когда разработчик начинает следующую задачу по `checkout-svc`, команда предупреждений заранее напоминает о незакрытом инцидентном сценарии:
    ```bash
    ngpowers bridge warnings --service checkout-svc --json

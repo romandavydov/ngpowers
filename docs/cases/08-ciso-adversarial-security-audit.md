@@ -2,7 +2,7 @@
 
 **Контекст команды:** продуктовая или платформенная команда, для которой критически важно выпускать приложения без скрытых уязвимостей (IDOR/BOLA, обходы authZ, многошаговый SSRF/SQLi, race conditions/TOCTOU, утечки секретов, MCP Tool Poisoning) и не полагаться на формальные «зелёные» regex-отчёты.
 
-**Принцип NGPowers v3.0:** строгость безопасности (`security.strictness: maximum`, `ASVS 5.0 L3`) включена **по умолчанию во всех пресетах** (даже в `pdlc-lite`), ортогонально `pdlc_depth`. Скилл `ngpowers-security-ciso` монтируется везде. Понизить строгость (`balanced` или `minimal`) можно только вручную в `.ngpowers/config.yml`, и любое понижение фиксируется в криптографическом `.ngpowers/audit.jsonl`.
+**Принцип NGPowers v3.0:** строгость безопасности (`security.strictness: maximum`, `ASVS 5.0 L3`) включена **по умолчанию во всех пресетах** (даже в `pdlc-lite`), ортогонально `pdlc_depth`, а флаг `security.risk_adaptive: true` автоматически выбирает полный `maximum` (ASVS L3 6 фаз) на высокорисковых диффах (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/удалённые проверки) и облегчает проход до `balanced`/`minimal` на низкорисковых правках UI/документации. Скилл `ngpowers-security-ciso` монтируется везде, diff-first гейты (`validate-verify`, `test-honesty`) проверяют прежде всего изменённые файлы задачи, а любое ручное понижение базовой строгости фиксируется в `.ngpowers/audit.jsonl`.
 
 ---
 

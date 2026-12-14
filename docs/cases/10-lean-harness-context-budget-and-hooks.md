@@ -42,7 +42,8 @@ ngpowers_security(action="surface_map")
 
 Для `--env antigravity` инсталлятор автоматически генерирует `.agents/plugins/ngpowers-mcp/mcp_config.json` и `.agents/plugins/ngpowers-mcp/hooks.json` с двумя событиями (а также адаптирует профили `.agents/agents/ngpowers-*.md`, добавляя `subagent: true`, `mainAgent: false` и least-privilege `tools:`):
 * `SessionStart` — выводит сжатую сводку (`≤ 12` строк) активных задач из `state.db`, числа открытых worktree и предупреждений о превышении бюджета инструкций/логов.
-* `PreToolUse` — блокирует прямые правки файлов компонентов вне `.ngpowers/workspaces/` при `worktrees.mandatory: true` (при этом разрешает правки внутри `.ngpowers/`, `.agents/`, `.cursor/`, `.claude/`, `.vscode/`, `docs/` и файлов `.md`/`.mdx`/`.txt`), а также блокирует опасные команды (`rm -rf .ngpowers`, `Remove-Item ... .ngpowers -Recurse`, опционально `kubectl delete pvc|secret`).
+* профили субагентов (`.agents/agents/ngpowers-*.md`) ограничивают одновременный fan-out по `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `3`) и запрещают polling-циклы;
+* `PreToolUse` — блокирует прямые правки файлов компонентов вне `.ngpowers/workspaces/` при `worktrees.mandatory: true` (при этом разрешает правки внутри `.ngpowers/`, `.agents/`, `.cursor/`, `.claude/`, `.vscode/`, `docs/` и файлов `.md`/`.mdx`/`.txt`), перехватывает шумные сборочные/тестовые команды гардом под `run-compact`, а также блокирует опасные команды (`rm -rf .ngpowers`, `Remove-Item ... .ngpowers -Recurse`, опционально `kubectl delete pvc|secret`).
 
 Поведение хуков настраивается в `.ngpowers/config.yml`:
 
@@ -72,7 +73,7 @@ echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf .ngpowers"
 Чтобы агент не перечитывал длинные файлы при каждом обращении и не забивал диалог тысячами строк тестовых логов:
 
 ```bash
-# 1. Сохранить компактный AST-индекс символов компонента в .ngpowers/code_map/backend.md
+# 1. Сохранить или автоматически обновить компактный AST-индекс символов компонента в .ngpowers/code_map/backend.md
 ngpowers code-map --component backend --max-lines 200 --json
 
 # 2. Запустить шумную команду: полный лог сохранится в .ngpowers/logs/,
@@ -102,7 +103,7 @@ context_budget:
 ```
 
 ```bash
-# 1. Полный аудит Turn-0 бюджета (включая .agents/rules/*.md), битых file:/// ссылок (включая context_overlays), устаревшей памяти и неиспользуемых MCP-тулов
+# 1. Полный аудит Turn-0 бюджета, bloat (worktrees/skills/артефакты), .agents/rules/*.md, битых file:/// ссылок (включая context_overlays), устаревшей памяти и неиспользуемых MCP-тулов
 ngpowers context-audit --strict --json
 
 # 2. Предпросмотр и безопасная очистка (пустые worktree, ротация больших логов)

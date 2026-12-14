@@ -2,7 +2,7 @@
 
 **Контекст команды:** 1–3 разработчика, небольшой SaaS-сервис (`billing-api` на Python/TypeScript). Полный цикл из пяти документов на каждую правку избыточен, но команде нужны: изоляция правок от основной ветки, автоматическая проверка синтаксиса/секретов и фиксация срочных багфиксов в постмортем.
 
-**Выбранный режим:** `pdlc-lite` (`9` базовых навыков по умолчанию при `include_admin_skills: false` или `13` при `include_admin_skills: true`; MCP-профиль `pdlc`: `11` компактных фасадов или `53` гранулярных инструмента в `--mode full`).
+**Выбранный режим:** `pdlc-lite` (`10` базовых навыков по умолчанию при `include_admin_skills: false` или `14` при `include_admin_skills: true`; MCP-профиль `pdlc`: `11` компактных фасадов или `53` гранулярных инструмента в `--mode full`).
 
 ---
 
@@ -14,7 +14,7 @@ ngpowers install --dir . --preset pdlc-lite --env cursor --non-interactive
 ngpowers doctor --json
 ```
 
-Инсталлятор развернёт только `9` облегчённых базовых навыков (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-security-ciso`, `ngpowers-verify`), а редкие `admin`-навыки (например, `ngpowers-bootstrap` и `ngpowers-diagnostics`) останутся скрытыми по умолчанию (`include_admin_skills: false`) для экономии Turn-0 контекста, не добавляя строгие корпоративные регламенты или AI-PSLC, создаст `.ngpowers/profile.yml`, управляемый блок `.gitignore` и `.vscode/mcp.json`.
+Инсталлятор развернёт только `10` облегчённых базовых навыков (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`), а редкие `admin`-навыки (например, `ngpowers-bootstrap` и `ngpowers-diagnostics`) останутся скрытыми по умолчанию (`include_admin_skills: false`) для экономии Turn-0 контекста, не добавляя строгие корпоративные регламенты или AI-PSLC, создаст `.ngpowers/profile.yml`, управляемый блок `.gitignore` и `.vscode/mcp.json`.
 
 ---
 
@@ -35,6 +35,7 @@ ngpowers validate-purpose --file docs/active/INTENT-12/intent_lite.md
 
 ```bash
 # 1. Старт: создаётся ветка и worktree в .ngpowers/workspaces/, трек фиксируется как fast_track
+#    (в polyrepo целевой репозиторий можно задать через --repo-dir <comp> или он выведется из --file)
 ngpowers fast-track --action start --desc "round vat calculation to cents" --file app/vat.py --task FAST-12 --json
 
 # 2. Разработчик или ИИ-агент правит .ngpowers/workspaces/FAST-12_.../app/vat.py

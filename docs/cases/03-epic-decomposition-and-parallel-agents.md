@@ -14,9 +14,10 @@
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-102_portal_ui.md`
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-103_e2e_suite.md`
 
-2. Активируем подзадачи волны 1 одной командой — NGPowers сам подготовит артефакты Фаз 0–2 в `docs/active/`:
+2. Запускаем Pre-Flight сверку реальности (`/ngpowers-run` -> `ngpowers run-preflight`): скрипт проверяет дрейф ссылок, пост-спек коммиты по целевым файлам, активные lockstep-зависимости (`--link-task`) и собирает бесконфликтные параллельные батчи (с учётом `circuit_breaker.max_parallel_dev_subagents`, по умолчанию `3`). После проверки активируем волну без дублирования `purpose.md`/`prd.md` — создаётся только компактный `docs/active/<TASK>/task.md` (`track=epic_slice`) со ссылкой `source_spec`:
 
 ```bash
+ngpowers run-preflight --epic EPIC-10_subscriptions --json
 ngpowers activate-subtask --epic EPIC-10_subscriptions --wave 1 --json
 ```
 
@@ -24,7 +25,7 @@ ngpowers activate-subtask --epic EPIC-10_subscriptions --wave 1 --json
 
 ## Шаг 2. Изолированный запуск агентов со Sparse-Checkout
 
-Backend- и Frontend-агенты работают параллельно в разных worktree, видя только свои директории в монорепозитории:
+Backend- и Frontend-агенты работают параллельно в разных worktree, видя только свои директории в монорепозитории (или связанные `--link-task <comp>=<dep>` репо в polyrepo):
 
 ```bash
 # Терминал / Агент 1 (Backend Go)
@@ -34,7 +35,7 @@ ngpowers worktree spawn feat/TASK-101 --task-id TASK-101 --title "Billing subscr
 ngpowers worktree spawn feat/TASK-102 --task-id TASK-102 --title "Portal subscription UI" --service apps/web-portal --sparse
 ```
 
-Внутри `.ngpowers/workspaces/feat/TASK-102` автоматически изолируется `node_modules` по политике `worktrees.node_modules_mode: "auto"` (CoW или многопоточные hardlinks с безопасной перепривязкой `.pnpm`, исключающие конфликты ESM/Vite/Vitest/Next.js между ворктри), а в `.env` смещается `PORT`, чтобы оба сервиса можно было поднять одновременно без конфликта портов.
+Внутри `.ngpowers/workspaces/feat/TASK-102` автоматически изолируется `node_modules` по политике `worktrees.node_modules_mode: "auto"` (CoW или многопоточные hardlinks с безопасной перепривязкой `.pnpm`), пробрасываются Python `.venv`/`venv` и общие кэши сборки Rust (`CARGO_TARGET_DIR` / `sccache`, включая вложенные Cargo workspace), а в `.env` смещается `PORT`, чтобы оба сервиса можно было поднять одновременно без конфликта портов.
 
 > При работе в Antigravity (`invoke_subagent`) синхронизированные профили `.agents/agents/ngpowers-*.md` содержат явный frontmatter (`subagent: true`, `mainAgent: false`, ролевой список `tools:`), поэтому `ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba` и `ngpowers-qa` получают `edit_file`/`write_file`/`run_command` для работы в worktree и прогона тестов, а ревьюер, архитектор и CISO остаются без прав записи в код.
 
@@ -72,8 +73,8 @@ ngpowers worktree overlaps --json
 После закрытия подзадач `TASK-101` и `TASK-102`:
 
 ```bash
-ngpowers worktree merge feat/TASK-101 --local-merge
-ngpowers worktree merge feat/TASK-102 --local-merge
+ngpowers worktree merge-wave --tasks TASK-101,TASK-102
+# (или по одной ветке: ngpowers worktree merge feat/TASK-101 --local-merge)
 
 # При архивации блокировки release-lock снимаются автоматически (или вручную):
 ngpowers store release-lock --task TASK-101 --store central

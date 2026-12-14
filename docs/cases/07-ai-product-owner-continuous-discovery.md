@@ -90,8 +90,8 @@ ngpowers backlog approve --id BL-XXXXXX --approver alice-po --json
 ngpowers backlog promote --id BL-XXXXXX --json
 ```
 
-* Для `Appetite: XS/S` задача сразу готова к `ngpowers-purpose` / `ngpowers-design`.
-* Для `Appetite: M/L` команда рекомендует вертикальную декомпозицию через `ngpowers-decompose`.
+* Для `Appetite: XS/S` промоция автоматически назначает `track=lite` (без тяжёлого `prd.md`, задача сразу готова к `/ngpowers-run` -> `ngpowers-purpose` / `task.md`).
+* Для `Appetite: M/L` промоция идёт в стандартный контур, а команда рекомендует вертикальную декомпозицию через `/ngpowers-decompose`.
 
 ---
 
