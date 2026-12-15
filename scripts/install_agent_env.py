@@ -30,6 +30,7 @@ from load_config import (
     bootstrap_framework_paths,
     discover_split_workspace_roots,
     get_framework_root,
+    get_framework_version,
     get_project_root,
     load_config,
     load_profile,
@@ -1275,17 +1276,8 @@ def _mcp_server_entry(
 
 
 def _read_framework_version(ngpowers_root: str) -> str:
-    """Read NGPowers version from root plugin.json, falling back to '2.0.0'."""
-    manifest_path = os.path.join(ngpowers_root, "plugin.json")
-    if os.path.isfile(manifest_path):
-        try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                ver = json.load(f).get("version")
-            if ver:
-                return str(ver)
-        except (OSError, json.JSONDecodeError):
-            pass
-    return "2.0.0"
+    """Read NGPowers version via canonical SSOT resolver in load_config."""
+    return get_framework_version(ngpowers_root)
 
 
 def _remove_legacy_antigravity_root_manifest(env_dir: str) -> None:

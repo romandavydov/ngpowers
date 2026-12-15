@@ -26,6 +26,7 @@ import acp_gate
 import check_refactor_impact
 import execution_backend
 import install_agent_env
+import load_config
 import mcp_server
 import policy_engine
 import runbook_engine
@@ -560,10 +561,11 @@ class TestAuditRegressions(unittest.TestCase):
         _git(repo, "add", ".gitignore")
         _git(repo, "commit", "-m", "chore: gitignore")
 
+        expected_ver = load_config.get_framework_version(str(ROOT))
         for flag in ("--version", "-V"):
             cp_v = _run_cli(repo, flag, ng_home=self.ng_home)
             self.assertEqual(cp_v.returncode, 0, cp_v.stderr)
-            self.assertIn("ngpowers 2.0.0", cp_v.stdout)
+            self.assertIn(f"ngpowers {expected_ver}", cp_v.stdout)
 
         # --action start requires --desc
         cp_bad = _run_cli(repo, "fast-track", "--action", "start", "--task", "FT-NODESC", ng_home=self.ng_home)

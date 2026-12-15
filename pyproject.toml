@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ngpowers"
-version = "2.0.0"
-description = "NGPowers v2.0 Modular PDLC, AI-PSLC & Multi-Agent SDLC Orchestration Framework CLI"
+dynamic = ["version"]
+description = "NGPowers Modular PDLC, AI-PSLC & Multi-Agent SDLC Orchestration Framework CLI"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
@@ -97,3 +97,6 @@ py-modules = [
     "tracker_detector",
     "validate_security_audit",
 ]
+
+[tool.setuptools.dynamic]
+version = { file = ["VERSION"] }

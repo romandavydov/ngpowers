@@ -24,6 +24,7 @@ from load_config import (
     bootstrap_framework_paths,
     find_git_root,
     get_components,
+    get_framework_version,
     get_project_root,
     get_pslc_config,
     load_config,
@@ -420,7 +421,7 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
                 },
                 "scopeMetrics": [
                     {
-                        "scope": {"name": "ngpowers.metrics_exporter", "version": "2.0.0"},
+                        "scope": {"name": "ngpowers.metrics_exporter", "version": get_framework_version()},
                         "metrics": metric_points,
                     }
                 ],

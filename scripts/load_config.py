@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import os
 import re
 import site
@@ -96,6 +97,89 @@ def get_framework_root():
             return os.path.abspath(wc)
 
     return candidate
+
+
+_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+
+
+def get_framework_version(framework_root: Optional[str] = None) -> str:
+    """Resolve NGPowers framework version from VERSION SSOT, plugin.json, or package metadata."""
+    fw_root = os.path.abspath(framework_root or get_framework_root())
+    version_file = os.path.join(fw_root, "VERSION")
+    if os.path.isfile(version_file):
+        try:
+            with open(version_file, "r", encoding="utf-8") as f:
+                for line in f:
+                    val = line.strip()
+                    if val:
+                        return val
+        except OSError:
+            pass
+
+    manifest_path = os.path.join(fw_root, "plugin.json")
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                ver = json.load(f).get("version")
+            if ver:
+                return str(ver).strip()
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    try:
+        from importlib.metadata import version
+        return version("ngpowers")
+    except Exception:
+        return "0.0.0-dev"
+
+
+def bump_framework_version(new_version: str, framework_root: Optional[str] = None) -> Dict[str, Any]:
+    """Validate SemVer and atomically update VERSION SSOT, plugin.json, and README.md."""
+    clean_ver = str(new_version or "").strip().lstrip("vV")
+    if not _SEMVER_RE.match(clean_ver):
+        raise ValueError(f"Invalid SemVer version '{new_version}'. Expected X.Y.Z (e.g. 2.1.0).")
+
+    fw_root = os.path.abspath(framework_root or get_framework_root())
+    old_ver = get_framework_version(fw_root)
+    updated_files = []
+
+    version_path = os.path.join(fw_root, "VERSION")
+    with open(version_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"{clean_ver}\n")
+    updated_files.append("VERSION")
+
+    manifest_path = os.path.join(fw_root, "plugin.json")
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest_data = json.load(f)
+        manifest_data["version"] = clean_ver
+        with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(manifest_data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        updated_files.append("plugin.json")
+
+    readme_path = os.path.join(fw_root, "README.md")
+    if os.path.isfile(readme_path):
+        with open(readme_path, "r", encoding="utf-8") as f:
+            readme_text = f.read()
+        new_readme, count = re.subn(
+            r"^(#\s+NGPowers\s+\(`v)[^`]+(`\))",
+            rf"\g<1>{clean_ver}\g<2>",
+            readme_text,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if count > 0 and new_readme != readme_text:
+            with open(readme_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(new_readme)
+            updated_files.append("README.md")
+
+    return {
+        "status": "success",
+        "old_version": old_ver,
+        "new_version": clean_ver,
+        "updated_files": updated_files,
+    }
 
 
 def bootstrap_framework_paths():

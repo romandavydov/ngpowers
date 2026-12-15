@@ -35,7 +35,13 @@ _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-from load_config import bootstrap_framework_paths, discover_split_workspace_roots, get_framework_root, get_project_root
+from load_config import (
+    bootstrap_framework_paths,
+    discover_split_workspace_roots,
+    get_framework_root,
+    get_framework_version,
+    get_project_root,
+)
 
 bootstrap_framework_paths()
 
@@ -2324,7 +2330,7 @@ def audit_skills(
         scanner_statuses.append(ScannerStatus(
             name="native",
             available=True,
-            version="2.0.0",
+            version=get_framework_version(),
             executable=__file__,
             executed=True,
             findings_count=native_findings_total,
@@ -2617,7 +2623,7 @@ def render_sarif(report: AuditReport) -> str:
             "tool": {
                 "driver": {
                     "name": "ngpowers-skill-audit",
-                    "version": "2.0.0",
+                    "version": get_framework_version(),
                     "rules": list(rules_seen.values()),
                 }
             },
@@ -2696,7 +2702,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     project_root = os.path.abspath(args.project_root) if args.project_root else get_project_root()
 
     if args.show_scanners:
-        _safe_print("Native Engine: ngpowers skill-audit v2.0.0 (built-in)")
+        _safe_print(f"Native Engine: ngpowers skill-audit v{get_framework_version()} (built-in)")
         for ad in ALL_EXTERNAL_ADAPTERS:
             st = ad.detect()
             if st.available:

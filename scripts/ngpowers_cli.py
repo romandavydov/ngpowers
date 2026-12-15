@@ -18,9 +18,11 @@ if _cli_dir not in sys.path:
     sys.path.insert(0, _cli_dir)
 
 from load_config import (
-    get_framework_root,
-    get_project_root,
     bootstrap_framework_paths,
+    bump_framework_version,
+    get_framework_root,
+    get_framework_version,
+    get_project_root,
     load_config,
 )
 
@@ -508,24 +510,6 @@ def run_doctor(target_dir: Optional[str] = None, as_json: bool = False, fix: boo
     return 0 if all_ok else 1
 
 
-def get_framework_version() -> str:
-    """Return NGPowers CLI version from plugin.json or package metadata."""
-    manifest_path = os.path.join(get_framework_root(), "plugin.json")
-    if os.path.isfile(manifest_path):
-        try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                ver = json.load(f).get("version")
-            if ver:
-                return str(ver)
-        except (OSError, json.JSONDecodeError):
-            pass
-    try:
-        from importlib.metadata import version
-        return version("ngpowers")
-    except Exception:
-        return "2.0.0"
-
-
 def print_help() -> None:
     framework_root = get_framework_root()
     project_root = get_project_root()
@@ -536,6 +520,7 @@ def print_help() -> None:
     print("  ngpowers <command> [args...]")
     print("  ngpowers run <script_name_or_path> [args...]")
     print("  ngpowers --version | -V                      Show CLI version")
+    print("  ngpowers version [--bump X.Y.Z] [--json]     Show or bump NGPowers SSOT version")
     print("\nEnvironment Commands:")
     print("  install   [--target <dir>] [--agent <ide>]   Install NGPowers into a project (Junctions + Editable CLI)")
     print("  update    [--target <dir>] [--agent <ide>]   Refresh NGPowers directory junctions & hooks")
@@ -680,6 +665,26 @@ def main() -> None:
 
     cmd = args[0]
     rest = args[1:]
+
+    if cmd == "version":
+        import argparse
+        vp = argparse.ArgumentParser(prog="ngpowers version", description="Show or bump NGPowers SSOT version")
+        vp.add_argument("--bump", default="", help="New SemVer version (e.g. 2.2.0) to update VERSION, plugin.json, README.md")
+        vp.add_argument("--json", action="store_true", help="Output JSON")
+        v_args = vp.parse_args(rest)
+        if v_args.bump:
+            res = bump_framework_version(v_args.bump, framework_root=get_framework_root())
+            if v_args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+            else:
+                print(f"Bumped NGPowers version: {res['old_version']} -> {res['new_version']} ({', '.join(res['updated_files'])})")
+        else:
+            ver = get_framework_version()
+            if v_args.json:
+                print(json.dumps({"version": ver, "framework_root": get_framework_root()}, indent=2, ensure_ascii=False))
+            else:
+                print(f"ngpowers {ver}")
+        sys.exit(0)
 
     # Built-in environment lifecycle commands
     if cmd in ("init", "reconfigure", "install", "update", "uninstall"):

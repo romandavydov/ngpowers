@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "skills" / "ngpowers-skill-creator" / "scripts"))
 
+import load_config
 import ngpowers_cli
 import quick_validate
 
@@ -60,13 +62,21 @@ class TestRegistryConsistency(unittest.TestCase):
         self.assertEqual(e2e_tools, actual_tools)
 
     def test_manifest_versions_and_skill_registries_are_synced(self):
+        version_file = ROOT / "VERSION"
+        self.assertTrue(version_file.is_file(), "Missing root VERSION SSOT file")
+        ssot_ver = version_file.read_text(encoding="utf-8").strip()
+        self.assertRegex(ssot_ver, r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+
         with open(ROOT / "pyproject.toml", "rb") as f:
             pyproj = tomllib.load(f)
         plugin_data = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
 
-        py_ver = pyproj["project"]["version"]
-        self.assertEqual(py_ver, "2.0.0")
-        self.assertEqual(plugin_data["version"], py_ver)
+        self.assertIn("version", pyproj["project"].get("dynamic", []))
+        self.assertEqual(pyproj["tool"]["setuptools"]["dynamic"]["version"]["file"], ["VERSION"])
+        self.assertEqual(plugin_data["version"], ssot_ver)
+        self.assertEqual(load_config.get_framework_version(str(ROOT)), ssot_ver)
+        readme_first_line = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0]
+        self.assertIn(f"`v{ssot_ver}`", readme_first_line)
 
         disk_skills = sorted(
             f"skills/{p.name}"
@@ -79,6 +89,25 @@ class TestRegistryConsistency(unittest.TestCase):
         for rel_skill in manifest_skills:
             valid, msg = quick_validate.validate_skill(str(ROOT / rel_skill))
             self.assertTrue(valid, f"Skill {rel_skill} failed validation: {msg}")
+
+    def test_bump_framework_version_updates_ssot_atomically(self):
+        with tempfile.TemporaryDirectory(prefix="ngp_ver_") as td:
+            tmp = Path(td)
+            (tmp / "VERSION").write_text("2.1.0\n", encoding="utf-8")
+            (tmp / "plugin.json").write_text(json.dumps({"name": "ngpowers", "version": "2.1.0"}, indent=2), encoding="utf-8")
+            (tmp / "README.md").write_text("# NGPowers (`v2.1.0`) — Demo\n", encoding="utf-8")
+
+            with self.assertRaises(ValueError):
+                load_config.bump_framework_version("not-a-semver", framework_root=str(tmp))
+
+            res = load_config.bump_framework_version("2.2.0", framework_root=str(tmp))
+            self.assertEqual(res["old_version"], "2.1.0")
+            self.assertEqual(res["new_version"], "2.2.0")
+            self.assertEqual(set(res["updated_files"]), {"VERSION", "plugin.json", "README.md"})
+            self.assertEqual((tmp / "VERSION").read_text(encoding="utf-8").strip(), "2.2.0")
+            self.assertEqual(json.loads((tmp / "plugin.json").read_text(encoding="utf-8"))["version"], "2.2.0")
+            self.assertIn("`v2.2.0`", (tmp / "README.md").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(load_config.get_framework_version(str(tmp)), "2.2.0")
 
     def test_declarative_agent_profiles_are_valid_and_packaged(self):
         import yaml
