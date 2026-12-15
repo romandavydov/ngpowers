@@ -9,10 +9,10 @@ Detailed heuristics for zero-touch architecture detection and multi-agent spec g
    - **Single Backend Service:** single entrypoint (`main.go` or single `cmd/app`) with one `go.mod`, `Cargo.toml`, `pom.xml`, `pyproject.toml`, or `requirements.txt`.
    - **Single Frontend App:** root `package.json` containing `next`, `react`, `vite`, `vue`, `angular`, or `svelte`.
    - **Library / SDK:** reusable package or library.
-2. **Inspect Workspace & Git Metadata:**
-   - Analyze `*.code-workspace`, `git symbolic-ref refs/remotes/origin/HEAD`, `git branch -a`, and `git log -n 30 --oneline` in root and all child Git repositories to determine:
+2. **Inspect Workspace, Git & Issue Tracker Metadata:**
+   - Run `ngpowers detect-tracker --json` (and inspect `*.code-workspace`, `git symbolic-ref refs/remotes/origin/HEAD`, `git branch -a`, `git log -n 200`) across root and all child Git repositories to determine:
      - Default merge branch (`git.target_branch`: `main`, `master`, `develop`, etc., plus per-component `components.<name>.target_branch` when child repos differ).
-     - Issue key regex (`issueKeyRegex`) and commit template.
+     - Issue tracker topology (`tracker.mode`: `local_ephemeral | external_single | polyrepo_per_component | monorepo_multi_tracker | hybrid`), `tracker.default_prefix` (`NGP` fallback), `tracker.commit_id_policy`, and per-component `components.<name>.tracker_prefix`.
 3. **Detect Existing Test Tiers (`verify.testing_tiers`):**
    - Check for `unit` tests (`*_test.go`, `test_*.py`, `*.test.ts`, `#[cfg(test)]`, `*.Tests.csproj`), hermetic `api_e2e` (`e2e/`, `tests/e2e/api/`), and browser `ui_e2e` (`playwright.config.*`, `tests/e2e/ui/`).
    - If existing E2E repos/folders are found, populate their real paths and commands in `verify.testing_tiers`.

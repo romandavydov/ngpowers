@@ -94,5 +94,6 @@ py-modules = [
     "run_compact",
     "security_surface_mapper",
     "skill_audit",
+    "tracker_detector",
     "validate_security_audit",
 ]

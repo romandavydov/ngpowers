@@ -253,10 +253,13 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
         try:
             conn = sqlite3.connect(db_path, timeout=1.0)
             try:
+                from state_db import NON_EXECUTION_TASK_STATUSES
+                placeholders = ", ".join("?" for _ in NON_EXECUTION_TASK_STATUSES)
                 rows = conn.execute(
-                    "SELECT task_id, current_phase, status FROM tasks "
-                    "WHERE LOWER(COALESCE(status, 'active')) NOT IN ('completed', 'archived', 'closed') "
-                    "ORDER BY updated_at DESC LIMIT 3;"
+                    f"SELECT task_id, current_phase, status FROM tasks "
+                    f"WHERE LOWER(COALESCE(status, 'active')) NOT IN ({placeholders}) "
+                    "ORDER BY updated_at DESC LIMIT 3;",
+                    NON_EXECUTION_TASK_STATUSES,
                 ).fetchall()
                 for tid, phase, status in rows:
                     active_tasks.append(f"{tid}(p{phase}:{status})")

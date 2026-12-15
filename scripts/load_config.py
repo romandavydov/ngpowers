@@ -277,7 +277,7 @@ def get_default_config():
         "git": {
             "strategy": "tracker_based",
             "target_branch": "main",
-            "tracker_prefix": "TASK",
+            "tracker_prefix": "NGP",
             "use_pull_requests": True,
             "branch_prefixes": {
                 "feature": "feat/",
@@ -287,6 +287,13 @@ def get_default_config():
             },
             "branch_template": "{tracker_id}_{description}",
             "commit_template": "{tracker_id}: {description}",
+        },
+        "tracker": {
+            "mode": "local_ephemeral",  # local_ephemeral | external_single | polyrepo_per_component | monorepo_multi_tracker | hybrid
+            "default_prefix": "NGP",
+            "commit_id_policy": "optional",  # required | external_only | optional | none
+            "legacy_prefixes": [],
+            "external_system": "",  # jira | linear | github | gitlab | youtrack | ""
         },
         "governance": {
             "fail_mode": "closed",
@@ -536,6 +543,13 @@ def load_config(project_root=None):
                     store_cfg = merged.get("specs", {}).get("store", {})
                     if doc_mode == "separate_repo" and store_cfg.get("mode") == "local":
                         store_cfg["mode"] = "separate_repo"
+                    # Backward compatibility: sync legacy git.tracker_prefix into tracker.default_prefix when tracker.default_prefix is omitted
+                    raw_git_prefix = str((data.get("git") or {}).get("tracker_prefix") or "").strip()
+                    raw_tracker = data.get("tracker") if isinstance(data.get("tracker"), dict) else {}
+                    if raw_git_prefix and not raw_tracker.get("default_prefix"):
+                        merged.setdefault("tracker", {})["default_prefix"] = raw_git_prefix.upper()
+                    elif raw_tracker.get("default_prefix") and not raw_git_prefix:
+                        merged.setdefault("git", {})["tracker_prefix"] = str(raw_tracker["default_prefix"]).strip().upper()
                     return merged
         except Exception as e:
             print(f"Warning: Failed to load config from {config_path}: {e}", file=sys.stderr)
@@ -579,6 +593,68 @@ def get_product_config(project_root=None):
 
 def get_security_config(project_root=None):
     return load_config(project_root).get("security", {})
+
+
+def get_tracker_config(project_root=None):
+    """Return resolved tracker configuration with legacy git.tracker_prefix fallback."""
+    cfg = load_config(project_root)
+    tracker_cfg = dict(cfg.get("tracker") or {})
+    git_prefix = str((cfg.get("git") or {}).get("tracker_prefix") or "").strip().upper()
+    if not str(tracker_cfg.get("default_prefix") or "").strip():
+        tracker_cfg["default_prefix"] = git_prefix or "NGP"
+    else:
+        tracker_cfg["default_prefix"] = str(tracker_cfg["default_prefix"]).strip().upper()
+    tracker_cfg.setdefault("mode", "local_ephemeral")
+    tracker_cfg.setdefault("commit_id_policy", "optional")
+    tracker_cfg.setdefault("legacy_prefixes", [])
+    tracker_cfg.setdefault("external_system", "")
+    return tracker_cfg
+
+
+def resolve_tracker_prefix(project_root=None, service_id=None):
+    """Resolve the tracker prefix for a component/service or project default."""
+    cfg = load_config(project_root)
+    if service_id:
+        comps = cfg.get("components") or {}
+        if isinstance(comps, dict):
+            svc_norm = str(service_id).strip().lower()
+            meta = comps.get(service_id)
+            if not isinstance(meta, dict):
+                for cname, cmeta in comps.items():
+                    if str(cname).strip().lower() == svc_norm and isinstance(cmeta, dict):
+                        meta = cmeta
+                        break
+            if isinstance(meta, dict):
+                comp_prefix = str(meta.get("tracker_prefix") or "").strip().upper()
+                if comp_prefix:
+                    return comp_prefix
+    tracker_cfg = get_tracker_config(project_root)
+    return str(tracker_cfg.get("default_prefix") or "NGP").strip().upper() or "NGP"
+
+
+def get_all_configured_prefixes(project_root=None):
+    """Return deduplicated list of all active and legacy tracker prefixes configured in the project."""
+    cfg = load_config(project_root)
+    tracker_cfg = get_tracker_config(project_root)
+    seen = []
+
+    def _add(val):
+        clean = str(val or "").strip().upper()
+        if clean and clean not in seen:
+            seen.append(clean)
+
+    _add(tracker_cfg.get("default_prefix"))
+    _add((cfg.get("git") or {}).get("tracker_prefix"))
+    for lp in (tracker_cfg.get("legacy_prefixes") or []):
+        _add(lp)
+    comps = cfg.get("components") or {}
+    if isinstance(comps, dict):
+        for cmeta in comps.values():
+            if isinstance(cmeta, dict):
+                _add(cmeta.get("tracker_prefix"))
+    if not seen:
+        seen.append("NGP")
+    return seen
 
 
 def find_missing_config_keys(project_root=None):
@@ -838,28 +914,55 @@ def find_epic_subtask_spec_by_task_id(task_id: str, project_root: Optional[str] 
                 return os.path.join(tasks_dir, fname)
     return None
 
-def format_branch_name(task_id, description="", change_type="feature", project_root=None):
+def format_branch_name(task_id, description="", change_type="feature", external_key="", project_root=None):
     cfg = load_config(project_root)
     git_cfg = cfg.get("git", {})
+    tracker_cfg = get_tracker_config(project_root)
     strategy = git_cfg.get("strategy", "tracker_based")
     prefixes = git_cfg.get("branch_prefixes", {})
     prefix = prefixes.get(change_type, "")
 
     clean_desc = description.lower().replace(" ", "-").replace("_", "-") if description else ""
+    policy = str(tracker_cfg.get("commit_id_policy") or "optional").strip().lower()
+    ext_val = str(external_key or "").strip()
+    effective_id = ext_val or str(task_id or "").strip()
+    if policy == "none" or (policy == "external_only" and not ext_val):
+        effective_id = ""
 
     if strategy == "github_flow" or strategy == "gitflow":
-        return f"{prefix}{clean_desc or task_id.lower()}"
+        return f"{prefix}{clean_desc or (effective_id.lower() if effective_id else 'update')}"
     elif strategy == "single_branch":
         return get_target_branch(project_root)
     else:  # tracker_based default
+        if not effective_id:
+            return f"{prefix}{clean_desc}" if clean_desc else str(task_id or "feat")
         branch_tpl = str(git_cfg.get("branch_template") or "{tracker_id}_{description}")
         if not clean_desc:
-            return task_id
+            return effective_id
         try:
-            rendered = branch_tpl.format(tracker_id=task_id, description=clean_desc)
-            return rendered.strip("_-/ ") or task_id
+            rendered = branch_tpl.format(tracker_id=effective_id, description=clean_desc)
+            return rendered.strip("_-/ ") or effective_id
         except Exception:
-            return f"{task_id}_{clean_desc}"
+            return f"{effective_id}_{clean_desc}"
+
+
+def format_commit_message(task_id, description="", external_key="", project_root=None):
+    """Format a Git commit message honoring tracker.commit_id_policy."""
+    cfg = load_config(project_root)
+    git_cfg = cfg.get("git", {})
+    tracker_cfg = get_tracker_config(project_root)
+    policy = str(tracker_cfg.get("commit_id_policy") or "optional").strip().lower()
+    desc = str(description or "").strip()
+    ext_val = str(external_key or "").strip()
+    effective_id = ext_val or str(task_id or "").strip()
+
+    if policy == "none" or (policy == "external_only" and not ext_val) or not effective_id:
+        return desc or effective_id
+    commit_tpl = str(git_cfg.get("commit_template") or "{tracker_id}: {description}")
+    try:
+        return commit_tpl.format(tracker_id=effective_id, description=desc).strip()
+    except Exception:
+        return f"{effective_id}: {desc}" if desc else effective_id
 
 def get_components(project_root=None):
     """Returns declared components map from config.yml."""

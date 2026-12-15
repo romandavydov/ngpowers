@@ -32,6 +32,7 @@ def _bootstrap_ngpowers():
 _bootstrap_ngpowers()
 from load_config import (
     bootstrap_framework_paths,
+    extract_task_frontmatter,
     find_epic_subtask_spec_by_task_id,
     get_docs_path,
     get_project_root,
@@ -63,10 +64,28 @@ class SubtaskSpecParser:
         checklist_lines = cls._extract_checklist_lines(content)
         rollback_line = cls._extract_rollback(content)
 
+        fm = extract_task_frontmatter(spec_path)
+        parent_id = str(fm.get("parent_id") or fm.get("epic_id") or "").strip().upper()
+        item_type = str(fm.get("item_type") or "task").strip().lower()
+        external_key = str(fm.get("external_key") or "").strip()
+
+        if not parent_id:
+            m_parent = re.search(r"(?:parent_id|epic_id|родитель|эпик)\s*[:=]\s*`?([A-Z][A-Z0-9]*-\d+)`?", content[:800], re.IGNORECASE)
+            if m_parent:
+                parent_id = m_parent.group(1).upper()
+            else:
+                epic_folder = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(spec_path))))
+                m_ep = cls.TASK_ID_PATTERN.match(epic_folder)
+                if m_ep and not epic_folder.upper().startswith("EPIC-"):
+                    parent_id = m_ep.group(1).upper()
+
         return {
             "task_id": task_id,
             "folder_name": stem,
             "title": title,
+            "parent_id": parent_id,
+            "item_type": item_type or "task",
+            "external_key": external_key,
             "checklist": "\n".join(checklist_lines),
             "rollback": rollback_line or "Откат коммитов ветки подзадачи (git revert) и удаление изолированного Git Worktree.",
         }
@@ -178,6 +197,20 @@ def activate_subtask_spec(
     # Register in state.db & TaskLifecycleFSM at Phase 2 (SPEC_APPROVED, epic_slice track)
     resolved_db = resolve_db_path(db_path, project_root=project_root)
     db = StateDB(resolved_db)
+
+    existing_row = db.get_task_status(task_id)
+    if existing_row and existing_row.get("status") != "error":
+        ex_parent = str(existing_row.get("parent_id") or "").strip().upper()
+        req_parent = str(parsed.get("parent_id") or "").strip().upper()
+        if ex_parent and req_parent and ex_parent != req_parent:
+            return {
+                "status": "error",
+                "message": (
+                    f"Task ID collision: '{task_id}' already belongs to parent '{ex_parent}' in state.db, "
+                    f"cannot activate under '{req_parent}'."
+                ),
+            }
+
     rel_artifact_dir = os.path.relpath(target_dir, project_root).replace("\\", "/")
 
     db.init_task(
@@ -186,6 +219,12 @@ def activate_subtask_spec(
         track="epic_slice",
         sdd_spec_id=rel_spec,
         artifact_dir=rel_artifact_dir,
+        item_type=parsed.get("item_type") or "task",
+        parent_id=parsed.get("parent_id") or "",
+        title=parsed["title"],
+        external_key=parsed.get("external_key") or "",
+        spec_path=rel_spec,
+        status="active",
     )
     db.update_phase(task_id, 2)
 

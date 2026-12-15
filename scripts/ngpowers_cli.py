@@ -71,6 +71,7 @@ COMMAND_ALIASES: Dict[str, str] = {
     "worktree-dashboard": "worktree_dashboard.py",
     "config": "load_config.py",
     "load-config": "load_config.py",
+    "detect-tracker": "tracker_detector.py",
     "diagnose": "diagnose_sdlc.py",
     "diagnose-sdlc": "diagnose_sdlc.py",
     "fast-lint": "fast_lint.py",

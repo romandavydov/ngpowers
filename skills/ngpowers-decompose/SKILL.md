@@ -111,7 +111,7 @@ If the 5-lens analysis uncovers **real** business contradictions, undefined cont
 
 ## Step 4: Generate 2-Tier DRY Artifact Topology
 
-Create a clean two-tier structure in `<epics_dir>/<parent_id>_<short_desc>/` (all project docs written in Russian):
+Create a clean two-tier structure in `<epics_dir>/<EPIC-ID>_<short_desc>/` (all project docs written in Russian), where `<EPIC-ID>` and `<TASK-ID-k>` come from the unified monotonic `+1` sequence (never `+100` steps or `-1`/`A` suffixes):
 
 ```text
 <epics_dir>/<EPIC-ID>_<short_desc>/
@@ -135,7 +135,7 @@ Use [templates/epic_decomposition.md](../../templates/epic_decomposition.md). MU
 4. **Decision Log (Grill-Me & Micro-ADR Log).**
 
 ### 4.2. Self-Contained Subtask Specs (`tasks/<task_id>_<slug>.md`)
-Create one file per subtask using [templates/subtask_spec.md](../../templates/subtask_spec.md). It replaces `{proposal, prd, tasks}.md` during planning and MUST give `agent-coder` and `agent-qa` 100% of needed context without reading sibling tasks:
+Create one file per subtask using [templates/subtask_spec.md](../../templates/subtask_spec.md). Include YAML frontmatter (`task_id`, `parent_id`, `item_type: task`, `wave`, and optional `external_key`). It replaces `{proposal, prd, tasks}.md` during planning and MUST give `agent-coder` and `agent-qa` 100% of needed context without reading sibling tasks:
 1. **Passport & Slice Goal:** Parent epic link, `Wave N`, `Depends On`, stack (`Backend` / `Frontend` / `Fullstack`), PR business goal.
 2. **Technical Spec (SA + Back/Front):** Contracts (Request/Response DTOs, status codes, SQL/indexes OR UI props, state, routes, 4 screen states), algorithm, validation, error/edge-case handling.
 3. **Scope & Worktree Isolation Guard:**
@@ -147,14 +147,18 @@ Create one file per subtask using [templates/subtask_spec.md](../../templates/su
 
 ---
 
-## Step 5: Ticket ID Strategy
+## Step 5: Ticket ID Strategy (Atomic Unified Work Items)
 
-Resolve task IDs before creating subtask files:
-1. **User-supplied keys** (e.g., `TASK-101`, `PROJ-45`): use as given.
-2. **External tracker configured (Jira / GitHub Issues / GitLab):** ask confirmation before creating tickets.
-3. **Local mode (default):** `ngpowers state get-next-task-id` scans `state.db`, `<active_dir>/`, `<epics_dir>/`, and `<archive_dir>/` (so committed `tasks/<TASK-ID>_*.md` specs act as the Single Source of Truth without creating premature rows in `tasks`).
-   - For parallel multi-epic or multi-worktree decomposition, atomically allocate a non-overlapping block via `ngpowers state get-next-task-id --count <N> --claim`.
-   - Run `ngpowers state check-id-collisions` (also run by `ngpowers diagnose`) to verify zero duplicate IDs across epics.
+Resolve and atomically reserve all IDs in `state.db` **before** creating epic/subtask markdown files (prevents ID theft during 10+ parallel decompositions):
+1. **User-supplied keys** (e.g., `PROJ-45`): register via `ngpowers state create-item --task-id PROJ-45 --type epic --title "..."` (or attach `--external-key PROJ-45`).
+2. **External tracker configured (Jira / GitHub Issues / GitLab):** ask confirmation before creating remote tickets.
+3. **Default Unified Work Item Protocol (`+1` flat numbering, NO `+100` ranges or `-1`/`A` sub-suffixes):**
+   - **Ensure Epic exists in `state.db`:** if the epic does not yet have an ID from `backlog promote`, reserve one atomically:
+     `ngpowers state create-item --type epic --title "<Epic Title>" [--service <svc>] [--prefix <PREF>] --status planned --json`
+   - **Atomically allocate & link all subtasks in one transaction:** pass the list of planned slices (with optional `service_id`, `wave`, `depends_on` indices) to:
+     `ngpowers state create-children --parent <EPIC-ID> --items-json '[...]' --json`
+     This inserts rows into `tasks` with `status='planned'`, `parent_id=<EPIC-ID>`, and `task_relations` edges so parallel agents never steal IDs and `Active tasks` stays clean until `activate-subtask`.
+   - Run `ngpowers state check-id-collisions` (also run by `ngpowers diagnose`) to verify zero duplicate IDs across epics and polyrepos.
 
 ---
 

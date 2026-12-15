@@ -20,7 +20,20 @@ from load_config import (
 
 INACTIVE_TASK_STATUSES = ("completed", "archived", "closed", "merged", "cancelled")
 
+PLANNING_TASK_STATUSES = ("backlog", "proposed", "approved", "planned", "draft")
+
+NON_EXECUTION_TASK_STATUSES = INACTIVE_TASK_STATUSES + PLANNING_TASK_STATUSES
+
+VALID_ITEM_TYPES = ("initiative", "epic", "task", "bug", "spike")
+
+VALID_RELATION_TYPES = ("blocks", "depends_on", "relates_to", "duplicates")
+
 VALID_TASK_STATUSES = (
+    "backlog",
+    "proposed",
+    "approved",
+    "planned",
+    "draft",
     "active",
     "in_progress",
     "purpose_done",
@@ -38,12 +51,22 @@ VALID_TASK_STATUSES = (
 
 VALID_VULNERABILITY_STATUSES = ("open", "mitigated", "false_positive")
 
+_PREFIX_TOKEN_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+_ITEM_ID_PREFIX_RE = re.compile(r"^([A-Z][A-Z0-9]{1,9})-(\d+)$")
+
 
 def is_task_active(status) -> bool:
-    """Return True when a task status denotes an active (non-terminal) task."""
+    """Return True when a task status denotes an active execution task (neither terminal nor planning)."""
     raw = str(status if status is not None else "active").strip().lower()
     norm = raw or "active"
-    return norm not in INACTIVE_TASK_STATUSES
+    return norm not in NON_EXECUTION_TASK_STATUSES
+
+
+def is_task_terminal(status) -> bool:
+    """Return True when a task status denotes a terminal (completed/archived/closed/merged/cancelled) state."""
+    raw = str(status if status is not None else "active").strip().lower()
+    norm = raw or "active"
+    return norm in INACTIVE_TASK_STATUSES
 
 
 BASE_BRANCH_NAMES = frozenset({"", "main", "master", "develop", "dev", "trunk", "head"})
@@ -135,6 +158,14 @@ class StateDB:
             effort_mode TEXT DEFAULT 'mixed',
             completed_tasks INTEGER DEFAULT 0,
             total_tasks INTEGER DEFAULT 0,
+            item_type TEXT DEFAULT 'task',
+            parent_id TEXT DEFAULT '',
+            title TEXT DEFAULT '',
+            service_id TEXT DEFAULT '',
+            external_key TEXT DEFAULT '',
+            wave INTEGER,
+            spec_path TEXT DEFAULT '',
+            backlog_item_id TEXT DEFAULT '',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             deployed_at DATETIME,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -150,12 +181,36 @@ class StateDB:
             ("effort_mode", "TEXT DEFAULT 'mixed'"),
             ("completed_tasks", "INTEGER DEFAULT 0"),
             ("total_tasks", "INTEGER DEFAULT 0"),
+            ("item_type", "TEXT DEFAULT 'task'"),
+            ("parent_id", "TEXT DEFAULT ''"),
+            ("title", "TEXT DEFAULT ''"),
+            ("service_id", "TEXT DEFAULT ''"),
+            ("external_key", "TEXT DEFAULT ''"),
+            ("wave", "INTEGER"),
+            ("spec_path", "TEXT DEFAULT ''"),
+            ("backlog_item_id", "TEXT DEFAULT ''"),
             ("created_at", "DATETIME"),
             ("deployed_at", "DATETIME"),
         ]
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
                 cursor.execute(f"ALTER TABLE tasks ADD COLUMN {col_name} {col_def};")
+
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_type_status ON tasks(item_type, status);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_external_key ON tasks(external_key);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS task_relations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            relation_type TEXT NOT NULL DEFAULT 'depends_on',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source_id, target_id, relation_type),
+            FOREIGN KEY(source_id) REFERENCES tasks(task_id) ON DELETE CASCADE,
+            FOREIGN KEY(target_id) REFERENCES tasks(task_id) ON DELETE CASCADE
+        );""")
         
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS handoffs (
@@ -909,18 +964,47 @@ class StateDB:
         finally:
             self.close()
 
-    def init_task(self, task_id, branch_name, track="full", accountable_human="", owner_role="", sdd_spec_id="", artifact_dir=""):
+    def init_task(
+        self,
+        task_id,
+        branch_name,
+        track="full",
+        accountable_human="",
+        owner_role="",
+        sdd_spec_id="",
+        artifact_dir="",
+        item_type="",
+        parent_id="",
+        title="",
+        service_id="",
+        external_key="",
+        spec_path="",
+        status="",
+    ):
+        task_id = validate_safe_identifier(task_id, "task_id")
+        norm_type = str(item_type or "").strip().lower()
+        if norm_type and norm_type not in VALID_ITEM_TYPES:
+            raise ValueError(f"Invalid item_type '{item_type}'. Expected one of: {', '.join(VALID_ITEM_TYPES)}")
+        norm_status = str(status or "").strip().lower()
+        if norm_status and norm_status not in VALID_TASK_STATUSES:
+            raise ValueError(f"Invalid task status '{status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}")
+
         existing_row = self.run_query(
-            "SELECT task_id FROM tasks WHERE task_id = ? LIMIT 1;",
+            "SELECT task_id, status FROM tasks WHERE task_id = ? LIMIT 1;",
             (task_id,),
             fetch_all=False,
         )
         existed = existing_row is not None
-        query = """
+        insert_type = norm_type or "task"
+        insert_status = norm_status or "active"
+        planning_placeholders = ", ".join(f"'{s}'" for s in PLANNING_TASK_STATUSES)
+        query = f"""
         INSERT INTO tasks (
-            task_id, branch_name, track, accountable_human, owner_role, sdd_spec_id, created_at, updated_at
+            task_id, branch_name, status, track, accountable_human, owner_role, sdd_spec_id,
+            item_type, parent_id, title, service_id, external_key, spec_path,
+            created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(task_id) DO UPDATE SET
             branch_name = CASE
                 WHEN LOWER(COALESCE(tasks.branch_name, '')) IN ('', 'main', 'master', 'develop', 'dev', 'trunk', 'head')
@@ -928,13 +1012,32 @@ class StateDB:
                 THEN excluded.branch_name
                 ELSE tasks.branch_name
             END,
+            status = CASE
+                WHEN ? != '' THEN ?
+                WHEN LOWER(COALESCE(tasks.status, '')) IN ({planning_placeholders}) THEN 'active'
+                ELSE COALESCE(NULLIF(tasks.status, ''), 'active')
+            END,
             track = CASE WHEN excluded.track != '' THEN excluded.track ELSE tasks.track END,
             accountable_human = CASE WHEN excluded.accountable_human != '' THEN excluded.accountable_human ELSE tasks.accountable_human END,
             owner_role = CASE WHEN excluded.owner_role != '' THEN excluded.owner_role ELSE tasks.owner_role END,
             sdd_spec_id = CASE WHEN excluded.sdd_spec_id != '' THEN excluded.sdd_spec_id ELSE tasks.sdd_spec_id END,
+            item_type = CASE WHEN ? != '' THEN ? ELSE COALESCE(NULLIF(tasks.item_type, ''), 'task') END,
+            parent_id = CASE WHEN excluded.parent_id != '' THEN excluded.parent_id ELSE tasks.parent_id END,
+            title = CASE WHEN excluded.title != '' THEN excluded.title ELSE tasks.title END,
+            service_id = CASE WHEN excluded.service_id != '' THEN excluded.service_id ELSE tasks.service_id END,
+            external_key = CASE WHEN excluded.external_key != '' THEN excluded.external_key ELSE tasks.external_key END,
+            spec_path = CASE WHEN excluded.spec_path != '' THEN excluded.spec_path ELSE tasks.spec_path END,
             updated_at = CURRENT_TIMESTAMP;
         """
-        self.run_query(query, (task_id, branch_name, track, accountable_human, owner_role, sdd_spec_id), commit=True)
+        self.run_query(
+            query,
+            (
+                task_id, branch_name, insert_status, track, accountable_human, owner_role, sdd_spec_id,
+                insert_type, parent_id, title, service_id, external_key, spec_path,
+                norm_status, norm_status, norm_type, norm_type,
+            ),
+            commit=True,
+        )
         if artifact_dir:
             self.set_artifact_dir(task_id, artifact_dir, overwrite=not existed)
         if not existed:
@@ -1582,20 +1685,36 @@ class StateDB:
         return {"status": "success", "message": f"Single Feature HTML report exported to: {output_path}", "output_path": output_path}
 
     def get_task_status(self, task_id):
-        task_data = self.run_query("SELECT task_id, branch_name, current_phase, status FROM tasks WHERE task_id = ?;", (task_id,), fetch_all=False)
+        task_data = self.run_query(
+            "SELECT task_id, branch_name, current_phase, status, "
+            "COALESCE(NULLIF(item_type, ''), 'task'), COALESCE(parent_id, ''), "
+            "COALESCE(title, ''), COALESCE(service_id, ''), COALESCE(external_key, ''), "
+            "wave, COALESCE(spec_path, ''), COALESCE(backlog_item_id, '') "
+            "FROM tasks WHERE task_id = ?;",
+            (task_id,),
+            fetch_all=False,
+        )
         if not task_data:
             return {"status": "error", "message": f"Task {task_id} not found."}
-            
+
         defects_count = self.run_query("SELECT COUNT(*) FROM defects WHERE task_id = ? AND status = 'open';", (task_id,), fetch_all=False)[0]
         vulns_count = self.run_query("SELECT COUNT(*) FROM vulnerabilities WHERE task_id = ? AND status = 'open';", (task_id,), fetch_all=False)[0]
-        
+
         return {
             "task_id": task_data[0],
             "branch_name": task_data[1],
             "current_phase": task_data[2],
             "status": task_data[3],
+            "item_type": task_data[4],
+            "parent_id": task_data[5],
+            "title": task_data[6],
+            "service_id": task_data[7],
+            "external_key": task_data[8],
+            "wave": task_data[9],
+            "spec_path": task_data[10],
+            "backlog_item_id": task_data[11],
             "open_defects": defects_count,
-            "open_vulnerabilities": vulns_count
+            "open_vulnerabilities": vulns_count,
         }
 
     def get_defects(self, task_id, status=None):
@@ -1756,27 +1875,112 @@ class StateDB:
         self.run_query(query, tuple(params), commit=True)
         return {"status": "success", "message": f"Updated task {task_id} state"}
 
-    def _resolve_tracker_and_docs_dirs(self):
-        project_root = resolve_project_root_from_db(self.db_path)
-        prefix = "TASK"
-        try:
-            from load_config import get_docs_path, load_config
-            cfg = load_config(project_root)
-            prefix = str(cfg.get("git", {}).get("tracker_prefix") or "TASK").strip() or "TASK"
-            active_docs_dir = get_docs_path("active", project_root)
-            epics_docs_dir = get_docs_path("epics", project_root)
-            archive_docs_dir = get_docs_path("archive", project_root)
-        except (ImportError, OSError, ValueError):
-            active_docs_dir = os.path.join(project_root, "docs", "active")
-            epics_docs_dir = os.path.join(project_root, "docs", "epics")
-            archive_docs_dir = os.path.join(project_root, "docs", "archive")
-        return project_root, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir
+    @staticmethod
+    def _normalize_prefix_token(prefix_val):
+        clean = str(prefix_val or "").strip().upper()
+        if not clean:
+            return ""
+        if not _PREFIX_TOKEN_RE.match(clean):
+            raise ValueError(
+                f"Invalid tracker prefix '{prefix_val}'. Must match ^[A-Z][A-Z0-9]{{1,9}}$ (e.g. NGP, CMP, PROJ)."
+            )
+        return clean
 
-    def _scan_max_task_number(self, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir, cursor=None):
+    @staticmethod
+    def _extract_prefix_from_id(item_id):
+        m = _ITEM_ID_PREFIX_RE.match(str(item_id or "").strip().upper())
+        return (m.group(1), int(m.group(2))) if m else (None, None)
+
+    def _collect_scan_roots(self, project_root):
+        """Return deduplicated lists (active_dirs, epics_dirs, archive_dirs) across root and polyrepo components."""
+        active_dirs = []
+        epics_dirs = []
+        archive_dirs = []
+        seen_active = set()
+        seen_epics = set()
+        seen_archive = set()
+
+        def _append_unique(target_list, seen_set, path_val):
+            if not path_val:
+                return
+            abs_p = os.path.abspath(path_val)
+            norm_p = os.path.normcase(abs_p)
+            if norm_p not in seen_set:
+                seen_set.add(norm_p)
+                target_list.append(abs_p)
+
+        try:
+            from load_config import get_docs_path, resolve_component_paths
+            _append_unique(active_dirs, seen_active, get_docs_path("active", project_root))
+            _append_unique(epics_dirs, seen_epics, get_docs_path("epics", project_root))
+            _append_unique(archive_dirs, seen_archive, get_docs_path("archive", project_root))
+            for comp in resolve_component_paths(project_root):
+                c_abs = comp.get("abs_path")
+                if not c_abs or not os.path.isdir(c_abs):
+                    continue
+                _append_unique(active_dirs, seen_active, os.path.join(c_abs, "docs", "active"))
+                _append_unique(epics_dirs, seen_epics, os.path.join(c_abs, "docs", "epics"))
+                _append_unique(archive_dirs, seen_archive, os.path.join(c_abs, "docs", "archive"))
+        except (ImportError, OSError, ValueError):
+            _append_unique(active_dirs, seen_active, os.path.join(project_root, "docs", "active"))
+            _append_unique(epics_dirs, seen_epics, os.path.join(project_root, "docs", "epics"))
+            _append_unique(archive_dirs, seen_archive, os.path.join(project_root, "docs", "archive"))
+
+        return active_dirs, epics_dirs, archive_dirs
+
+    def _resolve_prefix(self, project_root, prefix=None, service_id=None, parent_id=None, cursor=None):
+        """Resolve tracker prefix by explicit arg -> component config -> parent -> project default ('NGP')."""
+        if prefix and str(prefix).strip():
+            return self._normalize_prefix_token(prefix)
+
+        if service_id and str(service_id).strip():
+            try:
+                from load_config import resolve_tracker_prefix
+                return self._normalize_prefix_token(resolve_tracker_prefix(project_root, service_id=service_id))
+            except (ImportError, OSError, ValueError):
+                pass
+
+        if parent_id and str(parent_id).strip():
+            sql_parent = "SELECT service_id FROM tasks WHERE task_id = ? LIMIT 1;"
+            row = (
+                cursor.execute(sql_parent, (parent_id,)).fetchone()
+                if cursor is not None
+                else self.run_query(sql_parent, (parent_id,), fetch_all=False)
+            )
+            if row and row[0]:
+                try:
+                    from load_config import resolve_tracker_prefix
+                    return self._normalize_prefix_token(resolve_tracker_prefix(project_root, service_id=row[0]))
+                except (ImportError, OSError, ValueError):
+                    pass
+            p_pref, _ = self._extract_prefix_from_id(parent_id)
+            if p_pref:
+                return p_pref
+
+        try:
+            from load_config import resolve_tracker_prefix
+            return self._normalize_prefix_token(resolve_tracker_prefix(project_root))
+        except (ImportError, OSError, ValueError):
+            return "NGP"
+
+    def _resolve_tracker_and_docs_dirs(self, prefix=None, service_id=None):
+        project_root = resolve_project_root_from_db(self.db_path)
+        resolved_prefix = self._resolve_prefix(project_root, prefix=prefix, service_id=service_id)
+        active_dirs, epics_dirs, archive_dirs = self._collect_scan_roots(project_root)
+        return project_root, resolved_prefix, active_dirs, epics_dirs, archive_dirs
+
+    def _scan_max_task_number(self, prefix, active_docs_dirs, epics_docs_dirs, archive_docs_dirs, cursor=None):
         """Scan DB tables/sequences and active/epics/archive docs for the highest numeric suffix."""
         max_num = 0
         id_rx = re.compile(rf"(?<![A-Za-z0-9]){re.escape(prefix)}[-_](\d+)(?![A-Za-z0-9])", re.IGNORECASE)
         entry_rx = re.compile(rf"^{re.escape(prefix)}[-_](\d+)(?:$|[^0-9])", re.IGNORECASE)
+
+        def _as_list(val):
+            if not val:
+                return []
+            if isinstance(val, str):
+                return [val]
+            return list(val)
 
         # 1. Scan DB tasks, task_artifacts, and monotonic high-water sequence
         sql_tasks = "SELECT task_id FROM tasks UNION SELECT task_id FROM task_artifacts;"
@@ -1798,49 +2002,68 @@ class StateDB:
                 max_num = max(max_num, int(r[0]))
 
         # 2. Scan active tasks filesystem
-        if os.path.exists(active_docs_dir):
-            for folder in os.listdir(active_docs_dir):
-                match = id_rx.search(folder)
-                if match:
-                    max_num = max(max_num, int(match.group(1)))
-
-        # 3. Scan decomposed epic task specs (<epics>/<epic>/tasks/*.md)
-        if os.path.exists(epics_docs_dir):
-            for epic_folder in os.listdir(epics_docs_dir):
-                tasks_dir = os.path.join(epics_docs_dir, epic_folder, "tasks")
-                if not os.path.isdir(tasks_dir):
-                    continue
-                for fname in os.listdir(tasks_dir):
-                    if not fname.endswith(".md"):
-                        continue
-                    match = entry_rx.match(fname)
+        for active_dir in _as_list(active_docs_dirs):
+            if os.path.exists(active_dir):
+                for folder in os.listdir(active_dir):
+                    match = id_rx.search(folder)
                     if match:
                         max_num = max(max_num, int(match.group(1)))
+
+        # 3. Scan epic folders and decomposed epic task specs (<epics>/<epic>/tasks/*.md)
+        for epics_dir in _as_list(epics_docs_dirs):
+            if os.path.exists(epics_dir):
+                for epic_folder in os.listdir(epics_dir):
+                    ep_match = entry_rx.match(epic_folder)
+                    if ep_match:
+                        max_num = max(max_num, int(ep_match.group(1)))
+                    tasks_dir = os.path.join(epics_dir, epic_folder, "tasks")
+                    if not os.path.isdir(tasks_dir):
+                        continue
+                    for fname in os.listdir(tasks_dir):
+                        if not fname.endswith(".md"):
+                            continue
+                        match = entry_rx.match(fname)
+                        if match:
+                            max_num = max(max_num, int(match.group(1)))
 
         # 4. Scan archived task folders and .md files recursively (ignore unrelated logs/assets)
-        if os.path.exists(archive_docs_dir):
-            for _root, dirs, files in os.walk(archive_docs_dir):
-                for entry in dirs:
-                    match = entry_rx.match(entry)
-                    if match:
-                        max_num = max(max_num, int(match.group(1)))
-                for fname in files:
-                    if not fname.endswith(".md"):
-                        continue
-                    match = entry_rx.match(fname)
-                    if match:
-                        max_num = max(max_num, int(match.group(1)))
+        for archive_dir in _as_list(archive_docs_dirs):
+            if os.path.exists(archive_dir):
+                for _root, dirs, files in os.walk(archive_dir):
+                    for entry in dirs:
+                        match = entry_rx.match(entry)
+                        if match:
+                            max_num = max(max_num, int(match.group(1)))
+                    for fname in files:
+                        if not fname.endswith(".md"):
+                            continue
+                        match = entry_rx.match(fname)
+                        if match:
+                            max_num = max(max_num, int(match.group(1)))
 
         return max_num
 
-    def get_next_task_id(self, count=1, claim=False):
+    @staticmethod
+    def _bump_sequence_cursor(cur, prefix, number):
+        cur.execute(
+            """
+            INSERT INTO task_id_sequences (prefix, last_number, updated_at)
+            VALUES (UPPER(?), ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(prefix) DO UPDATE SET
+                last_number = MAX(task_id_sequences.last_number, excluded.last_number),
+                updated_at = CURRENT_TIMESTAMP;
+            """,
+            (prefix, int(number)),
+        )
+
+    def get_next_task_id(self, count=1, claim=False, prefix=None, service_id=None):
         """Calculate (and optionally atomically claim) the next free <PREFIX>-<N> ID(s)."""
         count = int(count)
         if count < 1:
             raise ValueError("count must be >= 1")
 
-        project_root, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir = (
-            self._resolve_tracker_and_docs_dirs()
+        _project_root, resolved_prefix, active_dirs, epics_dirs, archive_dirs = (
+            self._resolve_tracker_and_docs_dirs(prefix=prefix, service_id=service_id)
         )
 
         if claim:
@@ -1850,20 +2073,11 @@ class StateDB:
                 conn.execute("BEGIN IMMEDIATE;")
                 cur = conn.cursor()
                 max_num = self._scan_max_task_number(
-                    prefix, active_docs_dir, epics_docs_dir, archive_docs_dir, cursor=cur
+                    resolved_prefix, active_dirs, epics_dirs, archive_dirs, cursor=cur
                 )
                 start_num = max_num + 1
                 end_num = start_num + count - 1
-                cur.execute(
-                    """
-                    INSERT INTO task_id_sequences (prefix, last_number, updated_at)
-                    VALUES (UPPER(?), ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT(prefix) DO UPDATE SET
-                        last_number = MAX(task_id_sequences.last_number, excluded.last_number),
-                        updated_at = CURRENT_TIMESTAMP;
-                    """,
-                    (prefix, end_num),
-                )
+                self._bump_sequence_cursor(cur, resolved_prefix, end_num)
                 conn.execute("COMMIT;")
             except Exception:
                 try:
@@ -1875,41 +2089,535 @@ class StateDB:
                 conn.close()
         else:
             max_num = self._scan_max_task_number(
-                prefix, active_docs_dir, epics_docs_dir, archive_docs_dir
+                resolved_prefix, active_dirs, epics_dirs, archive_dirs
             )
             start_num = max_num + 1
 
-        task_ids = [f"{prefix}-{start_num + i}" for i in range(count)]
+        task_ids = [f"{resolved_prefix}-{start_num + i}" for i in range(count)]
         return {
             "status": "success",
+            "prefix": resolved_prefix,
             "next_task_id": task_ids[0],
             "next_number": start_num,
             "task_ids": task_ids,
             "claimed": bool(claim),
         }
 
-    def check_id_collisions(self):
-        """Stateless check for duplicate task IDs across docs/epics/*/tasks/*.md, docs/active/*, and docs/archive/**."""
-        project_root, prefix, active_docs_dir, epics_docs_dir, archive_docs_dir = (
-            self._resolve_tracker_and_docs_dirs()
+    def create_item(
+        self,
+        item_type="task",
+        title="",
+        parent_id="",
+        prefix="",
+        service_id="",
+        status="planned",
+        track="full",
+        external_key="",
+        wave=None,
+        spec_path="",
+        backlog_item_id="",
+        accountable_human="",
+        owner_role="",
+        task_id="",
+    ):
+        """Atomically allocate an ID (or validate an explicit one) and insert a unified work item into tasks."""
+        norm_type = str(item_type or "task").strip().lower()
+        if norm_type not in VALID_ITEM_TYPES:
+            raise ValueError(f"Invalid item_type '{item_type}'. Expected one of: {', '.join(VALID_ITEM_TYPES)}")
+        norm_status = str(status or "planned").strip().lower()
+        if norm_status not in VALID_TASK_STATUSES:
+            raise ValueError(f"Invalid task status '{status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}")
+        clean_parent = validate_safe_identifier(parent_id, "parent_id") if str(parent_id or "").strip() else ""
+        clean_explicit_id = validate_safe_identifier(task_id, "task_id") if str(task_id or "").strip() else ""
+
+        project_root = resolve_project_root_from_db(self.db_path)
+        active_dirs, epics_dirs, archive_dirs = self._collect_scan_roots(project_root)
+
+        conn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None)
+        try:
+            conn.execute("PRAGMA busy_timeout = 30000;")
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("BEGIN IMMEDIATE;")
+            cur = conn.cursor()
+
+            if clean_parent:
+                p_row = cur.execute("SELECT task_id FROM tasks WHERE task_id = ? LIMIT 1;", (clean_parent,)).fetchone()
+                if not p_row:
+                    raise ValueError(f"Parent item '{clean_parent}' does not exist in state.db.")
+
+            if clean_explicit_id:
+                dup = cur.execute("SELECT 1 FROM tasks WHERE task_id = ? LIMIT 1;", (clean_explicit_id,)).fetchone()
+                if dup:
+                    raise ValueError(f"Task '{clean_explicit_id}' already exists in state.db.")
+                allocated_id = clean_explicit_id
+                exp_pref, exp_num = self._extract_prefix_from_id(allocated_id)
+                resolved_prefix = exp_pref or self._resolve_prefix(
+                    project_root, prefix=prefix, service_id=service_id, parent_id=clean_parent, cursor=cur
+                )
+                if exp_pref and exp_num is not None:
+                    self._bump_sequence_cursor(cur, exp_pref, exp_num)
+            else:
+                resolved_prefix = self._resolve_prefix(
+                    project_root, prefix=prefix, service_id=service_id, parent_id=clean_parent, cursor=cur
+                )
+                max_num = self._scan_max_task_number(
+                    resolved_prefix, active_dirs, epics_dirs, archive_dirs, cursor=cur
+                )
+                next_num = max_num + 1
+                allocated_id = f"{resolved_prefix}-{next_num}"
+                self._bump_sequence_cursor(cur, resolved_prefix, next_num)
+
+            cur.execute(
+                """
+                INSERT INTO tasks (
+                    task_id, branch_name, current_phase, status, track,
+                    accountable_human, owner_role, sdd_spec_id,
+                    item_type, parent_id, title, service_id, external_key,
+                    wave, spec_path, backlog_item_id, created_at, updated_at
+                )
+                VALUES (?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+                """,
+                (
+                    allocated_id,
+                    norm_status,
+                    str(track or "full").strip() or "full",
+                    str(accountable_human or "").strip(),
+                    str(owner_role or "").strip(),
+                    str(spec_path or "").strip(),
+                    norm_type,
+                    clean_parent,
+                    str(title or "").strip(),
+                    str(service_id or "").strip(),
+                    str(external_key or "").strip(),
+                    int(wave) if wave is not None else None,
+                    str(spec_path or "").strip(),
+                    str(backlog_item_id or "").strip(),
+                ),
+            )
+            cur.execute(
+                "INSERT INTO task_phase_history (task_id, phase, entered_at) VALUES (?, 0, CURRENT_TIMESTAMP);",
+                (allocated_id,),
+            )
+            conn.execute("COMMIT;")
+        except Exception:
+            try:
+                conn.execute("ROLLBACK;")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            conn.close()
+
+        return {
+            "status": "success",
+            "task_id": allocated_id,
+            "prefix": resolved_prefix,
+            "item_type": norm_type,
+            "parent_id": clean_parent,
+            "item_status": norm_status,
+            "title": str(title or "").strip(),
+            "service_id": str(service_id or "").strip(),
+            "external_key": str(external_key or "").strip(),
+            "wave": int(wave) if wave is not None else None,
+            "spec_path": str(spec_path or "").strip(),
+            "backlog_item_id": str(backlog_item_id or "").strip(),
+        }
+
+    def create_children(
+        self,
+        parent_id,
+        items,
+        default_status="planned",
+        default_prefix="",
+        default_service_id="",
+        track="full",
+        accountable_human="",
+        owner_role="",
+    ):
+        """Atomically allocate IDs, insert child items linked to parent_id, and record dependency relations."""
+        clean_parent = validate_safe_identifier(parent_id, "parent_id")
+        if not isinstance(items, list) or not items:
+            raise ValueError("items must be a non-empty list of child specs.")
+        norm_def_status = str(default_status or "planned").strip().lower()
+        if norm_def_status not in VALID_TASK_STATUSES:
+            raise ValueError(f"Invalid default_status '{default_status}'.")
+
+        project_root = resolve_project_root_from_db(self.db_path)
+        active_dirs, epics_dirs, archive_dirs = self._collect_scan_roots(project_root)
+
+        created = []
+        created_relations = []
+
+        conn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None)
+        try:
+            conn.execute("PRAGMA busy_timeout = 30000;")
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("BEGIN IMMEDIATE;")
+            cur = conn.cursor()
+
+            p_row = cur.execute(
+                "SELECT service_id, accountable_human, track FROM tasks WHERE task_id = ? LIMIT 1;",
+                (clean_parent,),
+            ).fetchone()
+            if not p_row:
+                raise ValueError(f"Parent item '{clean_parent}' does not exist in state.db.")
+            parent_svc = str(p_row[0] or "").strip()
+            parent_owner = str(accountable_human or p_row[1] or "").strip()
+            parent_track = str(track or p_row[2] or "full").strip() or "full"
+
+            prefix_cursor = {}
+            index_to_id = {}
+
+            for idx, raw_item in enumerate(items):
+                if not isinstance(raw_item, dict):
+                    raise ValueError(f"Child item at index {idx} must be a dict.")
+                c_type = str(raw_item.get("item_type") or "task").strip().lower()
+                if c_type not in VALID_ITEM_TYPES:
+                    raise ValueError(f"Invalid child item_type '{c_type}' at index {idx}.")
+                c_status = str(raw_item.get("status") or norm_def_status).strip().lower()
+                if c_status not in VALID_TASK_STATUSES:
+                    raise ValueError(f"Invalid child status '{c_status}' at index {idx}.")
+                c_svc = str(raw_item.get("service_id") or default_service_id or parent_svc).strip()
+                c_pref_arg = str(raw_item.get("prefix") or default_prefix or "").strip()
+                c_explicit_id = (
+                    validate_safe_identifier(raw_item["task_id"], "task_id")
+                    if str(raw_item.get("task_id") or "").strip()
+                    else ""
+                )
+
+                if c_explicit_id:
+                    dup = cur.execute("SELECT 1 FROM tasks WHERE task_id = ? LIMIT 1;", (c_explicit_id,)).fetchone()
+                    if dup:
+                        raise ValueError(f"Task '{c_explicit_id}' already exists in state.db.")
+                    allocated_id = c_explicit_id
+                    exp_pref, exp_num = self._extract_prefix_from_id(allocated_id)
+                    resolved_prefix = exp_pref or self._resolve_prefix(
+                        project_root, prefix=c_pref_arg, service_id=c_svc, parent_id=clean_parent, cursor=cur
+                    )
+                    if exp_pref and exp_num is not None:
+                        cur_max = prefix_cursor.get(
+                            exp_pref,
+                            self._scan_max_task_number(exp_pref, active_dirs, epics_dirs, archive_dirs, cursor=cur),
+                        )
+                        prefix_cursor[exp_pref] = max(cur_max, exp_num)
+                else:
+                    resolved_prefix = self._resolve_prefix(
+                        project_root, prefix=c_pref_arg, service_id=c_svc, parent_id=clean_parent, cursor=cur
+                    )
+                    if resolved_prefix not in prefix_cursor:
+                        prefix_cursor[resolved_prefix] = self._scan_max_task_number(
+                            resolved_prefix, active_dirs, epics_dirs, archive_dirs, cursor=cur
+                        )
+                    prefix_cursor[resolved_prefix] += 1
+                    allocated_id = f"{resolved_prefix}-{prefix_cursor[resolved_prefix]}"
+
+                index_to_id[idx] = allocated_id
+                c_title = str(raw_item.get("title") or "").strip()
+                c_ext = str(raw_item.get("external_key") or "").strip()
+                c_wave = int(raw_item["wave"]) if raw_item.get("wave") is not None else None
+                c_spec = str(raw_item.get("spec_path") or "").strip()
+                c_bl = str(raw_item.get("backlog_item_id") or "").strip()
+                c_track = str(raw_item.get("track") or parent_track).strip() or "full"
+
+                cur.execute(
+                    """
+                    INSERT INTO tasks (
+                        task_id, branch_name, current_phase, status, track,
+                        accountable_human, owner_role, sdd_spec_id,
+                        item_type, parent_id, title, service_id, external_key,
+                        wave, spec_path, backlog_item_id, created_at, updated_at
+                    )
+                    VALUES (?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+                    """,
+                    (
+                        allocated_id,
+                        c_status,
+                        c_track,
+                        parent_owner,
+                        str(owner_role or "").strip(),
+                        c_spec,
+                        c_type,
+                        clean_parent,
+                        c_title,
+                        c_svc,
+                        c_ext,
+                        c_wave,
+                        c_spec,
+                        c_bl,
+                    ),
+                )
+                cur.execute(
+                    "INSERT INTO task_phase_history (task_id, phase, entered_at) VALUES (?, 0, CURRENT_TIMESTAMP);",
+                    (allocated_id,),
+                )
+                created.append({
+                    "task_id": allocated_id,
+                    "prefix": resolved_prefix,
+                    "item_type": c_type,
+                    "parent_id": clean_parent,
+                    "status": c_status,
+                    "title": c_title,
+                    "service_id": c_svc,
+                    "external_key": c_ext,
+                    "wave": c_wave,
+                    "spec_path": c_spec,
+                })
+
+            for pref, last_n in prefix_cursor.items():
+                self._bump_sequence_cursor(cur, pref, last_n)
+
+            for idx, raw_item in enumerate(items):
+                deps = raw_item.get("depends_on") or []
+                if isinstance(deps, (str, int)):
+                    deps = [deps]
+                src_id = index_to_id[idx]
+                for dep_ref in deps:
+                    if isinstance(dep_ref, int) or (isinstance(dep_ref, str) and dep_ref.isdigit()):
+                        dep_idx = int(dep_ref)
+                        if dep_idx not in index_to_id:
+                            raise ValueError(f"Invalid depends_on index '{dep_ref}' for child {idx}.")
+                        tgt_id = index_to_id[dep_idx]
+                    else:
+                        tgt_id = validate_safe_identifier(str(dep_ref), "target_id")
+                        t_row = cur.execute("SELECT 1 FROM tasks WHERE task_id = ? LIMIT 1;", (tgt_id,)).fetchone()
+                        if not t_row:
+                            raise ValueError(f"Dependency target '{tgt_id}' does not exist in state.db.")
+                    if src_id == tgt_id:
+                        raise ValueError(f"Self-dependency on '{src_id}' is forbidden.")
+                    cur.execute(
+                        "INSERT OR IGNORE INTO task_relations (source_id, target_id, relation_type) VALUES (?, ?, 'depends_on');",
+                        (src_id, tgt_id),
+                    )
+                    created_relations.append({"source_id": src_id, "target_id": tgt_id, "relation_type": "depends_on"})
+
+            conn.execute("COMMIT;")
+        except Exception:
+            try:
+                conn.execute("ROLLBACK;")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            conn.close()
+
+        return {
+            "status": "success",
+            "parent_id": clean_parent,
+            "created_count": len(created),
+            "items": created,
+            "relations": created_relations,
+        }
+
+    def link_relation(self, source_id, target_id, relation_type="depends_on"):
+        """Create a directional relation edge between two existing work items."""
+        src = validate_safe_identifier(source_id, "source_id")
+        tgt = validate_safe_identifier(target_id, "target_id")
+        rel = str(relation_type or "depends_on").strip().lower()
+        if rel not in VALID_RELATION_TYPES:
+            raise ValueError(f"Invalid relation_type '{relation_type}'. Expected: {', '.join(VALID_RELATION_TYPES)}")
+        if src == tgt:
+            raise ValueError(f"Cannot link item '{src}' to itself.")
+
+        self.connect()
+        try:
+            cur = self.conn.cursor()
+            for check_id in (src, tgt):
+                if not cur.execute("SELECT 1 FROM tasks WHERE task_id = ? LIMIT 1;", (check_id,)).fetchone():
+                    raise ValueError(f"Task '{check_id}' does not exist in state.db.")
+            cur.execute(
+                "INSERT OR IGNORE INTO task_relations (source_id, target_id, relation_type) VALUES (?, ?, ?);",
+                (src, tgt, rel),
+            )
+            self.conn.commit()
+        finally:
+            self.close()
+        return {"status": "success", "source_id": src, "target_id": tgt, "relation_type": rel}
+
+    def reparent_item(self, task_id, new_parent_id=""):
+        """Move a work item to a new parent_id (or detach when empty) with cycle detection."""
+        tid = self._require_initialized_task(task_id)
+        new_p = validate_safe_identifier(new_parent_id, "new_parent_id") if str(new_parent_id or "").strip() else ""
+        if new_p == tid:
+            raise ValueError(f"Item '{tid}' cannot be its own parent.")
+
+        self.connect()
+        try:
+            cur = self.conn.cursor()
+            if new_p:
+                if not cur.execute("SELECT 1 FROM tasks WHERE task_id = ? LIMIT 1;", (new_p,)).fetchone():
+                    raise ValueError(f"New parent '{new_p}' does not exist in state.db.")
+                # Cycle guard: walk ancestors of new_p
+                visited = {tid}
+                cursor_id = new_p
+                while cursor_id:
+                    if cursor_id in visited:
+                        raise ValueError(f"Reparenting '{tid}' under '{new_p}' would introduce a hierarchy cycle.")
+                    visited.add(cursor_id)
+                    row = cur.execute("SELECT parent_id FROM tasks WHERE task_id = ? LIMIT 1;", (cursor_id,)).fetchone()
+                    cursor_id = str(row[0] or "").strip() if row else ""
+            cur.execute("UPDATE tasks SET parent_id = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;", (new_p, tid))
+            self.conn.commit()
+        finally:
+            self.close()
+        return {"status": "success", "task_id": tid, "parent_id": new_p}
+
+    def cancel_item(self, task_id, reason=""):
+        """Mark a work item as cancelled without rolling back monotonic ID sequences."""
+        tid = self._require_initialized_task(task_id)
+        self.run_query(
+            "UPDATE tasks SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
+            (tid,),
+            commit=True,
         )
-        entry_rx = re.compile(rf"^{re.escape(prefix)}[-_](\d+)(?=$|[^0-9])(.*)$", re.IGNORECASE)
-        canon_prefix = prefix.upper()
+        return {"status": "success", "task_id": tid, "item_status": "cancelled", "reason": str(reason or "").strip()}
+
+    def get_item_tree(self, root_id):
+        """Return recursive hierarchy tree and task_relations for a work item."""
+        rid = self._require_initialized_task(root_id)
+        all_rows = self.run_query(
+            "SELECT task_id, branch_name, current_phase, status, "
+            "COALESCE(NULLIF(item_type, ''), 'task'), COALESCE(parent_id, ''), "
+            "COALESCE(title, ''), COALESCE(service_id, ''), COALESCE(external_key, ''), "
+            "wave, COALESCE(spec_path, ''), COALESCE(backlog_item_id, '') "
+            "FROM tasks ORDER BY created_at ASC, task_id ASC;"
+        ) or []
+        rel_rows = self.run_query(
+            "SELECT source_id, target_id, relation_type FROM task_relations ORDER BY id ASC;"
+        ) or []
+
+        nodes = {}
+        children_map = {}
+        for r in all_rows:
+            node = {
+                "task_id": r[0],
+                "branch_name": r[1] or "",
+                "current_phase": r[2],
+                "status": r[3] or "active",
+                "item_type": r[4],
+                "parent_id": r[5],
+                "title": r[6],
+                "service_id": r[7],
+                "external_key": r[8],
+                "wave": r[9],
+                "spec_path": r[10],
+                "backlog_item_id": r[11],
+                "depends_on": [],
+                "blocks": [],
+                "children": [],
+            }
+            nodes[r[0]] = node
+            if r[5]:
+                children_map.setdefault(r[5], []).append(r[0])
+
+        for src, tgt, rtype in rel_rows:
+            if src in nodes and rtype == "depends_on":
+                nodes[src]["depends_on"].append(tgt)
+            if src in nodes and rtype == "blocks":
+                nodes[src]["blocks"].append(tgt)
+            if tgt in nodes and rtype == "depends_on":
+                nodes[tgt]["blocks"].append(src)
+
+        def _build(nid, seen=None):
+            seen = set(seen or set())
+            if nid in seen:
+                return dict(nodes[nid], children=[])
+            seen.add(nid)
+            out = dict(nodes[nid])
+            out["children"] = [_build(cid, seen) for cid in children_map.get(nid, []) if cid in nodes]
+            return out
+
+        return {"status": "success", "root": _build(rid)}
+
+    def _collect_all_prefixes(self, project_root, epics_dirs=None):
+        """Collect all configured, sequenced, persisted, and epic-file task ID prefixes for multi-prefix collision checks."""
+        seen = []
+
+        def _add(p):
+            clean = str(p or "").strip().upper()
+            if clean and clean != "EPIC" and _PREFIX_TOKEN_RE.match(clean) and clean not in seen:
+                seen.append(clean)
+
+        try:
+            from load_config import get_all_configured_prefixes
+            for p in get_all_configured_prefixes(project_root):
+                _add(p)
+        except (ImportError, OSError, ValueError):
+            _add("NGP")
+
+        try:
+            seq_rows = self.run_query("SELECT prefix FROM task_id_sequences;") or []
+            for r in seq_rows:
+                _add(r[0])
+            task_rows = self.run_query("SELECT task_id FROM tasks;") or []
+            for r in task_rows:
+                pref, _ = self._extract_prefix_from_id(r[0])
+                if pref:
+                    _add(pref)
+        except sqlite3.Error:
+            pass
+
+        for epics_dir in (epics_dirs or []):
+            if not os.path.isdir(epics_dir):
+                continue
+            for epic_folder in os.listdir(epics_dir):
+                tasks_dir = os.path.join(epics_dir, epic_folder, "tasks")
+                if not os.path.isdir(tasks_dir):
+                    continue
+                for fname in os.listdir(tasks_dir):
+                    if not fname.endswith(".md"):
+                        continue
+                    m = re.match(r"^([A-Z][A-Z0-9]{1,9})[-_]\d+(?:$|[^0-9])", fname, re.IGNORECASE)
+                    if m:
+                        _add(m.group(1))
+
+        if not seen:
+            seen.append("NGP")
+        return seen
+
+    def check_id_collisions(self, prefixes=None):
+        """Stateless check for duplicate task IDs across root and polyrepo docs/{epics,active,archive}."""
+        project_root = resolve_project_root_from_db(self.db_path)
+        active_dirs, epics_dirs, archive_dirs = self._collect_scan_roots(project_root)
+
+        if prefixes:
+            prefixes_to_check = []
+            for p in prefixes:
+                norm_p = self._normalize_prefix_token(p)
+                if norm_p not in prefixes_to_check:
+                    prefixes_to_check.append(norm_p)
+        else:
+            prefixes_to_check = self._collect_all_prefixes(project_root, epics_dirs=epics_dirs)
+
+        rx_map = {
+            p: re.compile(rf"^{re.escape(p)}[-_](\d+)(?=$|[^0-9])(.*)$", re.IGNORECASE)
+            for p in prefixes_to_check
+        }
 
         def _parse_id_and_slug(name):
             stem = name[:-3] if name.lower().endswith(".md") else name
-            match = entry_rx.match(stem)
-            if not match:
-                return None, ""
-            tid = f"{canon_prefix}-{int(match.group(1))}"
-            norm_slug = re.sub(r"[\W_]+", "_", match.group(2).lower()).strip("_")
-            return tid, norm_slug
+            for p, rx in rx_map.items():
+                match = rx.match(stem)
+                if match:
+                    tid = f"{p}-{int(match.group(1))}"
+                    norm_slug = re.sub(r"[\W_]+", "_", match.group(2).lower()).strip("_")
+                    return tid, norm_slug
+            return None, ""
 
         epic_groups = {}
         epic_entries = {}
-        if os.path.isdir(epics_docs_dir):
-            for epic_folder in sorted(os.listdir(epics_docs_dir)):
-                tasks_dir = os.path.join(epics_docs_dir, epic_folder, "tasks")
+        for epics_dir in epics_dirs:
+            if not os.path.isdir(epics_dir):
+                continue
+            for epic_folder in sorted(os.listdir(epics_dir)):
+                epic_full = os.path.join(epics_dir, epic_folder)
+                if not os.path.isdir(epic_full):
+                    continue
+                ep_tid, ep_slug = _parse_id_and_slug(epic_folder)
+                if ep_tid:
+                    ep_rel = os.path.relpath(epic_full, project_root).replace("\\", "/")
+                    epic_groups.setdefault(ep_tid, []).append(ep_rel)
+                    epic_entries.setdefault(ep_tid, []).append((ep_slug, ep_rel))
+                tasks_dir = os.path.join(epic_full, "tasks")
                 if not os.path.isdir(tasks_dir):
                     continue
                 for fname in sorted(os.listdir(tasks_dir)):
@@ -1922,9 +2630,11 @@ class StateDB:
                         epic_entries.setdefault(tid, []).append((slug, rel))
 
         active_groups = {}
-        if os.path.isdir(active_docs_dir):
-            for entry in sorted(os.listdir(active_docs_dir)):
-                full_p = os.path.join(active_docs_dir, entry)
+        for active_dir in active_dirs:
+            if not os.path.isdir(active_dir):
+                continue
+            for entry in sorted(os.listdir(active_dir)):
+                full_p = os.path.join(active_dir, entry)
                 if not os.path.isdir(full_p):
                     continue
                 tid, _ = _parse_id_and_slug(entry)
@@ -1933,8 +2643,10 @@ class StateDB:
                     active_groups.setdefault(tid, []).append(rel)
 
         archive_entries = {}
-        if os.path.isdir(archive_docs_dir):
-            for root, dirs, files in os.walk(archive_docs_dir):
+        for archive_dir in archive_dirs:
+            if not os.path.isdir(archive_dir):
+                continue
+            for root, dirs, files in os.walk(archive_dir):
                 for d in sorted(dirs):
                     tid, slug = _parse_id_and_slug(d)
                     if tid:
@@ -1979,20 +2691,40 @@ class StateDB:
 
         return {
             "status": "success" if not collisions else "collision_detected",
+            "prefixes_checked": prefixes_to_check,
             "collisions_count": len(collisions),
             "collisions": collisions,
         }
 
     def get_analytics_stats(self):
         """Calculate SDLC performance, CISO security and defect analytics from SQLite database."""
-        total_tasks = self.run_query("SELECT COUNT(*) FROM tasks;", fetch_all=False)[0]
-        completed_tasks = self.run_query("SELECT COUNT(*) FROM tasks WHERE current_phase = 4 OR status = 'completed';", fetch_all=False)[0]
+        planning_placeholders = ", ".join("?" for _ in PLANNING_TASK_STATUSES)
+        total_tasks = self.run_query(
+            f"SELECT COUNT(*) FROM tasks WHERE LOWER(COALESCE(status, 'active')) NOT IN ({planning_placeholders});",
+            PLANNING_TASK_STATUSES,
+            fetch_all=False,
+        )[0]
+        completed_tasks = self.run_query(
+            f"SELECT COUNT(*) FROM tasks WHERE (current_phase = 4 OR status = 'completed') "
+            f"AND LOWER(COALESCE(status, 'active')) NOT IN ({planning_placeholders});",
+            PLANNING_TASK_STATUSES,
+            fetch_all=False,
+        )[0]
+        planned_items = self.run_query(
+            f"SELECT COUNT(*) FROM tasks WHERE LOWER(COALESCE(status, 'active')) IN ({planning_placeholders});",
+            PLANNING_TASK_STATUSES,
+            fetch_all=False,
+        )[0]
+        epics_count = self.run_query(
+            "SELECT COUNT(*) FROM tasks WHERE LOWER(COALESCE(item_type, 'task')) = 'epic';",
+            fetch_all=False,
+        )[0]
         open_defects = self.run_query("SELECT COUNT(*) FROM defects WHERE status = 'open';", fetch_all=False)[0]
         resolved_defects = self.run_query("SELECT COUNT(*) FROM defects WHERE status = 'resolved';", fetch_all=False)[0]
         open_vulnerabilities = self.run_query("SELECT COUNT(*) FROM vulnerabilities WHERE status = 'open';", fetch_all=False)[0]
         mitigated_vulnerabilities = self.run_query("SELECT COUNT(*) FROM vulnerabilities WHERE status = 'mitigated';", fetch_all=False)[0]
         total_handoffs = self.run_query("SELECT COUNT(*) FROM handoffs;", fetch_all=False)[0]
-        
+
         # Hotspot files calculation
         hotspots = self.run_query("""
             SELECT file_path, COUNT(*) as cnt 
@@ -2009,6 +2741,8 @@ class StateDB:
             "sdlc_analytics": {
                 "total_tasks": total_tasks,
                 "completed_tasks": completed_tasks,
+                "planned_items": planned_items,
+                "epics_count": epics_count,
                 "completion_rate_percent": round((completed_tasks / total_tasks * 100) if total_tasks > 0 else 100.0, 1),
                 "open_defects": open_defects,
                 "resolved_defects": resolved_defects,
@@ -2463,6 +3197,12 @@ class StateDB:
 
 _STATE_CLI_COMMANDS = (
     "init-task",
+    "create-item",
+    "create-children",
+    "link-relation",
+    "reparent",
+    "tree",
+    "cancel-item",
     "update-phase",
     "write-handoff",
     "add-defect",
@@ -2529,6 +3269,58 @@ def main():
     p_init.add_argument("--owner", default="")
     p_init.add_argument("--role", default="")
     p_init.add_argument("--artifact-dir", default="")
+    p_init.add_argument("--type", dest="item_type", default="", choices=["", *VALID_ITEM_TYPES])
+    p_init.add_argument("--parent", dest="parent_id", default="")
+    p_init.add_argument("--title", default="")
+    p_init.add_argument("--service", dest="service_id", default="")
+    p_init.add_argument("--external-key", default="")
+    p_init.add_argument("--spec-path", default="")
+    p_init.add_argument("--status", default="", choices=["", *VALID_TASK_STATUSES])
+
+    p_citem = subparsers.add_parser("create-item", parents=[common_parent])
+    p_citem.add_argument("--type", dest="item_type", default="task", choices=list(VALID_ITEM_TYPES))
+    p_citem.add_argument("--title", default="")
+    p_citem.add_argument("--parent", dest="parent_id", default="")
+    p_citem.add_argument("--prefix", default="")
+    p_citem.add_argument("--service", dest="service_id", default="")
+    p_citem.add_argument("--status", default="planned", choices=list(VALID_TASK_STATUSES))
+    p_citem.add_argument("--track", default="full")
+    p_citem.add_argument("--external-key", default="")
+    p_citem.add_argument("--wave", type=int, default=None)
+    p_citem.add_argument("--spec-path", default="")
+    p_citem.add_argument("--backlog-item-id", default="")
+    p_citem.add_argument("--owner", default="")
+    p_citem.add_argument("--role", default="")
+    p_citem.add_argument("--task-id", default="")
+
+    p_cchild = subparsers.add_parser("create-children", parents=[common_parent])
+    p_cchild.add_argument("--parent", required=True)
+    p_cchild.add_argument("--items-json", default="")
+    p_cchild.add_argument("--items-file", default="")
+    p_cchild.add_argument("--count", type=int, default=0)
+    p_cchild.add_argument("--status", dest="default_status", default="planned", choices=list(VALID_TASK_STATUSES))
+    p_cchild.add_argument("--prefix", default="")
+    p_cchild.add_argument("--service", dest="service_id", default="")
+    p_cchild.add_argument("--track", default="full")
+    p_cchild.add_argument("--owner", default="")
+    p_cchild.add_argument("--role", default="")
+
+    p_lrel = subparsers.add_parser("link-relation", parents=[common_parent])
+    p_lrel.add_argument("--source", required=True)
+    p_lrel.add_argument("--target", required=True)
+    p_lrel.add_argument("--type", dest="relation_type", default="depends_on", choices=list(VALID_RELATION_TYPES))
+
+    p_rep = subparsers.add_parser("reparent", parents=[common_parent])
+    p_rep.add_argument("--task", required=True)
+    p_rep.add_argument("--parent", default="")
+
+    p_tree = subparsers.add_parser("tree", parents=[common_parent])
+    p_tree.add_argument("pos_task", nargs="?", default=None, help="Root item ID (positional)")
+    p_tree.add_argument("--task", default=None, help="Root item ID")
+
+    p_canc = subparsers.add_parser("cancel-item", parents=[common_parent])
+    p_canc.add_argument("--task", required=True)
+    p_canc.add_argument("--reason", default="")
 
     p_phase = subparsers.add_parser("update-phase", parents=[common_parent])
     p_phase.add_argument("--task", required=True)
@@ -2584,8 +3376,11 @@ def main():
     p_nexttask = subparsers.add_parser("get-next-task-id", parents=[common_parent])
     p_nexttask.add_argument("--count", type=int, default=1, help="Number of consecutive IDs to allocate")
     p_nexttask.add_argument("--claim", action="store_true", help="Atomically claim the ID block in task_id_sequences")
+    p_nexttask.add_argument("--prefix", default=None, help="Explicit tracker prefix (e.g. NGP, CMP)")
+    p_nexttask.add_argument("--service", default=None, help="Component/service name for per-repo prefix resolution")
 
-    subparsers.add_parser("check-id-collisions", parents=[common_parent])
+    p_col = subparsers.add_parser("check-id-collisions", parents=[common_parent])
+    p_col.add_argument("--prefix", action="append", default=None, help="Optional prefix filter (repeatable)")
 
     p_report = subparsers.add_parser("report", parents=[common_parent])
     p_report.add_argument("pos_task", nargs="?", default=None, help="Task ID (positional)")
@@ -2626,7 +3421,62 @@ def main():
                 accountable_human=args.owner,
                 owner_role=args.role,
                 artifact_dir=getattr(args, "artifact_dir", ""),
+                item_type=getattr(args, "item_type", ""),
+                parent_id=getattr(args, "parent_id", ""),
+                title=getattr(args, "title", ""),
+                service_id=getattr(args, "service_id", ""),
+                external_key=getattr(args, "external_key", ""),
+                spec_path=getattr(args, "spec_path", ""),
+                status=getattr(args, "status", ""),
             )
+        elif args.command == "create-item":
+            res = db.create_item(
+                item_type=args.item_type,
+                title=args.title,
+                parent_id=args.parent_id,
+                prefix=args.prefix,
+                service_id=args.service_id,
+                status=args.status,
+                track=args.track,
+                external_key=args.external_key,
+                wave=args.wave,
+                spec_path=args.spec_path,
+                backlog_item_id=args.backlog_item_id,
+                accountable_human=args.owner,
+                owner_role=args.role,
+                task_id=args.task_id,
+            )
+        elif args.command == "create-children":
+            if args.items_file:
+                with open(args.items_file, "r", encoding="utf-8") as f:
+                    items_payload = json.load(f)
+            elif args.items_json:
+                items_payload = json.loads(args.items_json)
+            elif args.count > 0:
+                items_payload = [{"title": f"Subtask {i + 1}"} for i in range(args.count)]
+            else:
+                parser.error("create-children requires --items-json, --items-file, or --count > 0")
+            res = db.create_children(
+                parent_id=args.parent,
+                items=items_payload,
+                default_status=args.default_status,
+                default_prefix=args.prefix,
+                default_service_id=args.service_id,
+                track=args.track,
+                accountable_human=args.owner,
+                owner_role=args.role,
+            )
+        elif args.command == "link-relation":
+            res = db.link_relation(args.source, args.target, relation_type=args.relation_type)
+        elif args.command == "reparent":
+            res = db.reparent_item(args.task, new_parent_id=args.parent)
+        elif args.command == "tree":
+            root_id = args.task or getattr(args, "pos_task", None)
+            if not root_id:
+                parser.error("the following arguments are required: --task (or positional TASK_ID)")
+            res = db.get_item_tree(root_id)
+        elif args.command == "cancel-item":
+            res = db.cancel_item(args.task, reason=args.reason)
         elif args.command == "update-phase":
             res = db.update_phase(args.task, args.phase, status=args.status)
         elif args.command == "write-handoff":
@@ -2663,9 +3513,14 @@ def main():
                 parser.error("the following arguments are required: --task (or positional TASK_ID)")
             res = db.get_artifact_dir(task_id)
         elif args.command == "get-next-task-id":
-            res = db.get_next_task_id(count=args.count, claim=args.claim)
+            res = db.get_next_task_id(
+                count=args.count,
+                claim=args.claim,
+                prefix=args.prefix,
+                service_id=args.service,
+            )
         elif args.command == "check-id-collisions":
-            res = db.check_id_collisions()
+            res = db.check_id_collisions(prefixes=args.prefix)
             print(json.dumps(res, indent=2, ensure_ascii=False))
             if res.get("collisions_count", 0) > 0:
                 sys.exit(1)

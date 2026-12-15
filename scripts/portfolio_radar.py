@@ -19,7 +19,7 @@ if _script_dir not in sys.path:
 from load_config import bootstrap_framework_paths, get_project_root
 from metrics_exporter import compute_metrics
 from spec_store import list_stores
-from state_db import INACTIVE_TASK_STATUSES, StateDB, resolve_db_path
+from state_db import NON_EXECUTION_TASK_STATUSES, StateDB, resolve_db_path
 
 bootstrap_framework_paths()
 
@@ -66,10 +66,10 @@ def scan_portfolio(repo_paths: Optional[List[str]] = None, project_root: Optiona
         m = compute_metrics(project_root=rpath, db_path=db_file)
         repo_name = os.path.basename(rpath)
 
-        placeholders = ", ".join("?" for _ in INACTIVE_TASK_STATUSES)
+        placeholders = ", ".join("?" for _ in NON_EXECUTION_TASK_STATUSES)
         active_row = db.run_query(
             f"SELECT COUNT(*) FROM tasks WHERE LOWER(TRIM(COALESCE(NULLIF(status, ''), 'active'))) NOT IN ({placeholders});",
-            INACTIVE_TASK_STATUSES,
+            NON_EXECUTION_TASK_STATUSES,
             fetch_all=False,
         )
         blocked_rows = db.run_query(

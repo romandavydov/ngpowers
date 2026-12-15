@@ -701,11 +701,24 @@ def promote_backlog_item(
         elif allow_experiment:
             warnings.append("POL-PROD-001: promoted explicitly as validated discovery experiment (--allow-experiment).")
 
+    appetite_norm = str(row[6] or "").strip().upper()
+    item_type = "epic" if appetite_norm in ("M", "L") else "task"
+    svc_id = str(row[2] or "").strip()
+
     if task_id:
         allocated_task_id = validate_safe_identifier(task_id, "task_id")
     else:
-        nxt = db.get_next_task_id()
-        allocated_task_id = str(nxt.get("next_task_id") if isinstance(nxt, dict) else nxt)
+        created = db.create_item(
+            item_type=item_type,
+            title=row[3],
+            service_id=svc_id,
+            status="active",
+            track="lite" if (depth == "lite" or appetite_norm in ("XS", "S")) else "full",
+            backlog_item_id=item_id,
+            accountable_human=eff_approver,
+            owner_role="ngpowers-product-owner",
+        )
+        allocated_task_id = created["task_id"]
     slug = _slugify(row[3])
     active_base = get_docs_path("active", root)
     rel_active_base = os.path.relpath(active_base, root).replace("\\", "/")
@@ -714,7 +727,6 @@ def promote_backlog_item(
     os.makedirs(artifact_abs, exist_ok=True)
 
     branch_name = f"feat/{allocated_task_id}_{slug}"
-    appetite_norm = str(row[6] or "").strip().upper()
     effective_track = "lite" if (depth == "lite" or appetite_norm in ("XS", "S")) else "full"
     db.init_task(
         task_id=allocated_task_id,
@@ -723,6 +735,10 @@ def promote_backlog_item(
         accountable_human=eff_approver,
         owner_role="ngpowers-product-owner",
         artifact_dir=artifact_rel,
+        item_type=item_type,
+        title=row[3],
+        service_id=svc_id,
+        status="active",
     )
 
     evidence_md = "\n".join(f"* `{ref}`" for ref in refs) if refs else "* Экспериментальная гипотеза (`--allow-experiment`)"
@@ -790,6 +806,7 @@ def promote_backlog_item(
         "status": "promoted",
         "item_id": item_id,
         "task_id": allocated_task_id,
+        "item_type": item_type,
         "track": effective_track,
         "branch_name": branch_name,
         "artifact_dir": artifact_rel,

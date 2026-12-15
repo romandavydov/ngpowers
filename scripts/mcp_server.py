@@ -1870,11 +1870,76 @@ def _dispatch_facade(
     return target_fn(**kwargs)
 
 
+def _mcp_task_create_item(
+    item_type: str = "task",
+    title: str = "",
+    parent_id: str = "",
+    prefix: str = "",
+    service_id: str = "",
+    status: str = "planned",
+    external_key: str = "",
+    wave: Optional[int] = None,
+    spec_path: str = "",
+) -> str:
+    args = ["create-item", "--type", item_type, "--status", status]
+    if title:
+        args.extend(["--title", title])
+    if parent_id:
+        args.extend(["--parent", parent_id])
+    if prefix:
+        args.extend(["--prefix", prefix])
+    if service_id:
+        args.extend(["--service", service_id])
+    if external_key:
+        args.extend(["--external-key", external_key])
+    if wave is not None:
+        args.extend(["--wave", str(wave)])
+    if spec_path:
+        args.extend(["--spec-path", spec_path])
+    return run_script("scripts/state_db.py", args)
+
+
+def _mcp_task_create_children(
+    parent_id: str,
+    items: Any,
+    default_status: str = "planned",
+    default_prefix: str = "",
+    default_service_id: str = "",
+) -> str:
+    items_str = items if isinstance(items, str) else _json.dumps(items, ensure_ascii=False)
+    args = ["create-children", "--parent", parent_id, "--items-json", items_str, "--status", default_status]
+    if default_prefix:
+        args.extend(["--prefix", default_prefix])
+    if default_service_id:
+        args.extend(["--service", default_service_id])
+    return run_script("scripts/state_db.py", args)
+
+
+def _mcp_task_link_relation(source_id: str, target_id: str, relation_type: str = "depends_on") -> str:
+    return run_script(
+        "scripts/state_db.py",
+        ["link-relation", "--source", source_id, "--target", target_id, "--type", relation_type],
+    )
+
+
+def _mcp_task_tree(task_id: str) -> str:
+    return run_script("scripts/state_db.py", ["tree", "--task", task_id])
+
+
+def _mcp_task_detect_tracker(limit: int = 200) -> str:
+    return run_script("scripts/tracker_detector.py", ["--json", "--limit", str(limit)])
+
+
 def ngpowers_task(
     action: Literal[
         "begin",
         "transition",
         "activate_subtask",
+        "create_item",
+        "create_children",
+        "link_relation",
+        "tree",
+        "detect_tracker",
         "checkpoint",
         "record_adr",
         "fast_track",
@@ -1883,7 +1948,7 @@ def ngpowers_task(
     ] = "transition",
     params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Task lifecycle facade. Actions: begin(task_id,title?), transition(task_id,state), activate_subtask(epic?,task?,wave?), checkpoint(task_id,objective?,next_action?), record_adr(task_id,title,context,decision,consequences), fast_track(desc,file?,task_id?,subaction?), hotfix(desc,root_cause,resolution,task_id?,subaction?), flow_status(run_id?,task_id?)."""
+    """Task lifecycle facade. Actions: begin(task_id,title?), transition(task_id,state), activate_subtask(epic?,task?,wave?), create_item(item_type?,title?,parent_id?,service_id?), create_children(parent_id,items), link_relation(source_id,target_id), tree(task_id), detect_tracker(limit?), checkpoint(task_id,next_action?), record_adr(task_id,title,context,decision,consequences), fast_track(desc), hotfix(desc,root_cause,resolution), flow_status(task_id?)."""
     act = str(action or "transition").strip().lower()
     raw_p = _extract_params(params)
     fixed = {"action": str(raw_p.get("subaction", "start"))} if act in ("fast_track", "hotfix") else None
@@ -1894,6 +1959,11 @@ def ngpowers_task(
             "begin": ngpowers_begin_task,
             "transition": ngpowers_task_transition,
             "activate_subtask": ngpowers_activate_subtask,
+            "create_item": _mcp_task_create_item,
+            "create_children": _mcp_task_create_children,
+            "link_relation": _mcp_task_link_relation,
+            "tree": _mcp_task_tree,
+            "detect_tracker": _mcp_task_detect_tracker,
             "checkpoint": ngpowers_checkpoint,
             "record_adr": ngpowers_record_adr,
             "fast_track": ngpowers_fast_track,

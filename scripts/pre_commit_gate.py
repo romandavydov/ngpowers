@@ -9,7 +9,7 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 from load_config import bootstrap_framework_paths, get_project_root, get_target_branch
-from state_db import INACTIVE_TASK_STATUSES, extract_task_id_from_branch, resolve_db_path
+from state_db import NON_EXECUTION_TASK_STATUSES, extract_task_id_from_branch, resolve_db_path
 
 bootstrap_framework_paths()
 
@@ -152,7 +152,7 @@ def resolve_task_for_branch(cursor, branch_name):
     Searches by explicit task_id extracted from branch_name first (e.g., feat/TASK-20_... -> TASK-20)
     and falls back to branch_name matching only when branch_name carries no task_id.
     """
-    inactive_placeholders = ", ".join("?" for _ in INACTIVE_TASK_STATUSES)
+    inactive_placeholders = ", ".join("?" for _ in NON_EXECUTION_TASK_STATUSES)
     active_order_sql = f"""
         CASE
             WHEN LOWER(COALESCE(status, 'active')) IN ({inactive_placeholders}) THEN 1
@@ -171,7 +171,7 @@ def resolve_task_for_branch(cursor, branch_name):
             ORDER BY {active_order_sql}
             LIMIT 1;
             """,
-            (branch_task_id, *INACTIVE_TASK_STATUSES),
+            (branch_task_id, *NON_EXECUTION_TASK_STATUSES),
         )
         return cursor.fetchone()
 
@@ -186,7 +186,7 @@ def resolve_task_for_branch(cursor, branch_name):
         ORDER BY {active_order_sql}
         LIMIT 1;
         """,
-        (branch_name, *INACTIVE_TASK_STATUSES),
+        (branch_name, *NON_EXECUTION_TASK_STATUSES),
     )
     return cursor.fetchone()
 

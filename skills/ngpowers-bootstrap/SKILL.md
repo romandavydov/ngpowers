@@ -17,6 +17,7 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
 1. **Zero-Touch Detection & Auto-Scan:**
    - Follow inspection heuristics, template matrix, and Fan-Out protocol in [bootstrap-deep-scan.md](references/bootstrap-deep-scan.md).
    - Scan repo layout (entrypoints in `cmd/*`, `services/*`, `apps/*`; test/E2E suites in `tests/`, `e2e/`, `playwright.config.*`) and inspect Git history (root and child repos in multi-repo) to auto-detect `target_branch` (`main`, `master`, `develop`, etc.) and commit format.
+   - Run `ngpowers detect-tracker --json` to auto-detect issue tracker keys, multi-repo/monorepo tracker boundaries (`local_ephemeral | external_single | polyrepo_per_component | monorepo_multi_tracker | hybrid`), and suggested prefixes.
    - If `lifecycle_scope` is `pslc` or `e2e`, run `ngpowers pslc detect-runtime --json` to detect the runtime topology (`kubernetes`, `docker_swarm`, `docker_compose`, `systemd`, `release_artifact`, or `local_dev`), deploy/CI scripts, stateful protected processes, and operational docs.
 
 2. **Topology Confirmation & Bootstrap Interview:**
@@ -30,8 +31,10 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
      3. **Spec topology (Monorepo / Multi-Service):**
         - `Co-located` (Recommended) — specs next to service code (`services/<service>/specs/`) + root master index.
         - `Centralized` — shared `specs/<service>/` directory.
-     4. **Git target branch (`git.target_branch`) & testing tiers (`verify.testing_tiers`):**
-        - Present auto-detected `target_branch` (or per-repo branches) and detected test suites (`unit`, `api_e2e`, `ui_e2e`).
+     4. **Git target branch (`git.target_branch`), Issue Tracker (`tracker.*`), & testing tiers (`verify.testing_tiers`):**
+        - Present auto-detected `target_branch` (or per-repo branches) and the output of `ngpowers detect-tracker --json`.
+        - Confirm the detected tracker topology (`external_single`, `polyrepo_per_component`, `monorepo_multi_tracker`, `hybrid`, or `local_ephemeral`) and per-component `tracker_prefix` overrides (if multi-repo or monorepo with multiple trackers).
+        - If no external tracker was detected (`local_ephemeral`), ask the user to confirm: (a) default prefix **`NGP` (Recommended)** vs project abbreviation (`<ABBR>`) vs custom prefix, and (b) `tracker.commit_id_policy` (`optional` vs `required` vs `none` — whether `NGP-N` appears in Git commits/branches or stays internal to NGPowers).
         - If API E2E or Playwright UI E2E suites were detected, confirm and record real paths/commands in `.ngpowers/config.yml`.
         - If E2E suites were NOT found, explicitly ask if they exist (e.g., sibling repo) and should be enabled. **If absent, set `enabled: false` in `verify.testing_tiers` and MUST NOT fabricate non-existent E2E tests or commands.**
      5. **Task docs path (`docs/` vs `.ngpowers/docs/`) & Git mode (`local` vs `separate_repo`).**

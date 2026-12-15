@@ -77,14 +77,16 @@ Choose the mode matching the user's request (or run Modes 1 -> 2 -> 3 sequential
 3. When competing requests conflict (e.g., growth vs reliability/SLO burn), activate **Interactive Prioritization Advisor**: ask 3 targeted trade-off questions (in Russian) with a `(Recommended)` option backed by Evidence Trail and Error Budget status.
 
 ### Mode 4: HITL Approval & Promotion to PDLC (`Phase 0` / `Epic`)
-1. Present the top ranked candidates (`docs/product/backlog.md`) with Evidence Trail, RICE/WSJF breakdown, and `money_pit` pruning candidates to `accountable_human`.
-2. ONLY after explicit human approval, record approval and promote into active PDLC:
+1. **Do NOT create `docs/epics/` folders or invent manual IDs (`EPIC-2900`, `TASK-100`) during Discovery before HITL approval.** Unapproved candidates live strictly in `backlog_items` (`BL-*`) and `docs/product/backlog.md`.
+2. Present the top ranked candidates (`docs/product/backlog.md`) with Evidence Trail, RICE/WSJF breakdown, and `money_pit` pruning candidates to `accountable_human`.
+3. ONLY after explicit human approval, record approval and promote into active PDLC:
    ```bash
    ngpowers backlog approve --id <BL-ID> --approver <accountable_human> --json
    ngpowers backlog promote --id <BL-ID> --approver <accountable_human> --json
    ```
-   - `XS/S` items materialize a pre-populated `docs/active/<TASK-ID>_<slug>/purpose.md` and register `<TASK-ID>` in `state.db` ready for `ngpowers-purpose` / `ngpowers-design` *(when enabled by profile)*.
-   - `M/L` items additionally recommend handing off to `ngpowers-decompose` for vertical PR slicing.
+   - `promote` uses Unified Work Items with flat monotonic `+1` numbering (`NGP-1`, `NGP-2`, or component/project prefix):
+     - `XS/S` items materialize as `item_type=task` (standalone PR, **no epic**) in `docs/active/<ID>_<slug>/purpose.md`.
+     - `M/L` items materialize as `item_type=epic` and hand off to `ngpowers-decompose` for vertical PR slicing (`create-children` links subtasks via `parent_id` without `+100` numbering gaps).
    - In `standard`/`strict` depth, promoting an `unvalidated_hypothesis` is blocked unless `--allow-experiment` is passed explicitly.
 
 ### Mode 5: Post-Release Outcome Review (`outcome_verified`)

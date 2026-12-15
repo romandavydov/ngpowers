@@ -36,7 +36,7 @@ from load_config import (
     load_config,
     read_worktree_task_manifest,
 )
-from state_db import INACTIVE_TASK_STATUSES, StateDB, is_task_active, resolve_db_path
+from state_db import INACTIVE_TASK_STATUSES, StateDB, is_task_active, is_task_terminal, resolve_db_path
 
 RESERVED_NGPOWERS_DIRS = frozenset({
     "memory_bank",
@@ -61,6 +61,17 @@ RESERVED_NGPOWERS_DIRS = frozenset({
     "knowledge",
     "__pycache__",
 })
+
+
+def _parse_iso_dt(ts_str):
+    if not ts_str:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(str(ts_str)[:19], fmt).replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+    return None
 
 
 def _detect_repo_branch_fallback(repo_dir):
@@ -204,7 +215,9 @@ class SDLCDiagnosticEngine:
         state_db = StateDB(self.db_path)
 
         # Get tasks
-        tasks_raw = state_db.run_query("SELECT task_id, branch_name, current_phase, status, updated_at FROM tasks;")
+        tasks_raw = state_db.run_query(
+            "SELECT task_id, branch_name, current_phase, status, updated_at, COALESCE(spec_path, '') FROM tasks;"
+        )
         tasks = {}
         for row in tasks_raw:
             tasks[row[0]] = {
@@ -212,7 +225,8 @@ class SDLCDiagnosticEngine:
                 "branch_name": row[1],
                 "current_phase": row[2],
                 "status": row[3],
-                "updated_at": row[4]
+                "updated_at": row[4],
+                "spec_path": row[5],
             }
 
         # Attach defects count
@@ -504,6 +518,7 @@ class SDLCDiagnosticEngine:
             branch = task.get("branch_name")
             db_status = (task.get("status") or "active").strip()
             is_active = is_task_active(db_status)
+            is_terminal = is_task_terminal(db_status)
             task_wts = worktrees_by_task.get(task_id, [])
             wt = task_wts[0] if task_wts else None
 
@@ -543,7 +558,7 @@ class SDLCDiagnosticEngine:
             is_archived_in_fs = archived_doc_dir is not None and os.path.exists(archived_doc_dir)
 
             # --- Check A: ARCHIVED_WORKTREE_DIRTY ---
-            if (is_archived_in_fs or not is_active) and wt:
+            if (is_archived_in_fs or is_terminal) and wt:
                 wt_infos = [self.inspect_worktree_status(w["path"]) for w in task_wts]
                 uncommitted_total = sum(info.get("uncommitted_files_count", 0) for info in wt_infos)
                 uncommitted_sample = [f for info in wt_infos for f in info.get("uncommitted_files", [])][:5]
@@ -571,8 +586,25 @@ class SDLCDiagnosticEngine:
                     "recommended_fix": f"ngpowers worktree remove {branch} --force",
                 })
 
+            # --- Check B2: ORPHAN_DRAFT_ITEM (draft without spec_path older than 24h) ---
+            if db_status.lower() == "draft" and not (task.get("spec_path") or "").strip():
+                upd_dt = _parse_iso_dt(task.get("updated_at"))
+                if upd_dt and (now - upd_dt) > timedelta(hours=24):
+                    anomalies.append({
+                        "task_id": task_id,
+                        "branch": branch or "",
+                        "type": "ORPHAN_DRAFT_ITEM",
+                        "severity": "WARNING",
+                        "category": "HYGIENE",
+                        "title_ru": "Осиротевший черновик задачи без спецификации",
+                        "description_en": f"Draft item '{task_id}' has no spec_path and is older than 24h.",
+                        "explanation_ru": f"Зарезервированный черновик '{task_id}' в статусе draft не привязан к spec_path более 24 часов.",
+                        "details": {"updated_at": task.get("updated_at")},
+                        "recommended_fix": f"ngpowers state cancel-item --task {task_id}",
+                    })
+
             # --- Check B: ORPHAN_DB_RECORD ---
-            elif is_active and expected_wt_path and not has_polyrepo_wt and not has_branch_wt and not task_wts:
+            if is_active and expected_wt_path and not has_polyrepo_wt and not has_branch_wt and not task_wts:
                 anomalies.append({
                     "task_id": task_id,
                     "branch": branch,

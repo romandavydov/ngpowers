@@ -58,7 +58,7 @@ from load_config import (
     parse_delta_tag_line,
     resolve_component_paths,
 )
-from state_db import INACTIVE_TASK_STATUSES, StateDB, resolve_db_path
+from state_db import INACTIVE_TASK_STATUSES, PLANNING_TASK_STATUSES, StateDB, resolve_db_path
 
 TASK_ID_RE = re.compile(r"\b([A-Z][A-Z0-9]*-\d+)\b", re.IGNORECASE)
 WAVE_RE = re.compile(r"(?:Wave|Волна)\s*(\d+)\b", re.IGNORECASE)
@@ -658,6 +658,8 @@ def resolve_task_statuses(
 
         if db_status in INACTIVE_TASK_STATUSES or tid in archived_ids:
             resolved_state = "completed"
+        elif db_status in PLANNING_TASK_STATUSES and tid not in active_ids and not wts:
+            resolved_state = "pending"
         elif row or tid in active_ids or wts:
             resolved_state = "active"
         else:
@@ -990,6 +992,33 @@ def plan_epic_wave(
     comp_entries = resolve_component_paths(project_root)
     comp_map = {c["name"]: c for c in comp_entries}
     table_rows = parse_epic_decomposition_table(epic_dir)
+
+    # Enrich waves and dependencies from Unified Work Item Graph in state.db when present
+    resolved_db = resolve_db_path(db_path, project_root=project_root)
+    if os.path.isfile(resolved_db):
+        epic_folder_name = os.path.basename(os.path.abspath(epic_dir))
+        m_ep = TASK_ID_RE.match(epic_folder_name)
+        if m_ep:
+            try:
+                tree_db = StateDB(resolved_db)
+                tree_res = tree_db.get_item_tree(m_ep.group(1).upper())
+                for ch in (tree_res.get("root") or {}).get("children", []):
+                    cid = str(ch.get("task_id") or "").upper()
+                    if not cid:
+                        continue
+                    cur_row = table_rows.setdefault(cid, {"wave": None, "depends_on": [], "mode_raw": "", "repo_raw": ""})
+                    if ch.get("wave") is not None and cur_row.get("wave") is None:
+                        cur_row["wave"] = ch["wave"]
+                    if ch.get("depends_on"):
+                        merged_deps = list(cur_row.get("depends_on") or [])
+                        for d_id in ch["depends_on"]:
+                            if d_id not in merged_deps:
+                                merged_deps.append(d_id)
+                        cur_row["depends_on"] = merged_deps
+                    if ch.get("service_id") and not cur_row.get("repo_raw"):
+                        cur_row["repo_raw"] = ch["service_id"]
+            except Exception:
+                pass
 
     parsed_tasks: List[Dict[str, Any]] = []
     for fname in sorted(os.listdir(tasks_dir)):

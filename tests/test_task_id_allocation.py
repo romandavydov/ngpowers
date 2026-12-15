@@ -15,7 +15,7 @@ import state_db
 
 
 class TaskIdAllocationTests(unittest.TestCase):
-    def _make_temp_project(self):
+    def _make_temp_project(self, tracker_prefix=None):
         tmp = tempfile.TemporaryDirectory(prefix="ngp_tid_")
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -23,11 +23,21 @@ class TaskIdAllocationTests(unittest.TestCase):
         (root / "docs" / "active").mkdir(parents=True, exist_ok=True)
         (root / "docs" / "epics").mkdir(parents=True, exist_ok=True)
         (root / "docs" / "archive").mkdir(parents=True, exist_ok=True)
+        if tracker_prefix:
+            (root / ".ngpowers" / "config.yml").write_text(
+                f"version: '2.0'\ngit:\n  tracker_prefix: {tracker_prefix}\n",
+                encoding="utf-8",
+            )
         db = state_db.StateDB(str(root / ".ngpowers" / "state.db"))
         return root, db
 
     def test_get_next_task_id_scans_all_sources_and_ignores_unrelated_archive_files(self):
-        root, db = self._make_temp_project()
+        # Default ephemeral prefix is NGP
+        root_def, db_def = self._make_temp_project()
+        self.assertEqual(db_def.get_next_task_id()["next_task_id"], "NGP-1")
+
+        # Legacy git.tracker_prefix in config.yml remains honored
+        root, db = self._make_temp_project(tracker_prefix="TASK")
 
         # 1. Unrelated logs/assets inside archive must NOT inflate next_number
         arch_dir = root / "docs" / "archive" / "2026" / "Q4" / "TASK-150_archived"
@@ -60,16 +70,16 @@ class TaskIdAllocationTests(unittest.TestCase):
 
         # Unclaimed call does not advance the sequence
         peek1 = db.get_next_task_id(count=3, claim=False)
-        self.assertEqual(peek1["task_ids"], ["TASK-1", "TASK-2", "TASK-3"])
+        self.assertEqual(peek1["task_ids"], ["NGP-1", "NGP-2", "NGP-3"])
         self.assertFalse(peek1["claimed"])
         peek2 = db.get_next_task_id(count=1, claim=False)
-        self.assertEqual(peek2["task_ids"], ["TASK-1"])
+        self.assertEqual(peek2["task_ids"], ["NGP-1"])
 
         # Claiming a block advances high-water mark atomically without polluting tasks table
         first_block = db.get_next_task_id(count=3, claim=True)
         self.assertTrue(first_block["claimed"])
-        self.assertEqual(first_block["task_ids"], ["TASK-1", "TASK-2", "TASK-3"])
-        self.assertEqual(db.get_next_task_id()["next_task_id"], "TASK-4")
+        self.assertEqual(first_block["task_ids"], ["NGP-1", "NGP-2", "NGP-3"])
+        self.assertEqual(db.get_next_task_id()["next_task_id"], "NGP-4")
 
         stats = db.get_analytics_stats()["sdlc_analytics"]
         self.assertEqual(stats["total_tasks"], 0)
@@ -88,7 +98,7 @@ class TaskIdAllocationTests(unittest.TestCase):
         self.assertTrue(set(first_block["task_ids"]).isdisjoint(set(all_claimed)))
 
     def test_check_id_collisions_and_diagnose_sdlc_integration(self):
-        root, db = self._make_temp_project()
+        root, db = self._make_temp_project(tracker_prefix="TASK")
         ep1 = root / "docs" / "epics" / "ARCH-01_alpha" / "tasks"
         ep2 = root / "docs" / "epics" / "ARCH-02_beta" / "tasks"
         ep1.mkdir(parents=True)
@@ -147,7 +157,7 @@ class TaskIdAllocationTests(unittest.TestCase):
         )
         self.assertEqual(proc_claim.returncode, 0, proc_claim.stderr)
         payload = json.loads(proc_claim.stdout)
-        self.assertEqual(payload["task_ids"], ["TASK-1", "TASK-2"])
+        self.assertEqual(payload["task_ids"], ["NGP-1", "NGP-2"])
         self.assertTrue(payload["claimed"])
 
         proc_clean = subprocess.run(
@@ -170,8 +180,8 @@ class TaskIdAllocationTests(unittest.TestCase):
         ep2 = root / "docs" / "epics" / "E2" / "tasks"
         ep1.mkdir(parents=True)
         ep2.mkdir(parents=True)
-        (ep1 / "TASK-5_one.md").write_text("# TASK-5: One\n", encoding="utf-8")
-        (ep2 / "TASK-5_two.md").write_text("# TASK-5: Two\n", encoding="utf-8")
+        (ep1 / "NGP-5_one.md").write_text("# NGP-5: One\n", encoding="utf-8")
+        (ep2 / "NGP-5_two.md").write_text("# NGP-5: Two\n", encoding="utf-8")
 
         proc_col = subprocess.run(
             [
@@ -190,7 +200,7 @@ class TaskIdAllocationTests(unittest.TestCase):
         self.assertEqual(json.loads(proc_col.stdout)["collisions_count"], 1)
 
     def test_check_id_collisions_archive_epic_collision(self):
-        root, db = self._make_temp_project()
+        root, db = self._make_temp_project(tracker_prefix="TASK")
         ep_dir = root / "docs" / "epics" / "ARCH-05_ui" / "tasks"
         ep_dir.mkdir(parents=True)
         arch_q = root / "docs" / "archive" / "2026" / "Q4"
@@ -218,6 +228,101 @@ class TaskIdAllocationTests(unittest.TestCase):
         col_anoms = [a for a in diag["anomalies"] if a.get("type") == "TASK_ID_COLLISION"]
         self.assertEqual(len(col_anoms), 1)
         self.assertEqual(col_anoms[0]["details"]["kind"], "archive_epic_collision")
+
+    def test_unified_work_items_flat_numbering_and_parallel_create_children_stress(self):
+        root, db = self._make_temp_project()
+        db_path = str(root / ".ngpowers" / "state.db")
+
+        epic = db.create_item(item_type="epic", title="Unified Auth Overhaul", status="approved")
+        self.assertEqual(epic["task_id"], "NGP-1")
+        self.assertEqual(epic["item_type"], "epic")
+
+        # Parallel 10-thread create_children across 10 separate epics AND same epic
+        epics = [epic["task_id"]]
+        for idx in range(9):
+            ep = db.create_item(item_type="epic", title=f"Parallel Epic {idx + 2}", status="approved")
+            epics.append(ep["task_id"])
+        self.assertEqual(epics, [f"NGP-{i}" for i in range(1, 11)])
+
+        def _decompose(ep_id):
+            worker_db = state_db.StateDB(db_path)
+            return worker_db.create_children(
+                parent_id=ep_id,
+                items=[
+                    {"title": f"{ep_id} foundation", "wave": 0},
+                    {"title": f"{ep_id} slice", "wave": 1, "depends_on": [0]},
+                ],
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+            results = list(pool.map(_decompose, epics))
+
+        all_child_ids = [it["task_id"] for res in results for it in res["items"]]
+        self.assertEqual(len(all_child_ids), 20)
+        self.assertEqual(len(set(all_child_ids)), 20, f"ID collision under concurrent create_children: {all_child_ids}")
+        self.assertEqual(sorted(all_child_ids, key=lambda x: int(x.split("-")[1])), [f"NGP-{i}" for i in range(11, 31)])
+        for res in results:
+            self.assertEqual(len(res["relations"]), 1)
+            self.assertEqual(res["items"][0]["status"], "planned")
+            self.assertEqual(res["items"][0]["parent_id"], res["parent_id"])
+
+        # Planned items must NOT pollute stats.total_tasks or SessionStart Active tasks
+        stats = db.get_analytics_stats()["sdlc_analytics"]
+        self.assertEqual(stats["total_tasks"], 0)
+        self.assertEqual(stats["planned_items"], 30)
+        self.assertEqual(stats["epics_count"], 10)
+
+        import agy_hooks
+        hook_res = agy_hooks._handle_session_start(str(root))
+        sys_msg = hook_res["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("Active tasks: none", sys_msg)
+
+        # Preflight must treat planned child items as pending (not completed, not active)
+        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-run" / "scripts"))
+        import preflight_run
+        statuses, _ = preflight_run.resolve_task_statuses([all_child_ids[0]], str(root), db_path=db_path)
+        self.assertEqual(statuses[all_child_ids[0]]["state"], "pending")
+
+        # Tree query returns children and dependency graph
+        tree = db.get_item_tree("NGP-1")
+        self.assertEqual(len(tree["root"]["children"]), 2)
+        self.assertEqual(len(tree["root"]["children"][1]["depends_on"]), 1)
+
+    def test_polyrepo_per_component_prefixes_and_romanum_folder_collision_regression(self):
+        root, _ = self._make_temp_project()
+        (root / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\n"
+            "tracker:\n  mode: polyrepo_per_component\n  default_prefix: NGP\n"
+            "components:\n"
+            "  campus:\n    path: campus\n    tracker_prefix: CMP\n"
+            "  legio:\n    path: legio\n    tracker_prefix: LEG\n",
+            encoding="utf-8",
+        )
+        (root / "campus" / "docs" / "epics" / "CMP-501_port_grid" / "tasks").mkdir(parents=True)
+        (root / "campus" / "docs" / "epics" / "CMP-501_port_grid" / "tasks" / "CMP-501-1_init.md").write_text("# CMP-501-1\n", encoding="utf-8")
+        (root / "campus" / "docs" / "epics" / "EPIC-CMP-09_legacy" / "tasks").mkdir(parents=True)
+        (root / "campus" / "docs" / "epics" / "EPIC-CMP-09_legacy" / "tasks" / "CMP-501_deploy_map.md").write_text("# CMP-501\n", encoding="utf-8")
+        (root / "legio" / "docs" / "epics").mkdir(parents=True)
+
+        db = state_db.StateDB(str(root / ".ngpowers" / "state.db"))
+        # Cross-repo epic gets NGP-1, children get component prefixes CMP-502 and LEG-1
+        epic = db.create_item(item_type="epic", title="Cross-repo port grid")
+        self.assertEqual(epic["task_id"], "NGP-1")
+        children = db.create_children(
+            parent_id="NGP-1",
+            items=[
+                {"title": "Campus change", "service_id": "campus", "wave": 0},
+                {"title": "Legio change", "service_id": "legio", "wave": 1, "depends_on": [0]},
+            ],
+        )
+        self.assertEqual([c["task_id"] for c in children["items"]], ["CMP-502", "LEG-1"])
+
+        # Multi-prefix check_id_collisions catches CMP-501 folder-vs-task collision
+        col_rep = db.check_id_collisions()
+        self.assertEqual(col_rep["status"], "collision_detected")
+        cmp_cols = [c for c in col_rep["collisions"] if c["task_id"] == "CMP-501"]
+        self.assertEqual(len(cmp_cols), 1, col_rep)
+        self.assertEqual(cmp_cols[0]["kind"], "epic_duplicate")
 
 
 if __name__ == "__main__":
