@@ -16,9 +16,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "skills" / "ngpowers-run" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "ngpowers-coder" / "scripts"))
 
 import preflight_run
 import state_db
+import validate_delta_compliance
 
 
 def _git(cwd: Path, *args: str, env_extra: dict | None = None) -> None:
@@ -114,8 +116,8 @@ class TestRunPreflightAndWaves(unittest.TestCase):
             "* **Волна и Зависимости:** `Wave 1` | **Depends On:** `TASK-1` | **Режим:** `[Parallel Subagent]`\n"
             "* **Стек и Тип задачи:** `Python` (`svc-a`)\n\n"
             "## Delta Specs\n"
-            "- Modify [app.py](file:///svc-a/app.py)\n"
-            "- [NEW] `svc-a/new_handler.py` (новый файл)\n",
+            "- **[MODIFIED]** `[app.py](file:///svc-a/app.py)` — регистрация обработчика\n"
+            "- **[ADDED]** `svc-a/new_handler.py` — новый обработчик\n",
             encoding="utf-8",
         )
         (tasks_dir / "TASK-3_svc_b_worker.md").write_text(
@@ -221,13 +223,14 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         self.assertEqual(res["max_parallel_dev_subagents"], 1)
         self.assertEqual([b["task_ids"] for b in res["parallel_batches"]], [["TASK-2"], ["TASK-3"], ["TASK-4"]])
 
-    def test_case_e_clean_spec_with_new_file_marker_does_not_false_positive(self):
+    def test_case_e_clean_spec_with_added_marker_does_not_false_positive(self):
         res = preflight_run.plan_single_task("TASK-2", project_root=str(self.tmp))
         self.assertEqual(res["status"], "ok")
         t = res["task"]
-        # Dep TASK-1 is pending -> blocked_dependencies, NOT missing_files from [NEW] svc-a/new_handler.py
+        # Dep TASK-1 is pending -> blocked_dependencies, NOT missing_files from **[ADDED]** svc-a/new_handler.py
         self.assertEqual(t["missing_files"], [])
         self.assertIn("svc-a/new_handler.py", t["new_files"])
+        self.assertNotIn("svc-a/new_handler.py", t["referenced_files"])
         self.assertEqual(t["touched_spec_files_commits"], [])
 
         # Complete TASK-1 and verify TASK-2 becomes ready cleanly
@@ -237,6 +240,105 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         db.close()
         res_ready = preflight_run.plan_single_task("TASK-2", project_root=str(self.tmp))
         self.assertEqual(res_ready["overall_preflight_status"], "ready")
+
+    def test_case_h_added_re_referenced_in_checklist_and_out_of_scope_stays_ready_and_passes_delta_gate(self):
+        # Complete TASK-1 so TASK-2 is evaluated for file readiness
+        db_path = self.tmp / ".ngpowers" / "state.db"
+        db = state_db.StateDB(str(db_path))
+        db.init_task("TASK-1", "feat/task-1", track="epic_slice")
+        db.update_task_state("TASK-1", status="completed")
+
+        task2_spec = self.epic_dir / "tasks" / "TASK-2_svc_a_handler.md"
+        task2_spec.write_text(
+            "# TASK-2 — Svc A handler\n\n"
+            "* **Волна и Зависимости:** `Wave 1` | **Depends On:** `TASK-1` | **Режим:** `[Parallel Subagent]`\n"
+            "* **Стек и Тип задачи:** `Python` (`svc-a`)\n\n"
+            "## 2. Технический дизайн\n"
+            "* Контракт описан для `svc-a/new_handler.py` и `svc-a/sub_module.py`.\n\n"
+            "### 3.1. IN-SCOPE: Разрешенные к созданию и изменению файлы (`Delta Specs`)\n"
+            "- **[ADDED]** `[svc-a/new_handler.py](file:///svc-a/new_handler.py)` — новый обработчик\n"
+            "- **[ADDED]** `svc-a/sub_module.py` — вспомогательный модуль\n"
+            "- **[MODIFIED]** `[svc-a/app.py](file:///svc-a/app.py)` — регистрация маршрута\n\n"
+            "### 3.2. OUT-OF-SCOPE: Жесткие ограничения и запреты\n"
+            "- ЗАПРЕЩЕНО менять `svc-b/future_worker.py` (из соседней задачи).\n\n"
+            "### 4.1. План реализации\n"
+            "- [ ] Реализовать логику в `svc-a/new_handler.py` и `svc-a/sub_module.py`\n"
+            "- [ ] Обновить роутинг в `svc-a/app.py`\n"
+            "- [ ] Добавить unit-тесты в `svc-a/test_new_handler.py`\n",
+            encoding="utf-8",
+        )
+
+        res = preflight_run.plan_single_task("TASK-2", project_root=str(self.tmp))
+        self.assertEqual(res["overall_preflight_status"], "ready", res)
+        t = res["task"]
+        self.assertEqual(t["missing_files"], [])
+        self.assertEqual(t["referenced_files"], ["svc-a/app.py"])
+        self.assertIn("svc-a/new_handler.py", t["new_files"])
+        self.assertIn("svc-a/sub_module.py", t["new_files"])
+        self.assertNotIn("svc-b/future_worker.py", t["referenced_files"])
+
+        # Same subtask spec must also agree 1:1 with validate_delta_compliance (Scope Creep Gate)
+        declared = validate_delta_compliance.parse_declared_files_from_prd(
+            str(task2_spec), project_root=str(self.tmp)
+        )
+        self.assertEqual(declared, {"svc-a/new_handler.py", "svc-a/sub_module.py", "svc-a/app.py"})
+
+        art_dir = self.tmp / "docs" / "active" / "TASK-2_svc_a_handler"
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (art_dir / "task.md").write_text(
+            "---\ntask_id: TASK-2\ntrack: epic_slice\nsource_spec: docs/epics/EP-10_poly_wave/tasks/TASK-2_svc_a_handler.md\n---\n",
+            encoding="utf-8",
+        )
+        db.init_task("TASK-2", "feat/task-2", track="epic_slice", artifact_dir="docs/active/TASK-2_svc_a_handler")
+        wt_svc_a = self.tmp / ".ngpowers" / "workspaces" / "TASK-2" / "svc-a"
+        _git(self.tmp / "svc-a", "worktree", "add", "-b", "feat/task-2", str(wt_svc_a))
+        (wt_svc_a / "new_handler.py").write_text("def handle():\n    return 200\n", encoding="utf-8")
+        (wt_svc_a / "sub_module.py").write_text("VAL = 1\n", encoding="utf-8")
+        (wt_svc_a / "app.py").write_text("def run_a():\n    return 2\n", encoding="utf-8")
+        db.register_task_worktree(
+            task_id="TASK-2",
+            repo_dir="svc-a",
+            branch_name="feat/task-2",
+            worktree_path=str(wt_svc_a),
+            component="svc-a",
+        )
+        db.close()
+
+        dc_res = validate_delta_compliance.validate_delta_compliance(
+            "TASK-2", project_root=str(self.tmp), db_path=str(db_path)
+        )
+        self.assertTrue(dc_res["passed"], dc_res)
+
+    def test_case_i_legacy_new_tag_and_section_headers_stay_consistent_across_gates(self):
+        db = state_db.StateDB(str(self.tmp / ".ngpowers" / "state.db"))
+        db.init_task("TASK-1", "feat/task-1", track="epic_slice")
+        db.update_task_state("TASK-1", status="completed")
+        db.close()
+
+        task2_spec = self.epic_dir / "tasks" / "TASK-2_svc_a_handler.md"
+        task2_spec.write_text(
+            "# TASK-2 — Svc A handler\n\n"
+            "* **Волна и Зависимости:** `Wave 1` | **Depends On:** `TASK-1` | **Режим:** `[Parallel Subagent]`\n"
+            "* **Стек и Тип задачи:** `Python` (`svc-a`)\n\n"
+            "### [ADDED] Новые модули\n"
+            "- `svc-a/section_added.py`\n\n"
+            "### Delta Specs\n"
+            "- [NEW] `svc-a/legacy_new.py` — fallback alias\n"
+            "- **[MODIFIED]** `svc-a/app.py` — hook\n",
+            encoding="utf-8",
+        )
+
+        res = preflight_run.plan_single_task("TASK-2", project_root=str(self.tmp))
+        self.assertEqual(res["overall_preflight_status"], "ready", res)
+        self.assertEqual(res["task"]["missing_files"], [])
+        self.assertIn("svc-a/section_added.py", res["task"]["new_files"])
+        self.assertIn("svc-a/legacy_new.py", res["task"]["new_files"])
+
+        declared = validate_delta_compliance.parse_declared_files_from_prd(
+            str(task2_spec), project_root=str(self.tmp)
+        )
+        self.assertIn("svc-a/legacy_new.py", declared)
+        self.assertIn("svc-a/app.py", declared)
 
     def test_case_f_missing_referenced_file_triggers_needs_spec_sync(self):
         (self.tmp / "svc-a" / "app.py").unlink()

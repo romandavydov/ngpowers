@@ -3,7 +3,7 @@ import os
 import re
 import site
 import sys
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 import yaml
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -779,6 +779,40 @@ def resolve_task_source_spec(
     if raw_spec.startswith("file:///"):
         raw_spec = raw_spec[len("file:///"):]
     return raw_spec.replace("\\", "/")
+
+
+DELTA_TAG_CANONICAL_MAP: Dict[str, str] = {
+    "ADDED": "ADDED",
+    "ADD": "ADDED",
+    "NEW": "ADDED",  # legacy fallback alias; canonical NGPowers marker is [ADDED]
+    "MODIFIED": "MODIFIED",
+    "MOD": "MODIFIED",
+    "REMOVED": "REMOVED",
+    "REM": "REMOVED",
+    "DELETED": "REMOVED",  # legacy fallback alias; canonical NGPowers marker is [REMOVED]
+    "DEL": "REMOVED",
+}
+
+DELTA_TAG_LINE_RE = re.compile(
+    r"^\s*(?:(?:[-*]|\d+\.)\s+(?:`?\[[ xX/]\]`?\s+)?)?\*{0,2}\[(?P<tag>ADDED|ADD|NEW|MODIFIED|MOD|REMOVED|REM|DELETED|DEL)\]:?\*{0,2}\s*:?\s*(?P<body>.*)$",
+    re.IGNORECASE,
+)
+
+
+def parse_delta_tag_line(line: str) -> Optional[Tuple[str, str]]:
+    """Parse a Delta Specs line into `(canonical_action, body_text)`.
+
+    Canonical actions are `"ADDED"`, `"MODIFIED"`, and `"REMOVED"`.
+    Short forms (`[ADD]`, `[MOD]`, `[REM]`) and legacy aliases (`[NEW]`, `[DELETED]`, `[DEL]`)
+    normalize to canonical actions so preflight, coder compliance, and spec sync stay aligned.
+    """
+    m = DELTA_TAG_LINE_RE.match(line or "")
+    if not m:
+        return None
+    canonical = DELTA_TAG_CANONICAL_MAP.get(m.group("tag").upper())
+    if not canonical:
+        return None
+    return canonical, m.group("body").strip()
 
 
 def find_epic_subtask_spec_by_task_id(task_id: str, project_root: Optional[str] = None) -> Optional[str]:

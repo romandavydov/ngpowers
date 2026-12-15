@@ -21,7 +21,7 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import resolve_project_root_from_db
+from load_config import parse_delta_tag_line, resolve_project_root_from_db, resolve_task_source_spec
 from state_db import StateDB, resolve_db_path
 
 IGNORED_PATTERNS = [
@@ -53,21 +53,43 @@ def parse_delta_specs_from_prd(prd_path):
         content = f.read()
 
     deltas = []
-    # Match patterns like: - **[ADDED]** `[rel/path](file:///...)` — description
-    pattern = r"-\s*\*\*\[(ADDED|MODIFIED|REMOVED)\]\*\*\s*`?\[?(.*?)\]?\(?(file:///[^\)\s]+)?\)?`?\s*[—\-:]\s*(.*)"
+    # Match canonical lines like: - **[ADDED]** `[rel/path](file:///...)` — description
     for line in content.splitlines():
-        match = re.search(pattern, line)
-        if match:
-            action, file_ref, link, desc = match.groups()
-            file_clean = file_ref.strip("`[]")
-            if is_ignored_file(file_clean):
-                continue
-            deltas.append({
-                "action": action,
-                "file": file_clean,
-                "link": link or f"file:///{file_clean}",
-                "description": desc.strip()
-            })
+        parsed = parse_delta_tag_line(line)
+        if not parsed:
+            continue
+        action, body = parsed
+        file_clean = ""
+        link = ""
+        desc = ""
+
+        m_link = re.match(
+            r"^`?\[([^\]]+)\]\((file:///[^\)\s]+)\)`?(?:\s*(?:\([^\)]*\)\s*)?(?:[—–:]|\s+-)\s*(.*))?$",
+            body,
+        )
+        if m_link:
+            label, raw_link, raw_desc = m_link.groups()
+            link = raw_link.strip()
+            target_rel = link[len("file:///"):].split("#", 1)[0].split("?", 1)[0].lstrip("/")
+            label_clean = label.strip("`[]")
+            file_clean = label_clean if ("/" in label_clean or not target_rel) else target_rel
+            desc = (raw_desc or "").strip()
+        else:
+            parts = re.split(r"(?:\s+(?:—|–|-)|:\s+)", body, maxsplit=1)
+            ref_part = parts[0].strip()
+            desc = parts[1].strip() if len(parts) > 1 else ""
+            bt = re.search(r"`([^`]+)`", ref_part)
+            file_clean = (bt.group(1) if bt else ref_part).strip("`[]'\" ")
+            link = f"file:///{file_clean.lstrip('/')}" if file_clean else ""
+
+        if not file_clean or is_ignored_file(file_clean):
+            continue
+        deltas.append({
+            "action": action,
+            "file": file_clean,
+            "link": link or f"file:///{file_clean}",
+            "description": desc,
+        })
     return deltas
 
 def find_service_spec(service_dir):
@@ -116,7 +138,8 @@ def sync_service_spec(service_dir, deltas):
     for item in deltas:
         action = str(item.get("action") or "ADDED").upper()
         file_ref = item["file"]
-        formatted_entry = f"* **[{file_ref}]({item['link']})** — {item['description']}"
+        desc_suffix = f" — {item['description']}" if item.get("description") else ""
+        formatted_entry = f"* **[{file_ref}]({item['link']})**{desc_suffix}"
         match_indices = [idx for idx, ln in enumerate(topo_lines) if _match_topology_line(ln, file_ref)]
 
         if action == "REMOVED":
@@ -193,7 +216,15 @@ def main():
         if res.get("status") == "success":
             task_artifact_dir = os.path.join(project_root, res["artifact_dir"])
             if not prd_file:
-                prd_file = os.path.join(task_artifact_dir, "prd.md")
+                cand_prd = os.path.join(task_artifact_dir, "prd.md")
+                if os.path.isfile(cand_prd):
+                    prd_file = cand_prd
+                else:
+                    src_spec = resolve_task_source_spec(task_artifact_dir, project_root=project_root, task_id=args.task, db=db)
+                    if src_spec:
+                        prd_file = src_spec if os.path.isabs(src_spec) else os.path.join(project_root, src_spec)
+                    else:
+                        prd_file = cand_prd
             if not service_dir:
                 service_dir = project_root
 

@@ -1508,16 +1508,25 @@ def _resolve_default_lock_path(project_root: str, explicit_lock: Optional[str] =
     return local_lock
 
 
-def update_lockfile(lock_path: Path, skill_dirs: List[Path]) -> Dict[str, Any]:
+def update_lockfile(lock_path: Path, skill_dirs: List[Path], merge_existing: bool = False) -> Dict[str, Any]:
+    existing_skills: Dict[str, Any] = {}
+    if merge_existing and lock_path.is_file():
+        try:
+            parsed = json.loads(lock_path.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("skills"), dict):
+                existing_skills = dict(parsed["skills"])
+        except (OSError, json.JSONDecodeError):
+            existing_skills = {}
+
     data: Dict[str, Any] = {
         "schema_version": "1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "skills": {},
+        "skills": existing_skills,
     }
     for sd in skill_dirs:
         data["skills"][sd.name] = _compute_skill_hashes(sd)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    lock_path.write_bytes((json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8"))
     return data
 
 
@@ -2722,8 +2731,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     resolved_lock_path = _resolve_default_lock_path(project_root, args.lock_file)
     if args.update_lock:
-        update_lockfile(resolved_lock_path, target_skills)
-        _safe_print(f"[Skill Audit] Updated SHA-256 lockfile at {resolved_lock_path} ({len(target_skills)} skills).")
+        is_partial = bool((args.skill or args.since) and not args.all)
+        lock_data = update_lockfile(resolved_lock_path, target_skills, merge_existing=is_partial)
+        total_locked = len(lock_data.get("skills", {}))
+        _safe_print(
+            f"[Skill Audit] Updated SHA-256 lockfile at {resolved_lock_path} "
+            f"({len(target_skills)} updated, {total_locked} total skills)."
+        )
 
     report = audit_skills(
         skill_dirs=target_skills,

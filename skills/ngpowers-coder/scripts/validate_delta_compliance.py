@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 validate_delta_compliance.py - Scope Creep & Delta Compliance Guard.
-Verifies that files modified during coding strictly match the [ADDED] and [MODIFIED] lists declared in prd.md.
+Verifies that files modified during coding match the Delta Specs ([ADDED], [MODIFIED], [REMOVED]) declared in prd.md or source_spec.
 """
 
 import os
@@ -10,6 +10,7 @@ import re
 import json
 import subprocess
 import argparse
+from urllib.parse import unquote
 
 def _bootstrap_ngpowers():
     for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
@@ -27,7 +28,7 @@ def _bootstrap_ngpowers():
             curr = os.path.dirname(curr)
 
 _bootstrap_ngpowers()
-from load_config import bootstrap_framework_paths, get_project_root, resolve_task_source_spec
+from load_config import bootstrap_framework_paths, get_project_root, parse_delta_tag_line, resolve_task_source_spec
 from state_db import StateDB, resolve_db_path
 
 def run_cmd(cmd, cwd=None):
@@ -54,34 +55,38 @@ def parse_declared_files_from_prd(prd_path, project_root=None):
 
     with open(prd_path, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
-            if "[ADDED]" in line or "[MODIFIED]" in line:
-                # 1. Markdown link(s): [file.ext](file:///path/to/file.ext)
-                matches = list(re.finditer(r'\[([^\]]+)\]\((?:file:///)?([^\)]+)\)', line))
-                if matches:
-                    for match in matches:
-                        raw_target = match.group(2).strip()
-                        if root_abs and root_norm:
-                            cand_abs = os.path.abspath(raw_target)
-                            cand_norm = os.path.normcase(cand_abs)
-                            if cand_norm.startswith(root_norm + os.sep):
-                                raw_target = os.path.relpath(cand_abs, root_abs)
-                        declared.add(os.path.normpath(raw_target).replace("\\", "/"))
-                    continue
-                # 2. Inline code path(s): - **[ADDED]** `path/a.ext`, `path/b.ext` — optional description
-                clean = re.sub(r'^\s*[-*]\s*\*?\*?\[(ADDED|MODIFIED)\]\*?\*?\s*:?\s*', '', line).strip()
-                path_part = re.split(r'(?:\s+(?:—|–|-|\()|:\s+)', clean, maxsplit=1)[0].strip()
-                bt_matches = re.findall(r'`([^`]+)`', path_part)
-                if bt_matches:
-                    for raw_path in bt_matches:
-                        cleaned_p = raw_path.strip()
-                        if cleaned_p:
-                            declared.add(os.path.normpath(cleaned_p).replace("\\", "/"))
-                else:
-                    # 3. Raw comma-separated path(s) before descriptive separator (" — ", " - ", " (", ": ")
-                    for raw_part in path_part.split(","):
-                        raw_path = raw_part.strip().strip('`"\'*').rstrip(':')
-                        if raw_path:
-                            declared.add(os.path.normpath(raw_path).replace("\\", "/"))
+            parsed = parse_delta_tag_line(line)
+            if not parsed:
+                continue
+            _, clean = parsed
+            # 1. Markdown link(s): [file.ext](file:///path/to/file.ext)
+            matches = list(re.finditer(r'\[([^\]]+)\]\((?:file:///)?([^\)]+)\)', clean))
+            if matches:
+                for match in matches:
+                    raw_target = unquote(match.group(2).split("#", 1)[0].split("?", 1)[0].strip())
+                    if not raw_target:
+                        continue
+                    if root_abs and root_norm:
+                        cand_abs = os.path.abspath(raw_target)
+                        cand_norm = os.path.normcase(cand_abs)
+                        if cand_norm.startswith(root_norm + os.sep):
+                            raw_target = os.path.relpath(cand_abs, root_abs)
+                    declared.add(os.path.normpath(raw_target).replace("\\", "/"))
+                continue
+            # 2. Inline code path(s): - **[ADDED]** `path/a.ext`, `path/b.ext` — optional description
+            path_part = re.split(r'(?:\s+(?:—|–|-|\()|:\s+)', clean, maxsplit=1)[0].strip()
+            bt_matches = re.findall(r'`([^`]+)`', path_part)
+            if bt_matches:
+                for raw_path in bt_matches:
+                    cleaned_p = raw_path.strip()
+                    if cleaned_p:
+                        declared.add(os.path.normpath(cleaned_p).replace("\\", "/"))
+            else:
+                # 3. Raw comma-separated path(s) before descriptive separator (" — ", " - ", " (", ": ")
+                for raw_part in path_part.split(","):
+                    raw_path = raw_part.strip().strip('`"\'*').rstrip(':')
+                    if raw_path:
+                        declared.add(os.path.normpath(raw_path).replace("\\", "/"))
     return declared
 
 def get_actual_git_modified_files(exec_dir, target_branch="main"):

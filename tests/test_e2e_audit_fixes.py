@@ -146,7 +146,11 @@ class TestE2EAuditRegressions(unittest.TestCase):
             "- **[ADDED]** `services/orders/a.py`, `services/orders/b-c.py` — add `OrderService` and `PromoCalc`\n"
             "- **[MODIFIED]** services/orders/c.py, services/orders/d.py — update `Helper`\n"
             "- **[ADDED]** `services/orders/x.py`, `services/orders/y.py`: adds `FooService` and `BarHelper`\n"
-            "- **[MODIFIED]** services/orders/z.py: updates handler\n",
+            "- **[MODIFIED]** services/orders/z.py: updates handler\n"
+            "- **[REMOVED]** `services/orders/legacy.py` — removed obsolete endpoint\n"
+            "- **[ADDED]** `[services/orders/linked_new.py](file:///services/orders/linked_new.py#L1-L20)` — linked new file\n"
+            "- [NEW] `services/orders/fallback_new.py` — legacy fallback alias\n"
+            "* Prose mentioning [ADDED] mid-sentence should not create `services/orders/ignored_prose.py`.\n",
             encoding="utf-8",
         )
         declared = validate_delta_compliance.parse_declared_files_from_prd(str(prd))
@@ -160,6 +164,10 @@ class TestE2EAuditRegressions(unittest.TestCase):
         self.assertIn("services/orders/x.py", declared)
         self.assertIn("services/orders/y.py", declared)
         self.assertIn("services/orders/z.py", declared)
+        self.assertIn("services/orders/legacy.py", declared)
+        self.assertIn("services/orders/linked_new.py", declared)
+        self.assertIn("services/orders/fallback_new.py", declared)
+        self.assertNotIn("services/orders/ignored_prose.py", declared)
         self.assertNotIn("OrderService", declared)
         self.assertNotIn("PromoCalc", declared)
         self.assertNotIn("Helper", declared)
@@ -290,15 +298,20 @@ class TestE2EAuditRegressions(unittest.TestCase):
         prd_file.write_text(
             "## 1.1. Дельта-спецификация изменений (Delta Specs)\n"
             "- **[ADDED]** `[internal/repo.go](file:///internal/repo.go)` — Order repository\n"
+            "- **[ADDED]** `internal/new-helper.go` — Hyphenated helper module\n"
+            "- [NEW] `internal/fallback_new.go` — Legacy fallback entry\n"
             "- **[MODIFIED]** `[internal/auth_handler.go](file:///internal/auth_handler.go)` — Updated JWT auth\n"
             "- **[REMOVED]** `[internal/handler.go](file:///internal/handler.go)` — Removed legacy handler\n",
             encoding="utf-8",
         )
 
         deltas = sync_service_spec.parse_delta_specs_from_prd(str(prd_file))
+        self.assertEqual([d["action"] for d in deltas], ["ADDED", "ADDED", "ADDED", "MODIFIED", "REMOVED"])
+        self.assertEqual(deltas[1]["file"], "internal/new-helper.go")
+        self.assertEqual(deltas[2]["file"], "internal/fallback_new.go")
         res = sync_service_spec.sync_service_spec(str(svc), deltas)
         self.assertTrue(res["updated"])
-        self.assertEqual(len(res["entries_added"]), 1)
+        self.assertEqual(len(res["entries_added"]), 3)
         self.assertEqual(len(res["entries_updated"]), 1)
         self.assertEqual(res["entries_removed"], ["internal/handler.go"])
 
@@ -308,6 +321,8 @@ class TestE2EAuditRegressions(unittest.TestCase):
         self.assertIn("Updated JWT auth", updated_txt)
         self.assertNotIn("Auth middleware", updated_txt)
         self.assertIn("internal/repo.go", updated_txt)
+        self.assertIn("internal/new-helper.go", updated_txt)
+        self.assertIn("internal/fallback_new.go", updated_txt)
 
     def test_def09_readme_and_adoption_modes_counts_match_codebase(self):
         disk_skills = len([d for d in (ROOT / "skills").iterdir() if d.is_dir() and d.name.startswith("ngpowers-")])

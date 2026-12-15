@@ -447,6 +447,54 @@ class TestSkillAudit(unittest.TestCase):
             self.assertEqual(rep.skills[0].overall_score, 100)
             self.assertEqual(rep.skills[0].verdict, "PASS")
 
+    def test_update_lockfile_partial_merge_preserves_other_skills(self):
+        import shutil
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            alpha = _make_skill(root, "ngpowers-alpha")
+            beta = _make_skill(root, "ngpowers-beta")
+            lock_path = root / "skills" / "skill-audit-lock.json"
+
+            # Initial full lockfile generation
+            skill_audit.update_lockfile(lock_path, [alpha, beta], merge_existing=False)
+            initial = json.loads(lock_path.read_text(encoding="utf-8"))
+            self.assertEqual(sorted(initial["skills"].keys()), ["ngpowers-alpha", "ngpowers-beta"])
+            beta_hash_before = initial["skills"]["ngpowers-beta"]["SKILL.md"]
+            alpha_hash_before = initial["skills"]["ngpowers-alpha"]["SKILL.md"]
+
+            # Modify alpha and run partial CLI update for alpha only
+            (alpha / "SKILL.md").write_text(
+                (alpha / "SKILL.md").read_text(encoding="utf-8") + "\nExtra note.\n",
+                encoding="utf-8",
+            )
+            rc = skill_audit.main([
+                "--project-root", str(root),
+                "--skill", "ngpowers-alpha",
+                "--scanners", "native",
+                "--update-lock",
+                "--verify-lock",
+                "--format", "json",
+            ])
+            self.assertEqual(rc, 0)
+            merged = json.loads(lock_path.read_text(encoding="utf-8"))
+            self.assertEqual(sorted(merged["skills"].keys()), ["ngpowers-alpha", "ngpowers-beta"])
+            self.assertNotEqual(merged["skills"]["ngpowers-alpha"]["SKILL.md"], alpha_hash_before)
+            self.assertEqual(merged["skills"]["ngpowers-beta"]["SKILL.md"], beta_hash_before)
+
+            # Removing beta and running --all --update-lock prunes deleted skill cleanly
+            shutil.rmtree(beta)
+            rc_all = skill_audit.main([
+                "--project-root", str(root),
+                "--all",
+                "--scanners", "native",
+                "--update-lock",
+                "--format", "json",
+            ])
+            self.assertEqual(rc_all, 0)
+            pruned = json.loads(lock_path.read_text(encoding="utf-8"))
+            self.assertEqual(sorted(pruned["skills"].keys()), ["ngpowers-alpha"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@ bootstrap_framework_paths()
 
 from activate_subtask import activate_subtask_spec, find_epic_subtask_specs
 from load_config import find_epic_subtask_spec_by_task_id
+import preflight_run
 from state_db import StateDB, resolve_db_path
 from validate_coder import validate_coder
 from validate_delta_compliance import parse_declared_files_from_prd, validate_delta_compliance
@@ -130,6 +131,13 @@ class TestEpicDecomposeActivation(unittest.TestCase):
         with open(os.path.join(self.temp_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
             f.write("version: '2.0'\nworktrees:\n  mandatory: false\n")
 
+        # Pre-flight must accept canonical **[ADDED]** and checklist test creation without false missing_files
+        pf = preflight_run.plan_single_task("TASK-500", project_root=self.temp_dir)
+        self.assertEqual(pf["overall_preflight_status"], "ready", pf)
+        self.assertEqual(pf["task"]["missing_files"], [])
+        self.assertIn("db/migrations/001_orders.sql", pf["task"]["new_files"])
+        self.assertIn("internal/domain/order.go", pf["task"]["referenced_files"])
+
         res = activate_subtask_spec(self.spec_w0, project_root=self.temp_dir)
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["task_id"], "TASK-500")
@@ -186,6 +194,13 @@ class TestEpicDecomposeActivation(unittest.TestCase):
     def test_epic_slice_blocks_when_source_spec_missing(self):
         with open(os.path.join(self.temp_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
             f.write("version: '2.0'\nworktrees:\n  mandatory: false\n")
+
+        # Pre-flight must accept canonical **[ADDED]** and checklist test creation without false missing_files
+        pf = preflight_run.plan_single_task("TASK-500", project_root=self.temp_dir)
+        self.assertEqual(pf["overall_preflight_status"], "ready", pf)
+        self.assertEqual(pf["task"]["missing_files"], [])
+        self.assertIn("db/migrations/001_orders.sql", pf["task"]["new_files"])
+        self.assertIn("internal/domain/order.go", pf["task"]["referenced_files"])
 
         res = activate_subtask_spec(self.spec_w0, project_root=self.temp_dir)
         art_dir = os.path.join(self.temp_dir, res["artifact_dir"])

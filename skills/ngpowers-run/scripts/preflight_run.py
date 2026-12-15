@@ -55,6 +55,7 @@ from load_config import (
     get_docs_path,
     get_project_root,
     load_config,
+    parse_delta_tag_line,
     resolve_component_paths,
 )
 from state_db import INACTIVE_TASK_STATUSES, StateDB, resolve_db_path
@@ -75,7 +76,9 @@ IGNORED_REL_PREFIXES = (
 NO_DEP_MARKERS = frozenset({"нет", "none", "n/a", "na", "-", "—", "--", "null", ""})
 
 NEW_FILE_MARKERS = (
-    "[new]",
+    "[added]",
+    "[add]",
+    "[new]",  # legacy fallback; canonical NGPowers marker is [ADDED]
     "(new)",
     "(новый)",
     "новый файл",
@@ -87,6 +90,19 @@ NEW_FILE_MARKERS = (
     "action: create",
     "status: new",
 )
+EXISTING_INLINE_MARKERS = ("[modified]", "[mod]", "[removed]", "[rem]", "[deleted]", "[del]")
+NEW_SECTION_MARKERS = (
+    "[added]",
+    "[add]",
+    "новые файлы",
+    "new files",
+    "создать файлы",
+    "создаваемые файлы",
+    "добавляемые файлы",
+    "создания с нуля",
+)
+CHECKLIST_ITEM_RE = re.compile(r"^\s*[-*]\s+`?\[[ xX/]\]`?\s+")
+TEST_CREATION_HINTS = ("добав", "напис", "покры", "созда", "add", "write", "cover", "create")
 
 RELEVANT_EXTENSIONS = frozenset({
     ".py", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
@@ -355,13 +371,43 @@ def _looks_like_repo_file(rel: str, comp_prefixes: Set[str], project_root: str, 
     return False
 
 
-def _line_indicates_new_file(line: str, in_new_section: bool) -> bool:
+def _is_test_file_path(rel: str) -> bool:
+    norm = rel.lower()
+    base = os.path.basename(norm)
+    parts = norm.split("/")[:-1]
+    if any(p in ("test", "tests", "__tests__") or p.endswith(("_tests", "_test")) for p in parts):
+        return True
+    return base.startswith("test_") or "_test." in base or ".test." in base or ".spec." in base
+
+
+def _header_indicates_new_files(text: str) -> bool:
+    """Return True when a section or group header strictly denotes newly added files."""
+    low = text.lower()
+    has_existing = any(t in low for t in (*EXISTING_INLINE_MARKERS, "модификац", "изменяем", "удаляем"))
+    has_new = any(t in low for t in NEW_SECTION_MARKERS)
+    return has_new and not has_existing
+
+
+def _classify_spec_line(line: str, in_new_section: bool) -> str:
+    """Classify a spec line as 'new', 'existing', or 'untagged'."""
+    parsed = parse_delta_tag_line(line)
+    if parsed:
+        return "new" if parsed[0] == "ADDED" else "existing"
     low = line.lower()
-    if any(marker in low for marker in NEW_FILE_MARKERS):
-        return True
+    has_existing = any(m in low for m in EXISTING_INLINE_MARKERS)
+    has_new_marker = any(m in low for m in NEW_FILE_MARKERS)
+    if has_existing and not has_new_marker:
+        return "existing"
+    if has_new_marker:
+        return "new"
     if in_new_section and ("create" in low or "создат" in low or "добавит" in low or line.strip().startswith(("-", "*"))):
-        return True
-    return False
+        return "new"
+    return "untagged"
+
+
+def _line_indicates_new_file(line: str, in_new_section: bool) -> bool:
+    """Return True when a spec line declares or describes a newly created file."""
+    return _classify_spec_line(line, in_new_section) == "new"
 
 
 def _resolve_task_components(
@@ -454,22 +500,55 @@ def parse_subtask_spec(
         for c in comp_entries
         if c.get("raw_path") and c["raw_path"] != "."
     }
-    referenced_files: List[str] = []
-    new_files: List[str] = []
+    ordered_candidates: List[str] = []
+    explicit_new_set: Set[str] = set()
+    explicit_existing_set: Set[str] = set()
     in_new_section = False
+    in_new_group = False
+    out_of_scope_level: Optional[int] = None
 
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("#"):
+            h_level = len(stripped) - len(stripped.lstrip("#"))
             low_h = stripped.lower()
-            in_new_section = ("новые файлы" in low_h or "new files" in low_h or "создать файлы" in low_h)
+            if out_of_scope_level is not None and h_level <= out_of_scope_level:
+                out_of_scope_level = None
+            if any(k in low_h for k in ("out-of-scope", "out of scope", "вне рамок", "non-goals")):
+                out_of_scope_level = h_level
+                in_new_section = False
+                in_new_group = False
+                continue
 
-        is_new_line = _line_indicates_new_file(line, in_new_section)
+        if out_of_scope_level is not None:
+            continue
+
+        if stripped.startswith("#"):
+            in_new_section = _header_indicates_new_files(stripped)
+            in_new_group = False
+
         candidates: List[Tuple[str, bool]] = []
         for uri in MD_LINK_RE.findall(line):
             candidates.append((uri, True))
         for bpath in BACKTICK_PATH_RE.findall(line):
             candidates.append((bpath, False))
+
+        is_top_level_bullet = bool(re.match(r"^[-*]\s+", line))
+        if not candidates and is_top_level_bullet:
+            if stripped.rstrip("*_ ").endswith(":"):
+                in_new_group = _header_indicates_new_files(stripped)
+            else:
+                in_new_group = False
+        elif is_top_level_bullet:
+            in_new_group = False
+
+        line_role = _classify_spec_line(line, in_new_section or in_new_group)
+        low_line = line.lower()
+        is_checklist_test_creation = (
+            line_role == "untagged"
+            and bool(CHECKLIST_ITEM_RE.match(line))
+            and any(hint in low_line for hint in TEST_CREATION_HINTS)
+        )
 
         for raw_ref, is_link in candidates:
             rel = _normalize_repo_rel(raw_ref, project_root)
@@ -477,14 +556,27 @@ def parse_subtask_spec(
                 continue
             if not _looks_like_repo_file(rel, comp_prefixes, project_root, is_explicit_link=is_link):
                 continue
-            if is_new_line:
-                if rel not in new_files and rel not in referenced_files:
-                    new_files.append(rel)
-            else:
-                if rel not in referenced_files:
-                    referenced_files.append(rel)
-                if rel in new_files:
-                    new_files.remove(rel)
+            if rel not in ordered_candidates:
+                ordered_candidates.append(rel)
+            if line_role == "existing":
+                explicit_existing_set.add(rel)
+            elif line_role == "new":
+                explicit_new_set.add(rel)
+            elif (
+                is_checklist_test_creation
+                and _is_test_file_path(rel)
+                and not os.path.isfile(os.path.join(project_root, rel))
+            ):
+                explicit_new_set.add(rel)
+
+    referenced_files = [
+        rel for rel in ordered_candidates
+        if rel in explicit_existing_set or rel not in explicit_new_set
+    ]
+    new_files = [
+        rel for rel in ordered_candidates
+        if rel in explicit_new_set and rel not in explicit_existing_set
+    ]
 
     metadata_lines = "\n".join(
         ln for ln in lines[:35]
