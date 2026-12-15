@@ -54,7 +54,7 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
 5. **Parallel Subagents & Scope Creep Guard:**
    - > [!CRITICAL]
      > **MANDATORY PARALLEL SUBAGENTS (`ngpowers-agent-team`):**
-     > For cross-stack tasks (Backend/Systems + Frontend + SQL) or when `task.md` has `[Parallel Subagent]` items, open [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and launch independent subagents **in parallel** via the IDE's native mechanism (`invoke_subagent` in Antigravity using `.agents/agents/`, `Agent` in Claude Code using `.claude/agents/`, Subagents in Cursor `.cursor/agents/` or OpenCode/Codex `.opencode/agents/`, with canonical role prompts in `.ngpowers/agents/`):
+     > For cross-stack tasks (Backend/Systems + Frontend + SQL) or when `task.md` has `[Parallel Subagent]` items, open [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and launch matching enabled stack skills and independent subagents **in parallel** via the IDE's native mechanism (`invoke_subagent` in Antigravity using `.agents/agents/`, `Agent` in Claude Code using `.claude/agents/`, Subagents in Cursor `.cursor/agents/` or OpenCode/Codex `.opencode/agents/`, with canonical role prompts in `.ngpowers/agents/`; when `agent_roster: lean` omits a role, spawn via `define_subagent` or run inline):
      > - **`ngpowers-backend-dev`** (`.agents/agents/ngpowers-backend-dev.md` / `.ngpowers/agents/ngpowers-backend-dev.md` + `ngpowers-go` / `ngpowers-rust` / `ngpowers-csharp`) for `services/`, `crates/`, `*.csproj`.
      > - **`ngpowers-frontend-dev`** (`.agents/agents/ngpowers-frontend-dev.md` / `.ngpowers/agents/ngpowers-frontend-dev.md` + `ngpowers-frontend`) for `web/` / `apps/`.
      > - **`ngpowers-dba`** (`.agents/agents/ngpowers-dba.md` / `.ngpowers/agents/ngpowers-dba.md` + `ngpowers-sql`) for complex DB migrations.
@@ -83,8 +83,9 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
 
 ---
 
-## 2. Optimization & Stack Skills
+## 2. Optimization & Stack Skills *(when enabled by profile)*
 
+Load only the stack/optimization skills matching the active workspace profile:
 - `ngpowers-rust` — Cargo Workspace architecture, memory (`#[repr(C)]`, RingBuffers), `tokio`, `ngpowers triage-rust`.
 - `ngpowers-csharp` — Clean Architecture C#/.NET, large-file decomposition, Zero-Allocation (`Span<T>`, `ArrayPool<T>`), `ngpowers triage-csharp`.
 - `ngpowers-go-optimization` — Go memory (`sync.Pool`) and CPU optimization.

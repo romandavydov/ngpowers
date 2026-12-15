@@ -258,6 +258,39 @@ class TestRegistryConsistency(unittest.TestCase):
         )
         self.assertIn("ngpowers-architecture-resilience-audit", strict_py)
 
+        audit_meta = catalog["ngpowers-audit"]
+        self.assertEqual(audit_meta.get("pack"), "pdlc")
+        self.assertEqual(audit_meta.get("subscope"), "all")
+        self.assertEqual(audit_meta.get("min_depth"), "standard")
+        self.assertIsNone(audit_meta.get("stack"))
+
+        lite_skills = set(
+            profile_manager.resolve_enabled_skills(
+                profile_manager.apply_preset("pdlc-lite", {"stacks": ["go"]}),
+                str(ROOT),
+            )
+        )
+        self.assertNotIn("ngpowers-audit", lite_skills)
+        for preset_name in ("pdlc-standard", "pdlc-strict", "e2e-standard", "e2e-strict"):
+            enabled = set(
+                profile_manager.resolve_enabled_skills(
+                    profile_manager.apply_preset(preset_name, {"stacks": ["go"]}),
+                    str(ROOT),
+                )
+            )
+            self.assertIn("ngpowers-audit", enabled, preset_name)
+
+    def test_dependency_graph_has_zero_hard_collisions(self):
+        import profile_manager
+
+        report = profile_manager.audit_dependency_graph(str(ROOT))
+        self.assertEqual(
+            report["hard_collisions"],
+            [],
+            f"Hard preset/skill/role dependency collisions found: {report['hard_collisions']}",
+        )
+        self.assertEqual(report["status"], "PASS")
+
 
 if __name__ == "__main__":
     unittest.main()

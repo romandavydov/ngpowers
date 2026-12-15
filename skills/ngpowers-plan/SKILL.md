@@ -35,7 +35,7 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
 4. **Generate `task.md` Checklist (in Russian):**
    - Use [templates/task.md](../../templates/task.md).
    - For Phase 3 subtasks, MUST specify **exact target files and symbols** (e.g., `internal/transport/http/user_handler.go:GetUserProfile`).
-   - Tag independent parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) / `.ngpowers/agents/ngpowers-*.md` (e.g., `- [ ] [Parallel Subagent][ngpowers-frontend-dev] Разработать UI-компонент...`, `- [ ] [Parallel Subagent][ngpowers-backend-dev] Реализовать REST-хэндлер...`) so Phase 3 executes without file conflicts.
+   - Tag independent parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) / `.ngpowers/agents/ngpowers-*.md` (e.g., `- [ ] [Parallel Subagent][ngpowers-frontend-dev] Разработать UI-компонент...`, `- [ ] [Parallel Subagent][ngpowers-backend-dev] Реализовать REST-хэндлер...`; if `lean` roster omits a role, spawn via `define_subagent` or execute inline) so Phase 3 executes without file conflicts.
    - Include Rollback strategy, affected services list, and Phase 4 test commands.
    - Save as `<project_root>/<artifact_dir>/task.md`.
 

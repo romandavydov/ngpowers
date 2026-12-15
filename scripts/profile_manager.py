@@ -818,6 +818,16 @@ def resolve_agent_roster(
     if effective == "full":
         return all_agents
 
+    if str(prof.get("pdlc_subscope", "all")).strip().lower() == "discovery":
+        candidates: List[str] = [
+            "ngpowers-product-owner.md",
+            "ngpowers-analyst.md",
+            "ngpowers-architect.md",
+            "ngpowers-security.md",
+        ]
+        all_set = set(all_agents)
+        return [fn for fn in candidates if fn in all_set][:4]
+
     enabled_stacks = {str(s).strip().lower() for s in (prof.get("stacks") or []) if str(s).strip()}
     has_frontend = bool(
         enabled_stacks & {"frontend", "typescript", "javascript", "react", "nextjs", "playwright-e2e", "ts", "js"}
@@ -826,7 +836,7 @@ def resolve_agent_roster(
         enabled_stacks & {"go", "golang", "rust", "csharp", "c#", "dotnet", "python", "sql", "java"}
     ) or not has_frontend
 
-    candidates: List[str] = ["ngpowers-architect.md"]
+    candidates = ["ngpowers-architect.md"]
     if has_backend:
         candidates.append("ngpowers-backend-dev.md")
     if has_frontend:
@@ -838,6 +848,173 @@ def resolve_agent_roster(
 
     all_set = set(all_agents)
     return [fn for fn in candidates if fn in all_set][:4]
+
+
+_NGP_TOKEN_RE = re.compile(r"\b(ngpowers-[a-z0-9-]+)\b")
+_CONDITIONAL_CUE_RE = re.compile(
+    r"(?:when\s+(?:enabled|installed|mounted|available)|"
+    r"if\s+(?:enabled|installed|mounted|omitted|missing)|"
+    r"optional|inline|define_subagent|agent_roster|lean\s+roster|"
+    r"catalog\s+references?|matching\s+(?:language|stack)\s+skill|"
+    r"profile-scoped|omitted\s+by\s+profile|otherwise\s+(?:run|execute))",
+    re.IGNORECASE,
+)
+
+
+def _extract_doc_dependencies(
+    md_path: str,
+    self_name: str,
+    all_skills: set,
+    all_agents: set,
+) -> List[Dict[str, Any]]:
+    """Extract skill and agent references from a Markdown file with link/conditional classification."""
+    with open(md_path, "r", encoding="utf-8", errors="replace") as f:
+        raw = f.read()
+    body = re.sub(r"^---\r?\n.*?\r?\n---(?:\r?\n|$)", "", raw, count=1, flags=re.DOTALL)
+    body = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
+
+    deps: List[Dict[str, Any]] = []
+    seen_hard_links = set()
+    for link_dep in _SKILL_DEP_LINK_RE.findall(body):
+        if link_dep != self_name and link_dep in all_skills and link_dep not in seen_hard_links:
+            seen_hard_links.add(link_dep)
+            deps.append({"target": link_dep, "kind": "skill", "conditional": False, "via": "relative_link"})
+
+    # Stack of active optional headings: (heading_level, is_optional)
+    section_opt_level: Optional[int] = None
+    block_opt = False
+    for line in body.splitlines():
+        stripped_line = line.strip()
+        heading_m = re.match(r"^(#{1,6})\s+(.*)$", stripped_line)
+        if heading_m:
+            lvl = len(heading_m.group(1))
+            if _CONDITIONAL_CUE_RE.search(heading_m.group(2)):
+                section_opt_level = lvl
+            elif section_opt_level is not None and lvl <= section_opt_level:
+                section_opt_level = None
+            block_opt = False
+        elif not stripped_line:
+            block_opt = False
+        else:
+            unquoted = stripped_line.lstrip(">").strip()
+            if unquoted and not unquoted.startswith(("-", "*", "|")) and _CONDITIONAL_CUE_RE.search(unquoted):
+                block_opt = True
+
+        line_conditional = (section_opt_level is not None) or block_opt or bool(_CONDITIONAL_CUE_RE.search(line))
+        for tok in _NGP_TOKEN_RE.findall(line):
+            if tok == self_name:
+                continue
+            if tok in all_skills:
+                deps.append({"target": tok, "kind": "skill", "conditional": line_conditional, "via": "mention"})
+            elif tok in all_agents:
+                deps.append({"target": tok, "kind": "agent", "conditional": line_conditional, "via": "mention"})
+    return deps
+
+
+def audit_dependency_graph(framework_root: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Build and audit the Skill <-> Agent <-> Preset dependency graph across all presets.
+    Flags unconditional references (`hard_collisions`) to skills or roles absent in a preset.
+    """
+    fw_root = framework_root or get_framework_root()
+    catalog = load_skill_catalog(fw_root)
+    all_skills = set(catalog.keys())
+    agents_dir = os.path.join(fw_root, "agents")
+    all_agents = {
+        fn[:-3]
+        for fn in (os.listdir(agents_dir) if os.path.isdir(agents_dir) else [])
+        if fn.startswith("ngpowers-") and fn.endswith(".md")
+    }
+
+    skill_deps: Dict[str, List[Dict[str, Any]]] = {}
+    for sk in sorted(all_skills):
+        md = os.path.join(fw_root, "skills", sk, "SKILL.md")
+        if os.path.isfile(md):
+            skill_deps[sk] = _extract_doc_dependencies(md, sk, all_skills, all_agents)
+
+    agent_deps: Dict[str, List[Dict[str, Any]]] = {}
+    for ag in sorted(all_agents):
+        md = os.path.join(agents_dir, f"{ag}.md")
+        if os.path.isfile(md):
+            agent_deps[ag] = _extract_doc_dependencies(md, ag, all_skills, all_agents)
+
+    stack_combos = [
+        ["go"],
+        ["rust"],
+        ["frontend"],
+        ["python"],
+        ["csharp"],
+        ["go", "frontend", "sql"],
+    ]
+
+    hard_collisions: List[Dict[str, Any]] = []
+    seen_collisions = set()
+    optional_edges = 0
+    resolved_edges = 0
+
+    for preset_name in sorted(PRESETS):
+        for stacks in stack_combos:
+            for roster_mode in ("lean", "full"):
+                prof = apply_preset(preset_name, {"stacks": stacks, "agent_roster": roster_mode})
+                raw_skills = resolve_enabled_skills(prof, fw_root)
+                eff_skills = set(resolve_skill_dependencies(raw_skills, fw_root))
+                eff_agents = {fn[:-3] for fn in resolve_agent_roster(prof, framework_root=fw_root)}
+
+                for sk in sorted(eff_skills):
+                    for dep in skill_deps.get(sk, []):
+                        tgt = dep["target"]
+                        present = (tgt in eff_skills) if dep["kind"] == "skill" else (tgt in eff_agents)
+                        if present:
+                            resolved_edges += 1
+                        elif dep["conditional"]:
+                            optional_edges += 1
+                        else:
+                            key = (preset_name, roster_mode, sk, dep["kind"], tgt)
+                            if key not in seen_collisions:
+                                seen_collisions.add(key)
+                                hard_collisions.append({
+                                    "preset": preset_name,
+                                    "stacks": stacks,
+                                    "agent_roster": roster_mode,
+                                    "source_kind": "skill",
+                                    "source": sk,
+                                    "target_kind": dep["kind"],
+                                    "target": tgt,
+                                    "via": dep["via"],
+                                })
+
+                for ag in sorted(eff_agents):
+                    for dep in agent_deps.get(ag, []):
+                        tgt = dep["target"]
+                        present = (tgt in eff_skills) if dep["kind"] == "skill" else (tgt in eff_agents)
+                        if present:
+                            resolved_edges += 1
+                        elif dep["conditional"]:
+                            optional_edges += 1
+                        else:
+                            key = (preset_name, roster_mode, ag, dep["kind"], tgt)
+                            if key not in seen_collisions:
+                                seen_collisions.add(key)
+                                hard_collisions.append({
+                                    "preset": preset_name,
+                                    "stacks": stacks,
+                                    "agent_roster": roster_mode,
+                                    "source_kind": "agent",
+                                    "source": ag,
+                                    "target_kind": dep["kind"],
+                                    "target": tgt,
+                                    "via": dep["via"],
+                                })
+
+    return {
+        "status": "PASS" if not hard_collisions else "FAIL",
+        "presets_checked": len(PRESETS),
+        "skills_count": len(all_skills),
+        "agents_count": len(all_agents),
+        "resolved_edges_count": resolved_edges,
+        "optional_edges_count": optional_edges,
+        "hard_collisions": hard_collisions,
+    }
 
 
 def save_profile(
@@ -875,7 +1052,12 @@ def save_profile(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="NGPowers Modular Profile & Pack Manager")
-    parser.add_argument("action", choices=["detect", "show", "resolve-skills", "apply-preset"], default="show", nargs="?")
+    parser.add_argument(
+        "action",
+        choices=["detect", "show", "resolve-skills", "apply-preset", "audit-graph"],
+        default="show",
+        nargs="?",
+    )
     parser.add_argument("--dir", "--target", dest="target_dir", default=None, help="Target project root")
     parser.add_argument("--preset", default=None, help=f"Preset name: {', '.join(sorted(PRESETS))}")
     parser.add_argument("--json", action="store_true", help="Output JSON")
@@ -902,6 +1084,8 @@ def main() -> None:
             "enabled_count": len(skills),
             "enabled_skills": skills,
         }
+    elif args.action == "audit-graph":
+        res = audit_dependency_graph()
     else:
         prof = load_profile(root)
         res = {

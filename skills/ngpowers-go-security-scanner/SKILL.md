@@ -8,7 +8,7 @@ metadata:
 
 # Go Security Scanner (`ngpowers-go-security-scanner`)
 
-Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`) audits of Go microservices for security vulnerabilities, memory/concurrency flaws, and insecure configurations under **Maximum Security by Default (Zero Theater)**.
+Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inline when omitted by `agent_roster: lean`) audits of Go microservices for security vulnerabilities, memory/concurrency flaws, and insecure configurations under **Maximum Security by Default (Zero Theater)**.
 
 ## Deep-Dive References (Progressive Disclosure)
 - **Go agent security invariants (2026 standard):** [`templates/security/go.md`](../../templates/security/go.md)

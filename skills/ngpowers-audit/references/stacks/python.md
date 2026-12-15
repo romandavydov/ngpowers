@@ -1,0 +1,35 @@
+# Python Stack Audit Card (`python`)
+
+Apply when `python` is present in `detected_stacks`.
+
+---
+
+## 1. Pillar 1: Coverage (`>= 80%`), Determinism & Test Honesty
+
+- **Coverage:** Inspect `pytest --cov` (`coverage.xml` `line-rate >= 80.0%`).
+- **Test Isolation & Honesty:**
+  - Flag `time.sleep(...)` inside `test_*.py` / `*_test.py` (use mock clocks, events, or polling helpers with tight deadlines).
+  - Flag empty tests, `assert True`, or `pytest.mark.skip` without tracked issue justification.
+  - Verify fixtures clean up temp files/subprocesses (`tmp_path` / `TemporaryDirectory`), never mutating user `$HOME` or global configs.
+
+---
+
+## 2. Pillar 2 & 3: Architecture, Error Discipline & God-Files
+
+- **Layering:** Separate CLI/API entrypoints (FastAPI/Flask/CLI) from domain services, repositories, and external adapters.
+- **Error Handling:** Flag bare `except:` and silent `except Exception: pass` blocks that mask root failures or swallow `KeyboardInterrupt`/`SystemExit`.
+- **Typing & Contracts:** Verify Pydantic/dataclass schemas at API/queue boundaries and `mypy`/`pyright` cleanliness where configured.
+- **God-file ceiling:** `.py` prod files optimal `< 300–400` LOC, critical ceiling `> 600` LOC. Split large scripts/services into focused modules.
+
+---
+
+## 3. Pillar 4–7: CISO Security, Async Hot-Paths & Hygiene (`templates/security/python.md`)
+
+- **CISO:**
+  - Flag `eval()`, `exec()`, `pickle.loads()` on untrusted data, `yaml.load()` without `SafeLoader`, `subprocess.*(..., shell=True)`, and SQL string formatting (`f"SELECT ... {x}"`).
+  - Verify `ssl`/TLS certificate validation is never disabled, explicit timeouts are set on all `requests`/`httpx`/`aiohttp` calls, and zero hardcoded tokens exist.
+  - Run `ngpowers triage-security bandit` / `pip-audit` when installed.
+- **Async & Performance (`asyncio`):**
+  - Flag blocking `time.sleep()`, synchronous `requests.*`, or blocking file/DB calls inside `async def` coroutines (use `asyncio.sleep`, `httpx.AsyncClient`, or `asyncio.to_thread`).
+  - Flag N+1 DB queries in loops and unbounded in-memory caches/queues.
+- **Hygiene:** Verify pinned/locked dependencies (`pyproject.toml` / `requirements*.txt` / `uv.lock`), `.venv`/`__pycache__` excluded in `.gitignore`.

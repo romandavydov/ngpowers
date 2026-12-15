@@ -31,7 +31,7 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
    - If a GitHub Issue key is provided, inspect it via `gh issue view <issue_id>`.
 2. **Clarification Interview (Grill-Me Protocol):**
    - Select relevant prompts from [references/discovery_catalog.yml](references/discovery_catalog.yml) (product, platform, ops).
-   - If business goals, target audience, or user stories are under-specified, you **MUST activate `ngpowers-grill-me`** (or `ask_question`) to interview the user in their language.
+   - If business goals, target audience, or user stories are under-specified, you **MUST activate `ngpowers-grill-me`** *(when enabled by profile)* or `ask_question` to interview the user in their language.
 3. **Resolve `artifact_dir`:**
    - Read `<active_dir>` from `.ngpowers/config.yml` (`documentation.active_dir` or `load_config.get_docs_path("active")`; default `docs/active`).
    - Generate an English `short_description` (3–5 words, `snake_case`).

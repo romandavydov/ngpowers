@@ -8,7 +8,7 @@ metadata:
 
 # Adversarial CISO Security Audit (v3.0 — Maximum by Default)
 
-Directs **`ngpowers-security`** (`.ngpowers/agents/ngpowers-security.md`) through a rigorous, evidence-based 6-phase audit. Security strictness is **orthogonal to `pdlc_depth`** and defaults to **`security.strictness: maximum`** (`ASVS L3`) across all presets (`pdlc-lite` through `e2e-strict`) unless manually lowered in `.ngpowers/config.yml` (which is logged to SHA-256 `audit.jsonl`).
+Directs **`ngpowers-security`** (`.ngpowers/agents/ngpowers-security.md`, or executed inline when omitted by `agent_roster: lean`) through a rigorous, evidence-based 6-phase audit. Security strictness is **orthogonal to `pdlc_depth`** and defaults to **`security.strictness: maximum`** (`ASVS L3`) across all presets (`pdlc-lite` through `e2e-strict`) unless manually lowered in `.ngpowers/config.yml` (which is logged to SHA-256 `audit.jsonl`).
 
 > [!CAUTION]
 > ### ZERO-THEATER HARD RULES

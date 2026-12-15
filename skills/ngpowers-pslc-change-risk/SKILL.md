@@ -62,7 +62,7 @@ Or execute each step individually:
 3. **If `status == "DEGRADED"`:**
    - Do **not** wait or hope metrics self-correct when SLO limits are breached.
    - Follow `recommended_rollback` (dry-run -> ACP HITL approval -> execute) and open an incident via `ngpowers incident open`.
-4. **Opt-In CI/CD & Deploy Script Templates:** Ready-to-use snippets live in `templates/ci/` (`deploy-pslc-gate.ps1`, `deploy-pslc-gate.sh`, `makefile-pslc-gate.mk`, `github-actions-pslc.yml`, `gitlab-ci-pslc.yml`).
+4. **Unified Deploy & Rollout Protocol (K8s/Talos, Compose/Swarm, Bare-Metal `systemd`, Jenkins/Bitbucket):** Follow [references/deploy-and-rollout-protocol.md](references/deploy-and-rollout-protocol.md) (mandatory Artifact Readiness Pre-Flight Gate before GitOps/symlink updates + automated rollback on `ErrImagePull`/`DEGRADED`). Ready-to-use CI snippets live in `templates/ci/` (`deploy-pslc-gate.ps1`, `deploy-pslc-gate.sh`, `makefile-pslc-gate.mk`, `github-actions-pslc.yml`, `gitlab-ci-pslc.yml`).
 
 ## 3. Anti-Patterns to Block
 - Deploying changes that touch historical incident hotspot files without checking `ngpowers bridge warnings --service <svc>` (or MCP tool `ngpowers_ops(action="bridge_warnings")`).

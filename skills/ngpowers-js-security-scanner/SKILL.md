@@ -8,7 +8,7 @@ metadata:
 
 # JS / Frontend Security Scanner (`ngpowers-js-security-scanner`)
 
-Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`) audits of React/Next.js web clients for client-side vulnerabilities, SSRF/Server Actions authZ bypasses, vulnerable dependencies, and XSS risks under **Maximum Security by Default (Zero Theater)**.
+Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inline when omitted by `agent_roster: lean`) audits of React/Next.js web clients for client-side vulnerabilities, SSRF/Server Actions authZ bypasses, vulnerable dependencies, and XSS risks under **Maximum Security by Default (Zero Theater)**.
 
 ## Deep-Dive References (Progressive Disclosure)
 - **JS/TS & React agent security invariants (2026 standard):** [`templates/security/js-ts-react.md`](../../templates/security/js-ts-react.md)

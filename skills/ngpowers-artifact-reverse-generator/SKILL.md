@@ -70,4 +70,4 @@ Extract:
 
 ## Guardrails & Failure Handling
 - **Evidence-only rule:** MUST NOT fabricate API endpoints, database schemas, or Acceptance Criteria absent from the inspected diff or tracker ticket.
-- **Empty / Incomplete Input:** If `git diff` is empty or the ticket lacks clear Acceptance Criteria, stop and ask clarifying questions via `ngpowers-grill-me` before generating artifacts.
+- **Empty / Incomplete Input:** If `git diff` is empty or the ticket lacks clear Acceptance Criteria, stop and ask clarifying questions via `ngpowers-grill-me` *(or `ask_question` when omitted by profile)* before generating artifacts.

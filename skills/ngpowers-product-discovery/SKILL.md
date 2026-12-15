@@ -8,7 +8,7 @@ metadata:
 
 # Phase -1: Continuous Product Discovery & Evidence-Based Backlog
 
-Act as the **Product Owner (`ngpowers-product-owner`)** operating a closed-loop, evidence-first product discovery system that links **Observability Signals + AI-PSLC Reality + As-Is Code/Specs** directly to a prioritized backlog and post-release outcome verification.
+Act as the **Product Owner (`ngpowers-product-owner`, or inline when omitted by `agent_roster: lean`)** operating a closed-loop, evidence-first product discovery system that links **Observability Signals + AI-PSLC Reality + As-Is Code/Specs** directly to a prioritized backlog and post-release outcome verification.
 
 > [!CAUTION]
 > ### STRICT CONSTRAINTS (Read-Only Code & Evidence-First)
@@ -83,7 +83,7 @@ Choose the mode matching the user's request (or run Modes 1 -> 2 -> 3 sequential
    ngpowers backlog approve --id <BL-ID> --approver <accountable_human> --json
    ngpowers backlog promote --id <BL-ID> --approver <accountable_human> --json
    ```
-   - `XS/S` items materialize a pre-populated `docs/active/<TASK-ID>_<slug>/purpose.md` and register `<TASK-ID>` in `state.db` ready for `ngpowers-purpose` / `ngpowers-design`.
+   - `XS/S` items materialize a pre-populated `docs/active/<TASK-ID>_<slug>/purpose.md` and register `<TASK-ID>` in `state.db` ready for `ngpowers-purpose` / `ngpowers-design` *(when enabled by profile)*.
    - `M/L` items additionally recommend handing off to `ngpowers-decompose` for vertical PR slicing.
    - In `standard`/`strict` depth, promoting an `unvalidated_hypothesis` is blocked unless `--allow-experiment` is passed explicitly.
 

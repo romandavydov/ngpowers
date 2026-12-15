@@ -15,11 +15,12 @@ Engineering standard for server applications, microservices, and libraries in **
 Follow [Effective Go](https://go.dev/doc/effective_go) and the repository's existing style (`CODESTYLE.md`, `.golangci.yml`).
 For security audits and defensive invariants, consult [Go security invariants](../../templates/security/go.md).
 
-## Performance & Optimization
+## Performance, Debugging & Optimization
 
-For latency-critical paths or bottleneck investigations, use specialized skills:
-- **`ngpowers-go-optimization`**: Memory management, concurrency, and efficient I/O patterns.
-- **`ngpowers-pgo-performance`**: Profile-Guided Optimization (PGO) to cut CPU and memory usage.
+For latency-critical paths, leaks, or bottleneck investigations:
+- **Debugging & Profiling:** See [references/debugging-and-profiling.md](references/debugging-and-profiling.md) (`pprof`, `-race`, `dlv`, goroutine leaks, memory delta).
+- **`ngpowers-go-optimization`** *(when enabled by profile)*: Memory management, concurrency, and efficient I/O patterns.
+- **`ngpowers-pgo-performance`** *(when enabled by profile)*: Profile-Guided Optimization (PGO) to cut CPU and memory usage.
 
 MUST benchmark and profile (`pprof`) before introducing complex optimizations.
 

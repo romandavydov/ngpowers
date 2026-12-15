@@ -85,6 +85,7 @@ py-modules = [
     "event_cli",
     "agy_hooks",
     "backlog_engine",
+    "codebase_audit",
     "context_audit",
     "harness_eval",
     "hygiene",

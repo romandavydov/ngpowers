@@ -8,7 +8,7 @@ metadata:
 
 # Business Alignment Review
 
-Review protocol for `ngpowers-product-owner` (`.ngpowers/agents/ngpowers-product-owner.md`) to validate that `purpose.md`, PRD, and architecture specifications deliver measurable user/business value with justified complexity and cross-artifact consistency.
+Review protocol for `ngpowers-product-owner` (`.ngpowers/agents/ngpowers-product-owner.md`, or executed inline when omitted by `agent_roster: lean`) to validate that `purpose.md`, PRD, and architecture specifications deliver measurable user/business value with justified complexity and cross-artifact consistency.
 
 ## 1. Core Objectives
 

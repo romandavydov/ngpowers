@@ -47,7 +47,7 @@ Before creating any epic folder, assess real engineering scope:
    - Inspect existing domain models (`domain/`, `entities/`), DB migrations (`db/migrations/`), repositories, transport handlers, UI widgets, stores, and configs (`config.go`, `package.json`).
    - **HARD RULE:** You MUST NOT ask the user anything already answered by the codebase or configs.
 4. **Roles & Parallelism (`ngpowers-agent-team`):**
-   - For large cross-service epics, follow [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`. When subagents are available in the IDE, run independent `As-Is` service audits in parallel, and specify the target role (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`) and `[Parallel Subagent]` marker in each `tasks/<task_id>_<slug>.md` for conflict-free waves.
+   - For large cross-service epics, follow [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`. When subagents are available in the IDE, run independent `As-Is` service audits in parallel, and specify the target role (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba` when mounted, or via `define_subagent` / inline fallback) and `[Parallel Subagent]` marker in each `tasks/<task_id>_<slug>.md` for conflict-free waves.
 
 ---
 

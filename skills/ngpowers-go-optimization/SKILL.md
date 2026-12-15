@@ -55,7 +55,7 @@ Minimize syscall overhead and increase throughput.
 
 ## 5. Compiler-Level Optimization
 - **Build flags:** Use `-m` for escape analysis and `-l` to inspect/tune inlining.
-- **Profile-Guided Optimization (PGO):** Collect production CPU profiles and compile with `-pgo=auto` (see `ngpowers-pgo-performance`).
+- **Profile-Guided Optimization (PGO):** Collect production CPU profiles and compile with `-pgo=auto` (see `ngpowers-pgo-performance` when enabled by profile).
 
 ## When to Optimize
 > "No folklore. No 'best practices' without concrete numbers."

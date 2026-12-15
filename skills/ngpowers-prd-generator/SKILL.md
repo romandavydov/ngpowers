@@ -13,8 +13,8 @@ Act as a **Product Manager / Systems Architect** producing a structured PRD adhe
 ## 1. Detect Application Scope & Load Stack Skills
 
 Determine affected layers before drafting the PRD:
-1. **Frontend:** UI, client state, React / Next.js apps -> MUST apply `ngpowers-frontend` in `.ngpowers/skills`.
-2. **Backend:** Server logic, DBs, message brokers, high-throughput services, Go microservices -> MUST apply `ngpowers-go`, `ngpowers-go-optimization`, and `.ngpowers/skills/ngpowers-agent-team`.
+1. **Frontend:** UI, client state, React / Next.js apps -> MUST apply `ngpowers-frontend` *(when enabled by profile)* in `.ngpowers/skills`.
+2. **Backend:** Server logic, DBs, message brokers, high-throughput services, Go microservices -> MUST apply `ngpowers-go`, `ngpowers-go-optimization` *(when enabled by profile)*, and `.ngpowers/skills/ngpowers-agent-team`.
 3. **Fullstack:** Both layers affected -> apply both Go and React/Next.js skills, separating backend and frontend sections cleanly.
 
 ## 2. Required PRD Structure

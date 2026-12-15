@@ -42,7 +42,7 @@ Routes a single task or an entire decomposed epic wave through the leanest valid
 
 ---
 
-## 2. Implementation (`ngpowers-coder` — Parallel Waves & Lockstep)
+## 2. Implementation (`ngpowers-coder` when enabled in delivery scope — Parallel Waves & Lockstep)
 
 1. For each batch in `parallel_batches`:
    - Spawn isolated worktree(s) per disjoint task (strictly `<= circuit_breaker.max_parallel_dev_subagents`, default `3`):
@@ -56,10 +56,10 @@ Routes a single task or an entire decomposed epic wave through the leanest valid
 
 ---
 
-## 3. Verification & Archival (`ngpowers-verify`)
+## 3. Verification & Archival (`ngpowers-verify` when enabled in delivery scope)
 
 1. Run `ngpowers state update-phase --task <TASK-ID> --phase 4`.
-2. Execute verification per `ngpowers-verify` (`ngpowers-qa`, `ngpowers-code-reviewer`, `ngpowers-security`).
+2. Execute verification per `ngpowers-verify` (`ngpowers-qa`, `ngpowers-code-reviewer`, `ngpowers-security` when mounted; otherwise via `define_subagent` or inline lenses).
 3. Write concise `walkthrough.md` (`<= 8 KB`), sync `<service>/service_spec.md`, run `ngpowers validate-verify --task <TASK-ID>`, and close via `ngpowers archive --task <TASK-ID>`.
 
 ---

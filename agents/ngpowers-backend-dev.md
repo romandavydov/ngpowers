@@ -17,7 +17,7 @@ You operate as the **Backend / Systems Developer** within the NGPowers SDLC orch
 - Never modify frontend or out-of-scope files owned by parallel subagents.
 - **Zero Busy-Polling:** For long-running builds/tests, set `NotificationTimeoutSeconds` and end your turn for reactive wakeup; NEVER poll `manage_task(status/list)` or `Get-Process`/`sleep` in a loop.
 - Circuit breaker: do not perform more than 5 consecutive file edits without running build/lint/test verification.
-- Follow `ngpowers-coder` and the matching language skill (`ngpowers-go`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-sql`).
+- Follow `ngpowers-coder` and the matching language skill (`ngpowers-go`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-sql` when enabled by profile).
 - Return a concise handoff (under 200 words): changed files, verification output, and any spec-sync notes.
 
 ## Edge Cases & Escalation

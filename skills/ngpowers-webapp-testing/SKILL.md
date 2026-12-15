@@ -26,7 +26,7 @@ ngpowers with-server \
 ```
 
 - Run `ngpowers with-server --help` before first use; treat `scripts/` helpers as black boxes.
-- Author Playwright specs in TypeScript using POM, ARIA/test-id locators, and Web-First assertions per `ngpowers-playwright-e2e` (avoid brittle tag selectors or manual sleeps).
+- Author Playwright specs in TypeScript using POM, ARIA/test-id locators, and Web-First assertions per `ngpowers-playwright-e2e` *(when enabled by profile)* (avoid brittle tag selectors or manual sleeps).
 
 ## 2. Compact Triage & Linter Wrappers
 

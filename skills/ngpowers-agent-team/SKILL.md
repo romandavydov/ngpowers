@@ -38,8 +38,8 @@ To avoid context bloat and maximize quality, the lead agent acts as **Orchestrat
 
 - **MUST** maintain checklists, communicate with the user, inspect `git diff`/logs, and enforce phase quality gates.
 
-### 1.2. Role Profiles & Subagent Skills (`.agents/agents/` & `.ngpowers/agents/`)
-Restrict each subagent to a focused skill set to reduce tool confusion and token usage. When `profile.agent_roster=lean` (`<= 4` mounted profiles) omits a needed specialist (e.g., `ngpowers-dba` or `ngpowers-code-reviewer`), launch it via `define_subagent` with the matching tools or set `agent_roster: full` + `ngpowers update`.
+### 1.2. Role Profiles & Subagent Skills (`.agents/agents/` & `.ngpowers/agents/`, profile-scoped)
+Restrict each subagent to a focused skill set to reduce tool confusion and token usage. The role pool and skill bindings below are catalog references — invoke only roles and skills enabled in the active workspace profile; when `profile.agent_roster=lean` (`<= 4` mounted profiles) or a preset (`pdlc-lite`, `pdlc-discovery`, `pdlc-delivery`) omits a specialist role or skill, launch via `define_subagent`, switch lenses inline, or set `agent_roster: full` + `ngpowers update`.
 
 #### 1.2.1. Core Role Pool (`agents/ngpowers-*.md`)
 - **Product Owner (`ngpowers-product-owner`)** — `agents/ngpowers-product-owner.md`:
@@ -80,7 +80,7 @@ Restrict each subagent to a focused skill set to reduce tool confusion and token
 - **Compact Handoff:** Subagents MUST return summaries <= 200 words. Orchestrator inspects code via `git diff`.
 - **Range-Based Reading:** For files > 300 LOC, subagents MUST locate line numbers first and read targeted ranges (<= 100–150 lines per call).
 
-### 1.4. Dynamic Tool Pruning (Least-Privilege Matrix)
+### 1.4. Dynamic Tool Pruning (Least-Privilege Matrix, profile-scoped)
 Orchestrator and installer (`install_agent_env.py` for Antigravity `.agents/agents/`) enforce least-privilege toolsets per role using only valid built-in Antigravity component names (MCP servers configured in `.agents/plugins/ngpowers-mcp/mcp_config.json` are inherited automatically — never list `call_mcp_tool` in `tools:`):
 - **Writing & Test Execution Roles (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`, `ngpowers-qa`):**
   - *Antigravity `tools`:* `[read_file, edit_file, write_file, run_command, manage_task, search_web]`
@@ -103,9 +103,9 @@ Orchestrator and installer (`install_agent_env.py` for Antigravity `.agents/agen
 
 ---
 
-## 2. Risk & Component-Based Routing
+## 2. Risk & Component-Based Routing *(when enabled by profile)*
 
-Assemble the Task Force based on modified paths and risk profile:
+Assemble the Task Force using only the roles and stack skills enabled in the active profile (when omitted by `lean` roster or `lite`/`discovery` preset, run via `define_subagent` or inline):
 
 | Component / Modified Paths | Active Subagents | Mandatory Quality Gates |
 | :--- | :--- | :--- |
@@ -121,7 +121,7 @@ Assemble the Task Force based on modified paths and risk profile:
 
 ---
 
-## 3. SDLC Phase Gates
+## 3. SDLC Phase Gates *(profile-scoped; omit disabled phases/roles or run inline)*
 
 *(Project docs `purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md` MUST stay in Russian.)*
 

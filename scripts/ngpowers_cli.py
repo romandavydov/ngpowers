@@ -107,6 +107,8 @@ COMMAND_ALIASES: Dict[str, str] = {
     "enforce-coverage": "enforce_test_coverage.py",
     "enforce-test-coverage": "enforce_test_coverage.py",
     "test-honesty": "validate_test_honesty.py",
+    "audit": "codebase_audit.py",
+    "codebase-audit": "codebase_audit.py",
     "mutate": "mutation_runner.py",
     "mutation-test": "mutation_runner.py",
     "self-heal": "self_heal_loop.py",

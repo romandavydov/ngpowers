@@ -109,6 +109,12 @@ skills:
     min_depth: strict
     stack: null
     addon: null
+  ngpowers-audit:
+    pack: pdlc
+    subscope: all
+    min_depth: standard
+    stack: null
+    addon: null
   ngpowers-plan:
     pack: pdlc
     subscope: delivery

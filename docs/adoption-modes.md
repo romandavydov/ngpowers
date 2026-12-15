@@ -14,37 +14,37 @@ flowchart TD
     Q1 -->|"Полный замкнутый цикл PDLC + AI-PSLC"| Q4{"Нужны ли строгие гейты и Spec Store?"}
 
     Q2 -->|"1-3 человека / прототип / минимум документов"| PL["pdlc-lite (10 навыков)"]
-    Q2 -->|"Только аналитика, PO и проектирование (PO/BA/SA)"| PD["pdlc-discovery (13 навыков)"]
-    Q2 -->|"Спеки уже есть, нужно только кодирование и verify"| PV["pdlc-delivery (17 навыков)"]
-    Q2 -->|"Полный цикл разработки фич и эпиков"| PS["pdlc-standard (23 навыка)"]
-    Q2 -->|"Высоконагруженные / финтех / регламентированные"| PST["pdlc-strict (24 навыка)"]
+    Q2 -->|"Только аналитика, PO и проектирование (PO/BA/SA)"| PD["pdlc-discovery (14 навыков)"]
+    Q2 -->|"Спеки уже есть, нужно только кодирование и verify"| PV["pdlc-delivery (18 навыков)"]
+    Q2 -->|"Полный цикл разработки фич и эпиков"| PS["pdlc-standard (24 навыка)"]
+    Q2 -->|"Высоконагруженные / финтех / регламентированные"| PST["pdlc-strict (25 навыков)"]
 
     Q3 -->|"Только диагностика логов и советы (R1)"| PSA["pslc-advisory (10 навыков)"]
     Q3 -->|"Runbooks + подтверждение человеком HITL (R2)"| PSS["pslc-supervised (11 навыков)"]
     Q3 -->|"Полуавтономия с canary-брейкерoм (R4)"| PSAU["pslc-autonomous (11 навыков)"]
 
-    Q4 -->|"Сбалансированный E2E + мост"| ES["e2e-standard (30 навыков)"]
-    Q4 -->|"Полный governance, OTel, Portfolio Radar"| EST["e2e-strict (31 навык)"]
+    Q4 -->|"Сбалансированный E2E + мост"| ES["e2e-standard (31 навык)"]
+    Q4 -->|"Полный governance, OTel, Portfolio Radar"| EST["e2e-strict (32 навыка)"]
 ```
 
 ---
 
 ## 2. Матрица всех 10 пресетов
 
-| Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 52) | Профиль MCP | Ссылка на кейс |
+| Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 53) | Профиль MCP | Ссылка на кейс |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `pdlc` (compact `11` / full `53`) | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
-| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **13** | `pdlc` (compact `11` / full `53`) | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
-| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **17** | `pdlc` (compact `11` / full `53`) | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.md) |
-| **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **23** | `pdlc` (compact `11` / full `53`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 3: Эпик](cases/03-epic-decomposition-and-parallel-agents.md) |
-| **`pdlc-strict`** | `pdlc` | `strict` / `all` | — | **24** | `pdlc` (compact `11` / full `53`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `pdlc` (compact `11` / full `53`) | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
+| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **18** | `pdlc` (compact `11` / full `53`) | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.md) |
+| **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **24** | `pdlc` (compact `11` / full `53`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 3: Эпик](cases/03-epic-decomposition-and-parallel-agents.md) |
+| **`pdlc-strict`** | `pdlc` | `strict` / `all` | — | **25** | `pdlc` (compact `11` / full `53`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 | **`pslc-advisory`** | `pslc` | — | `R1` | **10** | `pslc` (compact `7` / full `34`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
 | **`pslc-supervised`** | `pslc` | — | `R2` | **11** | `pslc` (compact `7` / full `34`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
 | **`pslc-autonomous`** | `pslc` | — | `R4` | **11** | `pslc` (compact `7` / full `34`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
-| **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **30** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
-| **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **31** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **31** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
+| **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **32** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 
-> Остальные навыки до `52` — admin/meta пакет (`+5` навыков при `include_admin_skills: true`, по умолчанию `false` для экономии Turn-0 контекста), языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональный аддон `events` (`ngpowers-events-setup`, `ngpowers-events-ops`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
+> Остальные навыки до `53` — admin/meta пакет (`+5` навыков при `include_admin_skills: true`, по умолчанию `false` для экономии Turn-0 контекста), языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональный аддон `events` (`ngpowers-events-setup`, `ngpowers-events-ops`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
 
 ---
 
@@ -55,7 +55,7 @@ flowchart TD
 1. **Только быстрые ветки, линт и гейты ревью (без PRD):**
    Поставьте `pdlc-lite` и используйте только `Intent-Lite`, `ngpowers fast-track`, `ngpowers hotfix`, `ngpowers fast-lint` и `ngpowers code-review`. Вы получаете изоляцию в worktree, автопостмортем при хотфиксе и статический поиск секретов/проглатывания ошибок, не перестраивая процесс планирования команды.
 2. **Только Discovery (`pdlc-discovery`) для PO / аналитиков / архитекторов:**
-   Если код пишет отдельная команда или подрядчик, `pdlc-discovery` по умолчанию устанавливает `13` ключевых навыков (`ngpowers-agent-team`, `ngpowers-business-alignment`, `ngpowers-decompose`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-prd-generator`, `ngpowers-product-discovery`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-sdlc-analytics`, `ngpowers-security-ciso`; с `include_admin_skills: true` — `18`, включая `ngpowers-bootstrap`).
+   Если код пишет отдельная команда или подрядчик, `pdlc-discovery` по умолчанию устанавливает `14` ключевых навыков (`ngpowers-agent-team`, `ngpowers-audit`, `ngpowers-business-alignment`, `ngpowers-decompose`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-prd-generator`, `ngpowers-product-discovery`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-sdlc-analytics`, `ngpowers-security-ciso`; с `include_admin_skills: true` — `19`, включая `ngpowers-bootstrap`).
 3. **Только Delivery (`pdlc-delivery`) для разработчиков:**
    Команда берёт готовые спецификации `service_spec.md` / `tasks/*.md` и использует только фазы реализации и верификации (`worktree`, `context-slice`, `validate-coder`, `enforce-coverage`, `test-honesty`, `owasp-scan`, `validate-verify`).
 4. **Только эксплуатация (`pslc-advisory` / `pslc-supervised`):**

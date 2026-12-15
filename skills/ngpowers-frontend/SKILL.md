@@ -30,7 +30,7 @@ Engineering standard for TypeScript web applications on **pure React (Vite / Web
 ## 2. Pure React SPA Standards (Vite / Webpack / CSR)
 *Applies inside React SPAs (`vite.config.ts`, `webpack.config.js`, `rspack.config.js`).*
 
-- **Routing & Code Splitting:** Use the project's router (`react-router-dom` / `@tanstack/react-router`). Lazy-load routes and heavy modals/charts via `React.lazy` + `<Suspense>` (see `ngpowers-bundle-optimizer`).
+- **Routing & Code Splitting:** Use the project's router (`react-router-dom` / `@tanstack/react-router`). Lazy-load routes and heavy modals/charts via `React.lazy` + `<Suspense>` (see `ngpowers-bundle-optimizer` when enabled by profile).
 - **Server state & caching:** Use `TanStack Query (React Query)` / `SWR` / `RTK Query` or typed API clients with `AbortController`. Configure `staleTime`, avoid duplicate fetches on child mount, and prefetch on `onMouseEnter`.
 - **Layer isolation:** Keep HTTP clients (`src/shared/api/` or `src/services/`), business hooks, and global stores outside view JSX. Decompose components exceeding 300–350 lines into subcomponents and custom hooks.
 

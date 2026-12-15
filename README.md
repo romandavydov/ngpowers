@@ -28,20 +28,20 @@
 | **`stacks/*` & `org`** | Чистые языковые паки (`go`, `rust`, `csharp`, `frontend`, `python`, `sql`, `playwright-e2e`), opt-in аддоны, `ONTOLOGY.yml`, DORA/Bus-Factor & `Portfolio Radar` | `triage_*.py`, `metrics_exporter.py`, `semantic_context.py`, `portfolio_radar.py` |
 | **`addons: events`** | Ортогональный событийный аддон (`--events on\|off`): Tier 2 Pull-First демон без автозапуска ОС, `builtin_analyzer`, дашборд бэклога (`P4`), дедупликация, `Event Doctor` и `NO SYNTHETIC IN PROD` | `event_config.py`, `event_store.py`, `event_dedup.py`, `event_doctor.py`, `event_connectors.py`, `event_daemon.py`, `event_analyzer.py`, `event_dashboard.py`, `event_cli.py`, 2 навыка `ngpowers-events-*` |
 
-### 10 готовых пресетов (`52` навыка, `7–13` compact / до `76` full MCP-инструментов)
+### 10 готовых пресетов (`53` навыка, `7–13` compact / до `76` full MCP-инструментов)
 
 | Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (compact / full) | Когда выбирать |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | `pdlc-lite` | `pdlc` | `lite` | 10 | `pdlc` (11 / 53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix`, `ngpowers-run` + Risk-Adaptive CISO |
-| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 13 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model |
-| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 17 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям (`ngpowers-run`) + CISO v3.0 |
-| `pdlc-standard` | `pdlc` | `standard` | 23 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default |
-| `pdlc-strict` | `pdlc` | `strict` | 24 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
+| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 14 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model, `ngpowers-audit` |
+| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 18 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям (`ngpowers-run`) + CISO v3.0 + `ngpowers-audit` |
+| `pdlc-standard` | `pdlc` | `standard` | 24 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default + `ngpowers-audit` |
+| `pdlc-strict` | `pdlc` | `strict` | 25 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
 | `pslc-advisory` | `pslc` | `R1` | 10 | `pslc` (7 / 34) | Read-only триаж инцидентов и анализ runbook без изменений |
 | `pslc-supervised` | `pslc` | `R2` | 11 | `pslc` (7 / 34) | Runbooks и операции с обязательным HITL-подтверждением |
 | `pslc-autonomous` | `pslc` | `R4` | 11 | `pslc` (7 / 34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
-| `e2e-standard` | `e2e` | `standard` / `R2` | 30 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
-| `e2e-strict` | `e2e` | `strict` / `R3` | 31 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
+| `e2e-standard` | `e2e` | `standard` / `R2` | 31 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
+| `e2e-strict` | `e2e` | `strict` / `R3` | 32 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
 
 > По умолчанию `include_admin_skills: false` скрывает `5` редких мета-навыков (`pack: admin`: `bootstrap`, `update`, `agent-installer`, `diagnostics`, `skill-creator`), `agent_roster: lean` монтирует `≤ 4` релевантных ролевых субагентов (во всех IDE; `full` — все `9`), а `mcp_mode: compact` сжимает поверхность MCP до `7–13` фасадов (`pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `--events on`). При `--mode full` доступны профили `pdlc` (53), `pslc` (34) и `e2e` (70; `76` с `--events on`). Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
 
@@ -293,6 +293,7 @@ flowchart TD
 | `ngpowers events <init\|validate\|inbox\|proposals\|review\|doctor\|dashboard\|simulate\|compile-ci>` | Ортогональный событийный аддон: `grill-me` мастер, бэклог, HITL-рекомендации, Эпизодический Доктор и локальный Web Cockpit |
 | `ngpowers daemon <start\|stop\|resume\|status\|run-once\|print-service-template>` | Tier 2 Pull-First демон с Crash Recovery и Zero-Autostart Wakeup (без записи в автозапуск ОС) |
 | `ngpowers test-honesty [--root <dir>]` | Статический аудит антипаттернов нечестных Go и E2E тестов (`validate_test_honesty.py`) |
+| `ngpowers audit [--project-root <dir>] [--stacks <list>] [--json]` | Полиглотный 7-столповый Read-Only аудит кодовой базы (`codebase_audit.py` / `ngpowers-audit`: God-файлы, покрытие, архитектура, CISO, E2E/load-пробелы, гигиена) |
 
 ### Управление окружением и диагностика
 | Команда | Описание |
@@ -437,10 +438,10 @@ flowchart TD
 NGPowers/
 ├── pyproject.toml               # Конфигурация пакета, [mcp] extras и CLI (ngpowers, ngp)
 ├── setup.py                     # Упаковка ассетов (scripts/skills/rules/templates/agents/.githooks) в share/ngpowers
-├── plugin.json                  # Манифест плагина и список 52 навыков
+├── plugin.json                  # Манифест плагина и список 53 навыков
 ├── agents/                      # 9 декларативных ролевых профилей субагентов (ngpowers-*.md, включая PO)
 ├── scripts/                     # Ядро автоматизации, CLI, Flow/Policy/ACP, PO/Observability, AI-PSLC v2, Bridge, Events, FastMCP и state_db.py
-├── skills/                      # Каталог 52 модульных навыков (catalog.yml + ngpowers-*, pslc-*, events-*)
+├── skills/                      # Каталог 53 модульных навыков (catalog.yml + ngpowers-*, pslc-*, events-*)
 ├── rules/                       # Базовые правила фреймворка и Language Policy (RULES.md, ngpowers.mdc)
 ├── templates/                   # Шаблоны спецификаций, product-контекст/OST/backlog, events_config.yml, security/, YAML flows, policies, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git-хуки (pre-commit, post-checkout, post-merge, опциональный 2-ступенчатый pre-push: skill-audit + diff-mutation)

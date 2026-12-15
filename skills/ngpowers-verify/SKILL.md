@@ -33,14 +33,14 @@ Execute all 6 steps sequentially without skipping:
 
 ---
 
-### Step 2. Parallel Multi-Role Verification (Tests, Code Review, CISO Audit)
+### Step 2. Parallel Multi-Role Verification (Tests, Code Review, CISO Audit — run omitted roles inline in lean roster)
 > [!IMPORTANT]
 > **PARALLEL ROLE VERIFICATION (`ngpowers-agent-team`):**
-> For `M/L/XL` tasks, `pdlc_depth: strict`, or when IDE subagents are available, run 3 independent verification contours **in parallel** per [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/`:
+> For `M/L/XL` tasks, `pdlc_depth: strict`, or when IDE subagents are available, run 3 independent verification contours **in parallel** per [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/` *(when `agent_roster: lean` omits a specialist role, spawn via `define_subagent` or execute inline)*:
 > - **`ngpowers-qa`:** tests, `enforce-coverage`, `test-honesty`, `mutate --diff`.
 > - **`ngpowers-code-reviewer`:** Devil's-advocate `git diff` review (`ngpowers code-review`, KISS/SOLID, spec drift).
 > - **`ngpowers-security`:** OWASP/secrets (`ngpowers owasp-scan`), STRIDE, dependency audit.
-> In `org_mode: solo` or without subagents, execute all 3 roles sequentially with explicit lens switching.
+> In `org_mode: solo`, without subagents, or when `agent_roster: lean` omits a specialist profile, execute any unmounted roles sequentially inline with explicit lens switching.
 
 1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test`, `ngpowers triage-rust lint` / `ngpowers triage-rust test`, `ngpowers triage-csharp test`, `npm test`, etc.).
 2. **Coverage, Honesty & Diff Mutation (`ngpowers-qa`):** Run `ngpowers enforce-coverage`, `ngpowers test-honesty` (diff-first by default; pass `--full` for whole-repo check), and `ngpowers mutate --diff --min-score 75`.
@@ -114,4 +114,4 @@ Confirm verdict: `SUCCESS: Verification Quality Gate PASSED`.
 - `ngpowers self-heal-runner <target>` — compact failure diagnostics & auto-fix.
 - `ngpowers learn-context --task <feature_id>` — extract learning signals from `state.db` for `/ngpowers-learn`.
 - `ngpowers archive --task <feature_id>` — move artifacts to `docs/archive/YYYY/QX/`.
-- `ngpowers-changelog-generator` — generate release changelog prior to commit.
+- `ngpowers-changelog-generator` *(when enabled by profile)* — generate release changelog prior to commit.

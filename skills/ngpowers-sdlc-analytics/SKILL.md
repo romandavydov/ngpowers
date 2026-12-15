@@ -13,7 +13,7 @@ Generate development efficiency metrics, DORA metrics, CISO security summaries, 
 ## 1. Two-Tier Report Export Modes
 
 ### A. Mode 1: Single-Feature Pipeline Report (`sdlc_report_<task_id>.html`)
-Use for Phase 4 (`ngpowers-verify`), CI/CD gates, or Pull/Merge Request attachments:
+Use for Phase 4 (`ngpowers-verify` when enabled by profile), CI/CD gates, or Pull/Merge Request attachments:
 
 ```bash
 # Retrieve JSON gate verdict
