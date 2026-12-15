@@ -100,10 +100,16 @@ class SubtaskArtifactBuilder:
     """Builds a slim, zero-duplication Phase 2 task.md manifest referencing the epic subtask spec."""
 
     @classmethod
-    def build_task_md(cls, parsed: Dict[str, str], epic_spec_rel: str) -> str:
+    def build_task_md(
+        cls,
+        parsed: Dict[str, str],
+        epic_spec_rel: str,
+        epic_spec_link: Optional[str] = None,
+    ) -> str:
         task_id = parsed["task_id"]
         title = parsed["title"]
         spec_name = os.path.basename(epic_spec_rel)
+        link_target = epic_spec_link or epic_spec_rel
         return f"""---
 task_id: {task_id}
 track: epic_slice
@@ -112,7 +118,7 @@ source_spec: {epic_spec_rel}
 # Чек-лист задач: {task_id} — {title}
 
 ## Подготовка к реализации
-* **Спецификация подзадачи (SSOT):** [{spec_name}](file:///{epic_spec_rel})
+* **Спецификация подзадачи (SSOT):** [{spec_name}]({link_target})
 * **Затронутые сервисы/папки:** Согласно секции `Delta Specs` в `source_spec` (`{epic_spec_rel}`).
 * **Зависимости:** Утверждённые контракты родительского эпика.
 * **Стратегия отката:** {parsed['rollback']}
@@ -160,12 +166,13 @@ def activate_subtask_spec(
     os.makedirs(target_dir, exist_ok=True)
 
     rel_spec = os.path.relpath(abs_spec, project_root).replace("\\", "/")
+    task_spec_link = os.path.relpath(abs_spec, target_dir).replace("\\", "/")
     task_path = os.path.join(target_dir, "task.md")
 
     created_files = []
     if overwrite or not os.path.exists(task_path):
         with open(task_path, "w", encoding="utf-8") as f:
-            f.write(SubtaskArtifactBuilder.build_task_md(parsed, rel_spec))
+            f.write(SubtaskArtifactBuilder.build_task_md(parsed, rel_spec, epic_spec_link=task_spec_link))
         created_files.append(os.path.relpath(task_path, project_root).replace("\\", "/"))
 
     # Register in state.db & TaskLifecycleFSM at Phase 2 (SPEC_APPROVED, epic_slice track)

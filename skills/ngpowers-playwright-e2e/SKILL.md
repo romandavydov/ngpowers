@@ -46,7 +46,7 @@ Prefer locators in strict priority order:
 - MUST NOT use non-retrying checks (`expect(await locator.isVisible()).toBe(true)`).
 - MUST use Web-First Assertions: `await expect(locator).toBeVisible()`, `await expect(page).toHaveURL(...)`.
 
-For POM/fixture templates, mobile/PWA checks, and Trace Viewer / CPU Throttling debugging, see [references/advanced-patterns.md](file:///.ngpowers/skills/ngpowers-playwright-e2e/references/advanced-patterns.md).
+For POM/fixture templates, mobile/PWA checks, and Trace Viewer / CPU Throttling debugging, see [references/advanced-patterns.md](references/advanced-patterns.md).
 For AppSec E2E/API scenarios, test data/CI artifact protection, and AI Security Evals, follow [QA security invariants](../../templates/security/qa.md).
 
 ## 4. Test Honesty Invariants (Zero Fake / Zero Business Mocks)

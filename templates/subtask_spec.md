@@ -8,7 +8,7 @@
 ---
 
 ## 1. Паспорт и Бизнес-цель среза (PO & Team Lead Context)
-* **Родительский Эпик:** `[EPIC-ID]` ([epic_decomposition.md](file:///docs/epics/<parent_id>/epic_decomposition.md))
+* **Родительский Эпик:** `[EPIC-ID]` ([epic_decomposition.md](../epic_decomposition.md))
 * **Волна и Зависимости:** `Wave [0|1|2]` | **Depends On:** `[Нет | TASK-100]` | **Режим:** `[Sequential | Parallel Subagent]`
 * **Стек и Тип задачи:** `[Foundation | Backend Slice | Frontend Slice | Fullstack Slice]` | **Оценка размера:** `[S | M]`
 * **Бизнес-суть инкремента (Зачем этот PR):** [2–3 предложения: какую законченную часть ценности или контракта доставляет конкретно эта подзадача]

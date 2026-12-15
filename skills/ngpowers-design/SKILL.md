@@ -19,7 +19,7 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
      ngpowers state get-artifact-dir --task <feature_id>
      ```
    - Verify `<project_root>/<artifact_dir>/purpose.md` exists and is complete.
-   - If missing, run [ngpowers-purpose](file:///.ngpowers/skills/ngpowers-purpose/SKILL.md) first.
+   - If missing, run [ngpowers-purpose](../ngpowers-purpose/SKILL.md) first.
 
 2. **Advance Phase to 1 in `state.db`:**
    ```bash
@@ -27,12 +27,12 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
    ```
 
 3. **CISO Security & Resilience Integration (Shift-Left):**
-   - Build the threat model (Trust Boundaries + STRIDE) per [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md).
+   - Build the threat model (Trust Boundaries + STRIDE) per [ngpowers-security-ciso](../ngpowers-security-ciso/SKILL.md).
    - **Mandatory Negative Security Scenarios (`[SCN-SEC-*]`):** For every `CRITICAL`/`HIGH` STRIDE threat (IDOR/BOLA, auth bypass, SSRF, race condition, injection), define an explicit verifiable negative BDD scenario `[SCN-SEC-*]` in `prd.md` so Coder and QA implement automated proof tests.
    - Design resilience controls (Circuit Breaker, Retries, Rate Limiting) per `ngpowers-architecture-resilience-audit` (when enabled by profile).
 
 4. **Generate `prd.md` (Zero Spec Drift — in Russian):**
-   - Use [templates/prd.md](file:///.ngpowers/templates/prd.md).
+   - Use [templates/prd.md](../../templates/prd.md).
    - **MUST NOT** duplicate raw source code, DDL, or Protobuf definitions inside `prd.md`.
    - MUST include **Ground Truth Markdown links** using `file:///<abs-path-to-file>` pointing to real codebase files.
    - In `Delta Specs` (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`), follow **strictly one file path per bullet line** (so `validate_delta_compliance.py` and PR reviews stay unambiguous).
@@ -48,7 +48,7 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
    - Save to `<project_root>/<artifact_dir>/prd.md`.
 
 5. **Quality Gate:**
-   - Follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (no AI slop or unmeasured claims; check via `ngpowers check-doc-slop --file <artifact_dir>/prd.md`).
+   - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (no AI slop or unmeasured claims; check via `ngpowers check-doc-slop --file <artifact_dir>/prd.md`).
    - Validate PRD structure and all Ground Truth links:
      ```bash
      ngpowers validate-prd --file <artifact_dir>/prd.md
@@ -59,5 +59,5 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
 
 ## Resources
 
-- Template: [templates/prd.md](file:///.ngpowers/templates/prd.md)
+- Template: [templates/prd.md](../../templates/prd.md)
 - Treat `service_spec.md` and the actual codebase as the sole Ground Truth.

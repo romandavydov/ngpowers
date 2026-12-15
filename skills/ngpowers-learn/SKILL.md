@@ -30,7 +30,7 @@ Choose **one** target layer:
 
 | Layer | Target Path | When to Choose |
 | :--- | :--- | :--- |
-| **1. IDE Rule** | `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `rules/ngpowers.mdc` | Universal invariants, constraints, prohibitions, style/output rules |
+| **1. IDE Rule** | `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursor/rules/ngpowers.mdc` | Universal invariants, constraints, prohibitions, style/output rules |
 | **2. Skill** | `skills/<name>/SKILL.md` (+ `references/` / `scripts/`) | Repeatable multi-step workflow, CLI command chain, complex flags, checklist |
 | **3. Memory Bank / Micro-ADR** | `.ngpowers/memory_bank/systemPatterns.md`, `decisions.md` (`ngpowers memory-bank` / `task-lifecycle record-adr`) | Repo-specific pitfalls, project quirks, architectural trade-offs |
 | **4. Living Spec / Runbook** | `service_spec.md`, `*.delta.md`, `runbooks/*.yml` | Missing service contract detail, DB invariant, or operational runbook step |

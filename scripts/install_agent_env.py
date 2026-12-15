@@ -28,6 +28,7 @@ if _script_dir not in sys.path:
 
 from load_config import (
     bootstrap_framework_paths,
+    discover_split_workspace_roots,
     get_framework_root,
     get_project_root,
     load_config,
@@ -41,6 +42,7 @@ from profile_manager import (
     resolve_agent_roster,
     resolve_enabled_skills,
     resolve_mcp_profile,
+    resolve_skill_dependencies,
     save_profile,
 )
 
@@ -192,6 +194,257 @@ def _remove_dir_if_empty(dir_path: str) -> None:
                 os.rmdir(dir_path)
         except OSError:
             pass
+
+
+def _has_non_framework_entries(dst_dir: str, src_dir: str) -> bool:
+    """Return True if dst_dir contains custom files/dirs not present in framework src_dir."""
+    for root, dirs, files in os.walk(dst_dir):
+        if is_junction_or_symlink(root):
+            dirs[:] = []
+            continue
+        rel_root = os.path.relpath(root, dst_dir)
+        src_root = src_dir if rel_root == "." else os.path.join(src_dir, rel_root)
+        if not os.path.isdir(src_root):
+            return True
+        kept_dirs: List[str] = []
+        for d in dirs:
+            d_dst = os.path.join(root, d)
+            if not os.path.exists(os.path.join(src_root, d)):
+                return True
+            if not is_junction_or_symlink(d_dst):
+                kept_dirs.append(d)
+        dirs[:] = kept_dirs
+        for fn in files:
+            if not os.path.isfile(os.path.join(src_root, fn)):
+                return True
+    return False
+
+
+def _safe_replace_dir_with_junction(src_path: str, dst_path: str) -> None:
+    """Safely remove an unlinked framework directory (unlinking nested junctions first) and mount a junction."""
+    if os.path.isdir(dst_path) and not is_junction_or_symlink(dst_path):
+        for root_walk, dirs_walk, _ in os.walk(dst_path):
+            kept: List[str] = []
+            for d_name in dirs_walk:
+                cand = os.path.join(root_walk, d_name)
+                if is_junction_or_symlink(cand):
+                    remove_single_link(cand)
+                else:
+                    kept.append(d_name)
+            dirs_walk[:] = kept
+        shutil.rmtree(dst_path, ignore_errors=True)
+    create_symlink(src_path, dst_path, is_dir=True)
+
+
+def _sync_shared_subdir(src_path: str, dst_path: str) -> None:
+    """
+    Syncs a framework shared directory (`templates`, `rules`, `scripts`) as a Directory Junction / symlink.
+    Cleanly replaces legacy v1.0 unlinked directory copies that hold no user-custom files.
+    """
+    if not os.path.exists(src_path):
+        return
+    if os.path.isdir(dst_path) and not is_junction_or_symlink(dst_path):
+        if not _has_non_framework_entries(dst_path, src_path):
+            _safe_replace_dir_with_junction(src_path, dst_path)
+            return
+    create_symlink(src_path, dst_path, is_dir=True)
+
+
+_SKILL_REL_DEP_RE = re.compile(
+    r"\[[^\]]+\]\(\.\./(ngpowers-[a-z0-9-]+)/(?:SKILL\.md|references/|scripts/)"
+)
+_REQUIRED_SECURITY_CARDS = ("INDEX.md", "go.md", "js-ts-react.md", "qa.md")
+_REQUIRED_TEMPLATES = (
+    "specs_topology.md",
+    "capability_spec.md",
+    "subtask_spec.md",
+    "walkthrough.md",
+    "service_spec.md",
+    "prd.md",
+    "task.md",
+)
+
+
+def _collect_missing_skill_deps(skills_dir: str, ngpowers_root: str) -> List[str]:
+    """Find missing sibling `ngpowers-*` skills referenced by installed skills in `skills_dir`."""
+    if not os.path.isdir(skills_dir):
+        return []
+    installed = {
+        entry
+        for entry in os.listdir(skills_dir)
+        if os.path.isdir(os.path.join(skills_dir, entry)) and entry.startswith("ngpowers-")
+    }
+    if not installed:
+        return []
+
+    fw_skills_dir = os.path.join(ngpowers_root, "skills")
+    missing: List[str] = []
+    seen_missing: set[str] = set()
+    queue = sorted(installed)
+    visited = set(installed)
+
+    while queue:
+        cur = queue.pop(0)
+        cur_md = os.path.join(skills_dir, cur, "SKILL.md")
+        if not os.path.isfile(cur_md):
+            cur_md = os.path.join(fw_skills_dir, cur, "SKILL.md")
+        if not os.path.isfile(cur_md):
+            continue
+        try:
+            with open(cur_md, "r", encoding="utf-8", errors="replace") as f:
+                txt = f.read()
+        except OSError:
+            continue
+        stripped = re.sub(r"```.*?```", "", txt, flags=re.DOTALL)
+        for dep in _SKILL_REL_DEP_RE.findall(stripped):
+            dep_fw_dir = os.path.join(fw_skills_dir, dep)
+            if not os.path.isdir(dep_fw_dir):
+                continue
+            dep_dst_dir = os.path.join(skills_dir, dep)
+            if not (os.path.isdir(dep_dst_dir) and os.path.isfile(os.path.join(dep_dst_dir, "SKILL.md"))):
+                if dep not in seen_missing:
+                    seen_missing.add(dep)
+                    missing.append(dep)
+            if dep not in visited:
+                visited.add(dep)
+                queue.append(dep)
+    return sorted(missing)
+
+
+def _mount_single_skill(
+    skills_dst_dir: str,
+    skill_name: str,
+    ngpowers_root: str,
+    materialize_copies: bool = False,
+) -> bool:
+    """Mount or materialize one NGPowers skill directory into `skills_dst_dir`."""
+    src = os.path.join(ngpowers_root, "skills", skill_name)
+    dst = os.path.join(skills_dst_dir, skill_name)
+    if not os.path.isdir(src):
+        return False
+    os.makedirs(skills_dst_dir, exist_ok=True)
+    if materialize_copies:
+        if is_junction_or_symlink(dst):
+            remove_single_link(dst)
+        elif os.path.isdir(dst) and (_is_managed_skill_copy(dst) or skill_name.startswith("ngpowers-")):
+            shutil.rmtree(dst, ignore_errors=True)
+        elif os.path.lexists(dst):
+            remove_single_link(dst)
+        shutil.copytree(
+            src,
+            dst,
+            ignore=shutil.ignore_patterns(".ngpowers", "__pycache__", "*.pyc"),
+        )
+        with open(os.path.join(dst, MANAGED_SKILL_MARKER), "w", encoding="utf-8") as mf:
+            json.dump({"managed_by": "ngpowers", "skill": skill_name}, mf)
+    else:
+        if _is_managed_skill_copy(dst):
+            shutil.rmtree(dst, ignore_errors=True)
+        create_symlink(src, dst, is_dir=True)
+    return True
+
+
+def _verify_and_repair_env_integrity(
+    env_dir: str,
+    ngpowers_root: str,
+    materialize_copies: bool = False,
+    check_templates: bool = True,
+) -> Dict[str, Any]:
+    """
+    Verify integrity of `templates/security` junctions and dependent skills (e.g. `ngpowers-agent-team`),
+    repairing broken or missing links automatically.
+    """
+    repaired: List[str] = []
+    warnings: List[str] = []
+
+    if check_templates:
+        src_tpl = os.path.join(ngpowers_root, "templates")
+        dst_tpl = os.path.join(env_dir, "templates")
+        src_sec = os.path.join(src_tpl, "security")
+        dst_sec = os.path.join(dst_tpl, "security")
+        sec_ok = os.path.isdir(dst_sec) and all(
+            os.path.isfile(os.path.join(dst_sec, card)) for card in _REQUIRED_SECURITY_CARDS
+        )
+        missing_tpls = [
+            tpl for tpl in _REQUIRED_TEMPLATES
+            if os.path.isfile(os.path.join(src_tpl, tpl)) and not os.path.isfile(os.path.join(dst_tpl, tpl))
+        ]
+        if (not sec_ok and os.path.isdir(src_sec)) or missing_tpls:
+            if os.path.isdir(dst_tpl) and not is_junction_or_symlink(dst_tpl) and not _has_non_framework_entries(dst_tpl, src_tpl):
+                _safe_replace_dir_with_junction(src_tpl, dst_tpl)
+                repaired.append(f"{dst_tpl} -> {src_tpl}")
+            else:
+                if not sec_ok and os.path.isdir(src_sec):
+                    create_symlink(src_sec, dst_sec, is_dir=True)
+                    repaired.append(f"{dst_sec} -> {src_sec}")
+                for tpl in missing_tpls:
+                    os.makedirs(dst_tpl, exist_ok=True)
+                    shutil.copy2(os.path.join(src_tpl, tpl), os.path.join(dst_tpl, tpl))
+                    repaired.append(f"template:{tpl} -> {os.path.join(dst_tpl, tpl)}")
+
+    skills_dir = os.path.join(env_dir, "skills")
+    missing_deps = _collect_missing_skill_deps(skills_dir, ngpowers_root)
+    for dep in missing_deps:
+        if _mount_single_skill(skills_dir, dep, ngpowers_root, materialize_copies=materialize_copies):
+            repaired.append(f"skill:{dep} -> {os.path.join(skills_dir, dep)}")
+        else:
+            warnings.append(f"Missing dependent skill '{dep}' in {skills_dir}")
+
+    return {"repaired": repaired, "warnings": warnings, "repaired_skills": missing_deps}
+
+
+def _repair_split_workspace_roots(target_dir: str, ngpowers_root: str) -> Dict[str, Any]:
+    """
+    Inspect sibling code roots referenced by `*.code-workspace` or `components` outside `target_dir`.
+    Repairs missing `templates/security` junctions and missing dependent skills when NGPowers skills
+    are present, and reports legacy v1.0 `.agents/workflows/*.md` drift.
+    """
+    results: List[Dict[str, Any]] = []
+    for sib in discover_split_workspace_roots(target_dir):
+        if not sib.get("exists") or not (sib.get("has_agents") or sib.get("has_ngpowers")):
+            continue
+        sib_root = sib["root"]
+        sib_repairs: List[str] = []
+        sib_warnings: List[str] = []
+
+        for env_sub in (".agents", ".ngpowers"):
+            env_dir = os.path.join(sib_root, env_sub)
+            if not os.path.isdir(env_dir):
+                continue
+            skills_dir = os.path.join(env_dir, "skills")
+            has_ng_skills = os.path.isdir(skills_dir) and any(
+                d.startswith("ngpowers-") for d in os.listdir(skills_dir)
+            )
+            if has_ng_skills:
+                use_copies = env_sub == ".agents" and any(
+                    _is_managed_skill_copy(os.path.join(skills_dir, d))
+                    for d in os.listdir(skills_dir)
+                    if d.startswith("ngpowers-")
+                )
+                rep = _verify_and_repair_env_integrity(
+                    env_dir,
+                    ngpowers_root,
+                    materialize_copies=use_copies,
+                    check_templates=True,
+                )
+                sib_repairs.extend(rep["repaired"])
+                sib_warnings.extend(rep["warnings"])
+
+            wf_dir = os.path.join(env_dir, "workflows")
+            if os.path.isdir(wf_dir) and not is_junction_or_symlink(wf_dir):
+                legacy_mds = sorted(fn for fn in os.listdir(wf_dir) if fn.endswith(".md"))
+                if legacy_mds:
+                    sib_warnings.append(
+                        f"Legacy v1.0 workflows in {wf_dir}: {', '.join(legacy_mds)}"
+                    )
+
+        results.append({
+            "root": sib_root,
+            "sources": sib.get("sources", []),
+            "repaired": sib_repairs,
+            "warnings": sib_warnings,
+        })
+    return {"checked_roots": results}
 
 
 def create_symlink(target_path: str, link_path: str, is_dir: bool = False) -> None:
@@ -1312,7 +1565,10 @@ def install_ngpowers(
     resolved_profile["addons"] = addons_list
 
     effective_scope = str(resolved_profile.get("install_scope", "project")).lower()
-    enabled_skills = resolve_enabled_skills(resolved_profile, ngpowers_root)
+    enabled_skills = resolve_skill_dependencies(
+        resolve_enabled_skills(resolved_profile, ngpowers_root),
+        ngpowers_root,
+    )
     mcp_profile = resolve_mcp_profile(resolved_profile)
     mcp_mode = str(resolved_profile.get("mcp_mode", "compact") or "compact").strip().lower()
     if mcp_mode not in ("compact", "full"):
@@ -1346,8 +1602,7 @@ def install_ngpowers(
     for sdir in SHARED_SUBDIRS:
         src_path = os.path.join(ngpowers_root, sdir)
         dst_path = os.path.join(ngpowers_dir, sdir)
-        if os.path.exists(src_path):
-            create_symlink(src_path, dst_path, is_dir=True)
+        _sync_shared_subdir(src_path, dst_path)
 
     mounted_skills = _sync_selective_skills(
         os.path.join(ngpowers_dir, "skills"),
@@ -1355,6 +1610,16 @@ def install_ngpowers(
         prev_managed_skills,
         ngpowers_root,
     )
+    integrity_repairs: List[str] = []
+    integrity_warnings: List[str] = []
+    ngp_integrity = _verify_and_repair_env_integrity(
+        ngpowers_dir, ngpowers_root, materialize_copies=False, check_templates=True
+    )
+    integrity_repairs.extend(ngp_integrity["repaired"])
+    integrity_warnings.extend(ngp_integrity["warnings"])
+    for r_sk in ngp_integrity["repaired_skills"]:
+        if r_sk not in mounted_skills:
+            mounted_skills.append(r_sk)
     mounted_agents = _sync_managed_agents(
         os.path.join(ngpowers_dir, AGENTS_SUBDIR),
         ngpowers_root,
@@ -1514,8 +1779,7 @@ def install_ngpowers(
         os.makedirs(ng_home, exist_ok=True)
         for sdir in SHARED_SUBDIRS:
             src_path = os.path.join(ngpowers_root, sdir)
-            if os.path.exists(src_path):
-                create_symlink(src_path, os.path.join(ng_home, sdir), is_dir=True)
+            _sync_shared_subdir(src_path, os.path.join(ng_home, sdir))
         _sync_selective_skills(os.path.join(ng_home, "skills"), enabled_skills, prev_managed_skills, ngpowers_root)
         _sync_managed_agents(
             os.path.join(ng_home, AGENTS_SUBDIR),
@@ -1523,6 +1787,11 @@ def install_ngpowers(
             prev_managed_agents,
             agent_files=ng_agents,
         )
+        ng_home_integrity = _verify_and_repair_env_integrity(
+            ng_home, ngpowers_root, materialize_copies=False, check_templates=True
+        )
+        integrity_repairs.extend(ng_home_integrity["repaired"])
+        integrity_warnings.extend(ng_home_integrity["warnings"])
         agents_global_root = (
             os.path.join(os.path.dirname(ng_home), ".agents")
             if os.path.basename(ng_home).lower() == ".ngpowers"
@@ -1536,6 +1805,15 @@ def install_ngpowers(
             ngpowers_root,
             materialize_copies=materialize_global_copies,
         )
+        if "antigravity" in selected_envs:
+            ag_global_integrity = _verify_and_repair_env_integrity(
+                agents_global_root,
+                ngpowers_root,
+                materialize_copies=materialize_global_copies,
+                check_templates=False,
+            )
+            integrity_repairs.extend(ag_global_integrity["repaired"])
+            integrity_warnings.extend(ag_global_integrity["warnings"])
         if "antigravity" in selected_envs:
             ag_global_agents = resolve_agent_roster(
                 resolved_profile,
@@ -1577,8 +1855,7 @@ def install_ngpowers(
                     )
                     continue
                 src_path = os.path.join(ngpowers_root, sdir)
-                if os.path.exists(src_path):
-                    create_symlink(src_path, os.path.join(env_dir, sdir), is_dir=True)
+                _sync_shared_subdir(src_path, os.path.join(env_dir, sdir))
 
             materialize_copies = env_key == "antigravity" and sys.platform == "win32"
             _sync_selective_skills(
@@ -1588,6 +1865,17 @@ def install_ngpowers(
                 ngpowers_root,
                 materialize_copies=materialize_copies,
             )
+            env_integrity = _verify_and_repair_env_integrity(
+                env_dir,
+                ngpowers_root,
+                materialize_copies=materialize_copies,
+                check_templates=True,
+            )
+            integrity_repairs.extend(env_integrity["repaired"])
+            integrity_warnings.extend(env_integrity["warnings"])
+            for r_sk in env_integrity["repaired_skills"]:
+                if r_sk not in mounted_skills:
+                    mounted_skills.append(r_sk)
 
             if env_key in NATIVE_AGENT_ENVS:
                 env_agents = resolve_agent_roster(
@@ -1751,6 +2039,13 @@ def install_ngpowers(
         except Exception:
             pass
 
+    split_integrity = _repair_split_workspace_roots(target_dir, ngpowers_root)
+    for sib_res in split_integrity.get("checked_roots", []):
+        for rep_item in sib_res.get("repaired", []):
+            log(f"[OK] Repaired split-workspace link in {sib_res['root']}: {rep_item}")
+        for warn_item in sib_res.get("warnings", []):
+            log(f"[WARN] Split-workspace drift in {sib_res['root']}: {warn_item}")
+
     out_res = {
         "status": "success",
         "framework_root": ngpowers_root,
@@ -1760,6 +2055,9 @@ def install_ngpowers(
         "enabled_skills": mounted_skills,
         "installed_agents": mounted_agents,
         "installed_envs": selected_envs,
+        "integrity_repairs": integrity_repairs,
+        "integrity_warnings": integrity_warnings,
+        "split_workspace_integrity": split_integrity,
     }
     if pslc_onboard_res is not None:
         out_res["pslc_onboard"] = pslc_onboard_res

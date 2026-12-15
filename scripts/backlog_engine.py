@@ -1062,12 +1062,19 @@ def setup_product_and_observability(
         ag_md = "\n".join(f"* ❌ {a}" for a in ag_list)
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
+        ctx_dir = os.path.dirname(ctx_abs)
         spec_links = []
         for cand in ("SYSTEM_MAP.md", "service_spec.md", "frontend_spec.md"):
-            if os.path.isfile(os.path.join(root, cand)):
-                spec_links.append(f"* [{cand}](file:///{cand})")
+            cand_abs = os.path.join(root, cand)
+            if os.path.isfile(cand_abs):
+                rel_link = os.path.relpath(cand_abs, ctx_dir).replace("\\", "/")
+                spec_links.append(f"* [{cand}]({rel_link})")
         if not spec_links:
-            spec_links.append("* [Спецификация сервиса](file:///service_spec.md)")
+            spec_links.append("* Спецификация сервиса: `service_spec.md` (создаётся через `/ngpowers-bootstrap`)")
+
+        sig_link = os.path.relpath(sig_abs, ctx_dir).replace("\\", "/")
+        if not sig_link.endswith("/"):
+            sig_link += "/"
 
         ctx_md = "\n".join([
             f"# Продуктовый контекст (Product Context): {proj_name}",
@@ -1097,7 +1104,7 @@ def setup_product_and_observability(
             "",
             "## 5. Карта ключевых возможностей (As-Is Links)",
             *spec_links,
-            f"* [Локальные сигналы и фидбэк](file:///{sig_rel}/)",
+            f"* [Локальные сигналы и фидбэк]({sig_link})",
             "",
         ])
         with open(ctx_abs, "w", encoding="utf-8") as f:

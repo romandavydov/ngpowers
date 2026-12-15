@@ -45,7 +45,7 @@ Choose the mode matching the user's request (or run Modes 1 -> 2 -> 3 sequential
 
 ### Mode 1: Initialize or Refresh Product Context (`product_context.md`)
 1. Inspect `docs/product/product_context.md` (path from `.ngpowers/config.yml -> product.context_file`), `SYSTEM_MAP.md`, `service_spec.md`, and `frontend_spec.md`.
-2. If `product_context.md` is missing or lacks North Star Metric / `Anti-Goals`, run **3–5 targeted questions** via `ngpowers-grill-me` (in Russian) before drafting from [templates/product_context.md](file:///.ngpowers/templates/product_context.md).
+2. If `product_context.md` is missing or lacks North Star Metric / `Anti-Goals`, run **3–5 targeted questions** via `ngpowers-grill-me` (in Russian) before drafting from [templates/product_context.md](../../templates/product_context.md).
 3. Keep context concise and write decisions back to `docs/product/product_context.md` (*Condense on Input, Write Back on Output*).
 
 ### Mode 2: Multi-Source Signal Synthesis & Opportunity Solution Tree (OST)
@@ -56,7 +56,7 @@ Choose the mode matching the user's request (or run Modes 1 -> 2 -> 3 sequential
    ```
    *(Sources automatically fused when configured: Prometheus/VictoriaMetrics PromQL, Grafana Alerts/Dashboards, Loki LogQL, `docs/signals/` CSV/JSONL/MD feedback dumps, local logs, PSLC `ops_feedback_events` / recurring `problems` / SLO Error Budget burn / `hotspot_files`, PDLC `defects` / `spec_drift`, and external MCP connector hints from `config.yml`.)*
 2. Inspect `As-Is` specs (`service_spec.md`, `frontend_spec.md`) and `ngpowers portfolio status --json` to spot UX friction, missing states, or architectural bottlenecks.
-3. Map clustered problems to **Opportunities** tied to a target Outcome from `product_context.md` (see [references/ost_and_scoring_guide.md](file:///.ngpowers/skills/ngpowers-product-discovery/references/ost_and_scoring_guide.md)):
+3. Map clustered problems to **Opportunities** tied to a target Outcome from `product_context.md` (see [references/ost_and_scoring_guide.md](references/ost_and_scoring_guide.md)):
    ```bash
    ngpowers backlog opp-add --outcome "<metric>" --title "<pain>" --problem "<statement>" --signals SIG-... --json
    ```
@@ -102,4 +102,4 @@ Choose the mode matching the user's request (or run Modes 1 -> 2 -> 3 sequential
 ---
 
 ## Reference Guide
-- Detailed OST rules, RICE/WSJF/Composite formulas, Evidence Gate matrix, and Anti-Synthetic-Persona checklist: [references/ost_and_scoring_guide.md](file:///.ngpowers/skills/ngpowers-product-discovery/references/ost_and_scoring_guide.md).
+- Detailed OST rules, RICE/WSJF/Composite formulas, Evidence Gate matrix, and Anti-Synthetic-Persona checklist: [references/ost_and_scoring_guide.md](references/ost_and_scoring_guide.md).

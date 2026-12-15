@@ -926,6 +926,185 @@ _STRICT_WORKSPACE_INDEX_MARKERS = (
 )
 
 
+def _strip_jsonc_comments_and_trailing_commas(raw_text: str) -> str:
+    """Strip // line comments, /* block comments */, and trailing commas from JSONC text."""
+    out: list[str] = []
+    i = 0
+    n = len(raw_text)
+    in_str = False
+    escape = False
+    while i < n:
+        ch = raw_text[i]
+        if in_str:
+            out.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and i + 1 < n and raw_text[i + 1] == "/":
+            i += 2
+            while i < n and raw_text[i] not in ("\r", "\n"):
+                i += 1
+        elif ch == "/" and i + 1 < n and raw_text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (raw_text[i] == "*" and raw_text[i + 1] == "/"):
+                i += 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    cleaned = "".join(out)
+    return re.sub(r",(\s*[}\]])", r"\1", cleaned)
+
+
+def discover_code_workspace_folders(project_root: Optional[str] = None) -> list[Dict[str, Any]]:
+    """Parse `*.code-workspace` files in `project_root` and return normalized folder entries."""
+    import json
+
+    root_abs = os.path.abspath(project_root or get_project_root())
+    if not os.path.isdir(root_abs):
+        return []
+
+    folders: list[Dict[str, Any]] = []
+    seen: set[str] = set()
+    try:
+        ws_files = sorted(fn for fn in os.listdir(root_abs) if fn.endswith(".code-workspace"))
+    except OSError:
+        return []
+
+    for ws_fn in ws_files:
+        ws_path = os.path.join(root_abs, ws_fn)
+        if not os.path.isfile(ws_path):
+            continue
+        try:
+            with open(ws_path, "r", encoding="utf-8", errors="replace") as f:
+                raw_txt = f.read()
+            data = json.loads(_strip_jsonc_comments_and_trailing_commas(raw_txt))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        for item in data.get("folders") or []:
+            if not isinstance(item, dict):
+                continue
+            raw_p = str(item.get("path") or "").strip()
+            if not raw_p:
+                continue
+            abs_p = os.path.abspath(raw_p if os.path.isabs(raw_p) else os.path.join(root_abs, raw_p))
+            norm_p = os.path.normcase(abs_p)
+            if norm_p in seen:
+                continue
+            seen.add(norm_p)
+            folders.append({
+                "name": str(item.get("name") or os.path.basename(abs_p) or raw_p),
+                "raw_path": raw_p.replace("\\", "/"),
+                "abs_path": abs_p,
+                "exists": os.path.isdir(abs_p),
+                "workspace_file": ws_fn,
+            })
+    return folders
+
+
+def _is_within_dir(parent_dir: str, child_path: str) -> bool:
+    """Return True when child_path is equal to or nested inside parent_dir."""
+    parent_real = os.path.normcase(os.path.realpath(os.path.abspath(parent_dir)))
+    child_real = os.path.normcase(os.path.realpath(os.path.abspath(child_path)))
+    try:
+        return os.path.commonpath([parent_real, child_real]) == parent_real
+    except ValueError:
+        return False
+
+
+def _resolve_external_workspace_root(ext_abs: str, project_root: str) -> str:
+    """Resolve enclosing sibling root directory for an external split-workspace folder."""
+    root_real = os.path.realpath(os.path.abspath(project_root))
+    ext_real = os.path.realpath(os.path.abspath(ext_abs))
+    try:
+        common = os.path.commonpath([root_real, ext_real])
+        common_norm = os.path.normcase(common)
+    except ValueError:
+        common = ""
+        common_norm = ""
+
+    # Walk upward from ext_real (strictly below common ancestor) preferring topmost .agents/.ngpowers root
+    curr = ext_real if os.path.isdir(ext_real) else os.path.dirname(ext_real)
+    env_candidate = ""
+    git_candidate = ""
+    while curr:
+        curr_norm = os.path.normcase(curr)
+        if common_norm and curr_norm == common_norm:
+            break
+        if (
+            os.path.isdir(os.path.join(curr, ".agents"))
+            or os.path.isdir(os.path.join(curr, ".ngpowers"))
+        ):
+            env_candidate = curr
+        if os.path.exists(os.path.join(curr, ".git")):
+            git_candidate = curr
+        parent = os.path.dirname(curr)
+        if parent == curr:
+            break
+        curr = parent
+
+    if env_candidate:
+        return env_candidate
+    if git_candidate:
+        return git_candidate
+    if common:
+        rel_from_common = os.path.relpath(ext_real, common)
+        first_seg = rel_from_common.split(os.sep)[0]
+        if first_seg and first_seg not in (".", ".."):
+            return os.path.join(common, first_seg)
+    return ext_real
+
+
+def discover_split_workspace_roots(project_root: Optional[str] = None) -> list[Dict[str, Any]]:
+    """
+    Discover external sibling root directories referenced by `*.code-workspace` or `components`
+    outside `project_root` (split-workspace topology).
+    """
+    root_abs = os.path.abspath(project_root or get_project_root())
+    external_targets: list[tuple[str, str]] = []
+
+    for wf in discover_code_workspace_folders(root_abs):
+        if not _is_within_dir(root_abs, wf["abs_path"]):
+            external_targets.append((wf["abs_path"], wf["raw_path"]))
+
+    for comp in resolve_component_paths(root_abs):
+        if not _is_within_dir(root_abs, comp["abs_path"]):
+            external_targets.append((comp["abs_path"], comp["raw_path"]))
+
+    by_root: Dict[str, Dict[str, Any]] = {}
+    for ext_abs, raw_ref in external_targets:
+        sib_root = _resolve_external_workspace_root(ext_abs, root_abs)
+        if _is_within_dir(root_abs, sib_root) or _is_within_dir(sib_root, root_abs):
+            continue
+        norm_sib = os.path.normcase(sib_root)
+        entry = by_root.get(norm_sib)
+        if entry is None:
+            entry = {
+                "root": sib_root,
+                "exists": os.path.isdir(sib_root),
+                "has_agents": os.path.isdir(os.path.join(sib_root, ".agents")),
+                "has_ngpowers": os.path.isdir(os.path.join(sib_root, ".ngpowers")),
+                "has_git": os.path.exists(os.path.join(sib_root, ".git")),
+                "sources": [],
+            }
+            by_root[norm_sib] = entry
+        if raw_ref not in entry["sources"]:
+            entry["sources"].append(raw_ref)
+
+    return [by_root[k] for k in sorted(by_root.keys())]
+
+
 def resolve_component_paths(project_root=None):
     """Returns normalized component metadata entries declared in config.yml."""
     root = os.path.abspath(project_root or get_project_root())
@@ -1063,6 +1242,13 @@ def discover_git_repos(project_root=None, config=None):
             g_root = find_git_root(comp_abs, boundary_root=root_abs)
             if g_root:
                 _add(g_root, component=comp_name, target_branch=meta.get("target_branch"))
+
+    for wf in discover_code_workspace_folders(root_abs):
+        w_abs = wf["abs_path"]
+        if os.path.isdir(w_abs):
+            g_root = find_git_root(w_abs, boundary_root=root_abs)
+            if g_root:
+                _add(g_root, component=wf["name"])
 
     skip = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv"} | set(AGENT_ENV_DIRS)
     try:

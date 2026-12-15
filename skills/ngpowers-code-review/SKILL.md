@@ -23,7 +23,7 @@ Standard procedure for independent code review of a `git diff`, modified files, 
      - MUST flag swallowed errors (silent `try/catch`, ignored error returns, commented-out tests).
      - Enforce stack conventions (Go: `ngpowers-go`, TS/Next.js: `ngpowers-frontend`, SQL: `ngpowers-sql`).
    - **B. CISO Security Audit:**
-     - Apply [ngpowers-security-ciso](file:///.ngpowers/skills/ngpowers-security-ciso/SKILL.md) and load the stack-specific security card from [security index](../../templates/security/INDEX.md).
+     - Apply [ngpowers-security-ciso](../ngpowers-security-ciso/SKILL.md) and load the stack-specific security card from [security index](../../templates/security/INDEX.md).
      - Verify zero hardcoded secrets, tokens, or keys.
      - Verify protection against SQLi, LDAP injection (LDAPi), and XSS.
      - Prohibit TLS verification bypass flags (e.g., `InsecureSkipVerify: true`).

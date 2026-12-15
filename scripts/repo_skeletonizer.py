@@ -12,6 +12,7 @@ import re
 import ast
 import json
 import argparse
+from pathlib import Path
 from typing import List, Dict, Optional, Tuple, Any
 
 # Setup local imports
@@ -1271,7 +1272,7 @@ class RepoSkeletonizer:
             total_lines += len(skel.splitlines())
 
             markdown_blocks.append(
-                f"### [`{rel_path}`](file:///{f_path.replace('\\', '/')})\n```{lang}\n{skel}\n```\n"
+                f"### [`{rel_path}`]({Path(f_path).resolve().as_uri()})\n```{lang}\n{skel}\n```\n"
             )
 
             if total_lines >= max_total_lines:

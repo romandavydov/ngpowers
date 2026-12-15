@@ -13,7 +13,7 @@ Perform a non-destructive upgrade of a project workspace to current NGPowers sta
 ## Update Pipeline
 
 ### 1. Config Schema Drift Audit (`config.yml`)
-- Load `.ngpowers/config.yml`. If missing, delegate to [ngpowers-bootstrap](file:///.ngpowers/skills/ngpowers-bootstrap/SKILL.md).
+- Load `.ngpowers/config.yml`. If missing, delegate to [ngpowers-bootstrap](../ngpowers-bootstrap/SKILL.md).
 - Verify required keys (`git.target_branch: main/master`, `worktrees.mandatory`, `circuit_breaker`, `ciso_audit`, `governance`, `packs`, and for `pslc`/`e2e`: `pslc.runtime`, `pslc.orr`, `pslc.context_connectors`).
 - Append missing keys with safe defaults; MUST NOT overwrite custom user settings.
 

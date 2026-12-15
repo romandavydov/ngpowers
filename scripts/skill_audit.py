@@ -35,7 +35,7 @@ _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-from load_config import bootstrap_framework_paths, get_framework_root, get_project_root
+from load_config import bootstrap_framework_paths, discover_split_workspace_roots, get_framework_root, get_project_root
 
 bootstrap_framework_paths()
 
@@ -753,7 +753,11 @@ def _is_ignorable_link(target: str) -> bool:
         return True
     if any(ch in t for ch in ("<", ">", "{", "}", "*", "$")):
         return True
-    if Path(t.split("#", 1)[0].split("?", 1)[0]).stem.lower() in _PLACEHOLDER_PATH_STEMS:
+    base_part = t.split("#", 1)[0].split("?", 1)[0]
+    stripped_part = base_part.replace("file:///", "").strip("/")
+    if not stripped_part or stripped_part.rstrip(".") == "":
+        return True
+    if Path(base_part).stem.lower() in _PLACEHOLDER_PATH_STEMS:
         return True
     return False
 
@@ -778,10 +782,35 @@ def _strip_fenced_code_lines(lines: List[str]) -> List[Tuple[int, str]]:
     return out
 
 
+def _is_abs_fs_path(raw_fs: str) -> bool:
+    """Return True if raw_fs is an absolute filesystem path (Windows drive/UNC or POSIX root)."""
+    if not raw_fs:
+        return False
+    if os.name == "nt":
+        return bool(re.match(r"^[A-Za-z]:[\\/]", raw_fs) or raw_fs.startswith(("\\\\", "//")))
+    return raw_fs.startswith("/")
+
+
 def _analyze_errors(skill_dir: Path, files: List[Path], project_root: str) -> List[Finding]:
     findings: List[Finding] = []
     root_path = Path(project_root).resolve()
     referenced_rel_paths: Set[str] = set()
+    split_roots = [
+        Path(sib["root"]).resolve()
+        for sib in discover_split_workspace_roots(str(root_path))
+        if sib.get("exists")
+    ]
+    env_parent = skill_dir.parent.parent if skill_dir.parent.name == "skills" else None
+    framework_env_roots: List[Path] = []
+    for cand_root in [
+        root_path / ".ngpowers",
+        root_path / ".agents",
+        env_parent,
+        *[sr / ".agents" for sr in split_roots],
+        *[sr / ".ngpowers" for sr in split_roots],
+    ]:
+        if cand_root is not None and cand_root.is_dir() and cand_root not in framework_env_roots:
+            framework_env_roots.append(cand_root)
 
     for path in files:
         rel = path.relative_to(skill_dir).as_posix()
@@ -864,25 +893,42 @@ def _analyze_errors(skill_dir: Path, files: List[Path], project_root: str) -> Li
         # Markdown link & local reference verification
         if suffix in (".md", ".markdown"):
             for idx, line in _strip_fenced_code_lines(lines):
-                candidates: List[str] = []
-                for m in _MD_LINK_RE.finditer(line):
+                line_no_inline_code = re.sub(r"``[^\n]*?``|`[^`\n]+`", "INLINE_CODE", line)
+                md_targets: List[str] = []
+                for m in _MD_LINK_RE.finditer(line_no_inline_code):
                     raw_target = m.group(1).strip().split()[0].strip("<>")
                     if not _is_ignorable_link(raw_target):
-                        candidates.append(raw_target)
-                for m in _INLINE_PATH_RE.finditer(line):
-                    candidates.append(m.group(1))
+                        md_targets.append(raw_target)
+                line_outside_links = _MD_LINK_RE.sub("", line)
+                inline_targets: List[str] = [
+                    m.group(1)
+                    for m in _INLINE_PATH_RE.finditer(line_outside_links)
+                    if not _is_ignorable_link(m.group(1))
+                ]
 
-                for target in candidates:
+                for target, is_inline in (
+                    [(t, False) for t in md_targets] + [(t, True) for t in inline_targets]
+                ):
                     if _is_ignorable_link(target):
                         continue
                     if target.startswith("file:///"):
                         raw_fs = unquote(target[8:]).split("#", 1)[0].split("?", 1)[0]
                         rel_norm = raw_fs.lstrip("/").replace("\\", "/")
-                        mapped_candidates = [Path(raw_fs)]
-                        for prefix in (".ngpowers/", ".agents/"):
-                            if rel_norm.startswith(prefix):
-                                mapped_candidates.append(root_path / rel_norm[len(prefix):])
-                                mapped_candidates.append(root_path / rel_norm)
+                        is_abs_uri = _is_abs_fs_path(raw_fs)
+                        mapped_candidates: List[Path] = []
+                        if is_abs_uri:
+                            mapped_candidates.append(Path(raw_fs))
+                        else:
+                            mapped_candidates.append(root_path / rel_norm)
+                            for env_r in framework_env_roots:
+                                mapped_candidates.append(env_r / rel_norm)
+                            for prefix in (".ngpowers/", ".agents/"):
+                                if rel_norm.startswith(prefix):
+                                    sub_rel = rel_norm[len(prefix):]
+                                    mapped_candidates.append(root_path / sub_rel)
+                                    mapped_candidates.append(root_path / rel_norm)
+                                    for env_r in framework_env_roots:
+                                        mapped_candidates.append(env_r / sub_rel)
                         if not any(c.exists() for c in mapped_candidates):
                             findings.append(Finding(
                                 rule_id="ERR-001",
@@ -895,6 +941,18 @@ def _analyze_errors(skill_dir: Path, files: List[Path], project_root: str) -> Li
                                 message=f"Broken file:/// link: '{target}'",
                                 remediation="Fix or remove broken file:/// link.",
                             ))
+                        elif not is_abs_uri:
+                            findings.append(Finding(
+                                rule_id="SPEC-011",
+                                dimension="spec",
+                                severity="INFO",
+                                engine="native",
+                                file=rel,
+                                line=idx,
+                                snippet=target,
+                                message=f"Non-portable relative file:/// URI '{target}'; prefer standard relative Markdown paths.",
+                                remediation="Replace repo-relative file:/// URI with a standard relative Markdown link.",
+                            ))
                         continue
 
                     clean_target = target.split("#", 1)[0].split("?", 1)[0]
@@ -902,14 +960,20 @@ def _analyze_errors(skill_dir: Path, files: List[Path], project_root: str) -> Li
                         continue
 
                     # Relative to current markdown file or skill_dir or project_root
+                    clean_rel = clean_target[2:] if clean_target.startswith("./") else clean_target.lstrip("/")
                     resolved_from_doc = (path.parent / clean_target).resolve()
                     resolved_from_skill = (skill_dir / clean_target).resolve()
-                    resolved_from_root = (root_path / clean_target.lstrip("./")).resolve()
-                    exists = (
-                        resolved_from_doc.exists()
-                        or resolved_from_skill.exists()
-                        or resolved_from_root.exists()
-                    )
+                    resolved_from_root = (root_path / clean_rel).resolve()
+                    candidates_to_check = [
+                        resolved_from_doc,
+                        resolved_from_skill,
+                        resolved_from_root,
+                    ]
+                    if is_inline:
+                        for env_r in framework_env_roots:
+                            candidates_to_check.append((env_r / clean_rel).resolve())
+
+                    exists = any(c.exists() for c in candidates_to_check)
                     if not exists:
                         findings.append(Finding(
                             rule_id="ERR-001",

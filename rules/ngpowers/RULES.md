@@ -16,7 +16,7 @@ When `.ngpowers/config.yml` exists in the repository root, NGPowers is the **sol
    - **Agent Layer (English):** All skills, rules, agent role profiles, inter-agent handoffs, scratchpads, internal notes, CLI/MCP payloads, code, and code comments MUST be written in concise English.
    - **Human Layer (Russian / User's Language):** All chat replies to the user and human-facing project documentation (`README.md`, `docs/`, `purpose.md`, `prd.md`, `task.md`, `service_spec.md`, `epic_decomposition.md`, `walkthrough.md`) MUST be written in Russian (or match the user's active language).
 5. **Anti-Slop Documentation Craft:**
-   - Human-facing artifacts (`purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md`, `epic_decomposition.md`, `README.md`) and English `SKILL.md` files MUST follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (no AI clichés, канцелярит, emoji-header spam, or unmeasured claims; check via `ngpowers check-doc-slop`).
+   - Human-facing artifacts (`purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md`, `epic_decomposition.md`, `README.md`) and English `SKILL.md` files MUST follow [ngpowers-doc-craft](../../skills/ngpowers-doc-craft/SKILL.md) (no AI clichés, канцелярит, emoji-header spam, or unmeasured claims; check via `ngpowers check-doc-slop`).
 
 ---
 
@@ -54,7 +54,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 
 - **Living Specification (`<component_dir>/service_spec.md`):** Domain scope, business invariants, FSMs, and component topology.
 - **Task State (`<component_dir>/.ngpowers/`):** `state.db` and phase checklists.
-- **Monorepo Master Index (`<PROJECT_ROOT>/service_spec.md`):** Global spec index linking directly to each component spec (e.g., `[Catalog Service](file:///services/catalog-svc/service_spec.md)`).
+- **Monorepo Master Index (`<PROJECT_ROOT>/service_spec.md`):** Global spec index linking directly to each component spec (e.g., `[Catalog Service](services/catalog-svc/service_spec.md)`).
 
 ### PSDD Spec Maintenance Protocol
 1. **Sync on Archive / Commit:** When adding packages or key architectural modules (Phase 3 Coder / Phase 4 Verify / Git Commit), the agent MUST update `<component_dir>/service_spec.md`.
@@ -111,7 +111,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 ## 9. Parallel Development & Multi-Role Orchestration (`ngpowers-agent-team`)
 
 1. **Orchestrator Mode & Role Separation:**
-   - For `M/L/XL` tasks, cross-stack work (Backend + Frontend + SQL), `[Parallel Subagent]` items in `task.md`, and Phase 4 Verify, the lead agent acts as **Orchestrator** following [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`.
+   - For `M/L/XL` tasks, cross-stack work (Backend + Frontend + SQL), `[Parallel Subagent]` items in `task.md`, and Phase 4 Verify, the lead agent acts as **Orchestrator** following [ngpowers-agent-team](../../skills/ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`.
    - Run independent research, implementation (`ngpowers-backend-dev` + `ngpowers-frontend-dev` + `ngpowers-dba`), and verification (`ngpowers-qa` + `ngpowers-code-reviewer` + `ngpowers-security`) streams **in parallel** via native IDE subagents (`invoke_subagent`/`define_subagent` in Antigravity, `Agent`/`.claude/agents/` in Claude Code, Subagents in Cursor/OpenCode/Codex).
    - Under `org_mode: solo` or IDEs without subagents, switch competence lenses explicitly (`Analyst -> Architect -> Dev -> QA -> Code Reviewer -> Security`) without conflating authoring and independent review.
    - **Fan-Out Cap & Zero Busy-Polling:** Spawn at most `3` parallel Dev subagents per component/repository (`circuit_breaker.max_parallel_dev_subagents`); execute `lite` or small single-component tasks without dev fan-out. Subagents MUST NOT busy-poll `manage_task(status/list)` or `Get-Process`/`sleep` in a loop — use `NotificationTimeoutSeconds` + reactive wakeup.

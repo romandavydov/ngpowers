@@ -30,7 +30,7 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
    - Extract the core problem statement from the prompt.
    - If a GitHub Issue key is provided, inspect it via `gh issue view <issue_id>`.
 2. **Clarification Interview (Grill-Me Protocol):**
-   - Select relevant prompts from [references/discovery_catalog.yml](file:///.ngpowers/skills/ngpowers-purpose/references/discovery_catalog.yml) (product, platform, ops).
+   - Select relevant prompts from [references/discovery_catalog.yml](references/discovery_catalog.yml) (product, platform, ops).
    - If business goals, target audience, or user stories are under-specified, you **MUST activate `ngpowers-grill-me`** (or `ask_question`) to interview the user in their language.
 3. **Resolve `artifact_dir`:**
    - Read `<active_dir>` from `.ngpowers/config.yml` (`documentation.active_dir` or `load_config.get_docs_path("active")`; default `docs/active`).
@@ -44,11 +44,11 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
    *(Note: `init-task` is idempotent and defaults `--branch` to `git.target_branch` when omitted; run `ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>` if updating the artifact directory of an already-initialized task.)*
 5. **Generate `purpose.md` (in Russian):**
    - Create `<project_root>/<artifact_dir>/` if missing.
-   - Follow [templates/purpose.md](file:///.ngpowers/templates/purpose.md).
+   - Follow [templates/purpose.md](../../templates/purpose.md).
    - **MUST NOT** leave raw template placeholders (`[роль пользователя]`, `[действие]`, `[результат]`, `[Название фичи]`). Populate every section with concrete content.
    - MUST complete section **5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)**.
 6. **Quality Gate:**
-   - Follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (no канцелярит, AI clichés, or unmeasured claims; verify via `ngpowers check-doc-slop --file <artifact_dir>/purpose.md`).
+   - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (no канцелярит, AI clichés, or unmeasured claims; verify via `ngpowers check-doc-slop --file <artifact_dir>/purpose.md`).
    - Validate the generated artifact:
      ```bash
      ngpowers validate-purpose --file <artifact_dir>/purpose.md
@@ -59,4 +59,4 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
 
 ## Artifact Template
 
-Reference template: [templates/purpose.md](file:///.ngpowers/templates/purpose.md).
+Reference template: [templates/purpose.md](../../templates/purpose.md).

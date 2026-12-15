@@ -36,7 +36,7 @@ Execute all 6 steps sequentially without skipping:
 ### Step 2. Parallel Multi-Role Verification (Tests, Code Review, CISO Audit)
 > [!IMPORTANT]
 > **PARALLEL ROLE VERIFICATION (`ngpowers-agent-team`):**
-> For `M/L/XL` tasks, `pdlc_depth: strict`, or when IDE subagents are available, run 3 independent verification contours **in parallel** per [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/`:
+> For `M/L/XL` tasks, `pdlc_depth: strict`, or when IDE subagents are available, run 3 independent verification contours **in parallel** per [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/`:
 > - **`ngpowers-qa`:** tests, `enforce-coverage`, `test-honesty`, `mutate --diff`.
 > - **`ngpowers-code-reviewer`:** Devil's-advocate `git diff` review (`ngpowers code-review`, KISS/SOLID, spec drift).
 > - **`ngpowers-security`:** OWASP/secrets (`ngpowers owasp-scan`), STRIDE, dependency audit.
@@ -66,7 +66,7 @@ Inspect changed code and update:
 ---
 
 ### Step 4. Generate `walkthrough.md`
-1. Write `<artifact_dir>/walkthrough.md` (in Russian) using [templates/walkthrough.md](file:///.ngpowers/templates/walkthrough.md) and [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (verify via `ngpowers check-doc-slop`), covering:
+1. Write `<artifact_dir>/walkthrough.md` (in Russian) using [templates/walkthrough.md](../../templates/walkthrough.md) and [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (verify via `ngpowers check-doc-slop`), covering:
    - Component-by-component list of changes.
    - Test execution results.
    - CISO security assessment (STRIDE).

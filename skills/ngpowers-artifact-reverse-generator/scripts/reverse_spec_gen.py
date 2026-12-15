@@ -9,6 +9,7 @@ import sys
 import re
 import json
 import argparse
+from pathlib import Path
 
 
 def _bootstrap_ngpowers():
@@ -141,15 +142,25 @@ def generate_baseline_spec(target_dir, spec_type="service"):
     )
     lines.append("> Все описания опираются на поинтерные ссылки (Ground Truth). Не дублируйте сырой код сюда.")
     lines.append("")
+    def _spec_link(rel_to_proj: str) -> str:
+        full_file = os.path.join(project_root, rel_to_proj.replace("/", os.sep))
+        if not os.path.exists(full_file):
+            full_file = os.path.join(abs_target, rel_to_proj.replace("/", os.sep))
+        try:
+            rel_spec = os.path.relpath(full_file, abs_target).replace("\\", "/")
+            return rel_spec or "."
+        except ValueError:
+            return Path(os.path.abspath(full_file)).as_uri()
+
     lines.append("## 1. Обзор модуля")
-    lines.append(f"* **Сканируемый каталог:** `[{rel_target}](file:///{rel_target})`")
+    lines.append(f"* **Сканируемый каталог:** [`{rel_target}`](.)")
     lines.append(f"* **Обработано файлов:** {symbols['files_scanned']}")
     lines.append("")
 
     lines.append("## 2. Обнаруженные эндпоинты / Маршруты API")
     if symbols["routes"]:
         for r in symbols["routes"]:
-            lines.append(f"* `ROUTE` `{r['route']}` -> defined in `[{r['file']}](file:///{r['file']})`")
+            lines.append(f"* `ROUTE` `{r['route']}` -> defined in [`{r['file']}`]({_spec_link(r['file'])})")
     else:
         lines.append("* Явных API-маршрутов в сканируемом каталоге не обнаружено.")
     lines.append("")
@@ -157,7 +168,7 @@ def generate_baseline_spec(target_dir, spec_type="service"):
     lines.append("## 3. Ключевые структуры данных и классы")
     if symbols["classes_structs"]:
         for c in symbols["classes_structs"]:
-            lines.append(f"* `struct/class` `{c['name']}` -> `[{c['file']}](file:///{c['file']})`")
+            lines.append(f"* `struct/class` `{c['name']}` -> [`{c['file']}`]({_spec_link(c['file'])})")
     else:
         lines.append("* Публичных структур или классов не обнаружено.")
     lines.append("")
@@ -165,7 +176,7 @@ def generate_baseline_spec(target_dir, spec_type="service"):
     lines.append("## 4. Публичные функции и сервисные методы")
     if symbols["functions"]:
         for fn_item in symbols["functions"][:25]:
-            lines.append(f"* `fn` `{fn_item['name']}` -> `[{fn_item['file']}](file:///{fn_item['file']})`")
+            lines.append(f"* `fn` `{fn_item['name']}` -> [`{fn_item['file']}`]({_spec_link(fn_item['file'])})")
         if len(symbols["functions"]) > 25:
             lines.append(f"* ... и еще {len(symbols['functions']) - 25} функций.")
     else:

@@ -15,17 +15,17 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
 ## Pipeline
 
 1. **Zero-Touch Detection & Auto-Scan:**
-   - Follow inspection heuristics, template matrix, and Fan-Out protocol in [bootstrap-deep-scan.md](file:///.ngpowers/skills/ngpowers-bootstrap/references/bootstrap-deep-scan.md).
+   - Follow inspection heuristics, template matrix, and Fan-Out protocol in [bootstrap-deep-scan.md](references/bootstrap-deep-scan.md).
    - Scan repo layout (entrypoints in `cmd/*`, `services/*`, `apps/*`; test/E2E suites in `tests/`, `e2e/`, `playwright.config.*`) and inspect Git history (root and child repos in multi-repo) to auto-detect `target_branch` (`main`, `master`, `develop`, etc.) and commit format.
    - If `lifecycle_scope` is `pslc` or `e2e`, run `ngpowers pslc detect-runtime --json` to detect the runtime topology (`kubernetes`, `docker_swarm`, `docker_compose`, `systemd`, `release_artifact`, or `local_dev`), deploy/CI scripts, stateful protected processes, and operational docs.
 
 2. **Topology Confirmation & Bootstrap Interview:**
-   - Ask the user in their language (via [ngpowers-grill-me](file:///.ngpowers/skills/ngpowers-grill-me/SKILL.md) or direct dialog):
+   - Ask the user in their language (via [ngpowers-grill-me](../ngpowers-grill-me/SKILL.md) or direct dialog):
      1. **Generate live specs now?**
         - `Yes` (Recommended) — spawn subagents for deep codebase audit and live PSDD specs (written in Russian).
         - `No` — create `.ngpowers/config.yml`, rules, and Git hooks only (defer spec generation).
      2. **Spec granularity (if generating):**
-        - `Capability-based` (Recommended) — split into `<service>/specs/<capability>.spec.md` per [specs_topology.md](file:///.ngpowers/templates/specs_topology.md).
+        - `Capability-based` (Recommended) — split into `<service>/specs/<capability>.spec.md` per [specs_topology.md](../../templates/specs_topology.md).
         - `Service-monolith` — single `service_spec.md` per service.
      3. **Spec topology (Monorepo / Multi-Service):**
         - `Co-located` (Recommended) — specs next to service code (`services/<service>/specs/`) + root master index.
@@ -46,7 +46,7 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
 3. **Parallel Component Audit (Fan-Out Subagents):**
    - *Skip if step 2 chose not to generate specs.*
    - Spawn subagents via `invoke_subagent` in parallel batches of up to 5 components per turn.
-   - Each subagent recursively traverses `<service_path>`, inspects shared workspace packages (`pkg/*`, `internal/common/*`), generates `<service_path>/service_spec.md` (in Russian), and — if `Capability-based` — creates `<service_path>/specs/<capability>.spec.md` using [templates/capability_spec.md](file:///.ngpowers/templates/capability_spec.md).
+   - Each subagent recursively traverses `<service_path>`, inspects shared workspace packages (`pkg/*`, `internal/common/*`), generates `<service_path>/service_spec.md` (in Russian), and — if `Capability-based` — creates `<service_path>/specs/<capability>.spec.md` using [templates/capability_spec.md](../../templates/capability_spec.md).
    - Each subagent returns the factual JSON contract (stack, capabilities, dependencies, build/lint/test commands).
 
 4. **Aggregation & Visual Graph (Fan-In):**

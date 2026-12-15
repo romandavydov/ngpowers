@@ -120,52 +120,46 @@ def install_hooks_in_dir(git_dir, include_pre_push=False):
         return True
     return False
 
+def _collect_configured_git_repos(root_dir):
+    """Collect deduplicated .git repository roots from config components, .code-workspace, and split siblings."""
+    repos = []
+    try:
+        from load_config import (
+            discover_code_workspace_folders,
+            discover_split_workspace_roots,
+            find_git_root,
+            resolve_component_paths,
+        )
+        candidates = (
+            [sib["root"] for sib in discover_split_workspace_roots(root_dir) if sib.get("root")]
+            + [comp["abs_path"] for comp in resolve_component_paths(root_dir)]
+            + [wf["abs_path"] for wf in discover_code_workspace_folders(root_dir)]
+        )
+        for repo_path in candidates:
+            target_repo = repo_path
+            if not os.path.exists(os.path.join(target_repo, ".git")):
+                target_repo = find_git_root(target_repo, boundary_root=None) or ""
+            if target_repo and os.path.exists(os.path.join(target_repo, ".git")):
+                repos.append(os.path.abspath(target_repo))
+    except Exception:
+        pass
+    return repos
+
+
 def install_git_hook(git_dir):
     git_dir = os.path.abspath(git_dir)
-    if install_hooks_in_dir(git_dir):
-        return True
+    installed_any = install_hooks_in_dir(git_dir)
 
-    # Support multi-repo workspaces (via config.yml components or *.code-workspace)
-    installed_any = False
-    candidate_repos = []
-
-    try:
-        from load_config import load_config
-        cfg = load_config(git_dir)
-        comps = cfg.get("components", {})
-        if isinstance(comps, dict):
-            for comp_info in comps.values():
-                if isinstance(comp_info, dict) and comp_info.get("path"):
-                    candidate_repos.append(os.path.abspath(os.path.join(git_dir, comp_info["path"])))
-        elif isinstance(comps, list):
-            for comp_info in comps:
-                if isinstance(comp_info, dict) and comp_info.get("path"):
-                    candidate_repos.append(os.path.abspath(os.path.join(git_dir, comp_info["path"])))
-    except Exception:
-        pass
-
-    try:
-        import json
-        for fname in os.listdir(git_dir):
-            if fname.endswith(".code-workspace"):
-                ws_path = os.path.join(git_dir, fname)
-                with open(ws_path, "r", encoding="utf-8") as f:
-                    ws_data = json.load(f)
-                for folder in ws_data.get("folders", []):
-                    if isinstance(folder, dict) and folder.get("path"):
-                        candidate_repos.append(os.path.abspath(os.path.join(git_dir, folder["path"])))
-    except Exception:
-        pass
-
-    seen = set()
-    for repo_path in candidate_repos:
-        norm = os.path.normcase(repo_path)
-        if norm not in seen and os.path.isdir(os.path.join(repo_path, ".git")):
+    seen = {os.path.normcase(git_dir)}
+    for target_repo in _collect_configured_git_repos(git_dir):
+        norm = os.path.normcase(target_repo)
+        if norm not in seen:
             seen.add(norm)
-            if install_hooks_in_dir(repo_path):
+            if install_hooks_in_dir(target_repo):
                 installed_any = True
 
     return installed_any
+
 
 def main():
     import argparse
@@ -174,20 +168,29 @@ def main():
     args, _ = parser.parse_known_args()
 
     project_root = get_project_root()
-    
+
     print(f"Installing NGPowers Git hooks recursively under: {project_root}")
     installed_count = 0
-    
+    seen_repos = set()
+
     ignored_hook_dirs = {"node_modules", "vendor", ".git"} | set(AGENT_ENV_DIRS)
     for root, dirs, files in os.walk(project_root):
         has_git = '.git' in dirs
         dirs[:] = [d for d in dirs if d not in ignored_hook_dirs]
-        
+
         if has_git:
             git_dir = os.path.join(root, '.git')
             if os.path.isdir(git_dir):
+                seen_repos.add(os.path.normcase(os.path.abspath(root)))
                 if install_hooks_in_dir(git_dir, include_pre_push=args.with_pre_push):
                     installed_count += 1
+
+    for target_repo in _collect_configured_git_repos(project_root):
+        norm = os.path.normcase(target_repo)
+        if norm not in seen_repos:
+            seen_repos.add(norm)
+            if install_hooks_in_dir(os.path.join(target_repo, ".git"), include_pre_push=args.with_pre_push):
+                installed_count += 1
 
     print(f"\nFinished. Git hooks installed in {installed_count} repository/repositories.")
 

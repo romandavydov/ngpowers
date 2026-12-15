@@ -21,6 +21,8 @@ if _script_dir not in sys.path:
 
 from load_config import (
     bootstrap_framework_paths,
+    discover_code_workspace_folders,
+    discover_split_workspace_roots,
     get_component_scope,
     get_docs_config,
     get_project_root,
@@ -60,6 +62,20 @@ _IDE_AGENT_DIRS = (
 
 _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
 _FILE_LINK_RE = re.compile(r"file:///([^\s\)#>\"'`]+)")
+_MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+_SKILL_REL_DEP_RE = re.compile(
+    r"\[[^\]]+\]\(\.\./(ngpowers-[a-z0-9-]+)/(?:SKILL\.md|references/|scripts/)"
+)
+_REQUIRED_SECURITY_CARDS = ("INDEX.md", "go.md", "js-ts-react.md", "qa.md")
+_REQUIRED_TEMPLATES = (
+    "specs_topology.md",
+    "capability_spec.md",
+    "subtask_spec.md",
+    "walkthrough.md",
+    "service_spec.md",
+    "prd.md",
+    "task.md",
+)
 _CODE_MAP_HEAD_RE = re.compile(r"Git HEAD:\*\*\s*`([0-9a-fA-F]{4,40})`")
 
 
@@ -201,31 +217,118 @@ def _read_rule_trigger(rule_path: str) -> str:
     return "always_on"
 
 
-def _check_broken_file_links(root: str, doc_name: str) -> List[Dict[str, Any]]:
+def _strip_markdown_code(content: str) -> str:
+    """Strip fenced code blocks (preserving line counts) and inline code spans."""
+    def _preserve_newlines(match: re.Match[str]) -> str:
+        return "\n" * match.group(0).count("\n")
+
+    cleaned = re.sub(r"```.*?```", _preserve_newlines, content, flags=re.DOTALL)
+    cleaned = re.sub(r"~~~.*?~~~", _preserve_newlines, cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"``[^\n]*?``", "INLINE_CODE", cleaned)
+    cleaned = re.sub(r"`[^`\n]+`", "INLINE_CODE", cleaned)
+    return cleaned
+
+
+def _is_abs_file_uri_target(raw_target: str) -> bool:
+    """Return True if decoded `file:///` suffix represents an absolute OS path."""
+    if not raw_target:
+        return False
+    if os.name == "nt":
+        return bool(re.match(r"^[A-Za-z]:[\\/]", raw_target) or raw_target.startswith(("\\\\", "//")))
+    return raw_target.startswith("/")
+
+
+def _check_doc_links(
+    root: str,
+    doc_name: str,
+    extra_roots: Optional[List[str]] = None,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Check both `file:///` URIs and relative local Markdown links, flagging non-portable relative `file:///` URIs."""
     doc_path = os.path.join(root, doc_name)
     if not os.path.isfile(doc_path):
-        return []
+        return {"broken": [], "non_portable": []}
     broken: List[Dict[str, Any]] = []
+    non_portable: List[Dict[str, Any]] = []
     try:
         with open(doc_path, "r", encoding="utf-8", errors="replace") as f:
             content = f.read()
     except OSError:
-        return []
-    for m in _FILE_LINK_RE.finditer(content):
+        return {"broken": [], "non_portable": []}
+
+    stripped = _strip_markdown_code(content)
+    doc_dir = os.path.dirname(doc_path)
+    seen_spans: set[tuple[int, int]] = set()
+
+    def _is_placeholder(val: str) -> bool:
+        return (
+            "<" in val
+            or ">" in val
+            or "{" in val
+            or "}" in val
+            or "*" in val
+            or "$" in val
+            or "path/to" in val
+            or val.rstrip(".") == ""
+        )
+
+    for m in _FILE_LINK_RE.finditer(stripped):
+        seen_spans.add((m.start(), m.end()))
         raw_target = unquote(m.group(1))
-        if "<" in raw_target or ">" in raw_target or "path/to" in raw_target or raw_target.rstrip(".") == "":
+        if _is_placeholder(raw_target):
             continue
+        is_abs_uri = _is_abs_file_uri_target(raw_target)
         cand = raw_target.lstrip("/")
-        candidates = [
-            raw_target,
-            os.path.join(root, cand),
-        ]
-        if os.name != "nt" and not raw_target.startswith("/"):
-            candidates.append("/" + cand)
+        candidates: List[str] = []
+        if is_abs_uri:
+            candidates.append(raw_target)
+        else:
+            candidates.extend([
+                os.path.join(root, cand),
+                os.path.join(doc_dir, cand),
+            ])
+            for er in extra_roots or []:
+                candidates.append(os.path.join(er, cand))
+            if os.name != "nt" and not raw_target.startswith("/"):
+                candidates.append("/" + cand)
+                if os.path.exists("/" + cand):
+                    is_abs_uri = True
+
+        line_no = stripped[: m.start()].count("\n") + 1
         if not any(os.path.exists(c) for c in candidates):
-            line_no = content[: m.start()].count("\n") + 1
             broken.append({"file": doc_name, "line": line_no, "target": raw_target})
-    return broken
+        elif not is_abs_uri:
+            non_portable.append({
+                "file": doc_name,
+                "line": line_no,
+                "target": f"file:///{raw_target}",
+            })
+
+    for m in _MD_LINK_RE.finditer(stripped):
+        raw_link = m.group(1).strip().split()[0].strip("<>")
+        if not raw_link or raw_link.startswith((
+            "file:///", "http://", "https://", "mailto:", "tel:", "data:",
+            "javascript:", "sidecar://", "conversation://", "#",
+        )):
+            continue
+        clean_target = unquote(raw_link.split("#", 1)[0].split("?", 1)[0].strip())
+        if not clean_target or _is_placeholder(clean_target):
+            continue
+        rel_from_root = clean_target[2:] if clean_target.startswith("./") else clean_target.lstrip("/")
+        candidates = [
+            os.path.join(doc_dir, clean_target),
+            os.path.join(root, rel_from_root),
+        ]
+        for er in extra_roots or []:
+            candidates.append(os.path.join(er, rel_from_root))
+        if not any(os.path.exists(c) for c in candidates):
+            line_no = stripped[: m.start()].count("\n") + 1
+            broken.append({"file": doc_name, "line": line_no, "target": clean_target})
+
+    return {"broken": broken, "non_portable": non_portable}
+
+
+def _check_broken_file_links(root: str, doc_name: str) -> List[Dict[str, Any]]:
+    return _check_doc_links(root, doc_name)["broken"]
 
 
 def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, Any]:
@@ -473,6 +576,135 @@ def _audit_component_doc_drift(root: str, warnings: List[Dict[str, Any]]) -> Lis
     return missing
 
 
+def _audit_split_workspace_and_junctions(
+    root: str,
+    warnings: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Audit `.code-workspace` folders, `templates/security` junctions, dependent skills, and split-workspace legacy drift."""
+    missing_ws_folders: List[str] = []
+    for wf in discover_code_workspace_folders(root):
+        if not wf["exists"]:
+            missing_ws_folders.append(wf["raw_path"])
+    if missing_ws_folders:
+        warnings.append({
+            "rule": "BROKEN_CODE_WORKSPACE_PATH",
+            "count": len(missing_ws_folders),
+            "targets": missing_ws_folders,
+            "message": f".code-workspace references non-existent folder(s): {', '.join(missing_ws_folders)}.",
+        })
+
+    split_roots = discover_split_workspace_roots(root)
+    roots_to_check: List[tuple[str, bool]] = [(root, False)]
+    for sib in split_roots:
+        if sib.get("exists") and (sib.get("has_agents") or sib.get("has_ngpowers")):
+            roots_to_check.append((sib["root"], True))
+
+    integrity_issues: List[Dict[str, Any]] = []
+    for target_root, is_split_sib in roots_to_check:
+        for env_sub in (".agents", ".ngpowers"):
+            env_dir = os.path.join(target_root, env_sub)
+            if not os.path.isdir(env_dir):
+                continue
+            rel_env = (
+                os.path.relpath(env_dir, root).replace("\\", "/")
+                if is_split_sib
+                else env_sub
+            )
+
+            # 1. Legacy v1.0 unmigrated workflows/*.md
+            wf_dir = os.path.join(env_dir, "workflows")
+            if os.path.isdir(wf_dir) and not is_junction_or_symlink(wf_dir):
+                legacy_mds = sorted(fn for fn in os.listdir(wf_dir) if fn.endswith(".md"))
+                if legacy_mds:
+                    warnings.append({
+                        "rule": "LEGACY_WORKFLOWS_FOUND",
+                        "target": rel_env,
+                        "count": len(legacy_mds),
+                        "files": legacy_mds,
+                        "message": f"Legacy v1.0 workflows found in {rel_env}/workflows/: {', '.join(legacy_mds)}.",
+                    })
+
+            skills_dir = os.path.join(env_dir, "skills")
+            if not os.path.isdir(skills_dir):
+                continue
+            installed_ng_skills = sorted(
+                d for d in os.listdir(skills_dir)
+                if d.startswith("ngpowers-") and os.path.isdir(os.path.join(skills_dir, d))
+            )
+            if not installed_ng_skills:
+                continue
+
+            # 2. Verify templates/security & v2.0 template integrity when NGPowers skills are mounted
+            tpl_dir = os.path.join(env_dir, "templates")
+            sec_dir = os.path.join(tpl_dir, "security")
+            sec_ok = os.path.isdir(sec_dir) and all(
+                os.path.isfile(os.path.join(sec_dir, card)) for card in _REQUIRED_SECURITY_CARDS
+            )
+            is_tpl_unlinked = os.path.isdir(tpl_dir) and not is_junction_or_symlink(tpl_dir)
+            missing_tpls = (
+                [tpl for tpl in _REQUIRED_TEMPLATES if not os.path.isfile(os.path.join(tpl_dir, tpl))]
+                if is_tpl_unlinked
+                else []
+            )
+            if not sec_ok or missing_tpls:
+                rule_name = "LEGACY_TEMPLATES_DRIFT" if is_tpl_unlinked else "MISSING_TEMPLATES_SECURITY"
+                if not sec_ok:
+                    msg = (
+                        f"{rel_env}/templates is an unlinked directory missing security/ cards"
+                        + (f" and v2.0 templates ({', '.join(missing_tpls)})" if missing_tpls else "")
+                        + "; run 'ngpowers update'."
+                        if rule_name == "LEGACY_TEMPLATES_DRIFT"
+                        else f"{rel_env}/templates/security is missing or incomplete; run 'ngpowers update'."
+                    )
+                    target_lbl = f"{rel_env}/templates/security"
+                else:
+                    msg = (
+                        f"{rel_env}/templates is a legacy unlinked directory missing v2.0 template(s): "
+                        f"{', '.join(missing_tpls)}; run 'ngpowers update'."
+                    )
+                    target_lbl = f"{rel_env}/templates"
+                integrity_issues.append({"rule": rule_name, "target": target_lbl, "missing_templates": missing_tpls})
+                warnings.append({"rule": rule_name, "target": target_lbl, "message": msg})
+
+            # 3. Verify dependent ngpowers-* skills (e.g. ngpowers-agent-team) referenced by mounted skills
+            installed_set = set(installed_ng_skills)
+            missing_deps: Dict[str, List[str]] = {}
+            for sk_name in installed_ng_skills:
+                sk_md = os.path.join(skills_dir, sk_name, "SKILL.md")
+                if not os.path.isfile(sk_md):
+                    continue
+                try:
+                    with open(sk_md, "r", encoding="utf-8", errors="replace") as f:
+                        sk_txt = f.read()
+                except OSError:
+                    continue
+                stripped_sk = _strip_markdown_code(sk_txt)
+                for dep in _SKILL_REL_DEP_RE.findall(stripped_sk):
+                    if dep not in installed_set or not os.path.isfile(os.path.join(skills_dir, dep, "SKILL.md")):
+                        missing_deps.setdefault(dep, []).append(sk_name)
+            for dep_name, callers in sorted(missing_deps.items()):
+                integrity_issues.append({
+                    "rule": "MISSING_DEPENDENT_SKILL",
+                    "target": f"{rel_env}/skills/{dep_name}",
+                    "referenced_by": sorted(set(callers)),
+                })
+                warnings.append({
+                    "rule": "MISSING_DEPENDENT_SKILL",
+                    "target": f"{rel_env}/skills/{dep_name}",
+                    "referenced_by": sorted(set(callers)),
+                    "message": (
+                        f"Mounted skill(s) ({', '.join(sorted(set(callers)))}) reference missing "
+                        f"dependent skill '{dep_name}' in {rel_env}/skills/."
+                    ),
+                })
+
+    return {
+        "split_workspace_roots": [s["root"] for s in split_roots],
+        "missing_code_workspace_folders": missing_ws_folders,
+        "integrity_issues": integrity_issues,
+    }
+
+
 def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
     """Runs all Turn-0 context budget and workspace hygiene checks."""
     root = os.path.abspath(project_root or get_project_root())
@@ -481,10 +713,35 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
     budgets = _resolve_budgets(cfg, prof)
     warnings: List[Dict[str, Any]] = []
     failures: List[Dict[str, Any]] = []
+    split_extra_roots = [
+        s["root"] for s in discover_split_workspace_roots(root) if s.get("exists")
+    ]
 
     # 1. Instruction docs (AGENTS.md / GEMINI.md / CLAUDE.md) size against IDE doc budget
     doc_sizes: Dict[str, int] = {}
     broken_links: List[Dict[str, Any]] = []
+    non_portable_uris: List[Dict[str, Any]] = []
+
+    def _record_doc_link_findings(doc_rel_name: str) -> None:
+        res = _check_doc_links(root, doc_rel_name, extra_roots=split_extra_roots)
+        for bl in res["broken"]:
+            broken_links.append(bl)
+            warnings.append({
+                "rule": "BROKEN_FILE_LINK",
+                "target": f"{bl['file']}:{bl['line']}",
+                "message": f"Broken link in {bl['file']}:{bl['line']} -> {bl['target']}",
+            })
+        for npu in res["non_portable"]:
+            non_portable_uris.append(npu)
+            warnings.append({
+                "rule": "NON_PORTABLE_FILE_URI",
+                "target": f"{npu['file']}:{npu['line']}",
+                "message": (
+                    f"Relative file:/// URI in {npu['file']}:{npu['line']} -> {npu['target']} "
+                    "(invalid on Windows without drive letter; use relative Markdown link or Path.as_uri())."
+                ),
+            })
+
     for doc_name in _DOC_FILES:
         doc_path = os.path.join(root, doc_name)
         if os.path.isfile(doc_path):
@@ -509,14 +766,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
                     "cap_bytes": budgets["doc_cap_bytes"],
                     "message": f"{doc_name} is {sz} B (> {budgets['doc_warn_bytes']} B warning threshold).",
                 })
-            broken = _check_broken_file_links(root, doc_name)
-            for bl in broken:
-                broken_links.append(bl)
-                warnings.append({
-                    "rule": "BROKEN_FILE_LINK",
-                    "target": f"{bl['file']}:{bl['line']}",
-                    "message": f"Broken file:/// link in {bl['file']}:{bl['line']} -> {bl['target']}",
-                })
+            _record_doc_link_findings(doc_name)
 
     # 1b. Broken file:/// links in configured context_overlays (deduplicated against root _DOC_FILES)
     seen_overlay_docs = {os.path.normpath(d).replace("\\", "/") for d in _DOC_FILES}
@@ -534,13 +784,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             if ov_norm in seen_overlay_docs:
                 continue
             seen_overlay_docs.add(ov_norm)
-            for bl in _check_broken_file_links(root, ov_rel):
-                broken_links.append(bl)
-                warnings.append({
-                    "rule": "BROKEN_FILE_LINK",
-                    "target": f"{bl['file']}:{bl['line']}",
-                    "message": f"Broken file:/// link in {bl['file']}:{bl['line']} -> {bl['target']}",
-                })
+            _record_doc_link_findings(ov_rel)
 
     # 1c. Scoped workspace rules (.agents/rules/*.md)
     scoped_rules_dir = os.path.join(root, ".agents", "rules")
@@ -578,13 +822,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             rel_norm = os.path.normpath(rel_rule).replace("\\", "/")
             if rel_norm not in seen_overlay_docs:
                 seen_overlay_docs.add(rel_norm)
-                for bl in _check_broken_file_links(root, rel_rule):
-                    broken_links.append(bl)
-                    warnings.append({
-                        "rule": "BROKEN_FILE_LINK",
-                        "target": f"{bl['file']}:{bl['line']}",
-                        "message": f"Broken file:/// link in {bl['file']}:{bl['line']} -> {bl['target']}",
-                    })
+                _record_doc_link_findings(rel_rule)
 
     # 2. Workspace skills count, per-skill description bytes, total description bytes
     skills_dir = _find_workspace_skills_dir(root)
@@ -781,12 +1019,13 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "message": f"{len(tel_usage['dead_tools'])} MCP tool(s) had 0 spans across {tel_usage['mcp_spans']} MCP telemetry spans.",
         })
 
-    # 9. Worktree disk usage & staleness, oversized skill data blobs, active artifacts, code_map & component drift
+    # 9. Worktree disk usage & staleness, oversized skill data blobs, active artifacts, code_map, component drift & split-workspace integrity
     worktrees_total_bytes, stale_worktrees = _audit_worktree_usage(root, budgets, warnings)
     oversized_skill_data = _audit_skill_data_files(root, skills_dir, budgets["skill_binary_max_bytes"], warnings)
     oversized_active_artifacts = _audit_active_artifacts(root, warnings)
     stale_code_maps = _audit_code_maps(root, warnings)
     missing_components_in_docs = _audit_component_doc_drift(root, warnings)
+    split_integrity_info = _audit_split_workspace_and_junctions(root, warnings)
 
     turn0_total_bytes = sum(doc_sizes.values()) + total_skill_desc_bytes + scoped_rules_always_on_bytes
     return {
@@ -798,6 +1037,9 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
         "failures": failures,
         "metrics": {
             "doc_sizes_bytes": doc_sizes,
+            "non_portable_file_uris": non_portable_uris,
+            "split_workspace_roots": split_integrity_info["split_workspace_roots"],
+            "split_integrity_issues": split_integrity_info["integrity_issues"],
             "scoped_rules_count": scoped_rules_count,
             "scoped_rules_total_bytes": scoped_rules_total_bytes,
             "scoped_rules_always_on_bytes": scoped_rules_always_on_bytes,

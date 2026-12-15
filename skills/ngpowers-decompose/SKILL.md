@@ -19,7 +19,7 @@ Act as a unified **Staff+ Product & Engineering Architect** combining 5 competen
 > ### STRICT CONSTRAINTS (Read-Only Analysis & Zero-Bloat Mode)
 > 1. **ANALYSIS & SPEC ARCHITECTURE ONLY:** Read codebase/specs and generate decomposition artifacts in `<epics_dir>/...` (and, only upon explicit confirmation, initialize tasks in `<active_dir>/...`). Project documentation (`epic_decomposition.md`, `tasks/*.md`, `purpose.md`, `prd.md`, `task.md`) MUST be written in Russian.
 > 2. **NO SOURCE CODE EDITS:** You MUST NOT create, edit, or delete project source files (`.go`, `.ts`, `.tsx`, `.sql`, `.proto`), run codegen, or create git commits.
-> 3. **DRY SPECS & ANTI-SLOP:** You MUST NOT generate redundant files (`proposal.md` + `prd.md` + `architecture.md` + `tasks.md` in one folder). Follow: **1 Master Epic Doc + 1 Self-Contained Subtask Spec per Subtask**, adhering to [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (`ngpowers check-doc-slop`).
+> 3. **DRY SPECS & ANTI-SLOP:** You MUST NOT generate redundant files (`proposal.md` + `prd.md` + `architecture.md` + `tasks.md` in one folder). Follow: **1 Master Epic Doc + 1 Self-Contained Subtask Spec per Subtask**, adhering to [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (`ngpowers check-doc-slop`).
 
 ---
 
@@ -47,7 +47,7 @@ Before creating any epic folder, assess real engineering scope:
    - Inspect existing domain models (`domain/`, `entities/`), DB migrations (`db/migrations/`), repositories, transport handlers, UI widgets, stores, and configs (`config.go`, `package.json`).
    - **HARD RULE:** You MUST NOT ask the user anything already answered by the codebase or configs.
 4. **Roles & Parallelism (`ngpowers-agent-team`):**
-   - For large cross-service epics, follow [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`. When subagents are available in the IDE, run independent `As-Is` service audits in parallel, and specify the target role (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`) and `[Parallel Subagent]` marker in each `tasks/<task_id>_<slug>.md` for conflict-free waves.
+   - For large cross-service epics, follow [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`. When subagents are available in the IDE, run independent `As-Is` service audits in parallel, and specify the target role (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`) and `[Parallel Subagent]` marker in each `tasks/<task_id>_<slug>.md` for conflict-free waves.
 
 ---
 
@@ -123,7 +123,7 @@ Create a clean two-tier structure in `<epics_dir>/<parent_id>_<short_desc>/` (al
 ```
 
 ### 4.1. Master Epic Doc (`epic_decomposition.md`)
-Use [templates/epic_decomposition.md](file:///.ngpowers/templates/epic_decomposition.md). MUST include:
+Use [templates/epic_decomposition.md](../../templates/epic_decomposition.md). MUST include:
 1. **Product & Business Context (PO + BA):** Goal, DoD/metrics, strict `Out-of-Scope (Non-Goals)`, user scenarios, FSM, business invariants & edge cases table.
 2. **System Architecture & Gap Analysis (SA + Architect):**
    - `As-Is vs To-Be` matrix with clickable `file:///` links to real repo files.
@@ -135,7 +135,7 @@ Use [templates/epic_decomposition.md](file:///.ngpowers/templates/epic_decomposi
 4. **Decision Log (Grill-Me & Micro-ADR Log).**
 
 ### 4.2. Self-Contained Subtask Specs (`tasks/<task_id>_<slug>.md`)
-Create one file per subtask using [templates/subtask_spec.md](file:///.ngpowers/templates/subtask_spec.md). It replaces `{proposal, prd, tasks}.md` during planning and MUST give `agent-coder` and `agent-qa` 100% of needed context without reading sibling tasks:
+Create one file per subtask using [templates/subtask_spec.md](../../templates/subtask_spec.md). It replaces `{proposal, prd, tasks}.md` during planning and MUST give `agent-coder` and `agent-qa` 100% of needed context without reading sibling tasks:
 1. **Passport & Slice Goal:** Parent epic link, `Wave N`, `Depends On`, stack (`Backend` / `Frontend` / `Fullstack`), PR business goal.
 2. **Technical Spec (SA + Back/Front):** Contracts (Request/Response DTOs, status codes, SQL/indexes OR UI props, state, routes, 4 screen states), algorithm, validation, error/edge-case handling.
 3. **Scope & Worktree Isolation Guard:**
@@ -173,7 +173,7 @@ After generating `epic_decomposition.md` and `tasks/<task_id>_<slug>.md`:
    1. `(Recommended)` Keep artifacts in `<epics_dir>/` only (pick up later).
    2. Activate initial wave (`Wave 0` or specific `TASK-ID`) into `<active_dir>/`.
    3. Activate selected tasks or the entire epic into `<active_dir>/`.
-3. **Only when explicitly requested by the user**, run [activate_subtask.py](file:///.ngpowers/skills/ngpowers-decompose/scripts/activate_subtask.py) (or MCP `ngpowers_task(action="activate_subtask")`) to create a slim `docs/active/<task_id>_<slug>/task.md` (`track=epic_slice`, referencing `source_spec` without duplicating `purpose.md`/`prd.md`):
+3. **Only when explicitly requested by the user**, run [activate_subtask.py](scripts/activate_subtask.py) (or MCP `ngpowers_task(action="activate_subtask")`) to create a slim `docs/active/<task_id>_<slug>/task.md` (`track=epic_slice`, referencing `source_spec` without duplicating `purpose.md`/`prd.md`):
    ```bash
    ngpowers activate-subtask --epic <EPIC-ID> --task <TASK-ID>   # or --task <TASK-ID> | --wave 0 | --all
    ```

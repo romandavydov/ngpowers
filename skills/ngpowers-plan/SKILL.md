@@ -33,14 +33,14 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
      *(or MCP: `ngpowers_review(action="refactor_impact")`)*.
 
 4. **Generate `task.md` Checklist (in Russian):**
-   - Use [templates/task.md](file:///.ngpowers/templates/task.md).
+   - Use [templates/task.md](../../templates/task.md).
    - For Phase 3 subtasks, MUST specify **exact target files and symbols** (e.g., `internal/transport/http/user_handler.go:GetUserProfile`).
-   - Tag independent parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](file:///.ngpowers/skills/ngpowers-agent-team/SKILL.md) / `.ngpowers/agents/ngpowers-*.md` (e.g., `- [ ] [Parallel Subagent][ngpowers-frontend-dev] Разработать UI-компонент...`, `- [ ] [Parallel Subagent][ngpowers-backend-dev] Реализовать REST-хэндлер...`) so Phase 3 executes without file conflicts.
+   - Tag independent parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) / `.ngpowers/agents/ngpowers-*.md` (e.g., `- [ ] [Parallel Subagent][ngpowers-frontend-dev] Разработать UI-компонент...`, `- [ ] [Parallel Subagent][ngpowers-backend-dev] Реализовать REST-хэндлер...`) so Phase 3 executes without file conflicts.
    - Include Rollback strategy, affected services list, and Phase 4 test commands.
    - Save as `<project_root>/<artifact_dir>/task.md`.
 
 5. **Quality Gate:**
-   - Follow [ngpowers-doc-craft](file:///.ngpowers/skills/ngpowers-doc-craft/SKILL.md) (crisp Russian task phrasing; check via `ngpowers check-doc-slop --file <artifact_dir>/task.md`).
+   - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (crisp Russian task phrasing; check via `ngpowers check-doc-slop --file <artifact_dir>/task.md`).
    - Validate plan structure and file paths:
      ```bash
      ngpowers validate-plan --file <artifact_dir>/task.md
@@ -51,5 +51,5 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
 
 ## Git Workflow & Commit Enforcement
 
-- `task.md` is enforced by [scripts/pre_commit_gate.py](file:///.ngpowers/scripts/pre_commit_gate.py), which blocks commits for incomplete phase tasks.
-- Follow branching rules in [ngpowers-git](file:///.ngpowers/skills/ngpowers-git/SKILL.md).
+- `task.md` is enforced by [scripts/pre_commit_gate.py](../../scripts/pre_commit_gate.py), which blocks commits for incomplete phase tasks.
+- Follow branching rules in [ngpowers-git](../ngpowers-git/SKILL.md).

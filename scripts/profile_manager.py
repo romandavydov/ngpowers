@@ -20,6 +20,7 @@ if _script_dir not in sys.path:
 from load_config import (
     AGENT_ENV_DIRS,
     bootstrap_framework_paths,
+    discover_code_workspace_folders,
     find_git_root,
     get_framework_root,
     get_project_root,
@@ -244,6 +245,14 @@ def _detect_default_git_branch(project_root: str, extra_branches: Optional[Dict[
                         b = _detect_git_branch_in_dir(g_root)
                         if b:
                             candidate_branches[comp["raw_path"]] = b
+            for wf in discover_code_workspace_folders(project_root):
+                w_abs = wf["abs_path"]
+                if os.path.isdir(w_abs):
+                    g_root = find_git_root(w_abs, project_root)
+                    if g_root:
+                        b = _detect_git_branch_in_dir(g_root)
+                        if b:
+                            candidate_branches.setdefault(wf["raw_path"], b)
         for b in (candidate_branches or {}).values():
             if b:
                 branch_counts[b] = branch_counts.get(b, 0) + 1
@@ -361,6 +370,12 @@ def detect_runtime_topology(project_root: Optional[str] = None) -> Dict[str, Any
         if os.path.isdir(c_abs) and c_norm not in seen_roots:
             seen_roots.add(c_norm)
             scan_roots.append((c_abs, comp["raw_path"]))
+    for wf in discover_code_workspace_folders(root):
+        w_abs = wf["abs_path"]
+        w_norm = os.path.normcase(w_abs)
+        if os.path.isdir(w_abs) and w_norm not in seen_roots:
+            seen_roots.add(w_norm)
+            scan_roots.append((w_abs, wf["raw_path"]))
 
     def _safe_read(path: str, max_bytes: int = 32768) -> str:
         try:
@@ -567,10 +582,15 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
     has_git = has_git or root_git
     has_specs = has_specs or root_specs
 
-    # Multi-repo support: also inspect valid component paths declared in .ngpowers/config.yml
-    for comp in resolve_component_paths(root):
-        comp_abs = comp["abs_path"]
-        comp_key = comp["raw_path"]
+    # Multi-repo & split-workspace support: inspect declared config.yml components and *.code-workspace folders
+    extra_entries = [
+        (comp["abs_path"], comp["raw_path"])
+        for comp in resolve_component_paths(root)
+    ] + [
+        (wf["abs_path"], wf["raw_path"])
+        for wf in discover_code_workspace_folders(root)
+    ]
+    for comp_abs, comp_key in extra_entries:
         if not os.path.isdir(comp_abs):
             continue
         git_root = find_git_root(comp_abs, root)
@@ -723,6 +743,41 @@ def resolve_enabled_skills(profile: Dict[str, Any], framework_root: Optional[str
             continue
 
     return sorted(set(selected))
+
+
+_SKILL_DEP_LINK_RE = re.compile(
+    r"\[[^\]]+\]\(\.\./(ngpowers-[a-z0-9-]+)/(?:SKILL\.md|references/|scripts/)"
+)
+
+
+def resolve_skill_dependencies(
+    enabled_skills: List[str],
+    framework_root: Optional[str] = None,
+) -> List[str]:
+    """Expand enabled_skills with transitive sibling `ngpowers-*` dependencies linked from SKILL.md."""
+    fw_root = framework_root or get_framework_root()
+    skills_dir = os.path.join(fw_root, "skills")
+    if not os.path.isdir(skills_dir):
+        return sorted(set(enabled_skills))
+
+    resolved = set(enabled_skills)
+    queue = list(sorted(resolved))
+    while queue:
+        cur = queue.pop(0)
+        skill_md = os.path.join(skills_dir, cur, "SKILL.md")
+        if not os.path.isfile(skill_md):
+            continue
+        try:
+            with open(skill_md, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        stripped = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        for dep in _SKILL_DEP_LINK_RE.findall(stripped):
+            if dep not in resolved and os.path.isdir(os.path.join(skills_dir, dep)):
+                resolved.add(dep)
+                queue.append(dep)
+    return sorted(resolved)
 
 
 def resolve_mcp_profile(profile: Optional[Dict[str, Any]] = None) -> str:
