@@ -320,6 +320,40 @@ class TestRegistryConsistency(unittest.TestCase):
         )
         self.assertEqual(report["status"], "PASS")
 
+    def test_cli_catalog_covers_all_aliases_and_has_no_group_collisions(self):
+        import cli_catalog
+
+        registry = ngpowers_cli.discover_all_scripts(str(ROOT))
+        group_ids = {g.id for g in cli_catalog.GROUPS}
+        builtins = {"help", "version", "install", "update", "uninstall", "init", "reconfigure", "doctor", "list", "run"}
+
+        # 1. Every alias in COMMAND_ALIASES must resolve in cli_catalog
+        missing_aliases = [
+            alias for alias in ngpowers_cli.COMMAND_ALIASES
+            if cli_catalog.get_command_spec(alias) is None
+        ]
+        self.assertEqual(missing_aliases, [], f"CLI aliases missing from cli_catalog: {missing_aliases}")
+
+        # 2. No group ID collides with built-in commands or COMMAND_ALIASES
+        collisions = group_ids & (set(ngpowers_cli.COMMAND_ALIASES.keys()) | builtins)
+        self.assertEqual(collisions, set(), f"Group IDs collide with commands: {collisions}")
+
+        # 3. Validate CommandSpec invariants (valid group, clean summary, unique names/aliases, existing script)
+        seen_names = set()
+        seen_aliases = set()
+        for cmd in cli_catalog.COMMANDS:
+            self.assertIn(cmd.group, group_ids, f"{cmd.name} has unknown group {cmd.group}")
+            self.assertTrue(cmd.summary.strip(), f"{cmd.name} missing summary")
+            self.assertNotIn(".py", cmd.summary, f"{cmd.name} summary leaks .py filename")
+            self.assertNotIn(cmd.name, seen_names, f"Duplicate canonical command: {cmd.name}")
+            seen_names.add(cmd.name)
+            for alias in cmd.aliases:
+                self.assertNotIn(alias, seen_aliases, f"Duplicate alias in catalog: {alias}")
+                self.assertNotIn(alias, seen_names, f"Alias collides with canonical command: {alias}")
+                seen_aliases.add(alias)
+            if cmd.script is not None:
+                self.assertIn(cmd.script, registry, f"{cmd.name} points to missing script {cmd.script}")
+
 
 if __name__ == "__main__":
     unittest.main()

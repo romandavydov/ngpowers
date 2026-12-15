@@ -9,14 +9,25 @@ import io
 import os
 import sys
 import json
-import runpy
-from typing import Dict, Optional
+import tokenize
+from typing import Dict, Optional, Tuple
 
 # Ensure core scripts and all skill scripts are in sys.path via realpath
 _cli_dir = os.path.dirname(os.path.realpath(__file__))
 if _cli_dir not in sys.path:
     sys.path.insert(0, _cli_dir)
 
+from cli_catalog import (
+    get_command_spec,
+    get_group_spec,
+    render_all_help,
+    render_command_header,
+    render_group_help,
+    render_main_help,
+    render_search_results,
+    search_commands,
+    suggest_names,
+)
 from load_config import (
     bootstrap_framework_paths,
     bump_framework_version,
@@ -510,26 +521,32 @@ def run_doctor(target_dir: Optional[str] = None, as_json: bool = False, fix: boo
     return 0 if all_ok else 1
 
 
-def print_help() -> None:
-    framework_root = get_framework_root()
+def _get_project_banner_info() -> Tuple[str, bool, str]:
+    """Return (project_root, is_configured, project_name) safely for CLI help rendering."""
     project_root = get_project_root()
-    print(f"NGPowers Unified CLI v{get_framework_version()} (ngpowers / ngp)")
-    print(f"  Framework Root : {framework_root}")
-    print(f"  Project Root   : {project_root}")
-    print("\nUsage:")
-    print("  ngpowers <command> [args...]")
-    print("  ngpowers run <script_name_or_path> [args...]")
-    print("  ngpowers --version | -V                      Show CLI version")
-    print("  ngpowers version [--bump X.Y.Z] [--json]     Show or bump NGPowers SSOT version")
-    print("\nEnvironment Commands:")
-    print("  install   [--target <dir>] [--agent <ide>]   Install NGPowers into a project (Junctions + Editable CLI)")
-    print("  update    [--target <dir>] [--agent <ide>]   Refresh NGPowers directory junctions & hooks")
-    print("  uninstall [--target <dir>] [--agent <ide>]   Remove NGPowers junctions & hooks from a project")
-    print("  doctor    [--target <dir>] [--json]          Verify path isolation, DB location, and junctions")
-    print("  list                                         List all available core and skill scripts")
-    print("\nCore SDLC & Tool Commands:")
-    for alias, script in sorted(COMMAND_ALIASES.items()):
-        print(f"  {alias:26s} -> {script}")
+    cfg_path = os.path.join(project_root, ".ngpowers", "config.yml")
+    is_configured = os.path.isfile(cfg_path)
+    project_name = os.path.basename(os.path.abspath(project_root)) or project_root
+    if is_configured:
+        try:
+            cfg = load_config(project_root)
+            if isinstance(cfg, dict):
+                name = str((cfg.get("project") or {}).get("name") or "").strip()
+                if name:
+                    project_name = name
+        except Exception:
+            pass
+    return project_root, is_configured, project_name
+
+
+def print_help(all_commands: bool = False) -> None:
+    """Render concise progressive help or full grouped reference when all_commands=True."""
+    version = get_framework_version()
+    if all_commands:
+        print(render_all_help(version))
+        return
+    project_root, is_configured, project_name = _get_project_banner_info()
+    print(render_main_help(version, project_root, is_configured, project_name))
 
 
 AUTO_COMPACT_SCRIPTS = frozenset({
@@ -564,7 +581,21 @@ def _should_auto_compact(script_path: str, script_args: list) -> bool:
     return True
 
 
-def execute_script(script_path: str, script_args: list) -> None:
+def _exec_script_file(script_path: str) -> None:
+    """Execute a Python script as __main__ without clobbering sys.argv[0]."""
+    with tokenize.open(script_path) as f:
+        source = f.read()
+    code = compile(source, script_path, "exec")
+    script_globals = {
+        "__name__": "__main__",
+        "__file__": script_path,
+        "__package__": None,
+        "__cached__": None,
+    }
+    exec(code, script_globals)
+
+
+def execute_script(script_path: str, script_args: list, display_cmd: Optional[str] = None) -> None:
     """Executes a resolved NGPowers Python script in the context of the current PROJECT_ROOT and FRAMEWORK_ROOT."""
     import time
     framework_root = get_framework_root()
@@ -588,13 +619,14 @@ def execute_script(script_path: str, script_args: list) -> None:
     orig_stdout, orig_stderr = sys.stdout, sys.stderr
     out_buf = io.StringIO() if compact_enabled else None
     err_buf = io.StringIO() if compact_enabled else None
+    prog = f"ngpowers {display_cmd}" if display_cmd else script_path
 
     try:
         if compact_enabled:
             sys.stdout = out_buf  # type: ignore[assignment]
             sys.stderr = err_buf  # type: ignore[assignment]
-        sys.argv = [script_path] + forwarded_args
-        runpy.run_path(script_path, run_name="__main__")
+        sys.argv = [prog] + forwarded_args
+        _exec_script_file(script_path)
     except SystemExit as exc:
         if exc.code not in (None, 0):
             status = "ERROR"
@@ -654,10 +686,106 @@ def execute_script(script_path: str, script_args: list) -> None:
             pass
 
 
+def _run_script_help(script_path: str, display_cmd: str) -> int:
+    """Invoke a resolved script with --help and normalize clean exit codes."""
+    try:
+        execute_script(script_path, ["--help"], display_cmd=display_cmd)
+    except SystemExit as exc:
+        if exc.code in (None, 0):
+            return 0
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
+
+
+def handle_help_command(rest: list) -> int:
+    """Handle `ngpowers help [command | group | --all | --search <keyword>]`."""
+    if not rest:
+        print_help(all_commands=False)
+        return 0
+
+    first = rest[0]
+    if first in ("-h", "--help"):
+        spec = get_command_spec("help")
+        if spec:
+            print(render_command_header(spec))
+        return 0
+
+    if first in ("--all", "-a"):
+        print_help(all_commands=True)
+        return 0
+
+    if first in ("--search", "-s", "search"):
+        query = " ".join(rest[1:]).strip()
+        if not query:
+            print("[Error] 'ngpowers help --search' requires a keyword.", file=sys.stderr)
+            return 1
+        print(render_search_results(query, search_commands(query)))
+        return 0
+
+    if first in ("--group", "-g"):
+        if len(rest) < 2:
+            print("[Error] 'ngpowers help --group' requires a group name.", file=sys.stderr)
+            return 1
+        grp_name = rest[1]
+        grp = get_group_spec(grp_name, allow_aliases=True)
+        if not grp:
+            suggestions = suggest_names(grp_name, include_groups=True)
+            print(f"[Error] Unknown NGPowers command group: '{grp_name}'.", file=sys.stderr)
+            if suggestions:
+                print(f"Did you mean: {', '.join(suggestions)}?", file=sys.stderr)
+            print("Run 'ngpowers --help' to list available groups.", file=sys.stderr)
+            return 1
+        print(render_group_help(grp))
+        return 0
+
+    target = first
+    # 1. Exact group ID (no group aliases override command names)
+    grp_exact = get_group_spec(target, allow_aliases=False)
+    if grp_exact:
+        print(render_group_help(grp_exact))
+        return 0
+
+    # 2. Catalog command (canonical or alias)
+    spec = get_command_spec(target)
+    if spec:
+        print(render_command_header(spec, invoked_as=target))
+        if spec.script:
+            script_path = resolve_script_target(spec.script)
+            if script_path:
+                print("\nOptions & Script Reference:")
+                return _run_script_help(script_path, display_cmd=target)
+        return 0
+
+    # 3. Group alias fallback
+    grp_alias = get_group_spec(target, allow_aliases=True)
+    if grp_alias:
+        print(render_group_help(grp_alias))
+        return 0
+
+    # 4. Unaliased script fallback
+    script_path = resolve_script_target(target)
+    if script_path:
+        return _run_script_help(script_path, display_cmd=target)
+
+    suggestions = suggest_names(target, include_groups=True)
+    print(f"[Error] Unknown NGPowers command or group: '{target}'.", file=sys.stderr)
+    if suggestions:
+        print(f"Did you mean: {', '.join(suggestions)}?", file=sys.stderr)
+    print("Run 'ngpowers --help' or 'ngpowers help --search <keyword>'.", file=sys.stderr)
+    return 1
+
+
 def main() -> None:
     args = sys.argv[1:]
-    if not args or args[0] in ("-h", "--help", "help"):
-        print_help()
+    if not args:
+        print_help(all_commands=False)
+        sys.exit(0)
+    if args[0] in ("-h", "--help"):
+        show_all = "--all" in args[1:] or "-a" in args[1:]
+        print_help(all_commands=show_all)
+        sys.exit(0)
+    if args[0] == "--help-all":
+        print_help(all_commands=True)
         sys.exit(0)
     if args[0] in ("-V", "--version"):
         print(f"ngpowers {get_framework_version()}")
@@ -665,6 +793,9 @@ def main() -> None:
 
     cmd = args[0]
     rest = args[1:]
+
+    if cmd == "help":
+        sys.exit(handle_help_command(rest))
 
     if cmd == "version":
         import argparse
@@ -689,6 +820,12 @@ def main() -> None:
     # Built-in environment lifecycle commands
     if cmd in ("init", "reconfigure", "install", "update", "uninstall"):
         install_script = os.path.join(get_framework_root(), "scripts", "install_agent_env.py")
+        if "-h" in rest or "--help" in rest:
+            spec = get_command_spec(cmd)
+            if spec:
+                print(render_command_header(spec, invoked_as=cmd))
+                print("\nOptions:")
+            sys.exit(_run_script_help(install_script, display_cmd=cmd))
         forwarded = list(rest)
         if cmd == "update" and "--update" not in forwarded:
             forwarded.insert(0, "--update")
@@ -698,37 +835,42 @@ def main() -> None:
             forwarded.insert(0, "--init")
         elif cmd == "reconfigure" and "--reconfigure" not in forwarded:
             forwarded.insert(0, "--reconfigure")
-        execute_script(install_script, forwarded)
+        execute_script(install_script, forwarded, display_cmd=cmd)
         return
 
     if cmd in ("pslc-onboard", "pslc-doctor"):
         pslc_script = os.path.join(get_framework_root(), "scripts", "pslc_onboard.py")
         subcmd = "onboard" if cmd == "pslc-onboard" else "doctor"
         forwarded = list(rest)
-        if not forwarded or forwarded[0] not in ("onboard", "doctor", "seed-knowledge", "detect-runtime"):
-            forwarded.insert(0, subcmd)
-        execute_script(pslc_script, forwarded)
+        if "-h" not in forwarded and "--help" not in forwarded:
+            if not forwarded or forwarded[0] not in ("onboard", "doctor", "seed-knowledge", "detect-runtime"):
+                forwarded.insert(0, subcmd)
+        execute_script(pslc_script, forwarded, display_cmd=cmd)
         return
 
     if cmd == "prune-context":
         audit_script = os.path.join(get_framework_root(), "scripts", "context_audit.py")
         forwarded = list(rest)
-        if not forwarded or forwarded[0] not in ("audit", "prune"):
-            forwarded.insert(0, "prune")
-        execute_script(audit_script, forwarded)
+        if "-h" not in forwarded and "--help" not in forwarded:
+            if not forwarded or forwarded[0] not in ("audit", "prune"):
+                forwarded.insert(0, "prune")
+        execute_script(audit_script, forwarded, display_cmd=cmd)
         return
 
     if cmd == "code-map":
         skel_script = os.path.join(get_framework_root(), "scripts", "repo_skeletonizer.py")
         forwarded = list(rest)
-        if "--code-map" not in forwarded:
-            forwarded.insert(0, "--code-map")
-        execute_script(skel_script, forwarded)
+        if "-h" not in forwarded and "--help" not in forwarded:
+            if "--code-map" not in forwarded:
+                forwarded.insert(0, "--code-map")
+        execute_script(skel_script, forwarded, display_cmd=cmd)
         return
 
     if cmd == "doctor":
         if "-h" in rest or "--help" in rest:
-            print("usage: ngpowers doctor [--dir DIR] [--target DIR] [--fix] [--json]\n\nCheck NGPowers links, State DB isolation, config schema sync, security scanners, and PO/PSLC readiness.")
+            spec = get_command_spec("doctor")
+            if spec:
+                print(render_command_header(spec))
             sys.exit(0)
         as_json = "--json" in rest
         do_fix = "--fix" in rest or "--migrate-config" in rest
@@ -740,13 +882,31 @@ def main() -> None:
         sys.exit(rc)
 
     if cmd == "list":
+        if "-h" in rest or "--help" in rest:
+            spec = get_command_spec("list")
+            if spec:
+                print(render_command_header(spec))
+            sys.exit(0)
+        search_q = ""
+        for i, arg in enumerate(rest):
+            if arg in ("--search", "-s") and i + 1 < len(rest):
+                search_q = rest[i + 1].strip().lower()
+            elif arg.startswith("--search="):
+                search_q = arg.split("=", 1)[1].strip().lower()
         registry = discover_all_scripts()
         seen_paths = sorted(set(registry.values()))
         fw_root = get_framework_root()
-        print(f"Available NGPowers Scripts ({len(seen_paths)}):")
+        items = []
         for p in seen_paths:
             rel = os.path.relpath(p, fw_root).replace("\\", "/")
-            print(f"  - {os.path.basename(p):32s} ({rel})")
+            base = os.path.basename(p)
+            if search_q and search_q not in base.lower() and search_q not in rel.lower():
+                continue
+            items.append((base, rel))
+        header = f"Available NGPowers Scripts matching '{search_q}' ({len(items)}):" if search_q else f"Available NGPowers Scripts ({len(items)}):"
+        print(header)
+        for base, rel in items:
+            print(f"  - {base:32s} ({rel})")
         sys.exit(0)
 
     if cmd == "run":
@@ -754,23 +914,28 @@ def main() -> None:
             print("[Error] 'ngpowers run' requires a script name or path.", file=sys.stderr)
             sys.exit(1)
         if rest[0] in ("-h", "--help"):
-            print("usage: ngpowers run <script_name_or_path> [args...]\n\nRun any NGPowers script by alias, filename, or relative path.")
+            spec = get_command_spec("run")
+            if spec:
+                print(render_command_header(spec))
             sys.exit(0)
         target_spec = rest[0]
         script_args = rest[1:]
+        display_cmd = f"run {os.path.basename(target_spec)}"
     else:
         target_spec = cmd
         script_args = rest
+        display_cmd = cmd
 
     script_path = resolve_script_target(target_spec)
     if not script_path:
-        print(
-            f"[Error] Unknown NGPowers command or script: '{target_spec}'. Run 'ngpowers --help' or 'ngpowers list'.",
-            file=sys.stderr,
-        )
+        suggestions = suggest_names(target_spec, include_groups=False)
+        print(f"[Error] Unknown NGPowers command or script: '{target_spec}'.", file=sys.stderr)
+        if suggestions:
+            print(f"Did you mean: {', '.join(suggestions)}?", file=sys.stderr)
+        print("Run 'ngpowers --help' or 'ngpowers help --search <keyword>'.", file=sys.stderr)
         sys.exit(1)
 
-    execute_script(script_path, script_args)
+    execute_script(script_path, script_args, display_cmd=display_cmd)
 
 
 if __name__ == "__main__":
