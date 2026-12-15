@@ -11,7 +11,7 @@ import sys
 import json
 import shutil
 import subprocess
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 if sys.platform == "win32":
     try:
@@ -56,11 +56,18 @@ def _resolve_cargo() -> str:
     return exe if exe else "cargo"
 
 
-def run_command(cmd: List[str], cwd: str = None, timeout: int = 300) -> Tuple[int, str, str]:
+def run_command(
+    cmd: List[str],
+    cwd: str = None,
+    timeout: int = 300,
+    env_overrides: Optional[Dict[str, str]] = None,
+) -> Tuple[int, str, str]:
     try:
         env = os.environ.copy()
         env["CARGO_TERM_COLOR"] = "never"
         env["RUST_BACKTRACE"] = env.get("RUST_BACKTRACE", "short")
+        if env_overrides:
+            env.update(env_overrides)
         res = subprocess.run(
             cmd,
             cwd=cwd,
@@ -159,6 +166,45 @@ def parse_cargo_json_diagnostics(stdout: str, stderr: str) -> List[Dict[str, Any
     return errors
 
 
+_PANIC_LOC_RE = re.compile(
+    r"panicked at\s+(?P<file>[^:\n]+\.rs):(?P<line>\d+):(?:\d+):\s*(?P<msg>.*)"
+)
+_LEGACY_PANIC_RE = re.compile(
+    r"panicked at\s+'(?P<msg>[^']+)',\s*(?P<file>[^:\n]+\.rs):(?P<line>\d+)"
+)
+_THREAD_PANIC_RE = re.compile(r"thread\s+'(?P<thread>[^']+)'\s+panicked at")
+
+
+def _extract_panic_info(block_lines: List[str]) -> Optional[Tuple[str, int, str]]:
+    """Extract (file_path, line_num, panic_msg) from a slice of test output lines."""
+    for idx, cur in enumerate(block_lines):
+        m_pan = _PANIC_LOC_RE.search(cur)
+        if m_pan:
+            file_path = m_pan.group("file").strip().replace("\\", "/")
+            line_num = int(m_pan.group("line"))
+            tail = m_pan.group("msg").strip()
+            if not tail and idx + 1 < len(block_lines):
+                tail = block_lines[idx + 1].strip()
+            return file_path, line_num, (tail or "panicked")
+        m_leg = _LEGACY_PANIC_RE.search(cur)
+        if m_leg:
+            file_path = m_leg.group("file").strip().replace("\\", "/")
+            line_num = int(m_leg.group("line"))
+            return file_path, line_num, m_leg.group("msg").strip()
+    return None
+
+
+def _nextest_target_matches_thread(target: str, thread_name: str) -> bool:
+    if not thread_name:
+        return False
+    if target == thread_name:
+        return True
+    if target.endswith(f"::{thread_name}") or target.endswith(f" {thread_name}"):
+        return True
+    parts = target.split()
+    return bool(parts and parts[-1] == thread_name)
+
+
 def parse_cargo_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
     """Extracts failed Rust unit/integration test names, panic locations, or compile errors."""
     errors = parse_cargo_json_diagnostics(stdout, stderr)
@@ -169,13 +215,14 @@ def parse_cargo_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
     lines = combined.splitlines()
 
     stdout_block_re = re.compile(r"^----\s+(?P<test>[^\s]+)\s+stdout\s+----$")
-    panic_loc_re = re.compile(
-        r"panicked at\s+(?P<file>[^:\n]+\.rs):(?P<line>\d+):(?:\d+):\s*(?P<msg>.*)"
-    )
-    legacy_panic_re = re.compile(
-        r"panicked at\s+'(?P<msg>[^']+)',\s*(?P<file>[^:\n]+\.rs):(?P<line>\d+)"
-    )
     failed_line_re = re.compile(r"^test\s+(?P<test>[^\s]+)\s+\.\.\.\s+FAILED$")
+    nextest_stream_re = re.compile(r"^---\s+(?:STDOUT|STDERR):\s+(?P<target>.+?)\s+---$")
+    nextest_fail_re = re.compile(
+        r"^(?:FAIL|TIMEOUT|LEAK)\s+\[\s*[\d.]+(?:m?s)?\s*\]\s+(?P<target>.+?)\s*$"
+    )
+    nextest_boundary_re = re.compile(
+        r"^(?:(?:PASS|FAIL|SKIP|TIMEOUT|LEAK)\s+\[|---\s+(?:STDOUT|STDERR):|Summary\s+\[|Cancelling\b)"
+    )
 
     captured_tests = set()
     i = 0
@@ -183,30 +230,20 @@ def parse_cargo_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
         m_blk = stdout_block_re.match(lines[i].strip())
         if m_blk:
             test_name = m_blk.group("test")
-            file_path = "unknown"
-            line_num = 0
-            panic_msg = "Test assertion failed"
             j = i + 1
+            block_lines: List[str] = []
             while j < len(lines):
                 cur = lines[j]
                 if cur.startswith("---- ") or cur.strip().startswith("failures:"):
                     break
-                m_pan = panic_loc_re.search(cur)
-                if m_pan:
-                    file_path = m_pan.group("file").strip().replace("\\", "/")
-                    line_num = int(m_pan.group("line"))
-                    tail = m_pan.group("msg").strip()
-                    if not tail and j + 1 < len(lines):
-                        tail = lines[j + 1].strip()
-                    panic_msg = tail or "panicked"
-                    break
-                m_leg = legacy_panic_re.search(cur)
-                if m_leg:
-                    file_path = m_leg.group("file").strip().replace("\\", "/")
-                    line_num = int(m_leg.group("line"))
-                    panic_msg = m_leg.group("msg").strip()
-                    break
+                block_lines.append(cur)
                 j += 1
+
+            panic_info = _extract_panic_info(block_lines)
+            if panic_info:
+                file_path, line_num, panic_msg = panic_info
+            else:
+                file_path, line_num, panic_msg = "unknown", 0, "Test assertion failed"
 
             captured_tests.add(test_name)
             errors.append(
@@ -220,6 +257,81 @@ def parse_cargo_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
             i = j
             continue
         i += 1
+
+    # Collect panic info from cargo-nextest STDOUT/STDERR blocks
+    nextest_panics: Dict[str, Tuple[str, int, str]] = {}
+    i = 0
+    while i < len(lines):
+        m_stream = nextest_stream_re.match(lines[i].strip())
+        if m_stream:
+            target = " ".join(m_stream.group("target").split())
+            j = i + 1
+            block_lines = []
+            while j < len(lines):
+                stripped_cur = lines[j].strip()
+                if nextest_stream_re.match(stripped_cur) or nextest_boundary_re.match(stripped_cur):
+                    break
+                block_lines.append(lines[j])
+                j += 1
+            panic_info = _extract_panic_info(block_lines)
+            if panic_info and target not in nextest_panics:
+                nextest_panics[target] = panic_info
+            i = j
+            continue
+        i += 1
+
+    # Collect thread-associated panics across combined output as fallback
+    thread_panics: List[Tuple[str, Tuple[str, int, str]]] = []
+    for idx, line in enumerate(lines):
+        m_thread = _THREAD_PANIC_RE.search(line)
+        if m_thread:
+            panic_info = _extract_panic_info(lines[idx : min(idx + 3, len(lines))])
+            if panic_info:
+                thread_panics.append((m_thread.group("thread"), panic_info))
+
+    for idx, line in enumerate(lines):
+        m_nx = nextest_fail_re.match(line.strip())
+        if m_nx:
+            target = " ".join(m_nx.group("target").split())
+            if target in captured_tests:
+                continue
+            panic_info = nextest_panics.get(target)
+            if not panic_info:
+                j = idx + 1
+                tail_lines: List[str] = []
+                while j < len(lines):
+                    stripped_cur = lines[j].strip()
+                    if nextest_boundary_re.match(stripped_cur):
+                        break
+                    tail_lines.append(lines[j])
+                    j += 1
+                panic_info = _extract_panic_info(tail_lines)
+            if not panic_info:
+                for thread_name, p_info in thread_panics:
+                    if _nextest_target_matches_thread(target, thread_name):
+                        panic_info = p_info
+                        break
+
+            captured_tests.add(target)
+            if panic_info:
+                file_path, line_num, panic_msg = panic_info
+                errors.append(
+                    {
+                        "file": file_path,
+                        "line": line_num,
+                        "code": "test_failure",
+                        "message": f"Test `{target}` failed: {panic_msg}",
+                    }
+                )
+            else:
+                errors.append(
+                    {
+                        "file": "unknown",
+                        "line": 0,
+                        "code": "test_failure",
+                        "message": f"Test `{target}` failed",
+                    }
+                )
 
     for line in lines:
         m_fail = failed_line_re.match(line.strip())
@@ -238,36 +350,67 @@ def parse_cargo_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
     return errors
 
 
+def _has_package_or_manifest(args: List[str]) -> bool:
+    return any(
+        a in ("-p", "--package", "--manifest-path")
+        or a.startswith("--package=")
+        or a.startswith("--manifest-path=")
+        for a in args
+    )
+
+
+def build_env_overrides(mode: str) -> Optional[Dict[str, str]]:
+    if (
+        mode == "lint"
+        and os.environ.get("NGPOWERS_ISOLATED_TARGET") == "1"
+        and "CARGO_TARGET_DIR" not in os.environ
+    ):
+        return {"CARGO_TARGET_DIR": "target-clippy"}
+    return None
+
+
 def build_cargo_command(mode: str, extra_args: List[str]) -> List[str]:
     cargo = _resolve_cargo()
     cleaned = list(extra_args)
     if cleaned and cleaned[0] == "--":
         cleaned = cleaned[1:]
 
+    scoped = _has_package_or_manifest(cleaned)
+
     if mode == "check":
-        base = [cargo, "check", "--workspace", "--all-targets", "--message-format=json"]
-        if any(a in ("-p", "--package", "--manifest-path") for a in cleaned):
-            base = [cargo, "check", "--all-targets", "--message-format=json"]
+        base = [cargo, "check", "--all-targets", "--message-format=json"] if scoped else [
+            cargo, "check", "--workspace", "--all-targets", "--message-format=json"
+        ]
         return base + cleaned
 
     if mode == "build":
-        base = [cargo, "build", "--workspace", "--message-format=json"]
-        if any(a in ("-p", "--package", "--manifest-path") for a in cleaned):
-            base = [cargo, "build", "--message-format=json"]
+        base = [cargo, "build", "--message-format=json"] if scoped else [
+            cargo, "build", "--workspace", "--message-format=json"
+        ]
         return base + cleaned
 
     if mode == "lint":
-        base = [cargo, "clippy", "--workspace", "--all-targets", "--message-format=json"]
-        if any(a in ("-p", "--package", "--manifest-path") for a in cleaned):
-            base = [cargo, "clippy", "--all-targets", "--message-format=json"]
+        base = [cargo, "clippy", "--all-targets", "--message-format=json"] if scoped else [
+            cargo, "clippy", "--workspace", "--all-targets", "--message-format=json"
+        ]
         if "--" in cleaned:
             return base + cleaned
         return base + cleaned + ["--", "-D", "warnings"]
 
     if mode == "test":
-        base = [cargo, "test", "--workspace"]
-        if any(a in ("-p", "--package", "--manifest-path") for a in cleaned):
-            base = [cargo, "test"]
+        use_nextest = (
+            os.environ.get("NGPOWERS_RUST_NO_NEXTEST") != "1"
+            and "--doc" not in cleaned
+            and bool(shutil.which("cargo-nextest"))
+        )
+        if use_nextest:
+            base = (
+                [cargo, "nextest", "run", "--status-level", "fail"]
+                if scoped
+                else [cargo, "nextest", "run", "--workspace", "--status-level", "fail"]
+            )
+            return base + cleaned
+        base = [cargo, "test"] if scoped else [cargo, "test", "--workspace"]
         return base + cleaned
 
     raise ValueError(f"Unsupported mode: {mode}")
@@ -286,7 +429,8 @@ def main() -> None:
         sys.exit(1)
 
     cmd = build_cargo_command(mode, extra_args)
-    code, out, err = run_command(cmd)
+    env_overrides = build_env_overrides(mode)
+    code, out, err = run_command(cmd, env_overrides=env_overrides)
 
     if code == -2:
         print(json.dumps({"status": "tool_not_installed", "command": mode, "message": err}, indent=2))

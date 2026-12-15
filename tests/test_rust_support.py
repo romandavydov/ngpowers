@@ -16,6 +16,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 _repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _scripts_dir = os.path.join(_repo_root, "scripts")
@@ -244,6 +245,91 @@ mod tests {
         self.assertIn("-p", lint_cmd)
         self.assertNotIn("--workspace", lint_cmd)
         self.assertEqual(lint_cmd[-3:], ["--", "-D", "warnings"])
+
+    def test_triage_rust_nextest_command_builder_and_isolated_target(self):
+        def which_with_nextest(name):
+            return f"/usr/bin/{name}" if name in ("cargo", "cargo-nextest") else None
+
+        def which_without_nextest(name):
+            return "/usr/bin/cargo" if name == "cargo" else None
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("NGPOWERS_RUST_NO_NEXTEST", None)
+            with mock.patch("shutil.which", side_effect=which_with_nextest):
+                cmd_ws = triage_rust.build_cargo_command("test", [])
+                self.assertEqual(
+                    cmd_ws,
+                    ["/usr/bin/cargo", "nextest", "run", "--workspace", "--status-level", "fail"],
+                )
+
+                cmd_pkg = triage_rust.build_cargo_command("test", ["-p", "domain-core", "my_test"])
+                self.assertEqual(
+                    cmd_pkg,
+                    ["/usr/bin/cargo", "nextest", "run", "--status-level", "fail", "-p", "domain-core", "my_test"],
+                )
+
+                cmd_doc = triage_rust.build_cargo_command("test", ["--doc"])
+                self.assertEqual(cmd_doc, ["/usr/bin/cargo", "test", "--workspace", "--doc"])
+
+            with mock.patch("shutil.which", side_effect=which_without_nextest):
+                cmd_fallback = triage_rust.build_cargo_command("test", [])
+                self.assertEqual(cmd_fallback, ["/usr/bin/cargo", "test", "--workspace"])
+
+        with mock.patch.dict(os.environ, {"NGPOWERS_RUST_NO_NEXTEST": "1"}, clear=False):
+            with mock.patch("shutil.which", side_effect=which_with_nextest):
+                cmd_disabled = triage_rust.build_cargo_command("test", [])
+                self.assertEqual(cmd_disabled, ["/usr/bin/cargo", "test", "--workspace"])
+
+        # Isolated clippy target dir env overrides
+        with mock.patch.dict(os.environ, {"NGPOWERS_ISOLATED_TARGET": "1"}, clear=False):
+            os.environ.pop("CARGO_TARGET_DIR", None)
+            self.assertEqual(triage_rust.build_env_overrides("lint"), {"CARGO_TARGET_DIR": "target-clippy"})
+            self.assertIsNone(triage_rust.build_env_overrides("test"))
+
+        with mock.patch.dict(
+            os.environ,
+            {"NGPOWERS_ISOLATED_TARGET": "1", "CARGO_TARGET_DIR": "custom-target"},
+            clear=False,
+        ):
+            self.assertIsNone(triage_rust.build_env_overrides("lint"))
+
+        with mock.patch("subprocess.run") as mock_run:
+            mock_run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            triage_rust.run_command(["cargo", "clippy"], env_overrides={"CARGO_TARGET_DIR": "target-clippy"})
+            passed_env = mock_run.call_args.kwargs["env"]
+            self.assertEqual(passed_env["CARGO_TARGET_DIR"], "target-clippy")
+
+    def test_triage_rust_parse_nextest_output(self):
+        nextest_out = (
+            "    FAIL [   0.012s] crate_name::module::test_name\n"
+            "--- STDERR:              crate_name::module::test_name ---\n"
+            "thread 'module::test_name' panicked at crates/crate_name/src/module.rs:42:9:\n"
+            "assertion `left == right` failed\n"
+            "    FAIL [   0.004s] other_crate bare_test\n"
+        )
+        nextest_err = (
+            "thread 'bare_test' panicked at crates\\other_crate\\src\\lib.rs:17:5:\n"
+            "boom\n"
+        )
+        errors = triage_rust.parse_cargo_test_output(nextest_out, nextest_err)
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(errors[0]["file"], "crates/crate_name/src/module.rs")
+        self.assertEqual(errors[0]["line"], 42)
+        self.assertEqual(errors[0]["code"], "test_failure")
+        self.assertIn("crate_name::module::test_name", errors[0]["message"])
+        self.assertIn("assertion", errors[0]["message"])
+
+        self.assertEqual(errors[1]["file"], "crates/other_crate/src/lib.rs")
+        self.assertEqual(errors[1]["line"], 17)
+        self.assertIn("other_crate bare_test", errors[1]["message"])
+        self.assertIn("boom", errors[1]["message"])
+
+        # Nextest FAIL line with no panic details still reported cleanly
+        no_panic_errs = triage_rust.parse_cargo_test_output("    FAIL [   0.001s] foo::bar::baz\n", "")
+        self.assertEqual(len(no_panic_errs), 1)
+        self.assertEqual(no_panic_errs[0]["file"], "unknown")
+        self.assertEqual(no_panic_errs[0]["line"], 0)
+        self.assertIn("foo::bar::baz", no_panic_errs[0]["message"])
 
     def test_code_review_rust_rules_and_cfg_test_scoping(self):
         reviewer = CodeReviewer(project_root=self.temp_dir)

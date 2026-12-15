@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -373,6 +374,302 @@ class TestMutationRunner(unittest.TestCase):
                 summary_partial.total,
                 summary_partial.killed + summary_partial.timeout + summary_partial.survived + summary_partial.errors,
             )
+
+    def test_rust_command_builder_flags(self):
+        with tempfile.TemporaryDirectory(prefix="ngp_rust_cmd_") as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/core"]\n\n[profile.mutants]\ninherits = "test"\n',
+                encoding="utf-8",
+            )
+            crate_dir = root / "crates" / "core"
+            (crate_dir / "src").mkdir(parents=True)
+            (crate_dir / "Cargo.toml").write_text(
+                '[package]\nname = "demo-core"\nversion = "0.1.0"\nedition = "2021"\n',
+                encoding="utf-8",
+            )
+            (crate_dir / "src" / "lib.rs").write_text("pub fn add(a: i32, b: i32) -> i32 { a + b }\n", encoding="utf-8")
+
+            def fake_which(name):
+                return f"/usr/bin/{name}" if name in ("cargo", "cargo-nextest") else None
+
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("NGPOWERS_RUST_NO_NEXTEST", None)
+                os.environ.pop("NGPOWERS_MUTANTS_JOBS", None)
+                with mock.patch("shutil.which", side_effect=fake_which):
+                    cmd_diff = mutation_runner.build_cargo_mutants_command(
+                        project_root=str(root),
+                        output_dir=str(root / "out"),
+                        patch_file=str(root / "diff.patch"),
+                    )
+                    self.assertIn("mutants", cmd_diff)
+                    self.assertIn("--json", cmd_diff)
+                    self.assertIn("--output", cmd_diff)
+                    self.assertIn("--in-diff", cmd_diff)
+                    self.assertIn("--test-tool=nextest", cmd_diff)
+                    self.assertIn("--profile=mutants", cmd_diff)
+                    self.assertEqual(cmd_diff[cmd_diff.index("-j") + 1], "4")
+
+                    cmd_file = mutation_runner.build_cargo_mutants_command(
+                        project_root=str(root),
+                        output_dir=str(root / "out"),
+                        raw_targets=["crates/core/src/lib.rs"],
+                    )
+                    self.assertIn("--file", cmd_file)
+                    self.assertIn("crates/core/src/lib.rs", cmd_file)
+                    self.assertNotIn("--in-diff", cmd_file)
+
+                    cmd_pkg = mutation_runner.build_cargo_mutants_command(
+                        project_root=str(root),
+                        output_dir=str(root / "out"),
+                        raw_targets=["crates/core"],
+                    )
+                    self.assertIn("--package", cmd_pkg)
+                    self.assertIn("demo-core", cmd_pkg)
+
+            with mock.patch.dict(
+                os.environ,
+                {"NGPOWERS_RUST_NO_NEXTEST": "1", "NGPOWERS_MUTANTS_JOBS": "8"},
+                clear=False,
+            ):
+                with mock.patch("shutil.which", side_effect=fake_which):
+                    cmd_env = mutation_runner.build_cargo_mutants_command(
+                        project_root=str(root),
+                        output_dir=str(root / "out"),
+                    )
+                    self.assertNotIn("--test-tool=nextest", cmd_env)
+                    self.assertEqual(cmd_env[cmd_env.index("-j") + 1], "8")
+
+            # Without [profile.mutants], --profile=mutants is omitted
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/core"]\n', encoding="utf-8")
+            with mock.patch("shutil.which", side_effect=fake_which):
+                cmd_no_prof = mutation_runner.build_cargo_mutants_command(
+                    project_root=str(root),
+                    output_dir=str(root / "out"),
+                )
+                self.assertNotIn("--profile=mutants", cmd_no_prof)
+
+    def test_parse_cargo_mutants_outcomes_and_score(self):
+        with tempfile.TemporaryDirectory(prefix="ngp_outcomes_") as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "lib.rs").write_text("pub fn f(x: i32) -> i32 { x + 1 }\n", encoding="utf-8")
+            outcomes_file = root / "outcomes.json"
+            payload = {
+                "outcomes": [
+                    {"scenario": "Baseline", "summary": "Success", "phase_results": []},
+                    {
+                        "scenario": {
+                            "Mutant": {
+                                "name": "src/lib.rs:10:5: replace + with - in f",
+                                "file": "src/lib.rs",
+                                "function": {"function_name": "f"},
+                                "span": {"start": {"line": 10, "column": 5}, "end": {"line": 10, "column": 6}},
+                                "replacement": "-",
+                                "genre": "BinaryOperator",
+                            }
+                        },
+                        "summary": "CaughtMutant",
+                        "phase_results": [{"phase": "Build", "duration": 0.4}, {"phase": "Test", "duration": 0.2}],
+                    },
+                    {
+                        "scenario": {
+                            "Mutant": {
+                                "name": "src/lib.rs:15:12: replace f -> i32 with 0",
+                                "file": "src/lib.rs",
+                                "function": {"function_name": "f"},
+                                "span": {"start": {"line": 15, "column": 12}, "end": {"line": 15, "column": 15}},
+                                "replacement": "0",
+                                "genre": "FnValue",
+                            }
+                        },
+                        "summary": "MissedMutant",
+                        "phase_results": [{"phase": "Build", "duration": 0.3}, {"phase": "Test", "duration": 0.1}],
+                    },
+                    {
+                        "scenario": {
+                            "Mutant": {
+                                "name": "src/lib.rs:20:5: replace > with >=",
+                                "file": "src/lib.rs",
+                                "function": {"function_name": "f"},
+                                "span": {"start": {"line": 20, "column": 5}, "end": {"line": 20, "column": 6}},
+                                "replacement": ">=",
+                                "genre": "BinaryOperator",
+                            }
+                        },
+                        "summary": "Timeout",
+                        "phase_results": [{"phase": "Test", "duration": 1.0}],
+                    },
+                    {
+                        "scenario": {
+                            "Mutant": {
+                                "name": "src/lib.rs:25:5: delete statement",
+                                "file": "src/lib.rs",
+                                "function": {"function_name": "f"},
+                                "span": {"start": {"line": 25, "column": 5}, "end": {"line": 25, "column": 10}},
+                                "replacement": "",
+                                "genre": "Delete",
+                            }
+                        },
+                        "summary": "Unviable",
+                        "phase_results": [{"phase": "Build", "duration": 0.2}],
+                    },
+                ]
+            }
+            outcomes_file.write_text(json.dumps(payload), encoding="utf-8")
+
+            summaries = mutation_runner.parse_cargo_mutants_outcomes(str(outcomes_file), str(root))
+            self.assertEqual(len(summaries), 1)
+            s = summaries[0]
+            self.assertEqual(s.file_path, "src/lib.rs")
+            self.assertEqual(s.total, 4)
+            self.assertEqual(s.killed, 1)
+            self.assertEqual(s.survived, 1)
+            self.assertEqual(s.timeout, 1)
+            self.assertEqual(s.errors, 1)
+            # (1 killed + 1 timeout) / (1 + 1 + 1) = 66.67% (Unviable excluded from score denominator)
+            self.assertEqual(s.score, 66.67)
+            self.assertEqual(s.duration_sec, 2.2)
+            self.assertEqual(len(s.survived_mutants), 1)
+            self.assertEqual(s.survived_mutants[0]["line"], 15)
+            self.assertEqual(s.survived_mutants[0]["mutated"], "0")
+            self.assertTrue(len(s.file_hash) == 16)
+
+            # Baseline failure raises RuntimeError
+            outcomes_file.write_text(
+                json.dumps({"outcomes": [{"scenario": "Baseline", "summary": "Failure"}]}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(RuntimeError):
+                mutation_runner.parse_cargo_mutants_outcomes(str(outcomes_file), str(root))
+
+    def test_main_rust_auto_diff_reports_and_cleans_temp_dirs(self):
+        with tempfile.TemporaryDirectory(prefix="ngp_rust_main_") as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text('[package]\nname="demo"\nversion="0.1.0"\n', encoding="utf-8")
+            (root / "src").mkdir()
+            (root / "src" / "lib.rs").write_text("pub fn f(x: i32) -> i32 { x + 1 }\n", encoding="utf-8")
+
+            fake_diff = (
+                "diff --git a/src/lib.rs b/src/lib.rs\n"
+                "--- a/src/lib.rs\n"
+                "+++ b/src/lib.rs\n"
+                "@@ -1,0 +1,1 @@\n"
+                "+pub fn f(x: i32) -> i32 { x + 1 }\n"
+            )
+            seen_temp_dirs = []
+
+            def fake_subprocess_run(cmd, **kwargs):
+                if cmd[:2] == ["git", "diff"]:
+                    return mock.Mock(returncode=0, stdout=fake_diff, stderr="")
+                if len(cmd) >= 2 and cmd[1] == "mutants":
+                    out_dir = Path(cmd[cmd.index("--output") + 1])
+                    patch_path = Path(cmd[cmd.index("--in-diff") + 1])
+                    self.assertTrue(patch_path.is_file())
+                    self.assertEqual(patch_path.read_text(encoding="utf-8"), fake_diff)
+                    seen_temp_dirs.append(out_dir.parent)
+                    mutants_out = out_dir / "mutants.out"
+                    mutants_out.mkdir(parents=True, exist_ok=True)
+                    (mutants_out / "outcomes.json").write_text(
+                        json.dumps(
+                            {
+                                "outcomes": [
+                                    {"scenario": "Baseline", "summary": "Success"},
+                                    {
+                                        "scenario": {
+                                            "Mutant": {
+                                                "name": "src/lib.rs:1:27: replace f -> i32 with 0",
+                                                "file": "src/lib.rs",
+                                                "function": {"function_name": "f"},
+                                                "span": {"start": {"line": 1, "column": 27}},
+                                                "replacement": "0",
+                                                "genre": "FnValue",
+                                            }
+                                        },
+                                        "summary": "MissedMutant",
+                                        "phase_results": [{"phase": "Test", "duration": 0.5}],
+                                    },
+                                ]
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    return mock.Mock(returncode=2, stdout="", stderr="")
+                raise AssertionError(f"Unexpected command: {cmd}")
+
+            rep_json = root / "rust_report.json"
+            rep_md = root / "rust_report.md"
+
+            with mock.patch("subprocess.run", side_effect=fake_subprocess_run):
+                rc_fail = mutation_runner.main(
+                    [
+                        "--project-root",
+                        str(root),
+                        "--diff",
+                        "--min-score",
+                        "50",
+                        "--report-json",
+                        str(rep_json),
+                        "--report-md",
+                        str(rep_md),
+                    ]
+                )
+                self.assertEqual(rc_fail, 1)
+
+                rc_adv = mutation_runner.main(
+                    [
+                        "--project-root",
+                        str(root),
+                        "--diff",
+                        "--min-score",
+                        "50",
+                        "--advisory",
+                    ]
+                )
+                self.assertEqual(rc_adv, 0)
+
+            self.assertTrue(rep_json.is_file())
+            self.assertTrue(rep_md.is_file())
+            data = json.loads(rep_json.read_text(encoding="utf-8"))
+            self.assertEqual(data["overall_score"], 0.0)
+            self.assertEqual(data["targets"][0]["file_path"], "src/lib.rs")
+            self.assertIn("src/lib.rs", rep_md.read_text(encoding="utf-8"))
+            # Temporary directories and patch files must be cleaned up
+            self.assertEqual(len(seen_temp_dirs), 2)
+            for td in seen_temp_dirs:
+                self.assertFalse(td.exists(), f"Temp dir was not cleaned up: {td}")
+
+    def test_main_rust_auto_target_dir_with_cargo_toml(self):
+        with tempfile.TemporaryDirectory(prefix="ngp_rust_dir_") as tmp:
+            root = Path(tmp)
+            crate_dir = root / "crates" / "engine"
+            (crate_dir / "src").mkdir(parents=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/engine"]\n', encoding="utf-8")
+            (crate_dir / "Cargo.toml").write_text(
+                '[package]\nname="engine"\nversion="0.1.0"\n',
+                encoding="utf-8",
+            )
+            (crate_dir / "src" / "lib.rs").write_text("pub fn f() -> bool { true }\n", encoding="utf-8")
+
+            captured_cmds = []
+
+            def fake_run(cmd, **kwargs):
+                captured_cmds.append(cmd)
+                out_dir = Path(cmd[cmd.index("--output") + 1])
+                mutants_out = out_dir / "mutants.out"
+                mutants_out.mkdir(parents=True, exist_ok=True)
+                (mutants_out / "outcomes.json").write_text(
+                    json.dumps({"outcomes": [{"scenario": "Baseline", "summary": "Success"}]}),
+                    encoding="utf-8",
+                )
+                return mock.Mock(returncode=0, stdout="", stderr="")
+
+            with mock.patch("subprocess.run", side_effect=fake_run):
+                rc = mutation_runner.main(["--project-root", str(root), "--target", "crates/engine"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(captured_cmds), 1)
+            self.assertIn("--package", captured_cmds[0])
+            self.assertIn("engine", captured_cmds[0])
 
 
 if __name__ == "__main__":
