@@ -1,4 +1,4 @@
-# NGPowers (`v2.1.0`) — Модульный фреймворк Agentic PDLC & AI-PSLC
+# NGPowers (`v2.2.0`) — Модульный фреймворк Agentic PDLC & AI-PSLC
 
 **NGPowers** — вендоро- и проектонезависимый инженерный фреймворк и единый CLI (`ngpowers` / `ngp`) на архитектуре **Micro-Kernel + Composable Domain Packs** для управления полным жизненным циклом разработки (PDLC) и эксплуатации (AI-PSLC) с участием ИИ-агентов.
 
