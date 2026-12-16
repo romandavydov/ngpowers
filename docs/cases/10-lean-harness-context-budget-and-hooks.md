@@ -1,49 +1,50 @@
-# Кейс 10 (Lean Harness `v2.0.0`): Turn-0 бюджет, компактный MCP, хуки Antigravity, гигиена и авто-evals
+# Кейс 10 (Lean Harness `v2.2.0`): CLI-First, Core MCP, мульти-IDE хуки, Scope Guard и авто-evals
 
-**Контекст команды:** команда использует Antigravity (и/или Cursor, Claude Code, VS Code) в крупных репозиториях с длинными агентскими сессиями. Нужно уменьшить стартовый объём контекста (Turn-0), защитить основную ветку и `.ngpowers/` детерминированными хуками, автоматически сжимать логи, чистить брошенные воркспейсы и контролировать качество самого харнеса в CI.
+**Контекст команды:** команда использует Antigravity, Cursor, Claude Code, VS Code или GigaCode в крупных репозиториях с длинными агентскими сессиями. Нужно свести стартовый бюджет контекста (Turn-0) к минимуму через CLI-First (`mcp_mode: core`), защитить ветку и скоуп подзадач детерминированными хуками и post-hoc `git diff` аудитом, сжимать шумные логи и контролировать качество харнеса и эргономику CLI через `cli_telemetry`.
 
-**Выбранный режим:** любой пресет (`pdlc-*`, `pslc-*`, `e2e-*`) с параметрами по умолчанию (`mcp_mode: compact`, `agent_roster: lean`, `include_admin_skills: false`).
+**Выбранный режим:** любой пресет (`pdlc-*`, `pslc-*`, `e2e-*`) с параметрами по умолчанию (`mcp_mode: core`, `agent_roster: lean`, `include_admin_skills: false`).
 
 ---
 
-## Шаг 1. Профиль Lean Harness (`mcp_mode: compact`, `agent_roster: lean`, `include_admin_skills: false`)
+## Шаг 1. Профиль Lean Harness (`mcp_mode: core`, `agent_roster: lean`, `include_admin_skills: false`)
 
-При установке `ngpowers install --dir . --preset pdlc-standard --env antigravity` (или настройке через `.ngpowers/config.yml`) параметры поверхности контекста задаются в секции `profile:` и применяются командой `ngpowers update`:
+При установке `ngpowers install --dir . --preset pdlc-standard --env antigravity` (или для мульти-IDE: `--env antigravity claude cursor gigacode`) параметры контекста задаются в `.ngpowers/config.yml` и применяются командой `ngpowers update`:
 
 ```yaml
 # .ngpowers/config.yml
 profile:
-  mcp_mode: "compact"           # compact (7-13 фасадов) | full (34-76 инструментов)
-  agent_roster: "lean"          # lean (<= 4 стековых субагентов) | full (все 9)
+  mcp_mode: "core"              # core (4-6 фасадов, CLI-First) | compact (7-13 фасадов) | off (чистый CLI)
+  agent_roster: "lean"          # lean (<= 5 ролевых субагентов) | full (все 9)
   include_admin_skills: false   # скрывает 5 редких admin-навыков (bootstrap, diagnostics, update и др.)
 ```
 
 ```bash
-# Применить обновлённый профиль к ссылкам навыков, ролям субагентов и MCP-конфигам
+# Применить обновлённый профиль к ссылкам навыков, ролям субагентов, хукам и MCP-конфигам
 ngpowers update --dir .
 
-# Или задать флаги напрямую (сохраняются поверх --preset):
-ngpowers reconfigure --dir . --preset pdlc-standard --agent-roster lean --no-include-admin-skills --org-mode small_team
+# Переключиться на чистый CLI без MCP или задать профиль флагами поверх --preset:
+ngpowers reconfigure --dir . --preset pdlc-standard --mcp-mode off --agent-roster lean --no-include-admin-skills --org-mode small_team
 ```
 
-**Как выглядят вызовы MCP в режиме `compact`:** вместо десятков узких схем агент использует единые доменные фасады с `Literal` enum `action` и словарём `params`:
+**Как работают вызовы в CLI-First + `core` MCP:** 95% оркестрации и валидации идёт через детерминированный CLI (`ngpowers dispatch ...`, `ngpowers db ...`, `ngpowers test --fast`), а через MCP остаются только 4–6 ключевых фасадов (`ngpowers_task`, `ngpowers_context`, `ngpowers_worktree`, `ngpowers_security`, плюс `ngpowers_pslc` / `ngpowers_events` по профилю):
 
 ```python
 ngpowers_worktree(action="spawn", params={"branch": "feat/TASK-301", "task_id": "TASK-301", "title": "Payment retries"})
 ngpowers_context(action="phase", params={"task_id": "TASK-301", "phase": 3})
-ngpowers_security(action="surface_map")
 ```
 
-*(Если нужен прямой доступ к каждому инструменту без фасадов, переключите `profile.mcp_mode: "full"` и выполните `ngpowers update`, либо запустите сервер напрямую с `--mode full`: `ngpowers mcp --profile pdlc --mode full`.)*
+*(Если нужны расширенные MCP-фасады без CLI, используйте `--mcp-mode compact`, либо отключите MCP полностью через `--mcp-mode off` / `ngpowers mcp --profile pdlc --mode off`.)*
 
 ---
 
-## Шаг 2. Детерминированные хуки Antigravity (`agy_hooks.py`)
+## Шаг 2. Мульти-IDE хуки (`agy_hooks.py`) и двухуровневый Scope Guard
 
-Для `--env antigravity` инсталлятор автоматически генерирует `.agents/plugins/ngpowers-mcp/mcp_config.json` и `.agents/plugins/ngpowers-mcp/hooks.json` с двумя событиями (а также адаптирует профили `.agents/agents/ngpowers-*.md`, добавляя `subagent: true`, `mainAgent: false` и least-privilege `tools:`):
-* `SessionStart` — выводит сжатую сводку (`≤ 12` строк) активных задач из `state.db`, числа открытых worktree и предупреждений о превышении бюджета инструкций/логов.
-* профили субагентов (`.agents/agents/ngpowers-*.md`) ограничивают одновременный fan-out по `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `3`) и запрещают polling-циклы;
-* `PreToolUse` — блокирует прямые правки файлов компонентов вне `.ngpowers/workspaces/` при `worktrees.mandatory: true` (при этом разрешает правки внутри `.ngpowers/`, `.agents/`, `.cursor/`, `.claude/`, `.vscode/`, `docs/` и файлов `.md`/`.mdx`/`.txt`), перехватывает шумные сборочные/тестовые команды гардом под `run-compact`, а также блокирует опасные команды (`rm -rf .ngpowers`, `Remove-Item ... .ngpowers -Recurse`, опционально `kubectl delete pvc|secret`).
+* Для `--env antigravity` создаются `.agents/plugins/ngpowers-mcp/mcp_config.json` и `hooks.json`, а ролевые профили `.agents/agents/ngpowers-*.md` получают `subagent: true`, `mainAgent: false` и least-privilege `tools:`.
+* Для `--env claude` и `--env cursor` инсталлятор добавляет портативные хуки (`ngpowers agy-hooks --format claude|cursor --event ...`) в `.claude/settings.json` и `.cursor/hooks.json` соответственно; `--env gigacode` разворачивает CLI/skills/agents контракт в `.gigacode/` без IDE-хуков.
+* `SessionStart` выводит сжатую сводку (`≤ 12` строк) активных задач, ворктри и бюджета контекста.
+* Профили субагентов ограничивают одновременный fan-out по `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `5`) и запрещают polling-циклы.
+* `PreToolUse` включает **аппаратный Scope Guard** по `.ngpowers_handoff.json` (`in_scope_files` / `out_of_scope_files`), блокирует прямые правки кода вне `.ngpowers/workspaces/` при `worktrees.mandatory: true` (разрешая `.ngpowers/`, `.agents/`, `.cursor/`, `.claude/`, `.vscode/`, `docs/` и `.md`/`.mdx`/`.txt`), перехватывает шумные команды гардом под `run-compact` и блокирует опасные команды (`rm -rf .ngpowers`, опционально `kubectl delete pvc|secret`).
+* Независимо от IDE (включая GigaCode или обход через shell) `ngpowers dispatch complete` выполняет **post-hoc `git diff` Scope Audit** и фиксирует `scope_violations` / `SCORE_VIOLATION_REVIEW`.
 
 Поведение хуков настраивается в `.ngpowers/config.yml`:
 
@@ -61,9 +62,10 @@ hooks:
 *(Если установить `hooks.enabled: false` и вызвать `ngpowers update`, файлы `hooks.json` и `run_hook.*` будут удалены. Локальный обработчик `agy_hooks.py` поддерживает `SessionStart`, `PreToolUse`, `PostToolUse` и `Stop` и всегда работает fail-open при сбое парсинга.)*
 
 ```bash
-# Быстрая локальная проверка хуков из CLI
-ngpowers agy-hooks --event SessionStart
-echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf .ngpowers"}}}' | ngpowers agy-hooks --event PreToolUse
+# Быстрая локальная проверка мульти-IDE хуков и post-hoc scope guard
+ngpowers agy-hooks --format antigravity --event SessionStart
+echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf .ngpowers"}}}' | ngpowers agy-hooks --format claude --event PreToolUse
+ngpowers dispatch prepare --task TASK-301 --role backend --files src/api/ --out-of-scope contracts/ --json
 ```
 
 ---
@@ -103,7 +105,7 @@ context_budget:
 ```
 
 ```bash
-# 1. Полный аудит Turn-0 бюджета, bloat (worktrees/skills/артефакты), .agents/rules/*.md, битых file:/// ссылок (включая context_overlays), устаревшей памяти и неиспользуемых MCP-тулов
+# 1. Полный аудит Turn-0 бюджета, CLI Friction Rate, bloat (worktrees/skills/артефакты), .agents/rules/*.md, битых file:/// ссылок, устаревшей памяти и неиспользуемых MCP-тулов
 ngpowers context-audit --strict --json
 
 # 2. Предпросмотр и безопасная очистка (пустые worktree, ротация больших логов)
@@ -148,8 +150,13 @@ cases:
 ngpowers harness-selftest
 ngpowers harness-eval --json
 
-# Экспорт DORA + SDD + блока context_health (Turn-0 токены, режим и число MCP-тулов)
+# Быстрый/полный прогон тестовой матрицы фреймворка с буферизацией логов
+ngpowers test --fast --parallel 4
+ngpowers test --all --parallel 2
+
+# Экспорт DORA + SDD + context_health + cli_telemetry (Friction Rate) + delegation ROI (scope_violations_total)
 ngpowers metrics export --format html --output .ngpowers/reports/dora.html
+ngpowers dispatch metrics --json
 ```
 
 ---

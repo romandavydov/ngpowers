@@ -383,10 +383,16 @@ def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, An
                         cmd_name = name[4:] or name
                         bucket = cli_cmd_stats.setdefault(cmd_name, {"total": 0, "errors": 0})
                         bucket["total"] += 1
-                        is_err = (
-                            str(rec.get("status") or "").strip().lower() == "error"
-                            or bool(str(rec.get("error_message") or "").strip())
-                        )
+                        raw_st = rec.get("status")
+                        if isinstance(raw_st, dict):
+                            st_code = str(raw_st.get("code") or "").strip().upper()
+                            st_desc = str(raw_st.get("description") or "").strip()
+                            is_err = (st_code != "" and st_code != "OK") or bool(st_desc)
+                        else:
+                            is_err = (
+                                str(raw_st or "").strip().lower() == "error"
+                                or bool(str(rec.get("error_message") or "").strip())
+                            )
                         if is_err:
                             cli_error_spans += 1
                             bucket["errors"] += 1

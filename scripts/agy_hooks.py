@@ -22,7 +22,14 @@ _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-from load_config import bootstrap_framework_paths, get_project_root, load_config, load_profile, resolve_component_paths
+from load_config import (
+    bootstrap_framework_paths,
+    get_project_root,
+    load_config,
+    load_profile,
+    normalize_rel_path,
+    resolve_component_paths,
+)
 
 bootstrap_framework_paths()
 
@@ -213,7 +220,7 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
 
         allowed_prefixes_raw = hooks_cfg.get("allow_non_worktree_prefixes")
         allowed_prefixes = (
-            tuple(str(p).replace("\\", "/").lstrip("./") for p in allowed_prefixes_raw if str(p).strip())
+            tuple(normalize_rel_path(p) for p in allowed_prefixes_raw if str(p).strip())
             if isinstance(allowed_prefixes_raw, list)
             else _DEFAULT_ALLOWED_NON_WORKTREE_PREFIXES
         )
@@ -251,21 +258,14 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
     return {"decision": "allow"}
 
 
-def _strip_rel_prefix(raw_path: str) -> str:
-    norm = str(raw_path or "").strip().replace("\\", "/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    return norm.lstrip("/")
-
-
 def _path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:
     """Match a worktree-relative POSIX path against explicit file, prefix, or glob patterns."""
-    norm = _strip_rel_prefix(rel_posix)
+    norm = normalize_rel_path(rel_posix)
     if not norm:
         return False
     base = os.path.basename(norm)
     for raw in patterns or ():
-        pat = _strip_rel_prefix(raw)
+        pat = normalize_rel_path(raw)
         if not pat:
             continue
         pat_clean = pat.rstrip("/")

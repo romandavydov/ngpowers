@@ -66,6 +66,14 @@ def ensure_within_root(base_dir: str, candidate_path: str, label: str = "path") 
     return cand_real
 
 
+def normalize_rel_path(raw_path: str) -> str:
+    """Normalize a relative POSIX path, stripping leading './' and '/' without mangling dotfiles."""
+    norm = str(raw_path or "").strip().strip('"').replace("\\", "/")
+    while norm.startswith("/") or norm.startswith("./"):
+        norm = norm[1:] if norm.startswith("/") else norm[2:]
+    return norm
+
+
 def get_framework_root():
     """
     Returns the canonical root directory of the NGPowers framework repository (FRAMEWORK_ROOT).

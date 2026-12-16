@@ -27,12 +27,17 @@ if sys.platform == "win32":
         pass
 
 try:
-    from load_config import get_project_root, get_security_config
+    from load_config import get_project_root, get_security_config, normalize_rel_path
 except ImportError:
     def get_project_root():
         return os.getcwd()
     def get_security_config(project_root=None):
         return {}
+    def normalize_rel_path(raw_path: str) -> str:
+        norm = str(raw_path or "").strip().strip('"').replace("\\", "/")
+        while norm.startswith("/") or norm.startswith("./"):
+            norm = norm[1:] if norm.startswith("/") else norm[2:]
+        return norm
 
 try:
     from state_db import StateDB, resolve_db_path
@@ -265,10 +270,10 @@ class CodeReviewer:
         """Return True if normalized POSIX rel_path matches any exclude directory prefix or glob."""
         if not patterns:
             return False
-        norm = rel_path.replace("\\", "/").lstrip("./")
+        norm = normalize_rel_path(rel_path)
         parts = [p for p in norm.split("/") if p]
         for raw_pat in patterns:
-            pat = raw_pat.replace("\\", "/").strip().lstrip("./").rstrip("/")
+            pat = normalize_rel_path(raw_pat).rstrip("/")
             if not pat:
                 continue
             if not any(ch in pat for ch in "*?["):
@@ -312,7 +317,7 @@ class CodeReviewer:
         """Return True for compiled bundles, build artifacts, excluded paths, and auto-generated files."""
         if not file_path or file_path in ("Unknown", "/dev/null"):
             return True
-        norm = file_path.replace("\\", "/").lstrip("./").lower()
+        norm = normalize_rel_path(file_path).lower()
         parts = [p for p in norm.split("/") if p]
         if any(seg in GENERATED_DIR_SEGMENTS for seg in parts[:-1]):
             return True

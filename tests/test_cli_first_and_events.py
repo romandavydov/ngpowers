@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import acp_gate
+import agent_telemetry
 import agy_hooks
 import context_audit
 import flow_engine
@@ -586,14 +587,14 @@ class TestCliFirstAndEvents(unittest.TestCase):
         ng_dir.mkdir(parents=True, exist_ok=True)
         (proj / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
         (ng_dir / "config.yml").write_text(yaml.safe_dump({"version": "2.0", "profile": {"mcp_mode": "core"}}), encoding="utf-8")
-        spans = [
-            {"name": "cli.state_db.py", "status": "ok", "duration_ms": 12},
-            {"name": "cli.state_db.py", "status": "error", "error_message": "bad flag", "duration_ms": 8},
-            {"name": "cli.manage_worktree.py", "status": "ok", "duration_ms": 50},
-            {"name": "cli.handoff_dispatcher.py", "status": "error", "error_message": "missing task", "duration_ms": 9},
-            {"name": "mcp.ngpowers_task", "status": "ok", "duration_ms": 15},
-        ]
-        (ng_dir / "telemetry.jsonl").write_text("\n".join(json.dumps(s) for s in spans) + "\n", encoding="utf-8")
+
+        # Producer-backed telemetry spans matching real OTel schema written by AgentTelemetry.record_span
+        tel = agent_telemetry.AgentTelemetry(str(proj))
+        tel.record_span("cli.state_db.py", 12, status="OK", attributes={"args": ["get-status"]})
+        tel.record_span("cli.state_db.py", 8, status="ERROR", error_message="bad flag", attributes={"args": ["--bad"]})
+        tel.record_span("cli.manage_worktree.py", 50, status="OK", attributes={"args": ["list"]})
+        tel.record_span("cli.handoff_dispatcher.py", 9, status="ERROR", error_message="missing task", attributes={"args": ["prepare"]})
+        tel.record_span("mcp.ngpowers_task", 15, status="OK")
 
         ca = context_audit.audit_context(str(proj))
         self.assertTrue(ca["passed"])
@@ -603,6 +604,7 @@ class TestCliFirstAndEvents(unittest.TestCase):
         self.assertAlmostEqual(cm["cli_error_rate_pct"], 50.0)
         self.assertAlmostEqual(cm["cli_to_mcp_ratio"], 4.0)
         self.assertEqual(len(cm["cli_friction_commands"]), 2)
+        self.assertEqual(cm["cli_friction_commands"][0]["errors"], 1)
 
         db_p = str(ng_dir / "state.db")
         with state_db.StateDB(db_p):
@@ -617,6 +619,50 @@ class TestCliFirstAndEvents(unittest.TestCase):
         html = metrics_exporter.to_html_report(m)
         self.assertIn("CLI Spans", html)
         self.assertIn("CLI Friction Rate", html)
+
+    def test_normalize_rel_path_preserves_dotfiles_and_agy_hooks_prefixes(self):
+        self.assertEqual(load_config.normalize_rel_path(".env"), ".env")
+        self.assertEqual(load_config.normalize_rel_path("./.env"), ".env")
+        self.assertEqual(load_config.normalize_rel_path("/./.github/workflows/ci.yml"), ".github/workflows/ci.yml")
+        self.assertEqual(load_config.normalize_rel_path("./.ngpowers_handoff.json"), ".ngpowers_handoff.json")
+        self.assertEqual(load_config.normalize_rel_path(r".\src\app.py"), "src/app.py")
+
+        proj = self.tmp / "dotfile_hook_proj"
+        (proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (proj / ".cursor" / "rules").mkdir(parents=True, exist_ok=True)
+        (proj / "src").mkdir(parents=True, exist_ok=True)
+        (proj / ".ngpowers" / "config.yml").write_text(
+            yaml.safe_dump({
+                "version": "2.0",
+                "worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"},
+                "hooks": {"allow_non_worktree_prefixes": [".cursor/", ".agents/"]},
+                "components": {"repo": {"path": "."}},
+            }),
+            encoding="utf-8",
+        )
+        res = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {
+                "toolCall": {
+                    "name": "write_file",
+                    "args": {"TargetFile": str(proj / ".cursor" / "rules" / "custom.mdc")},
+                }
+            },
+            project_root=str(proj),
+        )
+        self.assertEqual(res.get("decision"), "allow")
+
+        res_block = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {
+                "toolCall": {
+                    "name": "write_file",
+                    "args": {"TargetFile": str(proj / "src" / "app.py")},
+                }
+            },
+            project_root=str(proj),
+        )
+        self.assertEqual(res_block.get("decision"), "deny")
 
 if __name__ == "__main__":
     unittest.main()

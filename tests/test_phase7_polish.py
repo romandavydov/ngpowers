@@ -158,7 +158,7 @@ class TestPhase7Polish(unittest.TestCase):
         )
 
         # When 'coverage' package is absent -> fallback + hint
-        with mock.patch("importlib.util.find_spec", return_value=None):
+        with mock.patch.object(etc, "_has_coverage_module", return_value=False):
             res_hint = etc.measure_coverage(str(repo), with_coverage=True)
             self.assertTrue(res_hint["python_tests_passed"])
             self.assertIn("python_coverage_hint", res_hint)
@@ -176,7 +176,7 @@ class TestPhase7Polish(unittest.TestCase):
             return True, "", ""
 
         with (
-            mock.patch("importlib.util.find_spec", return_value=object()),
+            mock.patch.object(etc, "_has_coverage_module", return_value=True),
             mock.patch.object(etc, "run_cmd", side_effect=fake_run_cmd),
         ):
             res_cov = etc.measure_coverage(str(repo), with_coverage=True)

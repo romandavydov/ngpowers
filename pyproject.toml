@@ -39,6 +39,7 @@ py-modules = [
     "state_db",
     "state_db_schema",
     "state_db_events",
+    "state_db_reports",
     "manage_worktree",
     "install_agent_env",
     "archive_task",

@@ -29,6 +29,7 @@ from load_config import (
     get_framework_root,
     get_project_root,
     load_config,
+    normalize_rel_path,
     parse_delta_tag_line,
     resolve_component_paths,
     resolve_task_components_and_repos,
@@ -646,10 +647,7 @@ _INTERNAL_WORKTREE_MARKERS = frozenset({".ngpowers_handoff.json", ".ngpowers_tas
 
 
 def _normalize_scope_path(path_value: str) -> str:
-    norm = str(path_value or "").strip().strip('"').replace("\\", "/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    return norm.lstrip("/")
+    return normalize_rel_path(path_value)
 
 
 def _fallback_path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:

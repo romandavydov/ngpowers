@@ -26,6 +26,7 @@ from load_config import (
     get_project_root,
     get_target_branch,
     load_config,
+    normalize_rel_path,
 )
 from policy_engine import append_audit_event
 from service_lifecycle import build_dependency_graph, compute_slo_error_budget
@@ -166,7 +167,7 @@ def _match_hotspots(files: List[str], hotspot_set: set) -> List[str]:
         return []
     matched = []
     for f in files:
-        norm = f.replace("\\", "/").lstrip("./")
+        norm = normalize_rel_path(f)
         if norm in hotspot_set:
             matched.append(norm)
             continue
@@ -248,7 +249,7 @@ def assess_change_risk(
     hotspot_set = set()
     for (raw_json,) in fb_rows + inc_rows:
         for fp in json.loads(raw_json or "[]"):
-            hotspot_set.add(str(fp).replace("\\", "/").lstrip("./"))
+            hotspot_set.add(normalize_rel_path(fp))
     matched_hotspots = _match_hotspots(files, hotspot_set)
     if matched_hotspots:
         score += 20
