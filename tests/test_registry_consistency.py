@@ -44,7 +44,7 @@ class TestRegistryConsistency(unittest.TestCase):
                     tool_count += 1
                     if not node.name.startswith("ngpowers_"):
                         non_prefixed.append(node.name)
-        self.assertGreater(tool_count, 20)
+        self.assertEqual(tool_count, 13)
         self.assertEqual(non_prefixed, [], f"MCP tools missing 'ngpowers_' prefix: {non_prefixed}")
 
     def test_mcp_tool_scopes_match_registered_tools_1_to_1(self):
@@ -56,10 +56,14 @@ class TestRegistryConsistency(unittest.TestCase):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if any("mcp.tool" in ast.unparse(dec) for dec in node.decorator_list):
                     actual_tools.add(node.name)
-        scope_keys = set(mcp_server.TOOL_SCOPES.keys())
-        self.assertEqual(scope_keys, actual_tools, f"TOOL_SCOPES mismatch: extra={scope_keys - actual_tools}, missing={actual_tools - scope_keys}")
-        e2e_tools = set(mcp_server.apply_mcp_profile("e2e"))
+        scope_keys = set(mcp_server.COMPACT_TOOL_SCOPES.keys())
+        self.assertEqual(scope_keys, actual_tools, f"COMPACT_TOOL_SCOPES mismatch: extra={scope_keys - actual_tools}, missing={actual_tools - scope_keys}")
+        self.assertTrue(set(mcp_server.CORE_TOOL_SCOPES.keys()).issubset(scope_keys))
+        e2e_tools = set(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact"))
         self.assertEqual(e2e_tools, actual_tools)
+        core_pdlc = mcp_server.apply_mcp_profile("pdlc", addons=[], mode="core")
+        self.assertEqual(len(core_pdlc), 4)
+        self.assertEqual(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="off"), [])
 
     def test_manifest_versions_and_skill_registries_are_synced(self):
         version_file = ROOT / "VERSION"
@@ -210,6 +214,7 @@ class TestRegistryConsistency(unittest.TestCase):
             self.assertIn("Actions:", doc, f"{name} docstring should summarize Actions:")
 
         # FastMCP JSON schema size & enum verification
+        core_pdlc_tools = mcp_server.apply_mcp_profile("pdlc", addons=[], mode="core")
         pdlc_tools = mcp_server.apply_mcp_profile("pdlc", addons=[], mode="compact")
         e2e_tools = mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact")
         tool_mgr = getattr(mcp_server.mcp, "_tool_manager", None)
@@ -225,6 +230,9 @@ class TestRegistryConsistency(unittest.TestCase):
             pdlc_schemas = [s for s in all_schemas if s["name"] in pdlc_tools]
             pdlc_bytes = len(json.dumps(pdlc_schemas, ensure_ascii=False).encode("utf-8"))
             self.assertLessEqual(pdlc_bytes, 7500, f"PDLC compact MCP schemas exceeded budget: {pdlc_bytes} B")
+            core_schemas = [s for s in all_schemas if s["name"] in core_pdlc_tools]
+            core_bytes = len(json.dumps(core_schemas, ensure_ascii=False).encode("utf-8"))
+            self.assertLessEqual(core_bytes, 3500, f"PDLC core MCP schemas exceeded budget: {core_bytes} B")
 
     def test_rules_and_skills_match_compact_mcp_surface(self):
         import mcp_server

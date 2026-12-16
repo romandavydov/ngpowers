@@ -53,6 +53,7 @@ _bootstrap_ngpowers()
 from load_config import (
     find_epic_subtask_spec_by_task_id,
     find_git_root,
+    get_default_config,
     get_docs_path,
     get_project_root,
     load_config,
@@ -1045,7 +1046,8 @@ def plan_epic_wave(
         return {"status": "error", "message": f"Tasks directory not found in epic: {epic_dir}"}
 
     cfg = load_config(project_root)
-    max_parallel = max(1, int((cfg.get("circuit_breaker") or {}).get("max_parallel_dev_subagents", 5) or 5))
+    default_max_parallel = int((get_default_config().get("circuit_breaker") or {}).get("max_parallel_dev_subagents", 5) or 5)
+    max_parallel = max(1, int((cfg.get("circuit_breaker") or {}).get("max_parallel_dev_subagents", default_max_parallel) or default_max_parallel))
     shared_lock_patterns = _get_shared_lock_patterns(cfg)
     comp_entries = resolve_component_paths(project_root)
     comp_map = {c["name"]: c for c in comp_entries}

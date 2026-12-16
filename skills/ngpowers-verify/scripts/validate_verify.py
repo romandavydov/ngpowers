@@ -450,8 +450,20 @@ def validate_verify(
                     )
                 elif missing_or_incomplete:
                     explicit_blocking = (vh_mode_raw is True) or (vh_mode_low in ("true", "blocking", "strict"))
+                    explicit_local_vh = False
+                    try:
+                        import yaml
+                        from load_config import resolve_config_path
+                        raw_cfg_p = resolve_config_path(project_root)
+                        if os.path.isfile(raw_cfg_p):
+                            with open(raw_cfg_p, "r", encoding="utf-8") as cf:
+                                raw_cfg = yaml.safe_load(cf) or {}
+                            if isinstance(raw_cfg, dict) and isinstance(raw_cfg.get("verify"), dict):
+                                explicit_local_vh = "require_verify_handoffs" in raw_cfg["verify"]
+                    except Exception:
+                        explicit_local_vh = False
                     auto_blocking = (
-                        (vh_mode_low == "auto" or bool(flow_row) or bool(dispatch_items))
+                        ((explicit_local_vh and vh_mode_low == "auto") or bool(flow_row) or bool(dispatch_items) or pdlc_depth == "strict")
                         and pdlc_depth in ("standard", "strict")
                     )
                     msg = (

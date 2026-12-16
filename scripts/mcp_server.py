@@ -41,89 +41,6 @@ except ImportError:
 # Initialize FastMCP Server
 mcp = FastMCP("ngpowers-triage")
 
-# Profile scopes: 'pdlc' gets core + pdlc; 'pslc' gets core + pslc; 'e2e' gets all
-TOOL_SCOPES = {
-    "ngpowers_triage_go": "pdlc",
-    "ngpowers_triage_rust": "pdlc",
-    "ngpowers_triage_csharp": "pdlc",
-    "ngpowers_triage_frontend": "pdlc",
-    "ngpowers_triage_security": "pdlc",
-    "ngpowers_triage_qa": "pdlc",
-    "ngpowers_manage_worktree": "pdlc",
-    "ngpowers_worktree_dashboard": "pdlc",
-    "ngpowers_check_worktree_conflicts": "pdlc",
-    "ngpowers_spawn_worktree": "pdlc",
-    "ngpowers_merge_worktree": "pdlc",
-    "ngpowers_reverse_spec": "pdlc",
-    "ngpowers_check_refactor_impact": "pdlc",
-    "ngpowers_get_phase_context": "pdlc",
-    "ngpowers_compact_code": "core",
-    "ngpowers_memory_bank": "core",
-    "ngpowers_detect_spec_drift": "pdlc",
-    "ngpowers_fast_track": "pdlc",
-    "ngpowers_validate_api_contract": "pdlc",
-    "ngpowers_hotfix": "core",
-    "ngpowers_enforce_test_coverage": "pdlc",
-    "ngpowers_security_owasp_scan": "pdlc",
-    "ngpowers_self_heal_loop": "pdlc",
-    "ngpowers_diagnose_system": "core",
-    "ngpowers_test_matrix": "pdlc",
-    "ngpowers_e2e_gen": "pdlc",
-    "ngpowers_sync_delta_spec": "pdlc",
-    "ngpowers_code_skeleton": "core",
-    "ngpowers_get_unified_context": "core",
-    "ngpowers_task_transition": "core",
-    "ngpowers_record_adr": "pdlc",
-    "ngpowers_verify_red_test": "pdlc",
-    "ngpowers_fast_lint": "core",
-    "ngpowers_update_scratchpad": "core",
-    "ngpowers_get_scratchpad": "core",
-    "ngpowers_code_review": "pdlc",
-    "ngpowers_impact_analysis": "pdlc",
-    "ngpowers_begin_task": "pdlc",
-    "ngpowers_checkpoint": "core",
-    "ngpowers_telemetry_report": "core",
-    "ngpowers_activate_subtask": "pdlc",
-    # Wave 2 & 3 scoped tools
-    "ngpowers_get_policies": "core",
-    "ngpowers_guardian_check": "pdlc",
-    "ngpowers_acp_check": "core",
-    "ngpowers_flow_status": "core",
-    "ngpowers_ops_triage": "pslc",
-    "ngpowers_runbook_exec": "pslc",
-    "ngpowers_service_orr": "pslc",
-    "ngpowers_service_graph": "pslc",
-    "ngpowers_service_slo_status": "pslc",
-    "ngpowers_change_assess": "pslc",
-    "ngpowers_change_verify_deploy": "pslc",
-    "ngpowers_incident_lifecycle": "pslc",
-    "ngpowers_problem_detect": "pslc",
-    "ngpowers_knowledge_query": "pslc",
-    "ngpowers_knowledge_stale": "pslc",
-    "ngpowers_pslc_publish_readiness": "bridge",
-    "ngpowers_pslc_emit_feedback": "bridge",
-    "ngpowers_bridge_warnings": "bridge",
-    "ngpowers_drill_status": "pslc",
-    "ngpowers_pslc_doctor": "pslc",
-    "ngpowers_pslc_onboard": "pslc",
-    "ngpowers_learn_context": "core",
-    # Product Owner / Continuous Discovery & Observability tools
-    "ngpowers_observe_signals": "core",
-    "ngpowers_backlog_sync_signals": "pdlc",
-    "ngpowers_backlog_manage": "pdlc",
-    "ngpowers_backlog_promote": "pdlc",
-    "ngpowers_outcome_review": "pdlc",
-    # CISO v3.0 Adversarial Security Audit tools
-    "ngpowers_security_surface_map": "pdlc",
-    "ngpowers_validate_security_audit": "pdlc",
-    # Event-Driven Automation addon (`ngpowers-events`)
-    "ngpowers_events_inbox": "events",
-    "ngpowers_events_proposals": "events",
-    "ngpowers_events_decide_proposal": "events",
-    "ngpowers_events_pick_for_ide": "events",
-    "ngpowers_events_doctor": "events",
-    "ngpowers_events_status": "events",
-}
 
 script_dir = os.path.dirname(os.path.realpath(__file__))
 if script_dir not in sys.path:
@@ -212,58 +129,9 @@ def _sanitize_mcp_inputs(root, *values):
     return tuple(guardrails.sanitize_input(v) if isinstance(v, str) and v else v for v in values)
 
 
-def _is_mutating_script_call(script_path, args):
-    """Classify whether a script invocation mutates workspace files, git state, or DB."""
-    name = os.path.basename(script_path)
-    arg_list = [str(a) for a in (args or [])]
-    first = arg_list[0] if arg_list else ""
-    if name == "manage_worktree.py":
-        return first not in ("list", "dashboard", "overlaps")
-    if name in (
-        "fast_track_change.py",
-        "hotfix_gate.py",
-        "runbook_engine.py",
-        "archive_task.py",
-        "activate_subtask.py",
-        "e2e_generator.py",
-        "reverse_spec_gen.py",
-    ):
-        return True
-    if name == "pslc_bridge.py":
-        return first in ("publish-readiness", "emit-feedback", "ingest")
-    if name == "service_lifecycle.py":
-        return first in ("init", "sync", "orr", "transition", "deprecate", "decommission")
-    if name == "change_risk.py":
-        return first in ("assess", "verify-deploy")
-    if name == "incident_manager.py":
-        return first in ("open", "triage", "mitigate", "postmortem", "close", "detect", "problem-detect", "problem-update", "resolve")
-    if name == "knowledge_mesh.py":
-        return first in ("add", "review", "sync")
-    if name == "pslc_onboard.py":
-        return (first == "onboard" and "--apply" in arg_list) or (first == "seed-knowledge" and "--dry-run" not in arg_list)
-    if name == "task_lifecycle.py":
-        return first in ("init", "transition", "record-adr", "archive-adrs")
-    if name == "sync_delta_spec.py":
-        return "--dry-run" not in arg_list
-    if name == "scratchpad_manager.py":
-        return any(flag in arg_list for flag in ("--objective", "--add-fact", "--add-hypo", "--next-action", "--compact"))
-    if name == "memory_bank.py":
-        return first in ("init", "update")
-    if name == "diagnose_sdlc.py":
-        return "--fix-all" in arg_list or "--fix-task" in arg_list
-    if name == "observability_connectors.py":
-        return "--persist" in arg_list
-    if name == "backlog_engine.py":
-        if first == "setup":
-            return "--detect-only" not in arg_list
-        return first in ("ingest-signals", "opp-add", "add", "prioritize", "approve", "promote", "prune", "outcome-review", "export-md")
-    if name == "handoff_dispatcher.py":
-        return first in ("prepare", "complete")
-    if name == "flow_engine.py":
-        return first in ("start", "advance", "rework", "takeover", "resume")
-    if name == "validate_security_audit.py":
-        return True
-    return False
+from acp_gate import is_mutating_script_call
+
+_is_mutating_script_call = is_mutating_script_call
 
 
 def run_script(script_path, args=[], task_id="", branch=""):
@@ -333,7 +201,6 @@ def run_script(script_path, args=[], task_id="", branch=""):
         out_txt = res.stdout
     return guardrails.redact_text(out_txt) if guardrails else out_txt
 
-@mcp.tool()
 def ngpowers_triage_go(command: str, package: str = "./...") -> str:
     """
     Triage Go compilation, linting, or tests.
@@ -342,7 +209,6 @@ def ngpowers_triage_go(command: str, package: str = "./...") -> str:
     """
     return run_script("skills/ngpowers-go/scripts/triage_go.py", [command, package])
 
-@mcp.tool()
 def ngpowers_triage_rust(command: str = "check", package: str = "") -> str:
     """
     Triage Rust/Cargo type-checking, compilation, clippy linting, or tests.
@@ -352,7 +218,6 @@ def ngpowers_triage_rust(command: str = "check", package: str = "") -> str:
     extra = ["-p", package] if package else []
     return run_script("skills/ngpowers-rust/scripts/triage_rust.py", [command] + extra)
 
-@mcp.tool()
 def ngpowers_triage_csharp(command: str = "check", target: str = "") -> str:
     """
     Triage C# / .NET / Roslyn compilation, analyzer linting, or tests.
@@ -362,7 +227,6 @@ def ngpowers_triage_csharp(command: str = "check", target: str = "") -> str:
     extra = [target] if target else []
     return run_script("skills/ngpowers-csharp/scripts/triage_csharp.py", [command] + extra)
 
-@mcp.tool()
 def ngpowers_triage_frontend(command: str) -> str:
     """
     Triage Next.js/React frontend compilation or linting.
@@ -370,7 +234,6 @@ def ngpowers_triage_frontend(command: str) -> str:
     """
     return run_script("skills/ngpowers-frontend/scripts/triage_frontend.py", [command])
 
-@mcp.tool()
 def ngpowers_triage_security(command: str) -> str:
     """
     Triage security audits (gosec, govulncheck, cargo-audit, cargo-deny, dotnet-vuln, npm-audit, trivy, bandit, pip-audit, checkov, hadolint, owasp-scan).
@@ -378,7 +241,6 @@ def ngpowers_triage_security(command: str) -> str:
     """
     return run_script("skills/ngpowers-go-security-scanner/scripts/triage_security.py", [command])
 
-@mcp.tool()
 def ngpowers_triage_qa(command: str) -> str:
     """
     Triage QA test runner (playwright, go-test).
@@ -386,7 +248,6 @@ def ngpowers_triage_qa(command: str) -> str:
     """
     return run_script("skills/ngpowers-webapp-testing/scripts/triage_qa.py", [command])
 
-@mcp.tool()
 def ngpowers_manage_worktree(command: str, branch: str = "") -> str:
     """
     Manage isolated workspaces using Git Worktree.
@@ -398,7 +259,6 @@ def ngpowers_manage_worktree(command: str, branch: str = "") -> str:
         args.append(branch)
     return run_script("scripts/manage_worktree.py", args)
 
-@mcp.tool()
 def ngpowers_worktree_dashboard(as_json: bool = False) -> str:
     """
     Render visual status matrix of all active NGPowers Git Worktrees and SDLC phases.
@@ -409,7 +269,6 @@ def ngpowers_worktree_dashboard(as_json: bool = False) -> str:
         args.append("--json")
     return run_script("scripts/manage_worktree.py", args)
 
-@mcp.tool()
 def ngpowers_check_worktree_conflicts(as_json: bool = False) -> str:
     """
     Check for overlapping file modifications across active parallel Git Worktrees.
@@ -420,7 +279,6 @@ def ngpowers_check_worktree_conflicts(as_json: bool = False) -> str:
         args.append("--json")
     return run_script("scripts/manage_worktree.py", args)
 
-@mcp.tool()
 def ngpowers_spawn_worktree(branch: str, task_id: str = "", title: str = "", service: str = "", sparse: bool = False) -> str:
     """
     Programmatically spawn an isolated Git Worktree workspace and initialize SDLC task state.
@@ -442,7 +300,6 @@ def ngpowers_spawn_worktree(branch: str, task_id: str = "", title: str = "", ser
         args.append("--sparse")
     return run_script("scripts/manage_worktree.py", args)
 
-@mcp.tool()
 def ngpowers_merge_worktree(branch: str, force: bool = False) -> str:
     """
     Full lifecycle merge: Validate Phase 4 -> Git Merge into target branch -> Archive Task -> Teardown Worktree.
@@ -454,7 +311,6 @@ def ngpowers_merge_worktree(branch: str, force: bool = False) -> str:
         args.append("--force")
     return run_script("scripts/manage_worktree.py", args)
 
-@mcp.tool()
 def ngpowers_reverse_spec(target_dir: str = ".", spec_type: str = "service") -> str:
     """
     Reverse engineer brownfield codebase and generate baseline service_spec.md or frontend_spec.md.
@@ -463,7 +319,6 @@ def ngpowers_reverse_spec(target_dir: str = ".", spec_type: str = "service") -> 
     """
     return run_script("scripts/reverse_spec_gen.py", ["--dir", target_dir, "--type", spec_type, "--json"])
 
-@mcp.tool()
 def ngpowers_check_refactor_impact(symbol: str) -> str:
     """
     Analyze blast radius and occurrences of a symbol/struct/function across codebase before refactoring.
@@ -471,7 +326,6 @@ def ngpowers_check_refactor_impact(symbol: str) -> str:
     """
     return run_script("scripts/check_refactor_impact.py", ["--symbol", symbol, "--json"])
 
-@mcp.tool()
 def ngpowers_get_phase_context(task_id: str, phase: int, service: str = "") -> str:
     """
     Get wave-based minimal context payload tailored for a specific SDLC phase (0..4) for token efficiency.
@@ -485,7 +339,6 @@ def ngpowers_get_phase_context(task_id: str, phase: int, service: str = "") -> s
         args.extend(["--service", service])
     return run_script("skills/ngpowers-coder/scripts/context_slice.py", args)
 
-@mcp.tool()
 def ngpowers_compact_code(file_path: str) -> str:
     """
     AST code summarizer: strips internal function bodies, retaining exported structs, interfaces, and signatures.
@@ -493,7 +346,6 @@ def ngpowers_compact_code(file_path: str) -> str:
     """
     return run_script("scripts/repo_skeletonizer.py", ["--json", file_path])
 
-@mcp.tool()
 def ngpowers_memory_bank(action: str = "read", target: str = "activeContext", task_id: str = "", focus: str = "", files: str = "", phase: int = 0) -> str:
     """
     Persistent Memory Bank subsystem: resume subagent context instantly with ~150 tokens instead of reading chat history.
@@ -514,7 +366,6 @@ def ngpowers_memory_bank(action: str = "read", target: str = "activeContext", ta
     else:
         return run_script("scripts/memory_bank.py", ["read", target, "--json"])
 
-@mcp.tool()
 def ngpowers_detect_spec_drift(service: str = "") -> str:
     """
     Architectural Spec Drift Detector (GRACE / MoAI-ADK standard): detects code modifications outpacing service_spec.md updates.
@@ -525,7 +376,6 @@ def ngpowers_detect_spec_drift(service: str = "") -> str:
         args.extend(["--service", service])
     return run_script("scripts/detect_spec_drift.py", args)
 
-@mcp.tool()
 def ngpowers_fast_track(
     desc: str,
     file: str = "",
@@ -554,14 +404,12 @@ def ngpowers_fast_track(
         args.extend(["--repo-dir", repo_dir])
     return run_script("scripts/fast_track_change.py", args)
 
-@mcp.tool()
 def ngpowers_validate_api_contract() -> str:
     """
     OpenAPI & Protobuf Contract Validator (Add REST API Endpoint 5⭐ Standard): checks Swagger/Proto contracts against code routes.
     """
     return run_script("scripts/validate_api_contract.py", ["--json"])
 
-@mcp.tool()
 def ngpowers_hotfix(
     desc: str,
     root_cause: str = "",
@@ -590,14 +438,12 @@ def ngpowers_hotfix(
         args.extend(["--branch", branch])
     return run_script("scripts/hotfix_gate.py", args)
 
-@mcp.tool()
 def ngpowers_enforce_test_coverage() -> str:
     """
     TDD & Code Coverage Enforcement Gate: measures unit test coverage and flags untested code files.
     """
     return run_script("skills/ngpowers-verify/scripts/enforce_test_coverage.py", ["--json"])
 
-@mcp.tool()
 def ngpowers_security_owasp_scan(
     task_id: str = "",
     include_tests: bool = False,
@@ -633,7 +479,6 @@ def ngpowers_security_owasp_scan(
         args.append("--no-diff-only")
     return run_script("skills/ngpowers-security-ciso/scripts/security_owasp_scan.py", args, task_id=task_id)
 
-@mcp.tool()
 def ngpowers_self_heal_loop(target: str = ".", scenario: str = "", framework: str = "", timeout: int = 30, max_lines: int = 30) -> str:
     """
     Compact Self-Healing Diagnostic Runner: runs test suite, strips ANSI/third-party noise,
@@ -652,7 +497,6 @@ def ngpowers_self_heal_loop(target: str = ".", scenario: str = "", framework: st
     args.append(target)
     return run_script("scripts/self_heal_runner.py", args)
 
-@mcp.tool()
 def ngpowers_diagnose_system(task_id: str = "", fix: bool = False) -> str:
     """
     SDLC Diagnostic & Troubleshooting Engine: inspects Git worktrees, state.db, and artifact folders to find, classify, and fix anomalies.
@@ -669,7 +513,6 @@ def ngpowers_diagnose_system(task_id: str = "", fix: bool = False) -> str:
             args.append("--fix-all")
     return run_script("scripts/diagnose_sdlc.py", args)
 
-@mcp.tool()
 def ngpowers_test_matrix(specs_dir: str = "", tests_dir: str = "", output: str = "", strict: bool = False) -> str:
     """
     Traceability Matrix & Spec Drift Verification Gate.
@@ -691,7 +534,6 @@ def ngpowers_test_matrix(specs_dir: str = "", tests_dir: str = "", output: str =
         args.append("--strict")
     return run_script("scripts/traceability_engine.py", args)
 
-@mcp.tool()
 def ngpowers_e2e_gen(spec: str, output: str = "", scenario: str = "", force: bool = False) -> str:
     """
     Automated Playwright E2E & Integration Test Stub Generator.
@@ -711,7 +553,6 @@ def ngpowers_e2e_gen(spec: str, output: str = "", scenario: str = "", force: boo
         args.append("--force")
     return run_script("skills/ngpowers-playwright-e2e/scripts/e2e_generator.py", args)
 
-@mcp.tool()
 def ngpowers_sync_delta_spec(delta: str, baseline: str = "", dry_run: bool = False) -> str:
     """
     Automated Delta SDD to Living Baseline Spec Consolidator.
@@ -729,7 +570,6 @@ def ngpowers_sync_delta_spec(delta: str, baseline: str = "", dry_run: bool = Fal
         args.append("--dry-run")
     return run_script("scripts/sync_delta_spec.py", args)
 
-@mcp.tool()
 def ngpowers_code_skeleton(paths: list[str] = [], service: str = "", max_lines: int = 800) -> str:
     """
     AST Repomap & Symbol Skeletonizer.
@@ -746,7 +586,6 @@ def ngpowers_code_skeleton(paths: list[str] = [], service: str = "", max_lines: 
         args.extend(paths)
     return run_script("scripts/repo_skeletonizer.py", args)
 
-@mcp.tool()
 def ngpowers_get_unified_context(task_id: str) -> str:
     """
     Unified Memory Engine SSOT Context Snapshot (<250 tokens).
@@ -766,7 +605,6 @@ def ngpowers_get_unified_context(task_id: str) -> str:
     except Exception as e:
         return json.dumps({"status": "error", "message": str(e)})
 
-@mcp.tool()
 def ngpowers_task_transition(task_id: str, state: str, actor: str = "agent", note: str = "") -> str:
     """
     Deterministic Task Lifecycle FSM State Transition.
@@ -781,7 +619,6 @@ def ngpowers_task_transition(task_id: str, state: str, actor: str = "agent", not
         args.extend(["--note", note])
     return run_script("scripts/task_lifecycle.py", args)
 
-@mcp.tool()
 def ngpowers_record_adr(task_id: str, title: str, context: str, decision: str, consequences: str, service: str = "", capability: str = "") -> str:
     """
     Record an Architecture Decision Record (Micro-ADR) on the fly.
@@ -807,7 +644,6 @@ def ngpowers_record_adr(task_id: str, title: str, context: str, decision: str, c
         args.extend(["--capability", capability])
     return run_script("scripts/task_lifecycle.py", args)
 
-@mcp.tool()
 def ngpowers_verify_red_test(target: str, scenario: str = "", task_id: str = "", framework: str = "", timeout: int = 30) -> str:
     """
     Red-Green TDD Verification Gate: asserts that a test fails on an assertion prior to code implementation.
@@ -828,7 +664,6 @@ def ngpowers_verify_red_test(target: str, scenario: str = "", task_id: str = "",
     args.append(target)
     return run_script("scripts/self_heal_runner.py", args)
 
-@mcp.tool()
 def ngpowers_fast_lint(file_path: str) -> str:
     """
     Zero-Token-Waste Fast-Lint on Edit.
@@ -838,7 +673,6 @@ def ngpowers_fast_lint(file_path: str) -> str:
     """
     return run_script("scripts/fast_lint.py", ["--json", file_path])
 
-@mcp.tool()
 def ngpowers_update_scratchpad(task_id: str, objective: str = "", add_fact: str = "", add_hypo: str = "", next_action: str = "", compact: bool = False) -> str:
     """
     Episodic Scratchpad Manager: updates living task memory in docs/active/<task_id>/scratchpad.md.
@@ -863,7 +697,6 @@ def ngpowers_update_scratchpad(task_id: str, objective: str = "", add_fact: str 
         args.append("--compact")
     return run_script("scripts/scratchpad_manager.py", args)
 
-@mcp.tool()
 def ngpowers_get_scratchpad(task_id: str) -> str:
     """
     Retrieve the current episodic scratchpad for an active task.
@@ -871,7 +704,6 @@ def ngpowers_get_scratchpad(task_id: str) -> str:
     """
     return run_script("scripts/scratchpad_manager.py", ["--json", "--task", task_id])
 
-@mcp.tool()
 def ngpowers_code_review(diff_target: str = "HEAD", task_id: str = "", staged: bool = False, strict: bool = False) -> str:
     """
     Canonical Adversarial 'Devil's Advocate' Code Review & SAST Gate.
@@ -890,7 +722,6 @@ def ngpowers_code_review(diff_target: str = "HEAD", task_id: str = "", staged: b
         args.append("--strict")
     return run_script("scripts/run_code_review.py", args)
 
-@mcp.tool()
 def ngpowers_impact_analysis(diff_target: str = "HEAD", staged: bool = False) -> str:
     """
     Monorepo Blast Radius & Impact Analysis.
@@ -903,7 +734,6 @@ def ngpowers_impact_analysis(diff_target: str = "HEAD", staged: bool = False) ->
         args.append("--staged")
     return run_script("scripts/impact_analyzer.py", args)
 
-@mcp.tool()
 def ngpowers_begin_task(task_id: str, title: str = "", service: str = "", max_skeleton_lines: int = 400) -> str:
     """
     Composite Macro Tool: Initializes or resumes an SDLC task in a single round-trip.
@@ -954,7 +784,6 @@ def ngpowers_begin_task(task_id: str, title: str = "", service: str = "", max_sk
 
     return json.dumps(payload, indent=2, ensure_ascii=False)
 
-@mcp.tool()
 def ngpowers_checkpoint(
     task_id: str,
     file_path: str = "",
@@ -1022,7 +851,6 @@ def ngpowers_checkpoint(
 
     return json.dumps(result, indent=2, ensure_ascii=False)
 
-@mcp.tool()
 def ngpowers_telemetry_report(task_id: str = "", limit: int = 500) -> str:
     """
     Agent Telemetry & Token Efficiency Analytics Report.
@@ -1035,7 +863,6 @@ def ngpowers_telemetry_report(task_id: str = "", limit: int = 500) -> str:
         args.extend(["--task", task_id])
     return run_script("scripts/agent_telemetry.py", args, task_id=task_id)
 
-@mcp.tool()
 def ngpowers_activate_subtask(
     spec: str = "",
     epic: str = "",
@@ -1069,7 +896,6 @@ def ngpowers_activate_subtask(
         args.append("--overwrite")
     return run_script("skills/ngpowers-decompose/scripts/activate_subtask.py", args, task_id=task)
 
-@mcp.tool()
 def ngpowers_get_policies(stage: str = "design", component: str = "", env: str = "local") -> str:
     """
     PREVENT stage: returns active declarative governance policies applicable to stage/component/env.
@@ -1080,7 +906,6 @@ def ngpowers_get_policies(stage: str = "design", component: str = "", env: str =
     return run_script("scripts/policy_engine.py", args)
 
 
-@mcp.tool()
 def ngpowers_guardian_check(task_id: str = "") -> str:
     """
     DETECT stage: independent artifact & governance check without author reasoning bias.
@@ -1091,7 +916,6 @@ def ngpowers_guardian_check(task_id: str = "") -> str:
     return run_script("scripts/policy_engine.py", args, task_id=task_id)
 
 
-@mcp.tool()
 def ngpowers_acp_check(
     op: str,
     target_resource: str,
@@ -1117,7 +941,6 @@ def ngpowers_acp_check(
     return run_script("scripts/acp_gate.py", args)
 
 
-@mcp.tool()
 def ngpowers_flow_status(run_id: str = "", task_id: str = "") -> str:
     """
     Returns declarative YAML Flow Engine status and Run Console history.
@@ -1178,8 +1001,18 @@ def _mcp_dispatch_prepare(
     branch: str = "",
     files: str = "",
     model_tier: str = "auto",
+    mode: str = "standard",
+    conflict_files: str = "",
+    reason: str = "",
 ) -> str:
-    args = ["prepare", "--task", task_id, "--role", role, "--model-tier", str(model_tier or "auto"), "--json"]
+    args = [
+        "prepare",
+        "--task", task_id,
+        "--role", role,
+        "--model-tier", str(model_tier or "auto"),
+        "--mode", str(mode or "standard"),
+        "--json",
+    ]
     if stream:
         args.extend(["--stream", stream])
     if run_id:
@@ -1192,6 +1025,10 @@ def _mcp_dispatch_prepare(
         args.extend(["--branch", branch])
     if files:
         args.extend(["--files", files])
+    if conflict_files:
+        args.extend(["--conflict-files", conflict_files])
+    if reason:
+        args.extend(["--reason", reason])
     return run_script("scripts/handoff_dispatcher.py", args, task_id=task_id)
 
 
@@ -1235,7 +1072,13 @@ def _mcp_dispatch_status(task_id: str, run_id: str = "", node_id: str = "") -> s
     return run_script("scripts/handoff_dispatcher.py", args, task_id=task_id)
 
 
-@mcp.tool()
+def _mcp_dispatch_metrics(task_id: str = "") -> str:
+    args = ["metrics", "--json"]
+    if task_id:
+        args.extend(["--task", task_id])
+    return run_script("scripts/handoff_dispatcher.py", args, task_id=task_id)
+
+
 def ngpowers_ops_triage(service_id: str = "", raw_log_text: str = "", log_file: str = "", connector: str = "") -> str:
     """
     PSLC Multi-Source Ops Context Compressor: compresses JSON/text logs & stacktraces with ChangePassports,
@@ -1253,7 +1096,6 @@ def ngpowers_ops_triage(service_id: str = "", raw_log_text: str = "", log_file: 
     return run_script("scripts/ops_triage.py", args)
 
 
-@mcp.tool()
 def ngpowers_runbook_exec(
     runbook_id: str,
     service: str = "generic-service",
@@ -1276,7 +1118,6 @@ def ngpowers_runbook_exec(
     return run_script("scripts/runbook_engine.py", args)
 
 
-@mcp.tool()
 def ngpowers_service_orr(service_id: str, strict: bool = False) -> str:
     """
     Day 0 Operational Readiness Review (ORR): evaluates 7 readiness criteria (owner/bus-factor,
@@ -1288,7 +1129,6 @@ def ngpowers_service_orr(service_id: str, strict: bool = False) -> str:
     return run_script("scripts/service_lifecycle.py", args)
 
 
-@mcp.tool()
 def ngpowers_service_graph(service_id: str = "") -> str:
     """
     Computes service dependency topology and transitive downstream blast radius from service_catalog.
@@ -1299,7 +1139,6 @@ def ngpowers_service_graph(service_id: str = "") -> str:
     return run_script("scripts/service_lifecycle.py", args)
 
 
-@mcp.tool()
 def ngpowers_change_assess(
     service_id: str,
     base_ref: str = "",
@@ -1324,7 +1163,6 @@ def ngpowers_change_assess(
     return run_script("scripts/change_risk.py", args)
 
 
-@mcp.tool()
 def ngpowers_incident_lifecycle(
     action: str,
     incident_id: str = "",
@@ -1359,7 +1197,6 @@ def ngpowers_incident_lifecycle(
     return run_script("scripts/incident_manager.py", args)
 
 
-@mcp.tool()
 def ngpowers_problem_detect(service_id: str = "") -> str:
     """
     Day 2 Problem Management: clusters recurring incidents into chronic problems by signature/hotspot.
@@ -1370,7 +1207,6 @@ def ngpowers_problem_detect(service_id: str = "") -> str:
     return run_script("scripts/incident_manager.py", args)
 
 
-@mcp.tool()
 def ngpowers_knowledge_query(service_id: str = "", query: str = "", node_type: str = "", limit: int = 5) -> str:
     """
     Searches operational Knowledge Mesh nodes (runbooks, postmortems, known errors, feedback) by relevance.
@@ -1385,7 +1221,6 @@ def ngpowers_knowledge_query(service_id: str = "", query: str = "", node_type: s
     return run_script("scripts/knowledge_mesh.py", args)
 
 
-@mcp.tool()
 def ngpowers_knowledge_stale(service_id: str = "") -> str:
     """
     Lists Knowledge Mesh nodes that exceeded their configured review_sla_days.
@@ -1396,7 +1231,6 @@ def ngpowers_knowledge_stale(service_id: str = "") -> str:
     return run_script("scripts/knowledge_mesh.py", args)
 
 
-@mcp.tool()
 def ngpowers_pslc_publish_readiness(task_id: str, service_id: str, rollback_plan_ref: str = "") -> str:
     """
     Forward Bridge Contract: publishes OpsReadinessPackage & ChangePassport from PDLC to AI-PSLC.
@@ -1407,7 +1241,6 @@ def ngpowers_pslc_publish_readiness(task_id: str, service_id: str, rollback_plan
     return run_script("scripts/pslc_bridge.py", args, task_id=task_id)
 
 
-@mcp.tool()
 def ngpowers_pslc_emit_feedback(incident_id: str, service_id: str, summary: str, category: str = "reliability_risk") -> str:
     """
     Backward Bridge Contract: emits OpsFeedbackEvent -> Knowledge Mesh node + [ADDED] SCN-OPS-* Delta SDD.
@@ -1416,7 +1249,6 @@ def ngpowers_pslc_emit_feedback(incident_id: str, service_id: str, summary: str,
     return run_script("scripts/pslc_bridge.py", args)
 
 
-@mcp.tool()
 def ngpowers_service_slo_status(service_id: str) -> str:
     """
     Day 0/2 SLO Error Budget status: returns remaining budget, burn percentage, and delivery freeze recommendation.
@@ -1424,7 +1256,6 @@ def ngpowers_service_slo_status(service_id: str) -> str:
     return run_script("scripts/service_lifecycle.py", ["slo-status", "--service", service_id, "--json"])
 
 
-@mcp.tool()
 def ngpowers_change_verify_deploy(
     service_id: str,
     deployment_id: str = "",
@@ -1449,7 +1280,6 @@ def ngpowers_change_verify_deploy(
     return run_script("scripts/change_risk.py", args)
 
 
-@mcp.tool()
 def ngpowers_bridge_warnings(service: str = "") -> str:
     """
     Read-only PDLC <-> PSLC Bridge warnings: surfaces open operational feedback scenarios (SCN-OPS-*) for a service.
@@ -1460,7 +1290,6 @@ def ngpowers_bridge_warnings(service: str = "") -> str:
     return run_script("scripts/pslc_bridge.py", args)
 
 
-@mcp.tool()
 def ngpowers_drill_status() -> str:
     """
     Returns Anti-Degradation Skill Retention status (manual task quota & No-AI emergency drill freshness).
@@ -1468,7 +1297,6 @@ def ngpowers_drill_status() -> str:
     return run_script("scripts/drill_tracker.py", ["status", "--json"])
 
 
-@mcp.tool()
 def ngpowers_pslc_doctor(strict: bool = False) -> str:
     """
     AI-PSLC Completeness Doctor: audits local_commands connectors, Knowledge Mesh population,
@@ -1480,7 +1308,6 @@ def ngpowers_pslc_doctor(strict: bool = False) -> str:
     return run_script("scripts/pslc_onboard.py", args)
 
 
-@mcp.tool()
 def ngpowers_pslc_onboard(
     apply: bool = False,
     runtime: str = "",
@@ -1505,7 +1332,6 @@ def ngpowers_pslc_onboard(
     return run_script("scripts/pslc_onboard.py", args)
 
 
-@mcp.tool()
 def ngpowers_learn_context(task_id: str = "", limit: int = 10) -> str:
     """
     Extracts retrospective learning signals (phase retries, defects, vulnerabilities, policy violations,
@@ -1517,7 +1343,6 @@ def ngpowers_learn_context(task_id: str = "", limit: int = 10) -> str:
     return run_script("scripts/learn_context.py", args, task_id=task_id or None)
 
 
-@mcp.tool()
 def ngpowers_observe_signals(service: str = "", source: str = "all", log_file: str = "") -> str:
     """
     Read-only Observability & Signal Collector: queries configured Prometheus, Grafana, Loki, local signal files
@@ -1531,7 +1356,6 @@ def ngpowers_observe_signals(service: str = "", source: str = "all", log_file: s
     return run_script("scripts/observability_connectors.py", args)
 
 
-@mcp.tool()
 def ngpowers_backlog_sync_signals(service: str = "", source: str = "all", log_file: str = "") -> str:
     """
     Ingests and persists normalized system, product, PDLC quality, and AI-PSLC reliability signals into state.db
@@ -1545,7 +1369,6 @@ def ngpowers_backlog_sync_signals(service: str = "", source: str = "all", log_fi
     return run_script("scripts/backlog_engine.py", args)
 
 
-@mcp.tool()
 def ngpowers_backlog_manage(
     action: str = "prioritize",
     title: str = "",
@@ -1646,7 +1469,6 @@ def ngpowers_backlog_manage(
     return run_script("scripts/backlog_engine.py", args)
 
 
-@mcp.tool()
 def ngpowers_backlog_promote(
     item_id: str,
     approver: str,
@@ -1668,7 +1490,6 @@ def ngpowers_backlog_promote(
     return run_script("scripts/backlog_engine.py", args, task_id=task_id)
 
 
-@mcp.tool()
 def ngpowers_outcome_review(
     action: str = "due",
     task_id: str = "",
@@ -1702,7 +1523,6 @@ def ngpowers_outcome_review(
     return run_script("scripts/backlog_engine.py", args)
 
 
-@mcp.tool()
 def ngpowers_security_surface_map(base_ref: str = "", full_repo: bool = False, output_dir: str = "") -> str:
     """
     Phase 1 CISO Attack Surface & Coverage Ledger Mapper: maps entrypoints, auth boundaries, dangerous sinks,
@@ -1718,7 +1538,6 @@ def ngpowers_security_surface_map(base_ref: str = "", full_repo: bool = False, o
     return run_script("scripts/security_surface_mapper.py", args)
 
 
-@mcp.tool()
 def ngpowers_validate_security_audit(
     report_path: str,
     ledger_path: str = "",
@@ -1740,7 +1559,6 @@ def ngpowers_validate_security_audit(
     return run_script("scripts/validate_security_audit.py", args, task_id=task_id)
 
 
-@mcp.tool()
 def ngpowers_events_inbox(status: str = "", service_id: str = "", limit: int = 30) -> str:
     """
     Event-Driven Backlog (Read-Only): returns priority-sorted deduplicated error_groups
@@ -1756,7 +1574,6 @@ def ngpowers_events_inbox(status: str = "", service_id: str = "", limit: int = 3
     return run_script("scripts/event_cli.py", args)
 
 
-@mcp.tool()
 def ngpowers_events_proposals(status: str = "PENDING", limit: int = 30) -> str:
     """
     Agent Proposals (Read-Only): lists pending Recommendation Cards (status changes, SHADOW dedup rules,
@@ -1767,7 +1584,6 @@ def ngpowers_events_proposals(status: str = "PENDING", limit: int = 30) -> str:
     return run_script("scripts/event_cli.py", ["proposals", "--status", status or "PENDING", "--limit", str(max(1, int(limit))), "--json"])
 
 
-@mcp.tool()
 def ngpowers_events_decide_proposal(
     proposal_id: str,
     decision: str,
@@ -1795,7 +1611,6 @@ def ngpowers_events_decide_proposal(
     return run_script("scripts/event_cli.py", args)
 
 
-@mcp.tool()
 def ngpowers_events_pick_for_ide(target_id: str) -> str:
     """
     IDE Backlog Handoff (Read-Only): fetches a compact, deduplicated brief, samples, worktree hint,
@@ -1806,7 +1621,6 @@ def ngpowers_events_pick_for_ide(target_id: str) -> str:
     return run_script("scripts/event_cli.py", ["pick", target_id, "--json"])
 
 
-@mcp.tool()
 def ngpowers_events_doctor(skip_release_audit: bool = False) -> str:
     """
     Episodic Event & Deduplication Doctor (Read-Only): runs all 6 anti-over-dedup & anti-blindness checks
@@ -1819,7 +1633,6 @@ def ngpowers_events_doctor(skip_release_audit: bool = False) -> str:
     return run_script("scripts/event_cli.py", args)
 
 
-@mcp.tool()
 def ngpowers_events_status() -> str:
     """
     Events Daemon Status (Read-Only): reports daemon liveness, desired vs actual state, shadow_mode,
@@ -1828,11 +1641,20 @@ def ngpowers_events_status() -> str:
     return run_script("scripts/event_cli.py", ["status", "--json"])
 
 
-STACK_SPECIFIC_TOOLS = {
-    "ngpowers_triage_go": {"go", "golang"},
-    "ngpowers_triage_rust": {"rust", "cargo"},
-    "ngpowers_triage_csharp": {"csharp", "c#", "dotnet", ".net"},
-    "ngpowers_triage_frontend": {"frontend", "typescript", "javascript", "react", "nextjs", "ts", "js"},
+_TRIAGE_STACK_TOKENS = {
+    "go": {"go", "golang"},
+    "rust": {"rust", "cargo"},
+    "csharp": {"csharp", "c#", "dotnet", ".net"},
+    "frontend": {"frontend", "typescript", "javascript", "react", "nextjs", "ts", "js"},
+}
+
+CORE_TOOL_SCOPES = {
+    "ngpowers_task": "core",
+    "ngpowers_worktree": "pdlc",
+    "ngpowers_context": "core",
+    "ngpowers_security": "core",
+    "ngpowers_ops": "pslc",
+    "ngpowers_events": "events",
 }
 
 COMPACT_TOOL_SCOPES = {
@@ -1850,8 +1672,6 @@ COMPACT_TOOL_SCOPES = {
     "ngpowers_ops": "pslc",
     "ngpowers_events": "events",
 }
-
-_FULL_TOOL_FUNCS = {name: globals()[name] for name in TOOL_SCOPES if name in globals()}
 
 
 def _normalize_stack_tokens(raw_items) -> set[str]:
@@ -2039,6 +1859,7 @@ def _mcp_task_detect_tracker(limit: int = 200) -> str:
     return run_script("scripts/tracker_detector.py", ["--json", "--limit", str(limit)])
 
 
+@mcp.tool()
 def ngpowers_task(
     action: Literal[
         "begin",
@@ -2060,10 +1881,11 @@ def ngpowers_task(
         "dispatch_prepare",
         "dispatch_complete",
         "dispatch_status",
+        "dispatch_metrics",
     ] = "transition",
     params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Task lifecycle, flow & handoff facade. Actions: begin, transition, activate_subtask, create_item, create_children, link_relation, tree, detect_tracker, checkpoint, record_adr, fast_track, hotfix, flow_status, flow_start, flow_next, flow_advance, dispatch_prepare, dispatch_complete, dispatch_status."""
+    """Task, flow & handoff facade. Actions: begin, transition, activate_subtask, create_item, create_children, link_relation, tree, detect_tracker, checkpoint, record_adr, fast_track, hotfix, flow_status, flow_start, flow_next, flow_advance, dispatch_prepare, dispatch_complete, dispatch_status, dispatch_metrics."""
     act = str(action or "transition").strip().lower()
     raw_p = _extract_params(params)
     fixed = {"action": str(raw_p.get("subaction", "start"))} if act in ("fast_track", "hotfix") else None
@@ -2090,6 +1912,7 @@ def ngpowers_task(
             "dispatch_prepare": _mcp_dispatch_prepare,
             "dispatch_complete": _mcp_dispatch_complete,
             "dispatch_status": _mcp_dispatch_status,
+            "dispatch_metrics": _mcp_dispatch_metrics,
         },
         raw_p,
         aliases={"file": ("file_path",)},
@@ -2106,6 +1929,7 @@ def _mcp_merge_streams(task_id: str, branch: str = "", force: bool = False) -> s
     return run_script("scripts/manage_worktree.py", args, task_id=task_id)
 
 
+@mcp.tool()
 def ngpowers_worktree(
     action: Literal["spawn", "dashboard", "conflicts", "merge", "merge_streams", "manage"] = "dashboard",
     params: Optional[Dict[str, Any]] = None,
@@ -2126,6 +1950,7 @@ def ngpowers_worktree(
     )
 
 
+@mcp.tool()
 def ngpowers_context(
     action: Literal["phase", "unified", "skeleton", "compact", "telemetry"] = "phase",
     params: Optional[Dict[str, Any]] = None,
@@ -2145,6 +1970,7 @@ def ngpowers_context(
     )
 
 
+@mcp.tool()
 def ngpowers_verify(
     action: Literal["coverage", "red_test", "self_heal", "test_matrix", "e2e_gen", "fast_lint", "triage_qa"] = "coverage",
     params: Optional[Dict[str, Any]] = None,
@@ -2166,6 +1992,7 @@ def ngpowers_verify(
     )
 
 
+@mcp.tool()
 def ngpowers_security(
     action: Literal[
         "owasp_scan",
@@ -2195,6 +2022,7 @@ def ngpowers_security(
     )
 
 
+@mcp.tool()
 def ngpowers_review(
     action: Literal["code_review", "impact_analysis", "refactor_impact"] = "code_review",
     params: Optional[Dict[str, Any]] = None,
@@ -2212,6 +2040,7 @@ def ngpowers_review(
     )
 
 
+@mcp.tool()
 def ngpowers_triage(
     action: Literal["auto", "go", "rust", "csharp", "frontend", "qa", "security"] = "auto",
     params: Optional[Dict[str, Any]] = None,
@@ -2227,8 +2056,7 @@ def ngpowers_triage(
         else:
             act = "qa"
     if act in ("go", "rust", "csharp", "frontend") and active_stacks:
-        tool_name = f"ngpowers_triage_{act}"
-        if not (STACK_SPECIFIC_TOOLS.get(tool_name, set()) & active_stacks):
+        if not (_TRIAGE_STACK_TOKENS.get(act, set()) & active_stacks):
             return f"Stack '{act}' is not enabled for this project (active stacks: {sorted(active_stacks)})."
     raw_p = _extract_params(params)
     if act in ("go", "frontend", "qa", "security") and "command" not in raw_p:
@@ -2267,6 +2095,7 @@ def _run_check_doc_slop(
     return run_script("skills/ngpowers-doc-craft/scripts/check_doc_slop.py", args)
 
 
+@mcp.tool()
 def ngpowers_spec(
     action: Literal["reverse_spec", "detect_drift", "validate_api", "sync_delta", "check_slop"] = "detect_drift",
     params: Optional[Dict[str, Any]] = None,
@@ -2286,6 +2115,7 @@ def ngpowers_spec(
     )
 
 
+@mcp.tool()
 def ngpowers_memory(
     action: Literal["init", "read", "update", "update_scratchpad", "get_scratchpad", "learn_context"] = "read",
     params: Optional[Dict[str, Any]] = None,
@@ -2309,6 +2139,7 @@ def ngpowers_memory(
     )
 
 
+@mcp.tool()
 def ngpowers_diagnose(
     action: Literal["diagnose", "repair"] = "diagnose",
     params: Optional[Dict[str, Any]] = None,
@@ -2325,6 +2156,7 @@ def ngpowers_diagnose(
     )
 
 
+@mcp.tool()
 def ngpowers_backlog(
     action: Literal[
         "observe_signals",
@@ -2372,6 +2204,7 @@ def ngpowers_backlog(
     )
 
 
+@mcp.tool()
 def ngpowers_ops(
     action: Literal[
         "triage",
@@ -2426,6 +2259,7 @@ def ngpowers_ops(
     )
 
 
+@mcp.tool()
 def ngpowers_events(
     action: Literal["inbox", "proposals", "decide", "pick", "doctor", "status"] = "inbox",
     params: Optional[Dict[str, Any]] = None,
@@ -2465,15 +2299,19 @@ def get_registered_tool_names(server=None) -> list[str]:
 def get_tools_for_profile(
     profile: str = "e2e",
     addons=None,
-    mode: str = "full",
+    mode: str = "core",
     stacks=None,
     filter_stacks: bool = False,
     project_root: str | None = None,
 ):
     """
     Returns tool names allowed under the requested MCP profile ('pdlc' | 'pslc' | 'e2e'),
-    mode ('compact' | 'full'), optional addons (e.g. ['events']), and stack filtering.
+    mode ('core' | 'compact' | 'off'), and optional addons (e.g. ['events']).
     """
+    eff_mode = (mode or "core").strip().lower()
+    if eff_mode == "off":
+        return []
+
     prof = (profile or "e2e").lower()
     if prof == "pdlc":
         allowed = {"core", "pdlc"}
@@ -2489,35 +2327,24 @@ def get_tools_for_profile(
         else:
             allowed.discard("events")
 
-    eff_mode = (mode or "full").strip().lower()
-    if eff_mode == "compact":
-        return sorted(
-            name
-            for name, scope in COMPACT_TOOL_SCOPES.items()
-            if scope in allowed and (name != "ngpowers_ops" or prof in ("pslc", "e2e"))
-        )
-
-    names = [name for name, scope in TOOL_SCOPES.items() if scope in allowed]
-    if stacks is not None or filter_stacks:
-        active_stacks = _normalize_stack_tokens(stacks) if stacks is not None else resolve_project_stacks(project_root)
-        names = [
-            name
-            for name in names
-            if name not in STACK_SPECIFIC_TOOLS or bool(STACK_SPECIFIC_TOOLS[name] & active_stacks)
-        ]
-    return sorted(names)
+    scope_map = CORE_TOOL_SCOPES if eff_mode == "core" else COMPACT_TOOL_SCOPES
+    return sorted(
+        name
+        for name, scope in scope_map.items()
+        if scope in allowed and (name != "ngpowers_ops" or prof in ("pslc", "e2e"))
+    )
 
 
 def apply_mcp_profile(
     profile: str = "e2e",
     addons=None,
-    mode: str = "full",
+    mode: str = "core",
     stacks=None,
     filter_stacks: bool = False,
     project_root: str | None = None,
 ):
-    """Filters or re-registers MCP server tools in-place according to profile, mode, addons, and stacks."""
-    eff_mode = (mode or "full").strip().lower()
+    """Filters or re-registers MCP server tools in-place according to profile, mode, and addons."""
+    eff_mode = (mode or "core").strip().lower()
     allowed = set(
         get_tools_for_profile(
             profile,
@@ -2528,7 +2355,6 @@ def apply_mcp_profile(
             project_root=project_root,
         )
     )
-    src_map = _COMPACT_TOOL_FUNCS if eff_mode == "compact" else _FULL_TOOL_FUNCS
 
     tool_mgr = getattr(mcp, "_tool_manager", None)
     if tool_mgr is not None and hasattr(tool_mgr, "_tools") and isinstance(tool_mgr._tools, dict):
@@ -2537,8 +2363,11 @@ def apply_mcp_profile(
     if isinstance(reg_tools, dict):
         reg_tools.clear()
 
+    if eff_mode == "off":
+        return []
+
     for name in sorted(allowed):
-        fn = src_map.get(name)
+        fn = _COMPACT_TOOL_FUNCS.get(name)
         if fn is not None:
             mcp.tool()(fn)
     return sorted(allowed)
@@ -2548,7 +2377,7 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="NGPowers Profile-Scoped FastMCP Server")
     parser.add_argument("--profile", choices=["pdlc", "pslc", "e2e"], default=None, help="Scoped tool profile")
-    parser.add_argument("--mode", choices=["compact", "full"], default=None, help="Tool surface mode (default: compact)")
+    parser.add_argument("--mode", choices=["core", "compact", "off"], default=None, help="Tool surface mode (default: core)")
     parser.add_argument("--addons", default=None, help="Comma-separated optional addons (e.g. events)")
     args, _ = parser.parse_known_args()
     active_profile = args.profile or os.environ.get("NGPOWERS_MCP_PROFILE")
@@ -2562,9 +2391,13 @@ if __name__ == "__main__":
         prof_obj = {}
 
     if not active_mode:
-        active_mode = str(prof_obj.get("mcp_mode") or "compact").strip().lower()
-    if active_mode not in ("compact", "full"):
-        active_mode = "compact"
+        active_mode = str(prof_obj.get("mcp_mode") or "core").strip().lower()
+    if active_mode not in ("core", "compact", "off"):
+        active_mode = "core"
+
+    if active_mode == "off":
+        print("[NGPowers MCP] mcp_mode=off (CLI-only mode); FastMCP server not started.", file=sys.stderr)
+        sys.exit(0)
 
     if args.addons is not None:
         active_addons = [a.strip() for a in args.addons.split(",") if a.strip()]

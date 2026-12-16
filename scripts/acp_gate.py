@@ -97,6 +97,60 @@ def _resolve_service_tier(db: StateDB, target_resource: str) -> str:
     return "tier2_standard"
 
 
+def is_mutating_script_call(script_path: str, args=None) -> bool:
+    """Classify whether a script invocation mutates workspace files, git state, or DB."""
+    name = os.path.basename(script_path)
+    arg_list = [str(a) for a in (args or [])]
+    first = arg_list[0] if arg_list else ""
+    if name == "manage_worktree.py":
+        return first not in ("list", "dashboard", "overlaps")
+    if name in (
+        "fast_track_change.py",
+        "hotfix_gate.py",
+        "runbook_engine.py",
+        "archive_task.py",
+        "activate_subtask.py",
+        "e2e_generator.py",
+        "reverse_spec_gen.py",
+    ):
+        return True
+    if name == "pslc_bridge.py":
+        return first in ("publish-readiness", "emit-feedback", "ingest")
+    if name == "service_lifecycle.py":
+        return first in ("init", "sync", "orr", "transition", "deprecate", "decommission")
+    if name == "change_risk.py":
+        return first in ("assess", "verify-deploy")
+    if name == "incident_manager.py":
+        return first in ("open", "triage", "mitigate", "postmortem", "close", "detect", "problem-detect", "problem-update", "resolve")
+    if name == "knowledge_mesh.py":
+        return first in ("add", "review", "sync")
+    if name == "pslc_onboard.py":
+        return (first == "onboard" and "--apply" in arg_list) or (first == "seed-knowledge" and "--dry-run" not in arg_list)
+    if name == "task_lifecycle.py":
+        return first in ("init", "transition", "record-adr", "archive-adrs")
+    if name == "sync_delta_spec.py":
+        return "--dry-run" not in arg_list
+    if name == "scratchpad_manager.py":
+        return any(flag in arg_list for flag in ("--objective", "--add-fact", "--add-hypo", "--next-action", "--compact"))
+    if name == "memory_bank.py":
+        return first in ("init", "update")
+    if name == "diagnose_sdlc.py":
+        return "--fix-all" in arg_list or "--fix-task" in arg_list
+    if name == "observability_connectors.py":
+        return "--persist" in arg_list
+    if name == "backlog_engine.py":
+        if first == "setup":
+            return "--detect-only" not in arg_list
+        return first in ("ingest-signals", "opp-add", "add", "prioritize", "approve", "promote", "prune", "outcome-review", "export-md")
+    if name == "handoff_dispatcher.py":
+        return first in ("prepare", "complete")
+    if name == "flow_engine.py":
+        return first in ("start", "advance", "rework", "takeover", "resume")
+    if name == "validate_security_audit.py":
+        return True
+    return False
+
+
 def is_kill_switch_active(
     scope: str = "global",
     target_env: str = "",
@@ -104,15 +158,15 @@ def is_kill_switch_active(
     db_path: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
     norm_scope = _normalize_kill_scope(scope)
     norm_env = (target_env or "").strip()
-    row = db.run_query(
-        "SELECT scope, reason, revoked_by, updated_at FROM acp_kill_switch "
-        "WHERE revoked = 1 AND scope IN ('global', 'all', ?, ?) LIMIT 1;",
-        (norm_scope, norm_env),
-        fetch_all=False,
-    )
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        row = db.run_query(
+            "SELECT scope, reason, revoked_by, updated_at FROM acp_kill_switch "
+            "WHERE revoked = 1 AND scope IN ('global', 'all', ?, ?) LIMIT 1;",
+            (norm_scope, norm_env),
+            fetch_all=False,
+        )
     if row:
         return {"scope": row[0], "reason": row[1], "revoked_by": row[2], "updated_at": row[3]}
     return None

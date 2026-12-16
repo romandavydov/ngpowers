@@ -83,7 +83,7 @@ class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
 
         m = metrics_exporter.compute_metrics(project_root=proj)
         self.assertIn("context_health", m)
-        self.assertEqual(m["context_health"]["mcp_mode"], "compact")
+        self.assertEqual(m["context_health"]["mcp_mode"], "core")
         self.assertTrue(m["context_health"]["audit_passed"])
 
         html = metrics_exporter.to_html_report(m)

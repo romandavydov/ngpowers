@@ -33,16 +33,16 @@ flowchart TD
 
 | Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 54) | Профиль MCP | Ссылка на кейс |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `pdlc` (compact `11` / full `53`) | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
-| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `pdlc` (compact `11` / full `53`) | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
-| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **18** | `pdlc` (compact `11` / full `53`) | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.md) |
-| **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **24** | `pdlc` (compact `11` / full `53`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 3: Эпик](cases/03-epic-decomposition-and-parallel-agents.md) |
-| **`pdlc-strict`** | `pdlc` | `strict` / `all` | — | **25** | `pdlc` (compact `11` / full `53`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
-| **`pslc-advisory`** | `pslc` | — | `R1` | **10** | `pslc` (compact `7` / full `34`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
-| **`pslc-supervised`** | `pslc` | — | `R2` | **11** | `pslc` (compact `7` / full `34`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
-| **`pslc-autonomous`** | `pslc` | — | `R4` | **11** | `pslc` (compact `7` / full `34`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
-| **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **31** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
-| **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **32** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `pdlc` (core `4` / compact `11`) | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `pdlc` (core `4` / compact `11`) | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
+| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **18** | `pdlc` (core `4` / compact `11`) | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.md) |
+| **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **24** | `pdlc` (core `4` / compact `11`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 3: Эпик](cases/03-epic-decomposition-and-parallel-agents.md) |
+| **`pdlc-strict`** | `pdlc` | `strict` / `all` | — | **25** | `pdlc` (core `4` / compact `11`) | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`pslc-advisory`** | `pslc` | — | `R1` | **10** | `pslc` (core `4` / compact `7`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
+| **`pslc-supervised`** | `pslc` | — | `R2` | **11** | `pslc` (core `4` / compact `7`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
+| **`pslc-autonomous`** | `pslc` | — | `R4` | **11** | `pslc` (core `4` / compact `7`) | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
+| **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **31** | `e2e` (core `5` / compact `12`; `+events`: `6` / `13`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
+| **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **32** | `e2e` (core `5` / compact `12`; `+events`: `6` / `13`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 
 > Остальные навыки до `54` — admin/meta пакет (`+5` навыков при `include_admin_skills: true`, по умолчанию `false` для экономии Turn-0 контекста), языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональный аддон `events` (`ngpowers-events-setup`, `ngpowers-events-ops`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
 
@@ -59,19 +59,19 @@ flowchart TD
 3. **Только Delivery (`pdlc-delivery`) для разработчиков:**
    Команда берёт готовые спецификации `service_spec.md` / `tasks/*.md` и использует только фазы реализации и верификации (`worktree`, `context-slice`, `validate-coder`, `enforce-coverage`, `test-honesty`, `owasp-scan`, `validate-verify`).
 4. **Только эксплуатация (`pslc-advisory` / `pslc-supervised`):**
-   SRE-команда получает триаж инцидентов (`ops-triage`), управляемые YAML runbooks с `protected_processes` и `ACP R0–R5`, при этом в IDE не загружается ни один PDLC-скилл, а в MCP доступны `7` компактных фасадов (или `34` гранулярных инструмента в `--mode full`, `--profile pslc`).
+   SRE-команда получает триаж инцидентов (`ops-triage`), управляемые YAML runbooks с `protected_processes` и `ACP R0–R5`, при этом в IDE не загружается ни один PDLC-скилл, а в MCP открыты `4` core-фасада (или `7` в `--mode compact`, `--profile pslc`).
 
 ### 3.1. Тонкая настройка Lean Harness (`.ngpowers/config.yml`)
 
 Параметры поверхности Turn-0 и хуков задаются в `.ngpowers/config.yml` (и применяются командой `ngpowers update --dir .`):
-* `profile.mcp_mode`: `"compact"` (по умолчанию: `7–13` фасадов с `action` enum) или `"full"` (`34–76` гранулярных инструментов).
-* `profile.agent_roster`: `"lean"` (по умолчанию во всех IDE: `≤ 4` стековых профилей субагентов) или `"full"` (все `9` профилей из `agents/`). Для `--env antigravity` инсталлятор автоматически добавляет в `.agents/agents/ngpowers-*.md` поля `subagent: true`, `mainAgent: false` и минимально необходимые `tools:` по роли (разработчикам и QA — запись и запуск команд; архитектору, аналитику, PO, ревьюеру и CISO — без `edit_file`/`write_file`).
+* `profile.mcp_mode`: `"core"` (по умолчанию: `4–6` lean-фасадов, CLI-First), `"compact"` (`7–13` доменных фасадов) или `"off"` (`0` MCP-инструментов, чистый CLI).
+* `profile.agent_roster`: `"lean"` (по умолчанию во всех IDE: `≤ 5` операционных профилей субагентов) или `"full"` (все `9` профилей из `agents/`). Для `--env antigravity` инсталлятор автоматически добавляет в `.agents/agents/ngpowers-*.md` поля `subagent: true`, `mainAgent: false` и минимально необходимые `tools:` по роли (разработчикам и QA — запись и запуск команд; архитектору, аналитику, PO, ревьюеру и CISO — без `edit_file`/`write_file`).
 * `profile.include_admin_skills`: `false` (по умолчанию скрывает `5` редких `admin`-навыков) или `true`.
 * Переопределения профиля через CLI: флаги `--org-mode <solo|small_team|platform_enabling>`, `--agent-roster <lean|full>` и `--include-admin-skills` / `--no-include-admin-skills` в `install`, `reconfigure` и `update` сохраняются поверх выбранного `--preset`.
 * `hooks:` управляет детерминированными хуками Antigravity (`enabled`, `protect_kubernetes_resources`, `blocked_command_patterns`, `allow_non_worktree_prefixes`, `allow_non_worktree_exts`).
 * `worktrees.node_modules_mode`: `"auto"` (по умолчанию: CoW / hardlink-изоляция для ESM/Vite/Vitest/Jest/Next.js/Playwright/`.pnpm`; также поддерживаются `isolate`, `junction`, `copy`, `off`), а также общие кэши Rust (`CARGO_TARGET_DIR` / `sccache`, включая вложенные Cargo workspace) и проброс `.venv`/`venv` через junction.
 * `documentation.anti_slop`: `{mode: "advisory", max_score: 25}` и `documentation.size_budgets` — контроль воды и размеров артефактов (`purpose <= 8 KB`, `prd <= 18 KB`, `task <= 8 KB`, `walkthrough <= 8 KB`).
-* `circuit_breaker.max_parallel_dev_subagents`: `3` (ограничение одновременного fan-out при запуске волн через `/ngpowers-run` и `ngpowers run-preflight`).
+* `circuit_breaker.max_parallel_dev_subagents`: `5` (ограничение одновременного fan-out при запуске волн и стримов через `/ngpowers-run` и `ngpowers run-preflight`).
 * `security.risk_adaptive`: `true` — автоматический выбор максимальной глубины CISO ASVS L3 на высокорисковых диффах (`high_risk_path_patterns`) и облегчённого прохода на UI/доках.
 * `context_budget:` задаёт пороги для `ngpowers context-audit` (включая `scoped_rule_warn_bytes: 12288` и bloat-аудит worktrees/skills/артефактов) и `ngpowers hygiene`.
 

@@ -55,6 +55,7 @@ py-modules = [
     "sync_delta_spec",
     "task_lifecycle",
     "validate_test_honesty",
+    "run_tests",
     "profile_manager",
     "validate_spec",
     "spec_diff",

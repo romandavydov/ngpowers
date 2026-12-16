@@ -4,6 +4,14 @@ description: '[Phase 3] Implement task.md checklist strictly inside an isolated 
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
+depends_on:
+  - ngpowers-agent-team
+  - ngpowers-security-ciso
+optional_roles:
+  - ngpowers-backend-dev
+  - ngpowers-frontend-dev
+  - ngpowers-qa
+  - ngpowers-dba
 ---
 
 # Phase 3: Implementation (Coder)

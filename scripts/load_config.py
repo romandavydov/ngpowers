@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import json
 import os
 import re
@@ -313,8 +314,11 @@ def _deep_merge(defaults, override):
     return merged
 
 
-def get_default_config():
-    """Returns canonical unified NGPowers v2.0 default configuration."""
+_TEMPLATE_DEFAULT_CONFIG_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _build_fallback_default_config() -> Dict[str, Any]:
+    """Structural fallback default configuration used if templates/config.yml is unavailable."""
     return {
         "version": "2.0",
         "project": {"name": "Unknown", "type": "monorepo", "primary_language": "go"},
@@ -326,7 +330,7 @@ def get_default_config():
             "pdlc_depth": "standard",
             "pslc_autonomy": "R2",
             "bridge_transport": "local_db",
-            "mcp_mode": "compact",
+            "mcp_mode": "core",
             "agent_roster": "lean",
             "include_admin_skills": False,
             "stacks": [],
@@ -647,6 +651,29 @@ def get_default_config():
             "max_parallel_dev_subagents": 5,
         },
     }
+
+
+def get_default_config():
+    """Returns canonical NGPowers default configuration sourced from templates/config.yml (SSOT)."""
+    global _TEMPLATE_DEFAULT_CONFIG_CACHE
+    if _TEMPLATE_DEFAULT_CONFIG_CACHE is None:
+        base = _build_fallback_default_config()
+        try:
+            tmpl_path = os.path.join(get_framework_root(), "templates", "config.yml")
+            if os.path.isfile(tmpl_path):
+                with open(tmpl_path, "r", encoding="utf-8") as f:
+                    tmpl_data = yaml.safe_load(f) or {}
+                if isinstance(tmpl_data, dict):
+                    tmpl_clean = {k: v for k, v in tmpl_data.items() if k != "components"}
+                    # Keep project.name as Unknown by default unless overridden in user config
+                    if isinstance(tmpl_clean.get("project"), dict):
+                        tmpl_clean["project"] = dict(tmpl_clean["project"])
+                        tmpl_clean["project"]["name"] = base["project"]["name"]
+                    base = _deep_merge(base, tmpl_clean)
+        except Exception:
+            pass
+        _TEMPLATE_DEFAULT_CONFIG_CACHE = base
+    return copy.deepcopy(_TEMPLATE_DEFAULT_CONFIG_CACHE)
 
 
 def load_config(project_root=None):

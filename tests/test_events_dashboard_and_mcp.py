@@ -140,15 +140,14 @@ class TestEventDashboardSecurityAndCLI(unittest.TestCase):
         # Without events addon, pdlc and pslc profiles MUST NOT expose events tools
         pdlc_plain = set(mcp_server.get_tools_for_profile("pdlc", addons=[]))
         pslc_plain = set(mcp_server.get_tools_for_profile("pslc", addons=[]))
-        self.assertNotIn("ngpowers_events_inbox", pdlc_plain)
-        self.assertNotIn("ngpowers_events_inbox", pslc_plain)
+        self.assertNotIn("ngpowers_events", pdlc_plain)
+        self.assertNotIn("ngpowers_events", pslc_plain)
 
-        # With events addon, BOTH pdlc and pslc gain the 6 events tools orthogonally
+        # With events addon, BOTH pdlc and pslc gain the ngpowers_events facade orthogonally
         pdlc_ev = set(mcp_server.get_tools_for_profile("pdlc", addons=["events"]))
         pslc_ev = set(mcp_server.get_tools_for_profile("pslc", addons=["events"]))
-        self.assertIn("ngpowers_events_inbox", pdlc_ev)
-        self.assertIn("ngpowers_events_decide_proposal", pdlc_ev)
-        self.assertIn("ngpowers_events_doctor", pslc_ev)
+        self.assertIn("ngpowers_events", pdlc_ev)
+        self.assertIn("ngpowers_events", pslc_ev)
 
         # Kill-Switch blocks mutating ngpowers_events_decide_proposal
         prev_env = os.environ.get("PROJECT_ROOT")

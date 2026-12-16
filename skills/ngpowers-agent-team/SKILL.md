@@ -4,11 +4,19 @@ description: 'Delegation-by-default multi-role orchestration (Thin Orchestrator,
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
+optional_roles:
+  - ngpowers-backend-dev
+  - ngpowers-frontend-dev
+  - ngpowers-qa
+  - ngpowers-dba
+  - ngpowers-architect
+  - ngpowers-code-reviewer
+  - ngpowers-security
 ---
 
-# Multi-Agent Team Orchestration Protocol (v3 — Delegation-by-Default)
+# Multi-Agent Team Orchestration Protocol (Delegation-by-Default)
 
-NGPowers v3 enforces **Thin Orchestrator + Fresh Isolated Workers** with a mandatory single `accountable_human` per task/release.
+NGPowers enforces **Thin Orchestrator + Fresh Isolated Workers** with a mandatory single `accountable_human` per task/release.
 
 ## 0. Orchestration Modes (`profile.org_mode` & Track)
 

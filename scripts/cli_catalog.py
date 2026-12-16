@@ -53,7 +53,7 @@ GROUPS: Tuple[GroupSpec, ...] = (
         id="quality",
         title="Quality, Testing & Triage",
         summary="Linting, code review, tests, coverage, mutation, triage, and docs",
-        aliases=("qa", "test", "tests", "linting"),
+        aliases=("qa", "tests", "linting"),
     ),
     GroupSpec(
         id="security",
@@ -623,6 +623,17 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Run QA suite triage and compact test failure diagnostics",
         script="triage_qa.py",
         examples=("ngpowers triage-qa --help",),
+    ),
+    CommandSpec(
+        name="test",
+        group="quality",
+        summary="Run fast unit or parallel integration test suites with clean buffered output",
+        script="run_tests.py",
+        usage="ngpowers test [--fast | --integration | --all] [--parallel [N]] [--list] [--json]",
+        examples=(
+            "ngpowers test --fast",
+            "ngpowers test --all --parallel 4",
+        ),
     ),
 
     # ------------------------------------------------------------------

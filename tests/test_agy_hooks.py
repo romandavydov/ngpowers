@@ -228,6 +228,189 @@ class TestAgyHooks(unittest.TestCase):
         self.assertFalse((plugin_dir / "run_hook.cmd").exists())
         self.assertFalse((plugin_dir / "run_hook.sh").exists())
 
+    def test_claude_and_cursor_hook_formats_enforce_scope_and_destructive_guards(self):
+        wt_dir = os.path.join(self.repo, ".ngpowers", "workspaces", "feat-multi")
+        os.makedirs(wt_dir, exist_ok=True)
+        with open(os.path.join(self.repo, ".ngpowers", "profile.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump({"org_mode": "small_team", "pdlc_depth": "standard"}, f)
+
+        db = state_db.StateDB(os.path.join(self.repo, ".ngpowers", "state.db"))
+        db.init_task("TASK-905", "feat/task-905", track="full")
+        db.register_task_worktree("TASK-905", ".", "feat/task-905", wt_dir, status="active", stream="backend")
+        hd = db.create_dispatch_handoff(
+            "TASK-905",
+            "ngpowers-backend-dev",
+            stream="backend",
+            worktree_path=wt_dir,
+            payload_data={
+                "in_scope_files": ["services/api/main.py"],
+                "out_of_scope_files": ["web/src/App.tsx"],
+            },
+        )
+        db.close()
+
+        # Claude Code: PreToolUse with snake_case tool_name/tool_input
+        c_out = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
+            input=json.dumps({
+                "tool_name": "Edit",
+                "tool_input": {"file_path": os.path.join(wt_dir, "web", "src", "App.tsx")},
+            }),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(c_out.returncode, 0, c_out.stderr)
+        c_deny = json.loads(c_out.stdout.strip())
+        self.assertEqual(c_deny["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+        self.assertEqual(c_deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("OUT-OF-SCOPE", c_deny["hookSpecificOutput"]["permissionDecisionReason"])
+
+        c_in = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
+            input=json.dumps({
+                "tool_name": "Edit",
+                "tool_input": {"file_path": os.path.join(wt_dir, "services", "api", "main.py")},
+            }),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(json.loads(c_in.stdout.strip()), {})
+
+        c_bash = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
+            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -rf .ngpowers"}}),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(json.loads(c_bash.stdout.strip())["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        c_ss = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "SessionStart", "--project-root", self.repo],
+            input="{}",
+            capture_output=True,
+            text=True,
+        )
+        c_ss_obj = json.loads(c_ss.stdout.strip())
+        self.assertEqual(c_ss_obj["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        self.assertIn("TASK-905", c_ss_obj["hookSpecificOutput"]["additionalContext"])
+
+        # Cursor IDE: beforeShellExecution + preToolUse
+        cur_shell = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "cursor", "--event", "beforeShellExecution", "--project-root", self.repo],
+            input=json.dumps({"hook_event_name": "beforeShellExecution", "command": "rm -rf .ngpowers"}),
+            capture_output=True,
+            text=True,
+        )
+        cur_shell_obj = json.loads(cur_shell.stdout.strip())
+        self.assertEqual(cur_shell_obj["permission"], "deny")
+        self.assertIn("ngpowers", cur_shell_obj["user_message"].lower())
+
+        cur_allow = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "cursor", "--event", "preToolUse", "--project-root", self.repo],
+            input=json.dumps({
+                "tool_name": "Edit",
+                "tool_input": {"file_path": os.path.join(wt_dir, "services", "api", "main.py")},
+            }),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(json.loads(cur_allow.stdout.strip()), {"permission": "allow"})
+
+        cur_deny = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "cursor", "--event", "preToolUse", "--project-root", self.repo],
+            input=json.dumps({
+                "tool_name": "Edit",
+                "tool_input": {"file_path": os.path.join(wt_dir, "web", "src", "App.tsx")},
+            }),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(json.loads(cur_deny.stdout.strip())["permission"], "deny")
+        self.assertTrue(hd["handoff_id"].startswith("HND-"))
+
+    def test_installer_mounts_and_cleans_claude_cursor_hooks_and_gigacode_agents(self):
+        import tempfile as _tf
+        with _tf.TemporaryDirectory(prefix="ngp_multi_ide_") as proj:
+            proj_p = Path(proj)
+            (proj_p / ".claude").mkdir(parents=True, exist_ok=True)
+            (proj_p / ".claude" / "settings.json").write_text(
+                json.dumps({
+                    "permissions": {"allow": ["Read"]},
+                    "hooks": {
+                        "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo user-hook"}]}]
+                    },
+                }, indent=2),
+                encoding="utf-8",
+            )
+            (proj_p / ".cursor").mkdir(parents=True, exist_ok=True)
+            (proj_p / ".cursor" / "hooks.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "hooks": {
+                        "preToolUse": [{"command": "echo custom-cursor-hook"}]
+                    },
+                }, indent=2),
+                encoding="utf-8",
+            )
+
+            res = install_agent_env.install_ngpowers(
+                str(proj_p),
+                selected_envs=["claude", "cursor", "gigacode"],
+                install_cli=False,
+                preset="pdlc-standard",
+                quiet=True,
+            )
+            self.assertEqual(res["status"], "success")
+
+            # Claude Code settings preserved user entries + mounted portable NGPowers SessionStart & PreToolUse
+            cl_settings = json.loads((proj_p / ".claude" / "settings.json").read_text(encoding="utf-8"))
+            self.assertEqual(cl_settings["permissions"], {"allow": ["Read"]})
+            self.assertTrue(any(not install_agent_env._is_ngpowers_hook_entry(h) for h in cl_settings["hooks"]["PreToolUse"]))
+            ng_cl_ptu = [h for h in cl_settings["hooks"]["PreToolUse"] if install_agent_env._is_ngpowers_hook_entry(h)]
+            ng_cl_ss = [h for h in cl_settings["hooks"]["SessionStart"] if install_agent_env._is_ngpowers_hook_entry(h)]
+            self.assertTrue(ng_cl_ptu and ng_cl_ss)
+            self.assertEqual(ng_cl_ptu[0]["hooks"][0]["command"], "ngpowers agy-hooks --format claude --event PreToolUse")
+            self.assertEqual(ng_cl_ss[0]["hooks"][0]["command"], "ngpowers agy-hooks --format claude --event SessionStart")
+
+            # Cursor hooks preserved user entry + mounted portable NGPowers beforeShellExecution & preToolUse
+            cur_hooks = json.loads((proj_p / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
+            self.assertTrue(any(not install_agent_env._is_ngpowers_hook_entry(h) for h in cur_hooks["hooks"]["preToolUse"]))
+            ng_cur_ptu = [h for h in cur_hooks["hooks"]["preToolUse"] if install_agent_env._is_ngpowers_hook_entry(h)]
+            ng_cur_sh = [h for h in cur_hooks["hooks"]["beforeShellExecution"] if install_agent_env._is_ngpowers_hook_entry(h)]
+            self.assertTrue(ng_cur_ptu and ng_cur_sh)
+            self.assertEqual(ng_cur_ptu[0]["command"], "ngpowers agy-hooks --format cursor --event preToolUse")
+            self.assertEqual(ng_cur_sh[0]["command"], "ngpowers agy-hooks --format cursor --event beforeShellExecution")
+
+            # GigaCode native agent profiles + GIGACODE.md mounted
+            self.assertTrue((proj_p / ".gigacode" / "agents" / "ngpowers-backend-dev.md").is_file())
+            self.assertTrue((proj_p / "GIGACODE.md").is_file())
+
+            # Uninstall preserves user settings/hooks while removing NGPowers hook entries
+            install_agent_env.uninstall_ngpowers(str(proj_p))
+            cl_after = json.loads((proj_p / ".claude" / "settings.json").read_text(encoding="utf-8"))
+            self.assertEqual(cl_after["permissions"], {"allow": ["Read"]})
+            self.assertEqual(len(cl_after["hooks"]["PreToolUse"]), 1)
+            self.assertNotIn("SessionStart", cl_after["hooks"])
+            cur_after = json.loads((proj_p / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(cur_after["hooks"]["preToolUse"]), 1)
+            self.assertNotIn("beforeShellExecution", cur_after["hooks"])
+
+        # Clean empty project install -> uninstall removes settings.json & hooks.json completely
+        with _tf.TemporaryDirectory(prefix="ngp_multi_clean_") as clean_proj:
+            cp = Path(clean_proj)
+            install_agent_env.install_ngpowers(
+                str(cp),
+                selected_envs=["claude", "cursor"],
+                install_cli=False,
+                preset="pdlc-lite",
+                quiet=True,
+            )
+            self.assertTrue((cp / ".claude" / "settings.json").is_file())
+            self.assertTrue((cp / ".cursor" / "hooks.json").is_file())
+            install_agent_env.uninstall_ngpowers(str(cp))
+            self.assertFalse((cp / ".claude" / "settings.json").exists())
+            self.assertFalse((cp / ".cursor" / "hooks.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

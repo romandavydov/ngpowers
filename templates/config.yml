@@ -18,7 +18,7 @@ profile:
   pdlc_depth: "standard" # lite (fast track) | standard | strict (enforces RFC-2119 & strict gates)
   pslc_autonomy: "R2" # R0 | R1 | R2 | R3 | R4 | R5 (default Ops autonomy ceiling)
   bridge_transport: "local_db" # local_db | file_exchange | spec_store (PDLC <-> PSLC handoff channel)
-  mcp_mode: "compact" # compact (7-13 domain facades) | full (34-76 granular MCP tools)
+  mcp_mode: "core" # core (4-6 lean facades, CLI-first default) | compact (7-13 facades) | off (0 MCP tools, pure CLI)
   agent_roster: "lean" # lean (<= 4 stack-relevant subagent profiles) | full (all 9 roles)
   include_admin_skills: false # true mounts 5 meta/admin skills (bootstrap, skill-creator, update, etc.)
   stacks: [] # Enabled stack skill packs, e.g. ["go", "rust", "csharp", "frontend", "python", "sql"]

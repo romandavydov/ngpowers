@@ -55,22 +55,22 @@ def record_deployment(
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
     dep_id = f"DEP-{uuid.uuid4().hex[:8].upper()}"
-    db.run_query(
-        """
-        INSERT INTO deployments (deployment_id, task_id, service_id, environment, status)
-        VALUES (?, ?, ?, ?, ?);
-        """,
-        (dep_id, task_id, service_id, environment, status),
-        commit=True,
-    )
-    if task_id and status == "succeeded":
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
         db.run_query(
-            "UPDATE tasks SET deployed_at = COALESCE(deployed_at, CURRENT_TIMESTAMP) WHERE task_id = ?;",
-            (task_id,),
+            """
+            INSERT INTO deployments (deployment_id, task_id, service_id, environment, status)
+            VALUES (?, ?, ?, ?, ?);
+            """,
+            (dep_id, task_id, service_id, environment, status),
             commit=True,
         )
+        if task_id and status == "succeeded":
+            db.run_query(
+                "UPDATE tasks SET deployed_at = COALESCE(deployed_at, CURRENT_TIMESTAMP) WHERE task_id = ?;",
+                (task_id,),
+                commit=True,
+            )
     return {"deployment_id": dep_id, "task_id": task_id, "service_id": service_id, "environment": environment, "status": status}
 
 
@@ -82,16 +82,16 @@ def register_competency(
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
-    db.run_query(
-        """
-        INSERT INTO competency_matrix (component, engineer, competency_level)
-        VALUES (?, ?, ?)
-        ON CONFLICT(component, engineer) DO UPDATE SET competency_level = excluded.competency_level, updated_at = CURRENT_TIMESTAMP;
-        """,
-        (component, engineer, level),
-        commit=True,
-    )
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        db.run_query(
+            """
+            INSERT INTO competency_matrix (component, engineer, competency_level)
+            VALUES (?, ?, ?)
+            ON CONFLICT(component, engineer) DO UPDATE SET competency_level = excluded.competency_level, updated_at = CURRENT_TIMESTAMP;
+            """,
+            (component, engineer, level),
+            commit=True,
+        )
     return {"component": component, "engineer": engineer, "competency_level": level}
 
 
@@ -293,7 +293,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
     context_health: Dict[str, Any] = {
         "turn0_total_bytes": 0,
         "turn0_estimated_tokens": 0,
-        "mcp_mode": "compact",
+        "mcp_mode": "core",
         "mcp_estimated_tool_count": 0,
         "static_agents_count": 0,
         "dead_mcp_tools": [],
@@ -309,7 +309,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         context_health = {
             "turn0_total_bytes": int(cm.get("turn0_total_bytes", 0)),
             "turn0_estimated_tokens": int(cm.get("turn0_estimated_tokens", 0)),
-            "mcp_mode": str(cm.get("mcp_mode", "compact")),
+            "mcp_mode": str(cm.get("mcp_mode", "core")),
             "mcp_estimated_tool_count": int(cm.get("mcp_estimated_tool_count", 0)),
             "static_agents_count": int(cm.get("static_agents_count", 0)),
             "dead_mcp_tools": list(cm.get("dead_mcp_tools") or []),
@@ -317,6 +317,39 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "pruning_suggestions": [c.get("action", "") for c in (prune_rep.get("candidates") or [])],
             "audit_passed": bool(ca.get("passed", True)),
         }
+    except Exception:
+        pass
+
+    delegation: Dict[str, Any] = {
+        "total_handoffs": 0,
+        "completed_handoffs": 0,
+        "dispatched_open": 0,
+        "failed_handoffs": 0,
+        "needs_contract_change_count": 0,
+        "needs_contract_change_rate": 0.0,
+        "inline_override_count": 0,
+        "delegation_rate_pct": 100.0,
+        "avg_duration_seconds": 0.0,
+        "by_role": {},
+        "by_stream": {},
+    }
+    try:
+        from handoff_dispatcher import compute_dispatch_metrics
+        dm = compute_dispatch_metrics(project_root=root, db_path=db_path)
+        if isinstance(dm, dict) and dm.get("status") == "success":
+            delegation = {
+                "total_handoffs": int(dm.get("total_handoffs", 0)),
+                "completed_handoffs": int(dm.get("completed_handoffs", 0)),
+                "dispatched_open": int(dm.get("dispatched_open", 0)),
+                "failed_handoffs": int(dm.get("failed_handoffs", 0)),
+                "needs_contract_change_count": int(dm.get("needs_contract_change_count", 0)),
+                "needs_contract_change_rate": float(dm.get("needs_contract_change_rate", 0.0)),
+                "inline_override_count": int(dm.get("inline_override_count", 0)),
+                "delegation_rate_pct": float(dm.get("delegation_rate_pct", 100.0)),
+                "avg_duration_seconds": float(dm.get("avg_duration_seconds", 0.0)),
+                "by_role": dict(dm.get("by_role") or {}),
+                "by_stream": dict(dm.get("by_stream") or {}),
+            }
     except Exception:
         pass
 
@@ -369,6 +402,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "outcome_verified_pct": out_verified_pct,
         },
         "context_health": context_health,
+        "delegation": delegation,
     }
 
 
@@ -393,6 +427,7 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     pslc = metrics.get("pslc", {})
+    deleg = metrics.get("delegation", {})
     metric_points = [
         _gauge("ngpowers.dora.lead_time_hours", "h", dora["lead_time_hours"]),
         _gauge("ngpowers.dora.deployment_frequency_per_week", "{deploy}/wk", dora["deployment_frequency_per_week"]),
@@ -408,6 +443,13 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
         _gauge("ngpowers.pslc.incident_recurrence_rate_pct", "%", pslc.get("incident_recurrence_rate_pct", 0.0)),
         _gauge("ngpowers.pslc.orr_ready_services_pct", "%", pslc.get("orr_ready_services_pct", 100.0)),
         _gauge("ngpowers.pslc.open_problems_count", "{problem}", pslc.get("open_problems_count", 0)),
+        _gauge("ngpowers.delegation.rate_pct", "%", deleg.get("delegation_rate_pct", 100.0)),
+        _gauge("ngpowers.delegation.total_handoffs", "{handoff}", deleg.get("total_handoffs", 0)),
+        _gauge(
+            "ngpowers.delegation.contract_change_rate_pct",
+            "%",
+            round(float(deleg.get("needs_contract_change_rate", 0.0)) * 100.0, 1),
+        ),
     ]
 
     return {
@@ -436,6 +478,7 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
     c = metrics["competency"]
     p = metrics.get("pslc", {})
     ch = metrics.get("context_health", {})
+    dg = metrics.get("delegation", {})
     spof_rows = "".join(
         f"<li><strong>{html_lib.escape(w['component'])}</strong>: bus_factor={w['bus_factor']} ({html_lib.escape(w['warning'])})</li>"
         for w in c["spof_warnings"]
@@ -468,9 +511,15 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
         f"<div class='card'><div>Incident Recurrence</div><div class='val'>{p.get('incident_recurrence_rate_pct', 0)}%</div></div>"
         "</div><h2>Context &amp; Harness Health</h2><div class='grid'>"
         f"<div class='card'><div>Turn-0 Overhead</div><div class='val'>{ch.get('turn0_estimated_tokens', 0)} tok</div></div>"
-        f"<div class='card'><div>MCP Mode</div><div class='val'>{html_lib.escape(str(ch.get('mcp_mode', 'compact')))} ({ch.get('mcp_estimated_tool_count', 0)})</div></div>"
+        f"<div class='card'><div>MCP Mode</div><div class='val'>{html_lib.escape(str(ch.get('mcp_mode', 'core')))} ({ch.get('mcp_estimated_tool_count', 0)})</div></div>"
         f"<div class='card'><div>Dead MCP Tools</div><div class='val'>{len(ch.get('dead_mcp_tools') or [])}</div></div>"
         f"<div class='card'><div>Static Agents</div><div class='val'>{ch.get('static_agents_count', 0)}</div></div>"
+        "</div><h2>Subagent Delegation &amp; ROI</h2><div class='grid'>"
+        f"<div class='card'><div>Delegation Rate</div><div class='val'>{dg.get('delegation_rate_pct', 100.0)}%</div></div>"
+        f"<div class='card'><div>Total Handoffs</div><div class='val'>{dg.get('total_handoffs', 0)}</div></div>"
+        f"<div class='card'><div>Contract Escalations</div><div class='val'>{dg.get('needs_contract_change_count', 0)}</div></div>"
+        f"<div class='card'><div>Inline Overrides</div><div class='val'>{dg.get('inline_override_count', 0)}</div></div>"
+        f"<div class='card'><div>Avg Duration (s)</div><div class='val'>{dg.get('avg_duration_seconds', 0.0)}</div></div>"
         "</div><ul>"
         + prune_rows
         + "</ul><h2>Bus-Factor &amp; SPOF Warnings</h2><ul>"

@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import subprocess
@@ -20,12 +21,16 @@ from task_lifecycle import TaskLifecycleFSM
 
 class TestWave2FlowPolicyACP(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_w2_")
-        self.addCleanup(self.tmp.cleanup)
+        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_w2_", ignore_cleanup_errors=True)
+        self.addCleanup(self._cleanup_tmp)
         self.proj = os.path.join(self.tmp.name, "proj")
         os.makedirs(os.path.join(self.proj, ".ngpowers"), exist_ok=True)
         self.db_path = os.path.join(self.proj, ".ngpowers", "state.db")
         state_db.StateDB(self.db_path).close()
+
+    def _cleanup_tmp(self):
+        gc.collect()
+        self.tmp.cleanup()
 
     def test_flow_engine_rework_takeover_resume_and_run_console(self):
         db = state_db.StateDB(self.db_path)

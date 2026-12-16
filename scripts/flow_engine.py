@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-flow_engine.py - Declarative YAML Golden Flow Engine & Run Console for NGPowers v3.0.
+flow_engine.py - Declarative YAML Golden Flow Engine & Run Console for NGPowers.
 Executes versioned workflows (full-sdd, lite, fast-track, epic-slice, hotfix, pslc-*) with
 parallel_fanout enforcement, refinery_merge nodes, board_status sync, rework retries,
 human_takeover/resume checkpoints, and Run Console audit bundles.
@@ -124,8 +124,21 @@ class FlowEngine:
         self.db_path = resolve_db_path(db_path, project_root=self.project_root)
         self.db = StateDB(self.db_path)
 
-    def _sync_task_board_state(self, task_id: str, node_cfg: Dict[str, Any], flow_status: str) -> None:
-        """Synchronize flow node transitions onto existing tasks rows for Kanban/tracker addons."""
+    def close(self) -> None:
+        try:
+            self.db.close()
+        except Exception:
+            pass
+
+    def _sync_task_board_state(
+        self,
+        task_id: str,
+        node_cfg: Dict[str, Any],
+        flow_status: str,
+        run_id: str = "",
+        node_id: str = "",
+    ) -> None:
+        """Synchronize flow node transitions onto existing tasks rows with versioned task_events."""
         if not task_id or not self.db._task_exists(task_id):
             return
 
@@ -144,17 +157,24 @@ class FlowEngine:
         phase_val = node_cfg.get("phase")
         if phase_val is not None:
             try:
-                self.db.update_phase(task_id, int(phase_val), status=target_status)
-                return
+                self.db.update_phase(task_id, int(phase_val))
             except Exception:
                 pass
 
         if target_status:
-            self.db.run_query(
-                "UPDATE tasks SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
-                (target_status, task_id),
-                commit=True,
-            )
+            try:
+                self.db.transition_task_board_status(
+                    task_id,
+                    target_status,
+                    actor_source="flow_engine",
+                    payload={"run_id": run_id, "node_id": node_id, "flow_status": flow_status},
+                )
+            except Exception:
+                self.db.run_query(
+                    "UPDATE tasks SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
+                    (target_status, task_id),
+                    commit=True,
+                )
 
     def _is_fanout_bypassed(self, task_id: str) -> bool:
         try:
@@ -337,7 +357,7 @@ class FlowEngine:
             (run_id, init_node, node_cfg.get("type", "ai_executor"), actor, json.dumps(initial_context or {})),
             commit=True,
         )
-        self._sync_task_board_state(task_id, node_cfg, init_status)
+        self._sync_task_board_state(task_id, node_cfg, init_status, run_id=run_id, node_id=init_node)
         bundle_dir = _write_run_console_bundle(
             self.project_root, run_id, init_node, node_cfg, init_status, summary="Flow started", artifacts=initial_context
         )
@@ -550,7 +570,7 @@ class FlowEngine:
                 (run_id,),
                 commit=True,
             )
-            self._sync_task_board_state(run["task_id"], curr_cfg, "COMPLETED")
+            self._sync_task_board_state(run["task_id"], curr_cfg, "COMPLETED", run_id=run_id, node_id=curr_id)
             return {"status": "COMPLETED", "run_id": run_id, "task_id": run["task_id"], "last_node": curr_id}
 
         next_cfg = flow_def["nodes"][next_id]
@@ -565,7 +585,7 @@ class FlowEngine:
             (run_id, next_id, next_cfg.get("type", "ai_executor"), actor, summary or "Transitioned", json.dumps(artifacts or {})),
             commit=True,
         )
-        self._sync_task_board_state(run["task_id"], next_cfg, next_status)
+        self._sync_task_board_state(run["task_id"], next_cfg, next_status, run_id=run_id, node_id=next_id)
         _write_run_console_bundle(
             self.project_root, run_id, next_id, next_cfg, next_status, summary="Entered node", artifacts=artifacts
         )
@@ -615,7 +635,7 @@ class FlowEngine:
             (run_id, target_node, target_cfg.get("type", "ai_executor"), actor, instr),
             commit=True,
         )
-        self._sync_task_board_state(run["task_id"], target_cfg, "RUNNING")
+        self._sync_task_board_state(run["task_id"], target_cfg, "RUNNING", run_id=run_id, node_id=target_node)
         _write_run_console_bundle(
             self.project_root,
             run_id,
@@ -650,7 +670,7 @@ class FlowEngine:
             (run_id, curr_id, actor, reason),
             commit=True,
         )
-        self._sync_task_board_state(run["task_id"], curr_cfg, "PAUSED_TAKEOVER")
+        self._sync_task_board_state(run["task_id"], curr_cfg, "PAUSED_TAKEOVER", run_id=run_id, node_id=curr_id)
         _write_run_console_bundle(
             self.project_root, run_id, curr_id, curr_cfg, "PAUSED_TAKEOVER", summary=reason
         )
@@ -672,7 +692,7 @@ class FlowEngine:
             (run_id, run["current_node"], actor, note),
             commit=True,
         )
-        self._sync_task_board_state(run["task_id"], curr_cfg, "RUNNING")
+        self._sync_task_board_state(run["task_id"], curr_cfg, "RUNNING", run_id=run_id, node_id=run["current_node"])
         return {"status": "RUNNING", "run_id": run_id, "current_node": run["current_node"], "note": note}
 
     def status(self, run_id: Optional[str] = None, task_id: Optional[str] = None) -> Dict[str, Any]:

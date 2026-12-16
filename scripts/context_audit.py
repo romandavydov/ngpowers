@@ -25,6 +25,7 @@ from load_config import (
     discover_code_workspace_folders,
     discover_split_workspace_roots,
     get_component_scope,
+    get_default_config,
     get_docs_config,
     get_project_root,
     is_junction_or_symlink,
@@ -37,20 +38,24 @@ bootstrap_framework_paths()
 
 DEFAULT_DOC_CAP_BYTES = 32000
 ANTIGRAVITY_DOC_CAP_BYTES = 24000
-DOC_WARN_BYTES = 16384       # 16 KB
-DOC_FAIL_BYTES = 20480       # 20 KB
-SCOPED_RULE_WARN_BYTES = 12288  # 12 KB
-SKILL_DESC_WARN_BYTES = 250
-SKILLS_TOTAL_WARN_BYTES = 15360  # 15 KB
-SKILLS_TOTAL_FAIL_BYTES = 20480  # 20 KB
-MCP_TOOLS_WARN_COUNT = 20
-STATIC_AGENTS_WARN_COUNT = 5
-SERVICE_SPEC_WARN_BYTES = 30720  # 30 KB
-STALE_MEMORY_DAYS = 30
-OVERSIZED_LOG_BYTES = 5 * 1024 * 1024
-WORKTREES_MAX_TOTAL_GB = 20.0
-WORKTREE_STALE_DAYS = 3
-SKILL_BINARY_MAX_MB = 10.0
+_CFG_DEFAULTS = get_default_config()
+_CB_DEFAULTS = _CFG_DEFAULTS.get("context_budget") or {}
+_PROF_DEFAULTS = _CFG_DEFAULTS.get("profile") or {}
+DEFAULT_MCP_MODE = str(_PROF_DEFAULTS.get("mcp_mode") or "core")
+DOC_WARN_BYTES = int(_CB_DEFAULTS.get("doc_warn_bytes", 16384))
+DOC_FAIL_BYTES = int(_CB_DEFAULTS.get("doc_fail_bytes", 20480))
+SCOPED_RULE_WARN_BYTES = int(_CB_DEFAULTS.get("scoped_rule_warn_bytes", 12288))
+SKILL_DESC_WARN_BYTES = int(_CB_DEFAULTS.get("skill_desc_warn_bytes", 250))
+SKILLS_TOTAL_WARN_BYTES = int(_CB_DEFAULTS.get("skills_total_warn_bytes", 15360))
+SKILLS_TOTAL_FAIL_BYTES = int(_CB_DEFAULTS.get("skills_total_fail_bytes", 20480))
+MCP_TOOLS_WARN_COUNT = int(_CB_DEFAULTS.get("mcp_tools_warn_count", 20))
+STATIC_AGENTS_WARN_COUNT = int(_CB_DEFAULTS.get("static_agents_warn_count", 5))
+SERVICE_SPEC_WARN_BYTES = int(_CB_DEFAULTS.get("service_spec_warn_bytes", 30720))
+STALE_MEMORY_DAYS = int(_CB_DEFAULTS.get("stale_memory_days", 30))
+OVERSIZED_LOG_BYTES = int(float(_CB_DEFAULTS.get("max_log_mb", 5.0)) * 1024 * 1024)
+WORKTREES_MAX_TOTAL_GB = float(_CB_DEFAULTS.get("worktrees_max_total_gb", 20.0))
+WORKTREE_STALE_DAYS = int(_CB_DEFAULTS.get("worktree_stale_days", 3))
+SKILL_BINARY_MAX_MB = float(_CB_DEFAULTS.get("skill_binary_max_mb", 10.0))
 
 _DOC_FILES = ("AGENTS.md", "GEMINI.md", "CLAUDE.md")
 _IDE_AGENT_DIRS = (
@@ -140,55 +145,58 @@ def _read_skill_desc_bytes(skill_dir: str) -> Dict[str, Any]:
 
 
 def _inspect_mcp_config(root: str, prof: Dict[str, Any]) -> Dict[str, Any]:
-    mode = str(prof.get("mcp_mode") or "compact").strip().lower()
+    mode = str(prof.get("mcp_mode") or DEFAULT_MCP_MODE).strip().lower()
     mcp_prof = str(prof.get("lifecycle_scope") or "pdlc").strip().lower()
     if mcp_prof not in ("pdlc", "pslc", "e2e"):
         mcp_prof = "pdlc"
     addons = list(prof.get("addons") or [])
 
-    for rel in (
-        os.path.join(".agents", "plugins", "ngpowers-mcp", "mcp_config.json"),
-        os.path.join(".vscode", "mcp.json"),
-    ):
-        cand = os.path.join(root, rel)
-        if os.path.isfile(cand):
-            try:
-                with open(cand, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                srv = (data.get("mcpServers") or data.get("servers") or {}).get("ngpowers-triage") or {}
-                args = srv.get("args") or []
-                env = srv.get("env") or {}
-                if "--mode" in args:
-                    idx = args.index("--mode")
-                    if idx + 1 < len(args):
-                        mode = str(args[idx + 1]).strip().lower()
-                elif env.get("NGPOWERS_MCP_MODE"):
-                    mode = str(env["NGPOWERS_MCP_MODE"]).strip().lower()
-                elif "--profile" in args:
-                    # Legacy config without --mode runs in compact default at runtime
-                    mode = str(prof.get("mcp_mode") or "compact").strip().lower()
-                if "--profile" in args:
-                    idx = args.index("--profile")
-                    if idx + 1 < len(args):
-                        mcp_prof = str(args[idx + 1]).strip().lower()
-                break
-            except Exception:
-                pass
+    if mode != "off":
+        for rel in (
+            os.path.join(".agents", "plugins", "ngpowers-mcp", "mcp_config.json"),
+            os.path.join(".vscode", "mcp.json"),
+        ):
+            cand = os.path.join(root, rel)
+            if os.path.isfile(cand):
+                try:
+                    with open(cand, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    srv = (data.get("mcpServers") or data.get("servers") or {}).get("ngpowers-triage") or {}
+                    if not srv:
+                        continue
+                    args = srv.get("args") or []
+                    env = srv.get("env") or {}
+                    if "--mode" in args:
+                        idx = args.index("--mode")
+                        if idx + 1 < len(args):
+                            mode = str(args[idx + 1]).strip().lower()
+                    elif env.get("NGPOWERS_MCP_MODE"):
+                        mode = str(env["NGPOWERS_MCP_MODE"]).strip().lower()
+                    elif "--profile" in args:
+                        mode = str(prof.get("mcp_mode") or DEFAULT_MCP_MODE).strip().lower()
+                    if "--profile" in args:
+                        idx = args.index("--profile")
+                        if idx + 1 < len(args):
+                            mcp_prof = str(args[idx + 1]).strip().lower()
+                    break
+                except Exception:
+                    pass
 
     estimated_tools = 0
     tool_names: List[str] = []
-    try:
-        import mcp_server
-        tool_names = mcp_server.get_tools_for_profile(
-            mcp_prof,
-            addons=addons,
-            mode=mode,
-            filter_stacks=True,
-            project_root=root,
-        )
-        estimated_tools = len(tool_names)
-    except Exception:
-        estimated_tools = 12 if mode == "compact" else 76
+    if mode != "off":
+        try:
+            import mcp_server
+            tool_names = mcp_server.get_tools_for_profile(
+                mcp_prof,
+                addons=addons,
+                mode=mode,
+                filter_stacks=True,
+                project_root=root,
+            )
+            estimated_tools = len(tool_names)
+        except Exception:
+            estimated_tools = 4 if mode == "core" else 12
 
     return {
         "mode": mode,
@@ -918,7 +926,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "mode": mcp_info["mode"],
             "message": (
                 f"MCP exposes {mcp_info['estimated_tool_count']} tools (> {budgets['mcp_tools_warn_count']}); "
-                "switch to '--mode compact' (<= 13 domain facades)."
+                "switch to '--mode core' (4-6 facades) or '--mode off'."
             ),
         })
 
@@ -1131,10 +1139,10 @@ def prune_context(project_root: Optional[str] = None, dry_run: bool = True) -> D
     metrics = audit["metrics"]
 
     candidates: List[Dict[str, Any]] = []
-    if metrics["mcp_mode"] != "compact":
+    if metrics["mcp_mode"] not in ("core", "compact", "off"):
         candidates.append({
             "kind": "mcp_mode",
-            "action": "Switch profile.mcp_mode to 'compact' (<=13 domain facades)",
+            "action": "Switch profile.mcp_mode to 'core' (4-6 facades) or 'off' (pure CLI)",
             "count": metrics["mcp_estimated_tool_count"],
         })
     if metrics["dead_mcp_tools"]:

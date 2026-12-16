@@ -372,13 +372,13 @@ class TestPSLCv2FullServiceLifecycle(unittest.TestCase):
             started = fe.start_run(fname, "OPS-TEST")
             self.assertEqual(started["status"], "RUNNING")
 
-        # MCP pslc profile includes bridge tools as documented
-        pslc_tools = set(mcp_server.get_tools_for_profile("pslc"))
-        self.assertIn("ngpowers_service_orr", pslc_tools)
-        self.assertIn("ngpowers_change_assess", pslc_tools)
-        self.assertIn("ngpowers_incident_lifecycle", pslc_tools)
-        self.assertIn("ngpowers_knowledge_query", pslc_tools)
-        self.assertIn("ngpowers_pslc_emit_feedback", pslc_tools)
+        # MCP pslc profile includes ngpowers_ops facade in core/compact modes
+        pslc_core = set(mcp_server.get_tools_for_profile("pslc", mode="core"))
+        pslc_compact = set(mcp_server.get_tools_for_profile("pslc", mode="compact"))
+        self.assertIn("ngpowers_ops", pslc_core)
+        self.assertIn("ngpowers_ops", pslc_compact)
+        self.assertIn("ngpowers_task", pslc_core)
+        self.assertIn("ngpowers_security", pslc_core)
 
 
 if __name__ == "__main__":

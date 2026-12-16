@@ -114,6 +114,7 @@ COMMAND_ALIASES: Dict[str, str] = {
     "validate-delta-compliance": "validate_delta_compliance.py",
     "validate-verify": "validate_verify.py",
     "qa-verdict": "qa_verdict.py",
+    "test": "run_tests.py",
     "validate-api": "validate_api_contract.py",
     "api-contract": "validate_api_contract.py",
     "archive-task": "archive_task.py",
@@ -730,8 +731,33 @@ def execute_script(script_path: str, script_args: list, display_cmd: Optional[st
         sys.path.insert(0, script_dir)
 
     raw_args = list(script_args or [])
+    is_help_call = "-h" in raw_args or "--help" in raw_args
     compact_enabled = _should_auto_compact(script_path, raw_args)
     forwarded_args = [a for a in raw_args if a not in ("--no-compact", "--raw")]
+
+    if not is_help_call and os.path.isdir(os.path.join(project_root, ".ngpowers")):
+        script_base = os.path.basename(script_path)
+        if script_base != "acp_gate.py":
+            try:
+                from acp_gate import is_kill_switch_active, is_mutating_script_call
+                if is_mutating_script_call(script_path, forwarded_args):
+                    ks = is_kill_switch_active(project_root=project_root)
+                    if ks:
+                        orig_stderr = sys.stderr
+                        orig_stderr.write(
+                            f"ACP BLOCKED (Kill-Switch active for scope '{ks['scope']}'): {ks['reason']}\n"
+                        )
+                        sys.exit(1)
+            except SystemExit:
+                raise
+            except Exception:
+                pass
+        try:
+            from execution_backend import GuardrailsMiddleware
+            guardrails = GuardrailsMiddleware(project_root=project_root)
+            forwarded_args = [guardrails.sanitize_input(str(a)) for a in forwarded_args]
+        except Exception:
+            pass
 
     t0 = time.perf_counter()
     status = "OK"

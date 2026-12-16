@@ -1180,7 +1180,7 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
     print(f"To start working, change directory to: {workspace_dir}")
     return True
 
-INTERNAL_WORKTREE_FILES = frozenset({".ngpowers_task.json"})
+INTERNAL_WORKTREE_FILES = frozenset({".ngpowers_task.json", ".ngpowers_handoff.json"})
 INTERNAL_NGPOWERS_STATE_FILES = frozenset({
     "state.db",
     "state.db-wal",
@@ -1243,6 +1243,7 @@ def commit_pending_worktree_changes(workspace_dir: str, commit_message: str):
             "--",
             ".",
             ":!.ngpowers_task.json",
+            ":!.ngpowers_handoff.json",
             ":!.ngpowers/state.db",
             ":!.ngpowers/state.db-wal",
             ":!.ngpowers/state.db-shm",

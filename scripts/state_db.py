@@ -6,6 +6,7 @@ import difflib
 import sqlite3
 import json
 import argparse
+from datetime import datetime, timezone
 from typing import Optional
 
 _script_dir = os.path.dirname(os.path.realpath(__file__))
@@ -63,6 +64,8 @@ VALID_DISPATCH_HANDOFF_STATUSES = (
 )
 
 VALID_VULNERABILITY_STATUSES = ("open", "mitigated", "false_positive")
+
+VALID_EVENT_SOURCES = ("board_ui", "flow_engine", "external_sync", "cli", "system")
 
 _PREFIX_TOKEN_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 _ITEM_ID_PREFIX_RE = re.compile(r"^([A-Z][A-Z0-9]{1,9})-(\d+)$")
@@ -134,20 +137,42 @@ class StateDB:
     def __init__(self, db_path):
         self.db_path = db_path
         self.conn = None
+        self._context_depth = 0
         self.init_db()
 
     def connect(self):
-        self.conn = sqlite3.connect(self.db_path, timeout=30.0)
-        self.conn.execute("PRAGMA busy_timeout = 30000;")
-        self.conn.execute("PRAGMA foreign_keys = ON;")
+        if self.conn is None:
+            self.conn = sqlite3.connect(self.db_path, timeout=30.0)
+            self.conn.execute("PRAGMA busy_timeout = 30000;")
+            self.conn.execute("PRAGMA foreign_keys = ON;")
 
-    def close(self):
-        if self.conn:
+    def close(self, force: bool = False):
+        if self._context_depth > 0 and not force:
+            return
+        if self.conn is not None:
             try:
                 self.conn.close()
             except sqlite3.Error:
                 pass
             self.conn = None
+
+    def __enter__(self):
+        self._context_depth += 1
+        self.connect()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self._context_depth > 0:
+            self._context_depth -= 1
+        if self._context_depth == 0:
+            self.close(force=True)
+        return False
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def init_db(self):
         db_dir = os.path.dirname(self.db_path)
@@ -179,6 +204,9 @@ class StateDB:
             wave INTEGER,
             spec_path TEXT DEFAULT '',
             backlog_item_id TEXT DEFAULT '',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             deployed_at DATETIME,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -204,6 +232,7 @@ class StateDB:
             ("backlog_item_id", "TEXT DEFAULT ''"),
             ("external_source", "TEXT DEFAULT ''"),
             ("external_synced_at", "DATETIME"),
+            ("version", "INTEGER NOT NULL DEFAULT 1"),
             ("created_at", "DATETIME"),
             ("deployed_at", "DATETIME"),
         ]
@@ -216,11 +245,34 @@ class StateDB:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_external_key ON tasks(external_key);")
 
         cursor.execute("""
+        CREATE TABLE IF NOT EXISTS task_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL,
+            actor_source TEXT NOT NULL,
+            from_status TEXT,
+            to_status TEXT NOT NULL,
+            payload_json TEXT DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_task_events_created ON task_events(created_at);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS event_cursors (
+            consumer_id TEXT PRIMARY KEY,
+            last_event_id INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );""")
+
+        cursor.execute("""
         CREATE TABLE IF NOT EXISTS task_relations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             source_id TEXT NOT NULL,
             target_id TEXT NOT NULL,
             relation_type TEXT NOT NULL DEFAULT 'depends_on',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(source_id, target_id, relation_type),
             FOREIGN KEY(source_id) REFERENCES tasks(task_id) ON DELETE CASCADE,
@@ -276,6 +328,9 @@ class StateDB:
             line_number INTEGER,
             description TEXT,
             status TEXT DEFAULT 'open',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             resolved_at DATETIME,
             FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
@@ -290,6 +345,9 @@ class StateDB:
             line_number INTEGER,
             description TEXT,
             status TEXT DEFAULT 'open',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             mitigated_at DATETIME,
             FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
@@ -404,6 +462,9 @@ class StateDB:
             severity TEXT DEFAULT 'medium',
             resolution_fork TEXT DEFAULT 'open',
             details TEXT DEFAULT '',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             resolved_at DATETIME
         );""")
@@ -512,6 +573,9 @@ class StateDB:
             triaged_at DATETIME,
             mitigated_at DATETIME,
             closed_at DATETIME,
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             resolved_at DATETIME
         );""")
@@ -528,6 +592,9 @@ class StateDB:
             linked_incidents_json TEXT DEFAULT '[]',
             linked_pdlc_task_id TEXT DEFAULT '',
             workaround_runbook_id TEXT DEFAULT '',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             resolved_at DATETIME
         );""")
@@ -684,6 +751,9 @@ class StateDB:
             evidence_gap TEXT DEFAULT '',
             confidence REAL DEFAULT 0.5,
             status TEXT DEFAULT 'open',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );""")
@@ -717,6 +787,9 @@ class StateDB:
             status TEXT DEFAULT 'proposed',
             approved_by TEXT DEFAULT '',
             promoted_task_id TEXT DEFAULT '',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );""")
@@ -830,6 +903,9 @@ class StateDB:
             shadow_hits INTEGER DEFAULT 0,
             active_hits INTEGER DEFAULT 0,
             rolled_back_reason TEXT DEFAULT '',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );""")
@@ -850,6 +926,9 @@ class StateDB:
             decided_by TEXT DEFAULT '',
             decided_value TEXT DEFAULT '',
             decided_reason TEXT DEFAULT '',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             decided_at DATETIME
         );""")
@@ -929,6 +1008,9 @@ class StateDB:
             external_ref TEXT DEFAULT '',
             payload_json TEXT DEFAULT '{}',
             status TEXT NOT NULL DEFAULT 'PENDING',
+            external_source TEXT DEFAULT '',
+            external_synced_at DATETIME,
+            version INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );""")
@@ -2034,6 +2116,278 @@ class StateDB:
                 "completed_at": r[14],
             })
         return out
+
+    def record_task_event(
+        self,
+        task_id: str,
+        actor_source: str,
+        to_status: str,
+        from_status: Optional[str] = None,
+        payload: Optional[dict] = None,
+    ) -> int:
+        """Append a task status transition event to the task_events outbox table."""
+        norm_source = str(actor_source or "cli").strip().lower()
+        if norm_source not in VALID_EVENT_SOURCES:
+            raise ValueError(f"Invalid actor_source '{actor_source}'. Expected one of: {', '.join(VALID_EVENT_SOURCES)}")
+        norm_to = str(to_status or "").strip().lower()
+        if norm_to not in VALID_TASK_STATUSES:
+            raise ValueError(f"Invalid task status '{to_status}'.")
+        if self.conn is None:
+            self.connect()
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cur = self.conn.cursor()
+        try:
+            cur.execute(
+                """
+                INSERT INTO task_events (task_id, actor_source, from_status, to_status, payload_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    str(task_id).strip().upper(),
+                    norm_source,
+                    str(from_status).strip().lower() if from_status is not None else None,
+                    norm_to,
+                    json.dumps(payload or {}, ensure_ascii=False),
+                    now_iso,
+                ),
+            )
+            self.conn.commit()
+            return int(cur.lastrowid or 0)
+        finally:
+            cur.close()
+
+    def get_event_cursor(self, consumer_id: str) -> int:
+        """Return the last processed task_events ID for a consumer addon (0 if unseen)."""
+        cid = validate_safe_identifier(str(consumer_id or "").strip(), "consumer_id")
+        row = self.run_query(
+            "SELECT last_event_id FROM event_cursors WHERE consumer_id = ? LIMIT 1;",
+            (cid,),
+            fetch_all=False,
+        )
+        return int(row[0]) if row and row[0] is not None else 0
+
+    def advance_event_cursor(self, consumer_id: str, last_event_id: int) -> dict:
+        """Persist monotonic consumer cursor checkpoint for at-least-once task_events processing."""
+        cid = validate_safe_identifier(str(consumer_id or "").strip(), "consumer_id")
+        ev_id = max(0, int(last_event_id))
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.run_query(
+            """
+            INSERT INTO event_cursors (consumer_id, last_event_id, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(consumer_id) DO UPDATE SET
+                last_event_id = CASE
+                    WHEN excluded.last_event_id > event_cursors.last_event_id THEN excluded.last_event_id
+                    ELSE event_cursors.last_event_id
+                END,
+                updated_at = excluded.updated_at;
+            """,
+            (cid, ev_id, now_iso),
+            commit=True,
+        )
+        return {
+            "status": "success",
+            "consumer_id": cid,
+            "last_event_id": self.get_event_cursor(cid),
+            "updated_at": now_iso,
+        }
+
+    def consume_task_events(
+        self,
+        consumer_id: str,
+        limit: int = 100,
+        actor_source: Optional[str] = None,
+    ) -> dict:
+        """Fetch unread task_events after consumer's persisted cursor without advancing yet."""
+        cursor_id = self.get_event_cursor(consumer_id)
+        events = self.get_task_events(
+            after_id=cursor_id,
+            actor_source=actor_source,
+            limit=limit,
+        )
+        next_cursor = events[-1]["id"] if events else cursor_id
+        return {
+            "consumer_id": str(consumer_id).strip(),
+            "cursor": cursor_id,
+            "next_cursor": next_cursor,
+            "count": len(events),
+            "events": events,
+        }
+
+    def get_task_events(
+        self,
+        task_id: Optional[str] = None,
+        after_id: int = 0,
+        actor_source: Optional[str] = None,
+        limit: int = 100,
+    ) -> list:
+        """Read ordered task_events outbox records optionally filtered by task_id, after_id, or actor_source."""
+        clauses = ["id > ?"]
+        params: list = [int(after_id or 0)]
+        if task_id:
+            clauses.append("task_id = ?")
+            params.append(validate_safe_identifier(str(task_id).strip().upper(), "task_id"))
+        if actor_source:
+            clauses.append("LOWER(actor_source) = ?")
+            params.append(str(actor_source).strip().lower())
+        params.append(max(1, int(limit or 100)))
+        rows = self.run_query(
+            f"SELECT id, task_id, actor_source, from_status, to_status, payload_json, created_at "
+            f"FROM task_events WHERE {' AND '.join(clauses)} ORDER BY id ASC LIMIT ?;",
+            tuple(params),
+            fetch_all=True,
+        ) or []
+        out = []
+        for r in rows:
+            parsed_p = {}
+            if r[5]:
+                try:
+                    parsed_p = json.loads(r[5])
+                except Exception:
+                    parsed_p = {}
+            out.append({
+                "id": r[0],
+                "task_id": r[1],
+                "actor_source": r[2],
+                "from_status": r[3],
+                "to_status": r[4],
+                "payload": parsed_p,
+                "created_at": r[6],
+            })
+        return out
+
+    def transition_task_board_status(
+        self,
+        task_id: str,
+        to_status: str,
+        actor_source: str = "cli",
+        expected_version: Optional[int] = None,
+        payload: Optional[dict] = None,
+    ) -> dict:
+        """Atomically transition task status with optimistic locking and task_events outbox emission."""
+        clean_tid = validate_safe_identifier(str(task_id or "").strip().upper(), "task_id")
+        norm_to = str(to_status or "").strip().lower()
+        if norm_to not in VALID_TASK_STATUSES:
+            raise ValueError(f"Invalid task status '{to_status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}")
+        norm_source = str(actor_source or "cli").strip().lower()
+        if norm_source not in VALID_EVENT_SOURCES:
+            raise ValueError(f"Invalid actor_source '{actor_source}'. Expected one of: {', '.join(VALID_EVENT_SOURCES)}")
+
+        if self.conn is None:
+            self.connect()
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cur = self.conn.cursor()
+        try:
+            row = cur.execute(
+                "SELECT status, COALESCE(version, 1) FROM tasks WHERE task_id = ? LIMIT 1;",
+                (clean_tid,),
+            ).fetchone()
+            if not row:
+                raise KeyError(f"Task '{clean_tid}' not found")
+            cur_status = str(row[0] or "active").strip().lower()
+            cur_ver = int(row[1] or 1)
+            if expected_version is not None and cur_ver != int(expected_version):
+                raise ValueError(
+                    f"OPTIMISTIC_LOCK_CONFLICT: task {clean_tid} expected version {expected_version}, current version {cur_ver}"
+                )
+            cur.execute(
+                """
+                UPDATE tasks
+                SET status = ?,
+                    version = COALESCE(version, 1) + 1,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE task_id = ? AND COALESCE(version, 1) = ?;
+                """,
+                (norm_to, clean_tid, cur_ver),
+            )
+            if cur.rowcount == 0:
+                self.conn.rollback()
+                raise ValueError(f"OPTIMISTIC_LOCK_CONFLICT: concurrent update on task {clean_tid}")
+            cur.execute(
+                """
+                INSERT INTO task_events (task_id, actor_source, from_status, to_status, payload_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    clean_tid,
+                    norm_source,
+                    cur_status,
+                    norm_to,
+                    json.dumps(payload or {}, ensure_ascii=False),
+                    now_iso,
+                ),
+            )
+            event_id = int(cur.lastrowid or 0)
+            self.conn.commit()
+            return {
+                "status": "success",
+                "task_id": clean_tid,
+                "from_status": cur_status,
+                "to_status": norm_to,
+                "version": cur_ver + 1,
+                "event_id": event_id,
+                "actor_source": norm_source,
+            }
+        finally:
+            cur.close()
+
+    def get_event_cursor(self, consumer_id: str) -> int:
+        """Return the last processed task_events ID for a consumer addon (0 if unseen)."""
+        cid = validate_safe_identifier(str(consumer_id or "").strip(), "consumer_id")
+        row = self.run_query(
+            "SELECT last_event_id FROM event_cursors WHERE consumer_id = ? LIMIT 1;",
+            (cid,),
+            fetch_all=False,
+        )
+        return int(row[0]) if row and row[0] is not None else 0
+
+    def advance_event_cursor(self, consumer_id: str, last_event_id: int) -> dict:
+        """Persist monotonic consumer cursor checkpoint for at-least-once task_events processing."""
+        cid = validate_safe_identifier(str(consumer_id or "").strip(), "consumer_id")
+        ev_id = max(0, int(last_event_id))
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.run_query(
+            """
+            INSERT INTO event_cursors (consumer_id, last_event_id, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(consumer_id) DO UPDATE SET
+                last_event_id = CASE
+                    WHEN excluded.last_event_id > event_cursors.last_event_id THEN excluded.last_event_id
+                    ELSE event_cursors.last_event_id
+                END,
+                updated_at = excluded.updated_at;
+            """,
+            (cid, ev_id, now_iso),
+            commit=True,
+        )
+        return {
+            "status": "success",
+            "consumer_id": cid,
+            "last_event_id": self.get_event_cursor(cid),
+            "updated_at": now_iso,
+        }
+
+    def consume_task_events(
+        self,
+        consumer_id: str,
+        limit: int = 100,
+        actor_source: Optional[str] = None,
+    ) -> dict:
+        """Fetch unread task_events after consumer's persisted cursor without advancing yet."""
+        cursor_id = self.get_event_cursor(consumer_id)
+        events = self.get_task_events(
+            after_id=cursor_id,
+            actor_source=actor_source,
+            limit=limit,
+        )
+        next_cursor = events[-1]["id"] if events else cursor_id
+        return {
+            "consumer_id": str(consumer_id).strip(),
+            "cursor": cursor_id,
+            "next_cursor": next_cursor,
+            "count": len(events),
+            "events": events,
+        }
 
     def record_test_run(
         self,
@@ -3839,6 +4193,26 @@ def main():
     p_fl.add_argument("--task", default=None)
     p_fl.add_argument("--commit", default=None)
 
+    p_bt = subparsers.add_parser("board-transition", parents=[common_parent])
+    p_bt.add_argument("--task", required=True)
+    p_bt.add_argument("--to", dest="to_status", required=True)
+    p_bt.add_argument("--source", dest="actor_source", default="cli", choices=list(VALID_EVENT_SOURCES))
+    p_bt.add_argument("--expected-version", type=int, default=None)
+    p_bt.add_argument("--payload-json", default="{}")
+
+    p_te = subparsers.add_parser("task-events", parents=[common_parent])
+    p_te.add_argument("--task", default=None)
+    p_te.add_argument("--after-id", type=int, default=0)
+    p_te.add_argument("--source", dest="actor_source", default=None)
+    p_te.add_argument("--limit", type=int, default=100)
+
+    p_ecg = subparsers.add_parser("event-cursor-get", parents=[common_parent])
+    p_ecg.add_argument("--consumer", required=True)
+
+    p_ecs = subparsers.add_parser("event-cursor-set", parents=[common_parent])
+    p_ecs.add_argument("--consumer", required=True)
+    p_ecs.add_argument("--event-id", type=int, required=True)
+
     args = parser.parse_args()
     db_arg = getattr(args, "db", None)
     proj_root = getattr(args, "project_root", None)
@@ -3988,6 +4362,31 @@ def main():
         elif args.command == "flaky-tests":
             candidates = db.get_flaky_candidates(task_id=args.task, commit_sha=args.commit)
             res = {"flaky_candidates": candidates, "count": len(candidates)}
+        elif args.command == "board-transition":
+            payload_obj = json.loads(args.payload_json) if args.payload_json else {}
+            res = db.transition_task_board_status(
+                task_id=args.task,
+                to_status=args.to_status,
+                actor_source=args.actor_source,
+                expected_version=args.expected_version,
+                payload=payload_obj,
+            )
+        elif args.command == "task-events":
+            events = db.get_task_events(
+                task_id=args.task,
+                after_id=args.after_id,
+                actor_source=args.actor_source,
+                limit=args.limit,
+            )
+            res = {"status": "success", "count": len(events), "events": events}
+        elif args.command == "event-cursor-get":
+            res = {
+                "status": "success",
+                "consumer_id": args.consumer,
+                "last_event_id": db.get_event_cursor(args.consumer),
+            }
+        elif args.command == "event-cursor-set":
+            res = db.advance_event_cursor(args.consumer, args.event_id)
             
         print(json.dumps(res, indent=2, ensure_ascii=False))
     except Exception as e:

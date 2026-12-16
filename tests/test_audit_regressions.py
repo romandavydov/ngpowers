@@ -216,8 +216,8 @@ class TestAuditRegressions(unittest.TestCase):
 
         importlib.reload(mcp_server)
         before = set(mcp_server.get_registered_tool_names())
-        self.assertEqual(len(before), 76)
-        kept = set(mcp_server.apply_mcp_profile("e2e"))
+        self.assertEqual(len(before), 13)
+        kept = set(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact"))
         self.assertEqual(before, kept)
 
     def test_multirepo_shared_locks_ontology_and_wired_engines(self):
@@ -637,7 +637,7 @@ class TestAuditRegressions(unittest.TestCase):
         install_agent_env.install_ngpowers(target_dir=repo, preset="pdlc-standard", install_scope="project", selected_envs=["cursor"])
         state_db.StateDB(os.path.join(repo, ".ngpowers", "state.db")).init_task("TASK-CP", "feat/TASK-CP")
 
-        self.assertNotIn("ngpowers_self_heal_test", mcp_server.TOOL_SCOPES)
+        self.assertNotIn("ngpowers_self_heal_test", mcp_server.COMPACT_TOOL_SCOPES)
         self.assertNotIn("ngpowers_self_heal_test", mcp_server.get_registered_tool_names())
         self.assertIn("max_lines", inspect.signature(mcp_server.ngpowers_self_heal_loop).parameters)
 
@@ -701,8 +701,8 @@ class TestAuditRegressions(unittest.TestCase):
         self.assertIn("mcp>=1.0.0,<2.0.0", mcp_deps)
 
         importlib.reload(mcp_server)
-        e2e_tools = mcp_server.apply_mcp_profile("e2e")
-        self.assertEqual(len(e2e_tools), 76)
+        e2e_tools = mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="core")
+        self.assertEqual(len(e2e_tools), 6)
         self.assertEqual(mcp_server.get_registered_tool_names(), sorted(e2e_tools))
 
         class _FakeMCPServer:
@@ -738,13 +738,13 @@ class TestAuditRegressions(unittest.TestCase):
                     importlib.reload(mcp_server)
             self.assertTrue(mcp_server._MCP_AVAILABLE)
             self.assertIsInstance(mcp_server.mcp, _FakeMCPServer)
-            self.assertEqual(len(mcp_server.get_registered_tool_names()), 76)
+            self.assertEqual(len(mcp_server.get_registered_tool_names()), 13)
 
             with patch.dict(sys.modules, {"mcp.server.fastmcp": None, "mcp.server.mcpserver": None}):
                 with patch("builtins.__import__", side_effect=_make_import_blocker(block_mcpserver=True)):
                     importlib.reload(mcp_server)
             self.assertFalse(mcp_server._MCP_AVAILABLE)
-            self.assertEqual(len(mcp_server.get_registered_tool_names()), 76)
+            self.assertEqual(len(mcp_server.get_registered_tool_names()), 13)
             stderr_buf = io.StringIO()
             with patch("sys.stderr", stderr_buf), self.assertRaises(SystemExit) as sys_exit:
                 mcp_server.mcp.run()

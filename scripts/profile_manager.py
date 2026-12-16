@@ -990,23 +990,53 @@ _CONDITIONAL_CUE_RE = re.compile(
 )
 
 
+_FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
+
+
+def parse_skill_frontmatter(md_path: str) -> Dict[str, Any]:
+    """Safely parse YAML frontmatter from a Markdown file, returning {} if absent or invalid."""
+    try:
+        with open(md_path, "r", encoding="utf-8", errors="replace") as f:
+            raw = f.read()
+    except OSError:
+        return {}
+    m = _FRONTMATTER_RE.match(raw)
+    if not m:
+        return {}
+    try:
+        data = yaml.safe_load(m.group(1))
+    except yaml.YAMLError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _extract_doc_dependencies(
     md_path: str,
     self_name: str,
     all_skills: set,
     all_agents: set,
 ) -> List[Dict[str, Any]]:
-    """Extract skill and agent references from a Markdown file with link/conditional classification."""
+    """Extract skill and agent references from a Markdown file with frontmatter, link, and conditional classification."""
     with open(md_path, "r", encoding="utf-8", errors="replace") as f:
         raw = f.read()
-    body = re.sub(r"^---\r?\n.*?\r?\n---(?:\r?\n|$)", "", raw, count=1, flags=re.DOTALL)
+    fm = parse_skill_frontmatter(md_path)
+    fm_depends = {str(x).strip() for x in (fm.get("depends_on") or []) if isinstance(x, str) and str(x).strip()}
+    fm_opt_roles = {str(x).strip() for x in (fm.get("optional_roles") or []) if isinstance(x, str) and str(x).strip()}
+    fm_opt_skills = {str(x).strip() for x in (fm.get("optional_skills") or []) if isinstance(x, str) and str(x).strip()}
+
+    body = _FRONTMATTER_RE.sub("", raw, count=1)
     body = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
 
     deps: List[Dict[str, Any]] = []
-    seen_hard_links = set()
+    seen_hard_deps = set()
+    for fm_dep in sorted(fm_depends):
+        if fm_dep != self_name and fm_dep in all_skills and fm_dep not in seen_hard_deps:
+            seen_hard_deps.add(fm_dep)
+            deps.append({"target": fm_dep, "kind": "skill", "conditional": False, "via": "frontmatter"})
+
     for link_dep in _SKILL_DEP_LINK_RE.findall(body):
-        if link_dep != self_name and link_dep in all_skills and link_dep not in seen_hard_links:
-            seen_hard_links.add(link_dep)
+        if link_dep != self_name and link_dep in all_skills and link_dep not in seen_hard_deps:
+            seen_hard_deps.add(link_dep)
             deps.append({"target": link_dep, "kind": "skill", "conditional": False, "via": "relative_link"})
 
     # Stack of active optional headings: (heading_level, is_optional)
@@ -1033,10 +1063,11 @@ def _extract_doc_dependencies(
         for tok in _NGP_TOKEN_RE.findall(line):
             if tok == self_name:
                 continue
+            is_cond = line_conditional or (tok in fm_opt_roles) or (tok in fm_opt_skills)
             if tok in all_skills:
-                deps.append({"target": tok, "kind": "skill", "conditional": line_conditional, "via": "mention"})
+                deps.append({"target": tok, "kind": "skill", "conditional": is_cond, "via": "mention"})
             elif tok in all_agents:
-                deps.append({"target": tok, "kind": "agent", "conditional": line_conditional, "via": "mention"})
+                deps.append({"target": tok, "kind": "agent", "conditional": is_cond, "via": "mention"})
     return deps
 
 

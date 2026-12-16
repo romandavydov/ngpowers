@@ -46,8 +46,8 @@ class TestContextAudit(unittest.TestCase):
         self.assertTrue(rep["passed"], rep)
         self.assertEqual(rep["failures_count"], 0)
         self.assertEqual(rep["warnings_count"], 0, rep["warnings"])
-        self.assertEqual(rep["metrics"]["mcp_mode"], "compact")
-        self.assertLessEqual(rep["metrics"]["mcp_estimated_tool_count"], 13)
+        self.assertEqual(rep["metrics"]["mcp_mode"], "core")
+        self.assertLessEqual(rep["metrics"]["mcp_estimated_tool_count"], 6)
         self.assertLessEqual(rep["metrics"]["static_agents_count"], 4)
         self.assertNotIn("dead_skills", rep["metrics"])
 

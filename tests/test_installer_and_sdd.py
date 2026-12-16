@@ -126,17 +126,22 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.home_dir, "skills", "ngpowers-coder")))
 
     def test_mcp_profile_filtering(self):
-        pdlc_tools = set(mcp_server.get_tools_for_profile("pdlc"))
-        pslc_tools = set(mcp_server.get_tools_for_profile("pslc"))
-        e2e_tools = set(mcp_server.get_tools_for_profile("e2e"))
+        pdlc_core = set(mcp_server.get_tools_for_profile("pdlc", mode="core"))
+        pslc_core = set(mcp_server.get_tools_for_profile("pslc", mode="core"))
+        e2e_core = set(mcp_server.get_tools_for_profile("e2e", mode="core"))
 
-        self.assertIn("ngpowers_triage_go", pdlc_tools)
-        self.assertNotIn("ngpowers_ops_triage", pdlc_tools)
-        self.assertIn("ngpowers_ops_triage", pslc_tools)
-        self.assertNotIn("ngpowers_triage_go", pslc_tools)
-        self.assertTrue(pdlc_tools.issubset(e2e_tools))
-        self.assertTrue(pslc_tools.issubset(e2e_tools))
-        self.assertIn("ngpowers_pslc_emit_feedback", e2e_tools)
+        self.assertIn("ngpowers_worktree", pdlc_core)
+        self.assertNotIn("ngpowers_ops", pdlc_core)
+        self.assertIn("ngpowers_ops", pslc_core)
+        self.assertNotIn("ngpowers_worktree", pslc_core)
+        self.assertTrue(pdlc_core.issubset(e2e_core))
+        self.assertTrue(pslc_core.issubset(e2e_core))
+        self.assertIn("ngpowers_ops", e2e_core)
+
+        pdlc_compact = set(mcp_server.get_tools_for_profile("pdlc", mode="compact"))
+        pslc_compact = set(mcp_server.get_tools_for_profile("pslc", mode="compact"))
+        self.assertIn("ngpowers_triage", pdlc_compact)
+        self.assertNotIn("ngpowers_triage", pslc_compact)
 
     def test_validate_spec_diff_store_and_atomic_archival(self):
         repo = os.path.join(self.tmp.name, "sdd_repo")

@@ -28,22 +28,22 @@
 | **`stacks/*` & `org`** | Чистые языковые паки (`go`, `rust`, `csharp`, `frontend`, `python`, `sql`, `playwright-e2e`), opt-in аддоны, `ONTOLOGY.yml`, DORA/Bus-Factor & `Portfolio Radar` | `triage_*.py`, `metrics_exporter.py`, `semantic_context.py`, `portfolio_radar.py` |
 | **`addons: events`** | Ортогональный событийный аддон (`--events on\|off`): Tier 2 Pull-First демон без автозапуска ОС, `builtin_analyzer`, дашборд бэклога (`P4`), дедупликация, `Event Doctor` и `NO SYNTHETIC IN PROD` | `event_config.py`, `event_store.py`, `event_dedup.py`, `event_doctor.py`, `event_connectors.py`, `event_daemon.py`, `event_analyzer.py`, `event_dashboard.py`, `event_cli.py`, 2 навыка `ngpowers-events-*` |
 
-### 10 готовых пресетов (`54` навыка, `7–13` compact / до `76` full MCP-инструментов)
+### 10 готовых пресетов (`54` навыка, CLI-First + `4–6` core / `7–13` compact MCP-инструментов)
 
-| Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (compact / full) | Когда выбирать |
+| Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (core / compact) | Когда выбирать |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `pdlc-lite` | `pdlc` | `lite` | 10 | `pdlc` (11 / 53) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix`, `ngpowers-run` + Risk-Adaptive CISO |
-| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 14 | `pdlc` (11 / 53) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model, `ngpowers-audit` |
-| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 18 | `pdlc` (11 / 53) | Реализация и верификация по уже готовым спецификациям (`ngpowers-run`) + CISO v3.0 + `ngpowers-audit` |
-| `pdlc-standard` | `pdlc` | `standard` | 24 | `pdlc` (11 / 53) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default + `ngpowers-audit` |
-| `pdlc-strict` | `pdlc` | `strict` | 25 | `pdlc` (11 / 53) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
-| `pslc-advisory` | `pslc` | `R1` | 10 | `pslc` (7 / 34) | Read-only триаж инцидентов и анализ runbook без изменений |
-| `pslc-supervised` | `pslc` | `R2` | 11 | `pslc` (7 / 34) | Runbooks и операции с обязательным HITL-подтверждением |
-| `pslc-autonomous` | `pslc` | `R4` | 11 | `pslc` (7 / 34) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
-| `e2e-standard` | `e2e` | `standard` / `R2` | 31 | `e2e` (12 / 70; +events: 13 / 76) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
-| `e2e-strict` | `e2e` | `strict` / `R3` | 32 | `e2e` (12 / 70; +events: 13 / 76) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
+| `pdlc-lite` | `pdlc` | `lite` | 10 | `pdlc` (4 / 11) | Стартап, пет-проект, `Intent-Lite`, `Fast Track`, `Hotfix`, `ngpowers-run` + Risk-Adaptive CISO |
+| `pdlc-discovery` | `pdlc` | `standard` (`discovery`) | 14 | `pdlc` (4 / 11) | AI Product Owner (`Phase -1`), декомпозиция, `Purpose`, `Design`, CISO Threat Model, `ngpowers-audit` |
+| `pdlc-delivery` | `pdlc` | `standard` (`delivery`) | 18 | `pdlc` (4 / 11) | Реализация и верификация по уже готовым спецификациям (`ngpowers-run`) + CISO v3.0 + `ngpowers-audit` |
+| `pdlc-standard` | `pdlc` | `standard` | 24 | `pdlc` (4 / 11) | Сбалансированный полный PDLC (Фазы -1..4) + CISO Maximum by Default + `ngpowers-audit` |
+| `pdlc-strict` | `pdlc` | `strict` | 25 | `pdlc` (4 / 11) | Строгие гейты SDD, RFC-2119, Evidence Gate, обязательный `accountable_human` |
+| `pslc-advisory` | `pslc` | `R1` | 10 | `pslc` (4 / 7) | Read-only триаж инцидентов и анализ runbook без изменений |
+| `pslc-supervised` | `pslc` | `R2` | 11 | `pslc` (4 / 7) | Runbooks и операции с обязательным HITL-подтверждением |
+| `pslc-autonomous` | `pslc` | `R4` | 11 | `pslc` (4 / 7) | Доверенная автономия Ops-действий с canary-демоцией и Kill-Switch |
+| `e2e-standard` | `e2e` | `standard` / `R2` | 31 | `e2e` (5 / 12; +events: 6 / 13) | Полная связка Product Discovery + PDLC + CISO v3.0 + AI-PSLC + `bridge` (+ опц. `events`) |
+| `e2e-strict` | `e2e` | `strict` / `R3` | 32 | `e2e` (5 / 12; +events: 6 / 13) | Enterprise E2E со строгим Policy Engine, `Spec Store` и OTel (+ опц. `events`) |
 
-> По умолчанию `include_admin_skills: false` скрывает `5` редких мета-навыков (`pack: admin`: `bootstrap`, `update`, `agent-installer`, `diagnostics`, `skill-creator`), `agent_roster: lean` монтирует `≤ 4` релевантных ролевых субагентов (во всех IDE; `full` — все `9`), а `mcp_mode: compact` сжимает поверхность MCP до `7–13` фасадов (`pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `--events on`). При `--mode full` доступны профили `pdlc` (53), `pslc` (34) и `e2e` (70; `76` с `--events on`). Подробнее о выборе пресета и поэтапном внедрении — в [docs/adoption-modes.md](docs/adoption-modes.md).
+> По умолчанию `include_admin_skills: false` скрывает `5` редких мета-навыков (`pack: admin`: `bootstrap`, `update`, `agent-installer`, `diagnostics`, `skill-creator`), `agent_roster: lean` монтирует `≤ 5` операционных субагентов (во всех IDE; `full` — все `9`), а **`mcp_mode: core`** (CLI-First по умолчанию) оставляет в MCP только `4–6` ключевых фасадов (`pdlc`: `4`, `pslc`: `4`, `e2e`: `5`, `+1` с `--events on`). Для расширенного MCP доступен `--mode compact` (`pslc=7`, `pdlc=11`, `e2e=12`; `13` с `--events on`), а для режима чистого CLI — `--mode off` (`0` MCP-инструментов; все guardrails и ACP Kill-Switch встроены в `ngpowers` CLI). Подробнее — в [docs/adoption-modes.md](docs/adoption-modes.md).
 
 ---
 
@@ -378,56 +378,30 @@ flowchart TD
 
 ## 6. Инструменты сервера FastMCP
 
-При подключении `.vscode/mcp.json` / `.agents/plugins/ngpowers-mcp/mcp_config.json` (или запуске `ngpowers mcp --profile <pdlc|pslc|e2e> [--mode compact|full]`, требует пакет `mcp>=1.0.0` через `pip install ".[mcp]"`) поддерживаются два режима поверхности инструментов:
-- **`mcp_mode: compact` (по умолчанию):** регистрирует **7–13 компактных доменных фасадов** (`pslc`: `7`, `pdlc`: `11`, `e2e`: `12`; `+1` фасад `ngpowers_events` при `addons: events`). Каждый фасад принимает `action` (строгий `Literal` enum в JSON-схеме) и `params` (`dict`), снижая накладные расходы схем Turn-0 в 3–4×.
-- **`mcp_mode: full` (`--mode full`):** регистрирует все гранулярные инструменты напрямую (`pslc`: `34`, `pdlc`: `53`, `e2e`: `70`; `+6` ортогональных инструментов `events` подключаются через `--events on`, итого до `76`). Аналогично, профиль позволяет задавать `agent_roster: lean|full` (по умолчанию `lean`: `≤ 4` ролевых субагентов под активный стек во всех IDE) и `include_admin_skills: false|true`, а секции `hooks:` и `context_budget:` в `config.yml` управляют поведением хуков и порогами аудита.
+NGPowers использует архитектуру **CLI-First + Lean Core MCP** (`ngpowers mcp --profile <pdlc|pslc|e2e> [--mode core|compact|off]`, требует пакет `mcp>=1.0.0` через `pip install ".[mcp]"`):
+- **`mcp_mode: core` (по умолчанию):** регистрирует **`4–6` ключевых фасадов** (`pdlc`: `4`, `pslc`: `4`, `e2e`: `5`; `+1` фасад `ngpowers_events` при `addons: events` = `6` инструментов), удерживая Turn-0 схему PDLC на уровне `~700` токенов (`<= 3500 B`). Остальные утилиты вызываются on-demand через `ngpowers` CLI.
+- **`mcp_mode: compact` (`--mode compact`):** регистрирует полный набор **`7–13` доменных фасадов** (`pslc`: `7`, `pdlc`: `11`, `e2e`: `12`; `13` с `--events on`), каждый с `action` `Literal` enum и `params` (`dict`).
+- **`mcp_mode: off` (`--mode off`):** отключает MCP-сервер полностью (`0` инструментов в IDE, минимальный Turn-0 контекст), оставляя весь функционал через единый CLI (`ngpowers`), где уже встроены `GuardrailsMiddleware` и ACP Kill-Switch (`acp revoke --scope all`).
 
-**Компактные фасады (`mcp_mode: compact`):**
+**Доменные фасады (`core` отмечены звёздочкой `*`):**
 
-| Фасад | Скоуп | Доступные `action` (`Literal` enum) |
+| Фасад | Скоуп (`compact` / `core`) | Доступные `action` (`Literal` enum) |
 | :--- | :---: | :--- |
-| `ngpowers_task` | `core` | `begin`, `transition`, `activate_subtask`, `checkpoint`, `record_adr`, `fast_track`, `hotfix`, `flow_status` |
-| `ngpowers_context` | `core` | `phase`, `unified`, `skeleton`, `compact`, `telemetry` |
-| `ngpowers_security` | `core` | `owasp_scan`, `triage_security`, `surface_map`, `validate_audit`, `get_policies`, `acp_check`, `guardian_check` |
-| `ngpowers_memory` | `core` | `init`, `read`, `update`, `update_scratchpad`, `get_scratchpad`, `learn_context` |
-| `ngpowers_diagnose` | `core` | `diagnose`, `repair` |
-| `ngpowers_backlog` | `core` | `observe_signals`, `sync_signals`, `detect_setup`, `setup`, `list`, `create`, `prioritize`, `approve`, `promote`, `outcome_review` |
-| `ngpowers_worktree` | `pdlc` | `spawn`, `dashboard`, `conflicts`, `merge`, `manage` |
-| `ngpowers_verify` | `pdlc` | `coverage`, `red_test`, `self_heal`, `test_matrix`, `e2e_gen`, `fast_lint`, `triage_qa` |
-| `ngpowers_review` | `pdlc` | `code_review`, `impact_analysis`, `refactor_impact` |
-| `ngpowers_triage` | `pdlc` | `auto`, `go`, `rust`, `csharp`, `frontend`, `qa`, `security` |
-| `ngpowers_spec` | `pdlc` | `reverse_spec`, `detect_drift`, `validate_api`, `sync_delta` |
-| `ngpowers_ops` | `pslc` | `triage`, `runbook`, `orr`, `graph`, `slo`, `change_assess`, `verify_deploy`, `incident`, `problem`, `knowledge_query`, `knowledge_stale`, `publish_readiness`, `emit_feedback`, `bridge_warnings`, `drill_status`, `doctor`, `onboard` |
-| `ngpowers_events` | `events` | `inbox`, `proposals`, `decide`, `pick`, `doctor`, `status` |
+| `ngpowers_task` * | `core` | `begin`, `transition`, `activate_subtask`, `create_item`, `create_children`, `link_relation`, `tree`, `detect_tracker`, `checkpoint`, `record_adr`, `fast_track`, `hotfix`, `flow_status`, `flow_start`, `flow_next`, `flow_advance`, `dispatch_prepare`, `dispatch_complete`, `dispatch_status`, `dispatch_metrics` |
+| `ngpowers_context` * | `core` | `phase`, `unified`, `skeleton`, `compact`, `telemetry` |
+| `ngpowers_security` * | `core` | `owasp_scan`, `triage_security`, `surface_map`, `validate_audit`, `get_policies`, `acp_check`, `guardian_check` |
+| `ngpowers_worktree` * | `pdlc` | `spawn`, `dashboard`, `conflicts`, `merge`, `merge_streams`, `manage` |
+| `ngpowers_ops` * | `pslc` | `triage`, `runbook`, `orr`, `graph`, `slo`, `change_assess`, `verify_deploy`, `incident`, `problem`, `knowledge_query`, `knowledge_stale`, `publish_readiness`, `emit_feedback`, `bridge_warnings`, `drill_status`, `doctor`, `onboard` |
+| `ngpowers_events` * | `events` | `inbox`, `proposals`, `decide`, `pick`, `doctor`, `status` |
+| `ngpowers_memory` | `compact` only | `init`, `read`, `update`, `update_scratchpad`, `get_scratchpad`, `learn_context` |
+| `ngpowers_diagnose` | `compact` only | `diagnose`, `repair` |
+| `ngpowers_backlog` | `compact` only | `observe_signals`, `sync_signals`, `detect_setup`, `setup`, `list`, `create`, `prioritize`, `approve`, `promote`, `outcome_review` |
+| `ngpowers_verify` | `compact` (`pdlc`) | `coverage`, `red_test`, `self_heal`, `test_matrix`, `e2e_gen`, `fast_lint`, `triage_qa` |
+| `ngpowers_review` | `compact` (`pdlc`) | `code_review`, `impact_analysis`, `refactor_impact` |
+| `ngpowers_triage` | `compact` (`pdlc`) | `auto`, `go`, `rust`, `csharp`, `frontend`, `qa`, `security` |
+| `ngpowers_spec` | `compact` (`pdlc`) | `reverse_spec`, `detect_drift`, `validate_api`, `sync_delta`, `check_slop` |
 
-Все инструменты (включая прямые Python-вызовы `ngpowers_begin_task`, `ngpowers_checkpoint` и `ngpowers_get_unified_context`) защищены `GuardrailsMiddleware` и единым ACP Kill-Switch (`acp revoke --scope all`). Ниже перечислены гранулярные инструменты режима `--mode full`:
-
-* **Профилированные инструменты триажа и worktree (`--profile` фильтрует доступные схемы):**
-  * `ngpowers_triage_go`, `ngpowers_triage_rust`, `ngpowers_triage_csharp`, `ngpowers_triage_frontend`, `ngpowers_triage_security`, `ngpowers_triage_qa`, `ngpowers_manage_worktree`.
-* **Управление воркспейсами и жизненным циклом:**
-  * `ngpowers_spawn_worktree` — создание изолированного Git Worktree с инициализацией задачи в SQLite и поддержкой `sparse`.
-  * `ngpowers_worktree_dashboard` — получение состояния всех параллельных воркспейсов и фаз.
-  * `ngpowers_check_worktree_conflicts` — ранняя детекция пересечений измененных файлов между параллельными ветками.
-  * `ngpowers_merge_worktree` — проверка гейта (и PR push при `use_pull_requests: true`), слияние, архивация и очистка ворктри.
-  * `ngpowers_task_transition`, `ngpowers_checkpoint`, `ngpowers_activate_subtask` — управление FSM и активация подзадач.
-  * `ngpowers_diagnose_system`, `ngpowers_get_unified_context`, `ngpowers_code_skeleton`, `ngpowers_learn_context` — диагностика, единый снимок контекста, AST-скелет кода и сигналы ретроспективного обучения.
-* **Контекст, память, Flow, Policy & ACP:**
-  * `ngpowers_get_phase_context`, `ngpowers_compact_code`, `ngpowers_memory_bank`, `ngpowers_update_scratchpad`, `ngpowers_get_scratchpad`.
-  * `ngpowers_check_refactor_impact`, `ngpowers_impact_analysis` — анализ затронутого кода.
-  * `ngpowers_get_policies`, `ngpowers_guardian_check`, `ngpowers_acp_check`, `ngpowers_flow_status`.
-* **Спецификации, верификация, AI-PSLC v2.0 & Bridge:**
-  * `ngpowers_reverse_spec`, `ngpowers_sync_delta_spec`, `ngpowers_detect_spec_drift`, `ngpowers_record_adr`.
-  * `ngpowers_fast_lint`, `ngpowers_test_matrix`, `ngpowers_code_review`, `ngpowers_security_owasp_scan`, `ngpowers_security_surface_map`, `ngpowers_validate_security_audit`.
-  * `ngpowers_enforce_test_coverage`, `ngpowers_validate_api_contract`, `ngpowers_e2e_gen`, `ngpowers_verify_red_test`, `ngpowers_self_heal_loop` (с лимитом `max_lines`).
-  * `ngpowers_fast_track`, `ngpowers_hotfix` (двухфазные `--action start|close`; `fast_track` поддерживает `repo_dir` для polyrepo), `ngpowers_telemetry_report`, `ngpowers_begin_task`.
-  * `ngpowers_service_orr`, `ngpowers_service_graph`, `ngpowers_service_slo_status`, `ngpowers_change_assess`, `ngpowers_change_verify_deploy`.
-  * `ngpowers_ops_triage`, `ngpowers_runbook_exec`, `ngpowers_incident_lifecycle`, `ngpowers_problem_detect`, `ngpowers_knowledge_query`, `ngpowers_knowledge_stale`, `ngpowers_drill_status`, `ngpowers_pslc_doctor`, `ngpowers_pslc_onboard`.
-  * `ngpowers_pslc_publish_readiness`, `ngpowers_pslc_emit_feedback`, `ngpowers_bridge_warnings`.
-* **AI Product Owner (`Phase -1`), Observability & Outcome Review:**
-  * `ngpowers_observe_signals` — read-only сбор дайджеста сигналов (Prometheus, Grafana, Loki, `docs/signals/`, локальные логи/команды, `state.db`).
-  * `ngpowers_backlog_sync_signals`, `ngpowers_backlog_manage`, `ngpowers_backlog_promote`, `ngpowers_outcome_review` — OST, доказательный скоринг RICE/WSJF, HITL-промоция с Evidence Gate (`POL-PROD-001`) и проверка бизнес-эффекта после релиза.
-* **Event-Driven Automation (`addons: events`, подключаются ортогонально через `--events on`):**
-  * `ngpowers_events_inbox`, `ngpowers_events_proposals`, `ngpowers_events_decide_proposal`, `ngpowers_events_pick_for_ide`, `ngpowers_events_doctor`, `ngpowers_events_status` — приоритетный бэклог, утверждение Recommendation Cards с `P5`-фидбеком, перенос задач в IDE и 6 проверок Эпизодического Доктора.
+Все вызовы как через MCP, так и через `ngpowers` CLI защищены единым `GuardrailsMiddleware` и ACP Kill-Switch (`acp revoke --scope all`). Для запуска быстрых модульных тестов используется `ngpowers test --fast`, а полного параллельного прогона — `ngpowers test --all --parallel 4`.
 
 ---
 

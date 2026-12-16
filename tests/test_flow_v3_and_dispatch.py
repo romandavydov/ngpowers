@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import shutil
@@ -21,8 +22,8 @@ import validate_verify
 
 class TestFlowV3AndDispatch(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_v3_")
-        self.addCleanup(self.tmp.cleanup)
+        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_v3_", ignore_cleanup_errors=True)
+        self.addCleanup(self._cleanup_tmp)
         self.proj = Path(self.tmp.name) / "proj"
         (self.proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
         (self.proj / ".ngpowers" / "config.yml").write_text(
@@ -61,6 +62,14 @@ class TestFlowV3AndDispatch(unittest.TestCase):
         )
         (art_dir / "task.md").write_text("# Checklist TASK-301\n", encoding="utf-8")
         self.db.init_task("TASK-301", "feat/task-301", track="full", artifact_dir="docs/active/TASK-301_orders")
+
+    def _cleanup_tmp(self):
+        try:
+            self.db.close()
+        except Exception:
+            pass
+        gc.collect()
+        self.tmp.cleanup()
 
     def test_dispatch_prepare_partitioning_model_tier_and_complete(self):
         prep_be = handoff_dispatcher.prepare_dispatch(

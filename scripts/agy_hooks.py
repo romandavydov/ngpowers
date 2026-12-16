@@ -10,12 +10,13 @@ Fails open ({}) on unexpected errors so a hook issue never deadlocks the IDE.
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import re
 import sqlite3
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
@@ -31,6 +32,14 @@ _EDIT_TOOL_NAMES = frozenset({
     "replace_file_content",
     "multi_replace_file_content",
     "write_to_file",
+    "edit",
+    "write",
+    "multiedit",
+    "multi_edit",
+    "notebookedit",
+    "str_replace_editor",
+    "search_replace",
+    "apply_patch",
 })
 
 _SHELL_TOOL_NAMES = frozenset({
@@ -38,6 +47,10 @@ _SHELL_TOOL_NAMES = frozenset({
     "bash",
     "execute_command",
     "run_shell_command",
+    "shell",
+    "terminal",
+    "run_terminal_cmd",
+    "beforeshellexecution",
 })
 
 _DEFAULT_ALLOWED_NON_WORKTREE_EXTS = frozenset({
@@ -52,6 +65,7 @@ _DEFAULT_ALLOWED_NON_WORKTREE_PREFIXES = (
     ".cursor/",
     ".claude/",
     ".vscode/",
+    ".gigacode/",
     "docs/",
 )
 
@@ -145,8 +159,17 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
     tool_call = payload.get("toolCall") or payload.get("tool_call") or {}
     if not isinstance(tool_call, dict):
         tool_call = {}
-    tool_name = str(tool_call.get("name") or payload.get("toolName") or "").strip().lower()
-    raw_args = tool_call.get("args") if "args" in tool_call else payload.get("toolInput")
+    tool_name = str(
+        tool_call.get("name")
+        or payload.get("toolName")
+        or payload.get("tool_name")
+        or ""
+    ).strip().lower()
+    raw_args = (
+        tool_call.get("args")
+        if "args" in tool_call
+        else (payload.get("toolInput") if "toolInput" in payload else payload.get("tool_input"))
+    )
     if isinstance(raw_args, str):
         try:
             raw_args = json.loads(raw_args)
@@ -154,8 +177,9 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
             raw_args = {}
     tool_args = raw_args if isinstance(raw_args, dict) else {}
 
-    if tool_name in _SHELL_TOOL_NAMES:
-        cmd_str = _extract_command_line(tool_args)
+    ev_name_low = str(payload.get("hook_event_name") or payload.get("hookEventName") or "").strip().lower()
+    if tool_name in _SHELL_TOOL_NAMES or ev_name_low == "beforeshellexecution":
+        cmd_str = _extract_command_line(tool_args) or str(payload.get("command") or "").strip()
         for pat, reason in _compile_blocked_patterns(cfg):
             if pat.search(cmd_str):
                 return {"decision": "deny", "reason": reason}
@@ -227,8 +251,30 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
     return {"decision": "allow"}
 
 
+def _path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:
+    """Match a worktree-relative POSIX path against explicit file, prefix, or glob patterns."""
+    norm = str(rel_posix or "").replace("\\", "/").lstrip("./")
+    if not norm:
+        return False
+    base = os.path.basename(norm)
+    for raw in patterns or ():
+        pat = str(raw or "").strip().replace("\\", "/").lstrip("./")
+        if not pat:
+            continue
+        pat_clean = pat.rstrip("/")
+        if norm == pat_clean or norm.startswith(pat_clean + "/"):
+            return True
+        if fnmatch.fnmatch(norm, pat) or fnmatch.fnmatch(norm, pat_clean):
+            return True
+        if "**/" in pat:
+            trimmed = pat.replace("**/", "")
+            if fnmatch.fnmatch(norm, trimmed) or fnmatch.fnmatch(base, trimmed):
+                return True
+    return False
+
+
 def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_target: str) -> Dict[str, Any]:
-    """Check whether edits inside a tracked non-fast-track worktree have an active dispatch handoff."""
+    """Enforce delegation handoff and hardware in_scope/out_of_scope bounds inside tracked worktrees."""
     gov_cfg = cfg.get("governance") if isinstance(cfg.get("governance"), dict) else {}
     del_mode = gov_cfg.get("delegation_hook_mode", "auto")
     if del_mode is False or str(del_mode or "").strip().lower() == "off":
@@ -249,6 +295,8 @@ def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_targe
         return {"decision": "allow"}
 
     matched_tid = ""
+    matched_wt_abs = ""
+    open_row = None
     try:
         conn = sqlite3.connect(db_path, timeout=1.0)
         try:
@@ -266,11 +314,14 @@ def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_targe
                 wt_abs = wt_str if os.path.isabs(wt_str) else os.path.join(project_root, wt_str)
                 if _is_within(abs_target, wt_abs):
                     matched_tid = str(tid)
+                    matched_wt_abs = os.path.abspath(wt_abs)
                     break
             if not matched_tid:
                 return {"decision": "allow"}
             open_row = conn.execute(
-                "SELECT 1 FROM handoffs WHERE task_id = ? AND LOWER(COALESCE(status, '')) = 'dispatched' LIMIT 1;",
+                "SELECT handoff_id, stream, role, payload FROM handoffs "
+                "WHERE task_id = ? AND LOWER(COALESCE(status, '')) = 'dispatched' "
+                "ORDER BY id DESC LIMIT 1;",
                 (matched_tid,),
             ).fetchone()
         finally:
@@ -278,10 +329,65 @@ def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_targe
     except Exception:
         return {"decision": "allow"}
 
-    if open_row:
+    try:
+        rel_in_wt = os.path.relpath(abs_target, matched_wt_abs).replace("\\", "/")
+    except ValueError:
+        rel_in_wt = ""
+    if os.path.basename(abs_target) in (".ngpowers_task.json", ".ngpowers_handoff.json") or rel_in_wt.startswith(".ngpowers/"):
         return {"decision": "allow"}
 
+    scope_desc: Optional[Dict[str, Any]] = None
+    marker_path = os.path.join(matched_wt_abs, ".ngpowers_handoff.json")
+    if os.path.isfile(marker_path):
+        try:
+            with open(marker_path, "r", encoding="utf-8") as mf:
+                m_obj = json.load(mf)
+            if isinstance(m_obj, dict) and m_obj.get("handoff_id"):
+                scope_desc = m_obj
+        except Exception:
+            scope_desc = None
+
+    if scope_desc is None and open_row:
+        parsed_payload: Dict[str, Any] = {}
+        if open_row[3]:
+            try:
+                loaded = json.loads(open_row[3])
+                if isinstance(loaded, dict):
+                    parsed_payload = loaded
+            except Exception:
+                parsed_payload = {}
+        scope_desc = {
+            "handoff_id": str(open_row[0] or ""),
+            "stream": str(open_row[1] or ""),
+            "role": str(open_row[2] or ""),
+            "in_scope_files": parsed_payload.get("in_scope_files") or [],
+            "out_of_scope_files": parsed_payload.get("out_of_scope_files") or [],
+        }
+
     is_blocking = del_low in ("blocking", "strict") or (del_low == "auto" and pdlc_depth == "strict")
+    if scope_desc is not None:
+        hid = str(scope_desc.get("handoff_id") or "")
+        stream = str(scope_desc.get("stream") or scope_desc.get("role") or "worker")
+        in_scope = [str(x) for x in (scope_desc.get("in_scope_files") or []) if str(x).strip()]
+        out_scope = [str(x) for x in (scope_desc.get("out_of_scope_files") or []) if str(x).strip()]
+        if out_scope and _path_matches_scope(rel_in_wt, out_scope):
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"NGPowers scope guard ({stream}): '{rel_in_wt}' is explicitly OUT-OF-SCOPE "
+                    f"for handoff {hid} (owned by another stream)."
+                ),
+            }
+        if in_scope and not _path_matches_scope(rel_in_wt, in_scope):
+            msg = (
+                f"NGPowers scope guard ({stream}): '{rel_in_wt}' is outside IN-SCOPE files "
+                f"for handoff {hid} ({', '.join(in_scope[:5])})."
+            )
+            if is_blocking:
+                return {"decision": "deny", "reason": msg}
+            return {"decision": "allow", "warning": f"Advisory: {msg}"}
+        return {"decision": "allow"}
+
     if is_blocking:
         return {
             "decision": "deny",
@@ -363,7 +469,7 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
 
     wt_count = _count_open_worktrees(project_root, ws_rel)
     warnings: List[str] = []
-    for doc_name in ("AGENTS.md", "GEMINI.md", "CLAUDE.md"):
+    for doc_name in ("AGENTS.md", "GEMINI.md", "CLAUDE.md", "GIGACODE.md"):
         doc_p = os.path.join(project_root, doc_name)
         if os.path.isfile(doc_p):
             try:
@@ -396,18 +502,92 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
     return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
 
+def format_hook_response(
+    event_name: str,
+    result: Dict[str, Any],
+    ide_format: str = "antigravity",
+) -> Dict[str, Any]:
+    """Translate canonical NGPowers hook result into IDE-native response JSON schema."""
+    fmt = str(ide_format or "antigravity").strip().lower()
+    if fmt == "antigravity" or not isinstance(result, dict):
+        return result if isinstance(result, dict) else {}
+
+    ev_low = str(event_name or "").strip().lower()
+    if fmt == "claude":
+        if ev_low in ("pretooluse", "beforeshellexecution"):
+            dec = str(result.get("decision") or "allow").strip().lower()
+            if dec == "deny":
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": str(result.get("reason") or "Blocked by NGPowers policy"),
+                    }
+                }
+            if result.get("warning"):
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "allow",
+                        "additionalContext": str(result["warning"]),
+                    }
+                }
+            return {}
+        if ev_low == "sessionstart":
+            steps = result.get("injectSteps") or []
+            msg = ""
+            if isinstance(steps, list) and steps and isinstance(steps[0], dict):
+                msg = str(((steps[0].get("systemMessage") or {}).get("systemMessage")) or "")
+            if msg:
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "SessionStart",
+                        "additionalContext": msg,
+                    }
+                }
+            return {}
+        return {}
+
+    if fmt == "cursor":
+        if ev_low in ("pretooluse", "beforeshellexecution"):
+            dec = str(result.get("decision") or "allow").strip().lower()
+            if dec == "deny":
+                reason = str(result.get("reason") or "Blocked by NGPowers policy")
+                return {
+                    "permission": "deny",
+                    "user_message": reason,
+                    "agent_message": reason,
+                }
+            if result.get("warning"):
+                return {
+                    "permission": "allow",
+                    "agent_message": str(result["warning"]),
+                }
+            return {"permission": "allow"}
+        if ev_low == "sessionstart":
+            steps = result.get("injectSteps") or []
+            msg = ""
+            if isinstance(steps, list) and steps and isinstance(steps[0], dict):
+                msg = str(((steps[0].get("systemMessage") or {}).get("systemMessage")) or "")
+            return {"additionalContext": msg} if msg else {}
+        return {}
+
+    return result
+
+
 def evaluate_hook(
     event_name: str,
     payload: Optional[Dict[str, Any]] = None,
     project_root: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluate a single Antigravity lifecycle hook event fail-open."""
+    """Evaluate a single IDE lifecycle hook event fail-open."""
     data = payload if isinstance(payload, dict) else {}
     ev = str(event_name or data.get("hookEventName") or data.get("hook_event_name") or "").strip()
+    ev_low = ev.lower()
 
-    if ev == "PostToolUse":
+    if ev_low == "posttooluse":
         return {}
-    if ev == "Stop":
+    if ev_low == "stop":
         # Always allow stop when continuationActive is true (prevent infinite loop) and safely otherwise.
         return {"decision": "allow"}
 
@@ -422,20 +602,28 @@ def evaluate_hook(
             root = get_project_root()
     root = os.path.abspath(root)
 
-    if ev == "PreToolUse":
+    if ev_low == "beforeshellexecution":
+        data = {**data, "hook_event_name": "beforeShellExecution"}
         return _handle_pre_tool_use(data, root)
-    if ev == "SessionStart":
+    if ev_low == "pretooluse":
+        return _handle_pre_tool_use(data, root)
+    if ev_low == "sessionstart":
         return _handle_session_start(root)
     return {}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="NGPowers Antigravity Lifecycle Hooks")
+    parser = argparse.ArgumentParser(description="NGPowers Multi-IDE Lifecycle Hooks")
     parser.add_argument(
         "--event",
-        choices=["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
         default="",
-        help="Antigravity hook event name",
+        help="IDE hook event name (SessionStart, PreToolUse, beforeShellExecution, preToolUse, PostToolUse, Stop)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=["antigravity", "claude", "cursor"],
+        default="antigravity",
+        help="Target IDE hook JSON output format",
     )
     parser.add_argument("--project-root", default=None, help="Optional project root override")
     args, _ = parser.parse_known_args()
@@ -447,9 +635,13 @@ def main() -> int:
             parsed = json.loads(raw_stdin)
             if isinstance(parsed, dict):
                 payload = parsed
-        result = evaluate_hook(args.event, payload, project_root=args.project_root)
+        ev_name = str(args.event or payload.get("hookEventName") or payload.get("hook_event_name") or "").strip()
+        raw_res = evaluate_hook(ev_name, payload, project_root=args.project_root)
+        result = format_hook_response(ev_name, raw_res, ide_format=args.format)
     except Exception:
-        result = {"decision": "allow"} if args.event in ("PreToolUse", "Stop") else {}
+        ev_low = str(args.event or "").strip().lower()
+        fallback = {"decision": "allow"} if ev_low in ("pretooluse", "beforeshellexecution", "stop") else {}
+        result = format_hook_response(args.event, fallback, ide_format=args.format)
 
     print(json.dumps(result, ensure_ascii=False))
     return 0

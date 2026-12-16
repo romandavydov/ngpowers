@@ -4,9 +4,15 @@ description: 'Execute task or epic via leanest flow (epic-slice/lite/full-sdd/fa
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
+optional_roles:
+  - ngpowers-backend-dev
+  - ngpowers-frontend-dev
+  - ngpowers-qa
+  - ngpowers-code-reviewer
+  - ngpowers-security
 ---
 
-# Unified End-to-End Task & Epic DAG Runner (v3)
+# Unified End-to-End Task & Epic DAG Runner
 
 Drives any single task or decomposed epic through the leanest declarative YAML flow (`epic-slice`, `lite`, `full-sdd`, `fast-track`) under **Delegation-by-Default**: the lead agent acts as a **Thin Orchestrator** (`ngpowers flow` + `ngpowers dispatch`), while research, coding streams, and Phase 4 verification execute in isolated subagents.
 

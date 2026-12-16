@@ -58,16 +58,14 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         missing_req = mcp_server.ngpowers_worktree(action="spawn", params={})
         self.assertIn("Missing required param 'branch'", missing_req)
 
-        # Full mode with stack filtering: Go tools never exposed in Python-only project
-        py_tools = set(mcp_server.get_tools_for_profile("pdlc", mode="full", stacks=["python"]))
-        self.assertNotIn("ngpowers_triage_go", py_tools)
-        self.assertNotIn("ngpowers_triage_rust", py_tools)
-        self.assertNotIn("ngpowers_triage_csharp", py_tools)
-        self.assertNotIn("ngpowers_triage_frontend", py_tools)
-
-        rust_tools = set(mcp_server.get_tools_for_profile("pdlc", mode="full", stacks=["rust"]))
-        self.assertIn("ngpowers_triage_rust", rust_tools)
-        self.assertNotIn("ngpowers_triage_go", rust_tools)
+        # Core (CLI-first lean) & Off mode tool counts
+        self.assertEqual(mcp_server.get_tools_for_profile("pdlc", addons=[], mode="core"), ["ngpowers_context", "ngpowers_security", "ngpowers_task", "ngpowers_worktree"])
+        self.assertEqual(mcp_server.get_tools_for_profile("pslc", addons=[], mode="core"), ["ngpowers_context", "ngpowers_ops", "ngpowers_security", "ngpowers_task"])
+        self.assertEqual(len(mcp_server.get_tools_for_profile("e2e", addons=[], mode="core")), 5)
+        self.assertEqual(len(mcp_server.get_tools_for_profile("e2e", addons=["events"], mode="core")), 6)
+        self.assertEqual(mcp_server.get_tools_for_profile("e2e", addons=["events"], mode="off"), [])
+        self.assertEqual(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="off"), [])
+        self.assertEqual(mcp_server.get_registered_tool_names(), [])
 
         # Apply compact mode to server and verify registered tools <= 13
         reg = mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact")
@@ -160,13 +158,13 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         self.assertIn("`indicator-*` (12 components)", gemini_txt)
         self.assertLessEqual(gemini_bytes, 1843, f"GEMINI.md too large: {gemini_bytes} B")
 
-        # MCP config uses --mode compact by default
+        # MCP config uses --mode core by default (CLI-first)
         mcp_cfg = json.loads(
             Path(proj, ".agents", "plugins", "ngpowers-mcp", "mcp_config.json").read_text(encoding="utf-8")
         )
         srv = mcp_cfg["mcpServers"]["ngpowers-triage"]
         self.assertIn("--mode", srv["args"])
-        self.assertEqual(srv["args"][srv["args"].index("--mode") + 1], "compact")
+        self.assertEqual(srv["args"][srv["args"].index("--mode") + 1], "core")
 
     def test_lean_roster_default_is_consistent_across_all_ides(self):
         proj = os.path.join(self.tmp.name, "multi_ide_lean")
