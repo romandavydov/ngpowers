@@ -9,9 +9,16 @@ import re
 import sys
 import json
 import argparse
-import importlib.util
 import subprocess
 from typing import Dict, List, Optional, Set, Tuple
+
+
+def _has_coverage_module() -> bool:
+    try:
+        import coverage  # noqa: F401
+        return True
+    except ImportError:
+        return False
 
 def _bootstrap_ngpowers():
     for start in (os.environ.get("FRAMEWORK_ROOT", ""), os.path.realpath(__file__), os.path.abspath(__file__), os.getcwd()):
@@ -449,7 +456,7 @@ def measure_coverage(
                 break
     eff_with_cov = bool(with_coverage) or (os.environ.get("NGPOWERS_WITH_COVERAGE") == "1")
     if has_py_tests and run_python_tests:
-        if eff_with_cov and importlib.util.find_spec("coverage") is not None:
+        if eff_with_cov and _has_coverage_module():
             cache_dir = _cache_cov_dir(project_root)
             os.makedirs(cache_dir, exist_ok=True)
             cov_env = os.environ.copy()

@@ -110,11 +110,12 @@ RELEVANT_EXTENSIONS = frozenset({
     ".py", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
     ".cs", ".csproj", ".sln", ".java", ".kt", ".sql", ".proto",
     ".yaml", ".yml", ".toml", ".json", ".sh", ".ps1", ".md",
-    ".dockerfile", ".env", ".tf", ".hcl",
+    ".dockerfile", ".tf", ".hcl",
 })
 SPECIAL_BASENAMES = frozenset({
     "Dockerfile", "Makefile", "Cargo.toml", "Cargo.lock",
     "package.json", "pyproject.toml", "go.mod", "go.sum",
+    ".env.example",
 })
 CODE_MAP_HASH_RE = re.compile(r"(?:commit|head|sha)\s*[:=]\s*`?([0-9a-f]{7,40})`?", re.IGNORECASE)
 DEFAULT_SHARED_LOCK_PATTERNS: Tuple[str, ...] = (

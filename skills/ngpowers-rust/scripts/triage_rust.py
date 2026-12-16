@@ -281,7 +281,7 @@ def parse_cargo_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
             continue
         i += 1
 
-    # Collect thread-associated panics across combined output as fallback
+    # Gather panic locations by worker id from combined output as fallback
     thread_panics: List[Tuple[str, Tuple[str, int, str]]] = []
     for idx, line in enumerate(lines):
         m_thread = _THREAD_PANIC_RE.search(line)

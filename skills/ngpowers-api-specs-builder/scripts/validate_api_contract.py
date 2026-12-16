@@ -33,6 +33,22 @@ _bootstrap_ngpowers()
 from load_config import AGENT_ENV_DIRS, get_project_root
 
 _IGNORED_CONTRACT_DIRS = {".git", "node_modules", "vendor", "__pycache__"} | set(AGENT_ENV_DIRS)
+_SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/@~^][A-Za-z0-9._/@~^-]*$")
+
+
+def _sanitize_git_ref(ref: str, fallback: str = "main") -> str:
+    """Validate git ref against flag/argument injection and unsafe characters."""
+    cand = str(ref or "").strip()
+    if (
+        not cand
+        or cand.startswith("-")
+        or ".." in cand
+        or "#" in cand
+        or any(ch.isspace() or ord(ch) < 32 for ch in cand)
+        or not _SAFE_GIT_REF_RE.fullmatch(cand)
+    ):
+        return fallback
+    return cand
 
 def find_api_specs(project_root):
     spec_files = []
@@ -250,15 +266,18 @@ def validate_contract_diff(project_root=None, base_ref=""):
         except Exception:
             eff_base = "main"
 
+    eff_base = _sanitize_git_ref(eff_base)
+
     changed_lines_by_file = {}
+    diff_three_dot = f"{eff_base}...HEAD"
     diff_cmds = [
-        ["git", "-c", "core.quotepath=false", "diff", "-U0", "--no-color", f"{eff_base}...HEAD"],
+        ["git", "-c", "core.quotepath=false", "diff", "-U0", "--no-color", diff_three_dot],
         ["git", "-c", "core.quotepath=false", "diff", "-U0", "--no-color", "HEAD"],
         ["git", "-c", "core.quotepath=false", "diff", "-U0", "--no-color", "--cached"],
     ]
     for cmd in diff_cmds:
         try:
-            cp = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+            cp = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, shell=False)
             if cp.returncode == 0 and cp.stdout:
                 curr = None
                 for ln in cp.stdout.splitlines():
@@ -281,6 +300,7 @@ def validate_contract_diff(project_root=None, base_ref=""):
             encoding="utf-8",
             errors="replace",
             timeout=10,
+            shell=False,
         )
         if untracked.returncode == 0 and untracked.stdout:
             for raw in untracked.stdout.splitlines():
@@ -334,15 +354,18 @@ def validate_contract_diff(project_root=None, base_ref=""):
                 cwd=root,
                 capture_output=True,
                 text=True,
+                shell=False,
             )
             if chk_base.returncode != 0:
                 use_base_ref = "HEAD"
             else:
+                diff_two_dot = f"{eff_base}..HEAD"
                 diff_branch = subprocess.run(
-                    ["git", "diff", "--quiet", f"{eff_base}..HEAD"],
+                    ["git", "diff", "--quiet", diff_two_dot],
                     cwd=root,
                     capture_output=True,
                     text=True,
+                    shell=False,
                 )
                 if diff_branch.returncode == 0:
                     use_base_ref = "HEAD"
@@ -351,17 +374,21 @@ def validate_contract_diff(project_root=None, base_ref=""):
                 for rel in changed_contracts:
                     if os.path.splitext(rel)[1].lower() not in (".yaml", ".yml", ".json"):
                         continue
+                    if rel.startswith("-") or ".." in rel.split("/"):
+                        continue
                     head_abs = os.path.join(root, rel)
                     if not os.path.isfile(head_abs):
                         continue
+                    git_show_spec = f"{use_base_ref}:{rel}"
                     show_cp = subprocess.run(
-                        ["git", "show", f"{use_base_ref}:{rel}"],
+                        ["git", "show", git_show_spec],
                         cwd=root,
                         capture_output=True,
                         text=True,
                         encoding="utf-8",
                         errors="replace",
                         timeout=10,
+                        shell=False,
                     )
                     if show_cp.returncode != 0 or not show_cp.stdout.strip():
                         continue
@@ -376,6 +403,7 @@ def validate_contract_diff(project_root=None, base_ref=""):
                         encoding="utf-8",
                         errors="replace",
                         timeout=20,
+                        shell=False,
                     )
                     if oas_cp.returncode != 0:
                         msg = (oas_cp.stdout or oas_cp.stderr or "").strip() or f"oasdiff breaking failed on {rel}"
@@ -395,16 +423,19 @@ def validate_contract_diff(project_root=None, base_ref=""):
                 cwd=root,
                 capture_output=True,
                 text=True,
+                shell=False,
             )
             if base_check.returncode == 0:
+                buf_against = f".git#branch={eff_base}"
                 b_cp = subprocess.run(
-                    [buf_bin, "breaking", "--against", f".git#branch={eff_base}"],
+                    [buf_bin, "breaking", "--against", buf_against],
                     cwd=root,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
                     errors="replace",
                     timeout=20,
+                    shell=False,
                 )
                 if b_cp.returncode != 0:
                     msg = (b_cp.stderr or b_cp.stdout or "").strip() or "buf breaking check failed"

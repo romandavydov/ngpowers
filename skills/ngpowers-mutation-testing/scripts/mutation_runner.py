@@ -1559,7 +1559,7 @@ def build_stryker_js_command(
     mutate_files: Sequence[str] = (),
     since_ref: Optional[str] = None,
 ) -> List[str]:
-    """Construct `npx stryker run` command for TypeScript/JavaScript mutation testing."""
+    """Construct local StrykerJS command via npx (--no-install) for TypeScript/JavaScript mutation testing."""
     npx = shutil.which("npx") or "npx"
     cmd: List[str] = [
         npx,
@@ -1602,7 +1602,7 @@ def run_ts_mutations(
                 shell=False,
             )
         except FileNotFoundError:
-            return [], ["npx binary not found in PATH for TypeScript/JS mutation testing."]
+            return [], ["Node runner (npx) executable not found in PATH for TypeScript/JS mutation testing."]
         except subprocess.TimeoutExpired:
             return [], [f"StrykerJS timed out after {max_duration:.0f}s"]
 

@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-12-16T18:27:32.593658+00:00",
+  "generated_at": "2026-12-16T21:59:24.521265+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
       "SKILL.md": "9d978a943fcd0f6b9c67840f0137dbde4862a36b8db85aa17ee72a7aaa28c15b"
     },
     "ngpowers-agent-team": {
-      "SKILL.md": "3de8c289180a805e702be68b42335c78f90a7638b43f482dea0c496f1395d0c3"
+      "SKILL.md": "4ecee669ec555ed7ed67fdaf405803de6e47205fc50ddf8c5a8cd12b0edf863f"
     },
     "ngpowers-api-specs-builder": {
       "SKILL.md": "4fb775278c12d4bf4d3db772d7e30542f4f01cfa305ab479120158f16bab2959",
-      "scripts/validate_api_contract.py": "badfd997f10a31ca6a5d6a906fdec9dbef7c323400874172f251642f8bcae5b4"
+      "scripts/validate_api_contract.py": "05152364a673e83471190f1177a17ef9cfac4f09376e1b2c61e98d4c0d295478"
     },
     "ngpowers-architecture-resilience-audit": {
       "SKILL.md": "7ebf4434d38a162256819a77668d3901359d2a95802120dd633cbf9d1853b04e"
@@ -30,7 +30,7 @@
       "references/stacks/ts-js-web.md": "9445ee9e452e8246a379d588b06a0483e516856277b67926d1121db91987681a"
     },
     "ngpowers-bootstrap": {
-      "SKILL.md": "6563da950a1a08f70cb0ec193620095f12363988a8578be04673bdea12bc9c4b",
+      "SKILL.md": "e5c40db377f4645190d3216b8c3472531c3f33f19f4699c3128a9d348e599b42",
       "references/bootstrap-deep-scan.md": "7c7e040ac686d2c403297cdd435dc0aed303073fc57f6e9d106fd4856c27f93e",
       "scripts/hydrate_state.py": "143690180a8fa2d711b743e28cc81ceaf62a8ad666aa606531c15491a75744ae",
       "scripts/setup_hooks.py": "7da2d62571944c5fb7e72d2cf9a39358ccaefdf069979d59f29917ac84aed440"
@@ -49,7 +49,7 @@
       "SKILL.md": "5276e70264b0c430ba586ee99d695a2c7b1eb51c3835e7e6719badf587e38089"
     },
     "ngpowers-coder": {
-      "SKILL.md": "8c4b1463608271bcaace2713c06a2081def1fe951ab54d95425c97953b6e6d31",
+      "SKILL.md": "b7c707aa8c89265d7a4206c1754b3d55412db052807c485678351c95ba75cf60",
       "scripts/compact_code_context.py": "0dcdd16f12004062eca9e5b39f106e76cf2355d39a146327e62c6b5edc45fc86",
       "scripts/context_slice.py": "6739a8a2bfa5f1137839da742f90bfa83b34c8950613ccdfaba91989d13ecbb9",
       "scripts/memory_bank.py": "34c3154705fcb28c05b030890fd54b9474ec5b35d7ef190c2b2d91016c17f20f",
@@ -69,7 +69,7 @@
       "scripts/triage_db.py": "c127ed7b3668ec7159e7494c6d262bdb8cab5b1df8b5db2dded7be28891ea8fc"
     },
     "ngpowers-decompose": {
-      "SKILL.md": "b1cf425d235ff349de6cbab985330dbd05bc155fb53e3bb11d460ae9ad1883fd",
+      "SKILL.md": "e79623670b985aeef46b1605c0f94eecf220ac9b0359c823f5492519bbb02ab1",
       "scripts/activate_subtask.py": "50f076bb4f766937760c483b39b4d6e382ff842a6619cd6ee6b5970a37947347"
     },
     "ngpowers-design": {
@@ -99,7 +99,7 @@
     },
     "ngpowers-git": {
       "SKILL.md": "041558875dabceae01b79302b46976ff005e059cd56af02fe6d97ed82a5c6d1c",
-      "scripts/fast_track_change.py": "57763f17bf4084d2beabc81a6b26a2b3a3ea083c48a7fdd54c89954d86d798fd",
+      "scripts/fast_track_change.py": "eb91cc102bfabdc2b959eb971738b5772f050684a5c2d5f9d451b950c72c7c79",
       "scripts/hotfix_gate.py": "c999916e09c87816d16a8d528ff3e8284209690b7296fb460e86aa2999a82778"
     },
     "ngpowers-go": {
@@ -130,14 +130,14 @@
       "references/local-and-ci-workflows.md": "8c70d1294d2a8e49df44f6264ce284d254332f823ba2ef55710164f14d360587",
       "references/patterns-and-antipatterns.md": "54f4c412bd72e40aa443eca4ce2cdd705a5aeeb2202f60aea5fb43553158176c",
       "references/polyglot-engines-and-contracts.md": "9b53ca5f73c04a3e95795e6f871da3e52df348d05d0ca4427e0062fae993db0b",
-      "scripts/mutation_runner.py": "102399d720880db64077410b931dd907381330fd64078490825c52a36fb0f281"
+      "scripts/mutation_runner.py": "d8d2f5c1b06c214682040bff6d27ecba26d7d108ab8a989174a457501b1f773c"
     },
     "ngpowers-pgo-performance": {
       "SKILL.md": "08c981b227699fa67498704e3992d20837ea714f7710a489747efc2fa3578164",
       "examples/Dockerfile": "130ade589a0d12d89402bde82dfef97b83fa30cea948c54721079e280772d220"
     },
     "ngpowers-plan": {
-      "SKILL.md": "5481a7c72027332d892088806c4523c67cac165a095b78b155eaaee0fc16b540",
+      "SKILL.md": "0b09754434813a108753a45503893c30df1bc17b29b8bb8c3d80418800c68697",
       "scripts/check_refactor_impact.py": "2af0881ed5db67bf66c242c1e70090cbde2e120b7b6985a4754e4595ad89ba2f",
       "scripts/validate_plan.py": "737abeddbb7b11767630424793ea569ef3a76d4acb3522e58ff16f131089bdb6"
     },
@@ -186,15 +186,15 @@
       "references/testing-pyramid.md": "2adc57205e81bcd3fb961c86572a77f2c327567646899283144a91f56f857e1a"
     },
     "ngpowers-run": {
-      "SKILL.md": "460be4051cfeb5fc36c7ae690fc6d42d6eedd7d01980d6c001dd17867beb1787",
-      "scripts/preflight_run.py": "5ac103bdb965d5eef4ff21ef7d054612528ad96f5aeb7a47d06cc1c5bf3feb6f"
+      "SKILL.md": "6f3648243a2278554640a2a0c4e5d5f49e2023d81101269c9d124336297d120c",
+      "scripts/preflight_run.py": "fadc9c29c37e48149813d89943dde6049a013c723f18e0b0f5e543471a013154"
     },
     "ngpowers-rust": {
       "SKILL.md": "9512c7d52fb05d3f7d948b22334f230faec31ad04b09b94577d96c22775e9c2d",
       "references/architecture-and-workspace.md": "06cc265ff55687ab0f7580e5f654d516403ff43680386a1dca11cdb729ed07c2",
       "references/memory-and-concurrency.md": "b9b6cfc53fe6799130d6c6dcf6403a200a422c91212a821ae22b6e9e3023468f",
       "references/testing-and-fintech-invariants.md": "263bd5cab140023adc87e118fc733195490ac29e5590205f7dbb40e4772b08da",
-      "scripts/triage_rust.py": "7b93b79de4763831721bc138c4b818c395bec3148f4791ac8b7fe7415ae52d8a"
+      "scripts/triage_rust.py": "7d8aadd4ee470a179eba49c7cf34416949eaff019580049468fd36e8b605a9f7"
     },
     "ngpowers-sdlc-analytics": {
       "SKILL.md": "188e4c0f4800542af89c3e97e8fdeaf73ccd4aa03261be38fcec6036b0d8f954"
@@ -220,17 +220,17 @@
       "SKILL.md": "b1aebf6d731dcd3c2d140dc565ca7b3ace36cf0b2220ab24f8cd2cdaf9ababda"
     },
     "ngpowers-update": {
-      "SKILL.md": "5644c15646598004890f2d662c291ba2271d79922d075bb16b64535f6a0fd6d8"
+      "SKILL.md": "d8dd616daa1c2f23c19528b1b0b15a60d120e2df35979865ff71e22c4e1d8130"
     },
     "ngpowers-verify": {
-      "SKILL.md": "07abdd1499263c429396165313e1030c32b6ae2268fbf396f103ba90f1704539",
+      "SKILL.md": "993ac22091a1182eaa17e23a9a443d840ab9b38de9a527f71b42ae35ceeda929",
       "references/test-design-playbook.md": "bc8679ebc06ed8789134bd3a69b00e49d74c55d41066e8f18f1a4b499acb0ca7",
       "scripts/archive_task.py": "28a2a9eb7a0ff53cba6bdcbaf329cf4e8d1eba736231b28952bfe96f0f5edbfa",
       "scripts/detect_spec_drift.py": "e8a52f4ff304a9781ed369bbeb27f852803b2449b66e5863dc98c82fa351ee5b",
-      "scripts/enforce_test_coverage.py": "932eff02a042ecfeafc2b6d86fa3319c1daab8d6d9bbf5e13e7337cbdf6467fd",
+      "scripts/enforce_test_coverage.py": "186f9169e4d772db451345290a6a2f8dc917e6f007d249cb44592e296c8ee4a6",
       "scripts/qa_verdict.py": "6c20e8339a0e8c0f23e1d5945f09f05ad63c29aa1cbc8db8c9b25ea06861281c",
       "scripts/self_heal_loop.py": "7780fe64762d0f5a96f8095052f221890c3406e054a032f56a5daec2f8b2143b",
-      "scripts/validate_verify.py": "a482c397ccfc8d64834afab8cdd3a805586bc6ca461646ea4035800ea4b8e910"
+      "scripts/validate_verify.py": "d414e5946541905a1f96e5797bddbbc3294d7ec19b472c488e777b1df63d1723"
     },
     "ngpowers-webapp-testing": {
       "SKILL.md": "33c496650510248f7b7356985f9f1e544857ad4d4bdbbd0626ee87d686570029",
