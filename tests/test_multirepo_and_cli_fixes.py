@@ -172,6 +172,9 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
         self.assertEqual(tiers["api_e2e"]["command"], "go test ./qaapi/...")
         self.assertFalse(tiers["ui_e2e"]["enabled"])
         self.assertEqual(tiers["ui_e2e"]["path"], "../cardmate/web/cardmate-ui")
+        # api_e2e.path was empty while e2e candidate exists -> verification item surfaced for user confirmation
+        verif = upd.get("testing_tiers_verification") or []
+        self.assertTrue(any(v["tier"] == "api_e2e" and v["reason"] == "unconfirmed_candidate" for v in verif), verif)
 
         # Fresh config without testing_tiers section falls back to multirepo auto-detection
         ws_fresh = self.tmp / "fresh-multirepo"
@@ -187,11 +190,13 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
             }, sort_keys=False),
             encoding="utf-8",
         )
-        install_agent_env.install_ngpowers(str(ws_fresh), selected_envs=["cursor"], preset="e2e-strict", quiet=True)
+        fresh_res = install_agent_env.install_ngpowers(str(ws_fresh), selected_envs=["cursor"], preset="e2e-strict", quiet=True)
         fresh_cfg = load_config.load_config(str(ws_fresh))
         self.assertTrue(fresh_cfg["verify"]["testing_tiers"]["api_e2e"]["enabled"])
         self.assertTrue(fresh_cfg["verify"]["testing_tiers"]["ui_e2e"]["enabled"])
         self.assertEqual(fresh_cfg["git"]["target_branch"], "master")
+        fresh_verif = fresh_res.get("testing_tiers_verification") or []
+        self.assertTrue(any(v["reason"] == "auto_detected_unconfirmed" for v in fresh_verif), fresh_verif)
 
     def test_validate_spec_workspace_master_index_and_multirepo_scan(self):
         ws = self.tmp / "ws-specs"

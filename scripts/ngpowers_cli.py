@@ -487,25 +487,55 @@ def run_doctor(
     except Exception:
         pass
 
-    # 9. QA Readiness Check (E2E tier paths, mutation engines, hooks, coverage cache)
+    # 9. QA Readiness Check (E2E tier paths, framework deps, mutation engines, hooks, coverage cache)
     qa_summary = None
     try:
         from load_config import resolve_testing_tiers
         tiers_info = resolve_testing_tiers(project_root)
+        detected_prof = {}
+        try:
+            from profile_manager import detect_repo_profile
+            detected_prof = detect_repo_profile(project_root) or {}
+        except Exception:
+            detected_prof = {}
+        det_candidates = detected_prof.get("detected_testing_candidates") or {}
+
         tier_statuses = {}
         missing_tier_paths = []
+        invalid_tier_frameworks = []
+        unconfirmed_tier_candidates = []
         for tier_key in ("api_e2e", "ui_e2e"):
             t_info = tiers_info.get(tier_key) or {}
             enabled = bool(t_info.get("enabled"))
             exists = bool(t_info.get("exists"))
+            raw_path = t_info.get("raw_path") or ""
+            fw_status = str(t_info.get("framework_status") or "missing")
+            cands = list(det_candidates.get(tier_key) or [])
             tier_statuses[tier_key] = {
                 "enabled": enabled,
-                "path": t_info.get("raw_path") or "",
+                "path": raw_path,
                 "abs_path": t_info.get("abs_path") or "",
                 "exists": exists,
+                "framework_status": fw_status,
+                "framework_valid": bool(t_info.get("framework_valid", False)),
+                "detected_frameworks": list(t_info.get("detected_frameworks") or []),
+                "unit_frameworks": list(t_info.get("unit_frameworks") or []),
+                "framework_warning": t_info.get("framework_warning") or "",
+                "detected_candidates": cands,
             }
-            if enabled and t_info.get("raw_path") and not exists:
-                missing_tier_paths.append(f"{tier_key}: {t_info.get('raw_path')}")
+            if enabled and raw_path and not exists:
+                missing_tier_paths.append(f"{tier_key}: {raw_path}")
+            elif enabled and exists and fw_status == "mismatch":
+                invalid_tier_frameworks.append(
+                    t_info.get("framework_warning") or f"{tier_key}: {raw_path} lacks matching E2E dependencies"
+                )
+            if not raw_path and cands:
+                cand_desc = ", ".join(
+                    f"{c.get('path')} ({'/'.join(c.get('frameworks') or ['detected'])}"
+                    f"{'; embedded in frontend' if c.get('embedded_in_frontend') else ''})"
+                    for c in cands
+                )
+                unconfirmed_tier_candidates.append(f"{tier_key}: {cand_desc}")
 
         mutation_engines = {
             "python_builtin": True,
@@ -516,11 +546,14 @@ def run_doctor(
         }
         pre_commit_ok = os.path.isfile(os.path.join(project_root, ".git", "hooks", "pre-commit"))
         cov_cache_ready = os.path.isdir(os.path.join(project_root, ".ngpowers", "cache", "coverage"))
+        has_qa_warn = bool(missing_tier_paths or invalid_tier_frameworks or unconfirmed_tier_candidates)
         qa_summary = {
             "check": "qa_readiness",
-            "status": "warning" if missing_tier_paths else "ok",
+            "status": "warning" if has_qa_warn else "ok",
             "tiers": tier_statuses,
             "missing_tier_paths": missing_tier_paths,
+            "invalid_tier_frameworks": invalid_tier_frameworks,
+            "unconfirmed_tier_candidates": unconfirmed_tier_candidates,
             "mutation_engines": mutation_engines,
             "pre_commit_hook_installed": pre_commit_ok,
             "coverage_cache_exists": cov_cache_ready,
@@ -530,6 +563,16 @@ def run_doctor(
             agent_actions_required.append(
                 f"Enabled QA E2E tier path(s) missing on disk: {', '.join(missing_tier_paths)}. "
                 "Update verify.testing_tiers in .ngpowers/config.yml."
+            )
+        if invalid_tier_frameworks:
+            agent_actions_required.append(
+                f"QA E2E tier path lacks expected E2E framework dependencies: {'; '.join(invalid_tier_frameworks)}. "
+                "Verify with the user and update verify.testing_tiers in .ngpowers/config.yml (UI E2E may live inside a frontend project or a dedicated E2E repo)."
+            )
+        if unconfirmed_tier_candidates:
+            agent_actions_required.append(
+                f"Auto-detected E2E test contour candidate(s) while verify.testing_tiers path is unset: {'; '.join(unconfirmed_tier_candidates)}. "
+                "Ask the user to confirm whether to wire them into verify.testing_tiers in .ngpowers/config.yml."
             )
     except Exception:
         pass
@@ -551,7 +594,17 @@ def run_doctor(
         print("=" * 65)
         if qa_summary:
             for tk, tv in (qa_summary.get("tiers") or {}).items():
-                st = "MISSING" if (tv["enabled"] and tv["path"] and not tv["exists"]) else ("OK" if tv["enabled"] else "off")
+                if tv["enabled"] and tv["path"] and not tv["exists"]:
+                    st = "MISSING"
+                elif tv["enabled"] and tv.get("framework_status") == "mismatch":
+                    st = "MISMATCH"
+                elif not tv["path"] and tv.get("detected_candidates"):
+                    st = "CANDIDATE"
+                elif tv["enabled"]:
+                    fws = ",".join(tv.get("detected_frameworks") or [])
+                    st = f"OK ({fws})" if fws else "OK"
+                else:
+                    st = "off"
                 print(f"  Tier {tk:8s}: {st} (path={tv['path'] or '-'})")
             avail_eng = [k for k, v in (qa_summary.get("mutation_engines") or {}).items() if v]
             print(f"  Mutation Engines : {', '.join(avail_eng)}")

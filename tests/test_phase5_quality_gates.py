@@ -291,6 +291,111 @@ class TestPhase5QualityGates(unittest.TestCase):
         res_acc = policy_engine.guardian_check(project_root=str(repo), task_id="TASK-600", db_path=db_p)
         self.assertTrue(res_acc["passed"], res_acc)
 
+    def test_validate_verify_metarepo_unit_components_e2e_and_worktree_override(self):
+        meta = self.tmp / "cardmate-ngpowers"
+        sibling = self.tmp / "cardmate"
+        _init_repo(
+            sibling,
+            {
+                "services/auth-svc/auth.go": "package auth\n",
+                "services/auth-svc/auth_test.go": (
+                    "package auth_test\n"
+                    'import "testing"\n'
+                    "// @scenario: SCN-UNIT-10 @rev: 1.0.0\n"
+                    "func Test_SCN_UNIT_10(t *testing.T) {\n"
+                    '    if false { t.Fatalf("fail") }\n'
+                    "}\n"
+                ),
+                "test/e2e/api_test.go": (
+                    "package e2e_test\n"
+                    'import "testing"\n'
+                    "// @scenario: SCN-E2E-10 @rev: 1.0.0\n"
+                    "func Test_SCN_E2E_10(t *testing.T) {\n"
+                    '    if false { t.Fatalf("fail") }\n'
+                    "}\n"
+                ),
+            },
+        )
+        _init_repo(
+            meta,
+            {
+                ".ngpowers/config.yml": (
+                    'version: "2.0"\n'
+                    "git:\n  target_branch: main\n"
+                    "traceability:\n  enabled: true\n  fail_on_drift: true\n"
+                    "verify:\n"
+                    "  enforce_test_honesty: false\n"
+                    "  enforce_diff_coverage: false\n"
+                    "  testing_tiers:\n"
+                    "    unit: { enabled: true, min_coverage: 80.0 }\n"
+                    "    api_e2e:\n"
+                    "      enabled: true\n"
+                    '      path: "../cardmate/test/e2e"\n'
+                    "components:\n"
+                    "  auth-svc:\n"
+                    '    path: "../cardmate/services/auth-svc"\n'
+                ),
+                "docs/active/TASK-900/purpose.md": "# Purpose\n",
+                "docs/active/TASK-900/prd.md": (
+                    "# PRD\n\n"
+                    "### [SCN-UNIT-10] Auth unit scenario [ADDED]\n"
+                    "- **Type:** Unit\n"
+                    "- **Revision:** 1.0.0\n"
+                    "- **Service:** auth-svc\n\n"
+                    "### [SCN-E2E-10] Auth API E2E scenario [ADDED]\n"
+                    "- **Type:** E2E\n"
+                    "- **Revision:** 1.0.0\n"
+                ),
+                "docs/active/TASK-900/task.md": "- [x] Done\n",
+                "docs/active/TASK-900/walkthrough.md": "# Walkthrough\nAll verified.\n",
+            },
+        )
+        db_p = str(meta / ".ngpowers" / "state.db")
+        db = state_db.StateDB(db_p)
+        db.init_task("TASK-900", "feat/TASK-900", track="feature")
+        db.set_artifact_dir("TASK-900", "docs/active/TASK-900")
+        db.close()
+
+        res = validate_verify.validate_verify("TASK-900", str(meta), db_p)
+        self.assertTrue(res["passed"], res)
+        self.assertEqual(res["traceability"]["covered"], 2)
+        self.assertEqual(res["traceability"]["uncovered"], 0)
+        roots = res["traceability"]["test_roots"]
+        self.assertEqual([r["tier"] for r in roots["e2e"]], ["api_e2e"])
+        self.assertEqual([r["component"] for r in roots["unit_components"]], ["auth-svc"])
+
+        # Now add a MODIFIED scenario whose updated @rev: 2.0.0 lives only in an active task worktree
+        wt_dir = meta / ".ngpowers" / "workspaces" / "TASK-900" / "auth-svc"
+        _git(sibling, "worktree", "add", "-b", "feat/TASK-900", str(wt_dir))
+        (wt_dir / "services" / "auth-svc" / "auth_test.go").write_text(
+            "package auth_test\n"
+            'import "testing"\n'
+            "// @scenario: SCN-UNIT-10 @rev: 2.0.0\n"
+            "func Test_SCN_UNIT_10(t *testing.T) {\n"
+            '    if false { t.Fatalf("fail") }\n'
+            "}\n",
+            encoding="utf-8",
+        )
+        (meta / "docs" / "active" / "TASK-900" / "prd.md").write_text(
+            "# PRD\n\n"
+            "### [SCN-UNIT-10] Auth unit scenario [MODIFIED]\n"
+            "- **Type:** Unit\n"
+            "- **Revision:** 2.0.0\n"
+            "- **Service:** auth-svc\n\n"
+            "### [SCN-E2E-10] Auth API E2E scenario [ADDED]\n"
+            "- **Type:** E2E\n"
+            "- **Revision:** 1.0.0\n",
+            encoding="utf-8",
+        )
+        db = state_db.StateDB(db_p)
+        db.register_task_worktree("TASK-900", str(sibling), "feat/TASK-900", str(wt_dir), component="auth-svc")
+        db.close()
+
+        res_wt = validate_verify.validate_verify("TASK-900", str(meta), db_p)
+        self.assertTrue(res_wt["passed"], res_wt)
+        self.assertEqual(res_wt["traceability"]["drift_warnings"], 0)
+        self.assertTrue(res_wt["traceability"]["test_roots"]["unit_components"][0]["worktree"])
+
 
 if __name__ == "__main__":
     unittest.main()

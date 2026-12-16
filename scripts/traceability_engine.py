@@ -29,7 +29,13 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 try:
-    from load_config import AGENT_ENV_DIRS, get_external_test_roots, get_project_root, load_config
+    from load_config import (
+        AGENT_ENV_DIRS,
+        get_component_test_roots,
+        get_external_test_roots,
+        get_project_root,
+        load_config,
+    )
 except ImportError:
     AGENT_ENV_DIRS = frozenset({
         ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
@@ -47,6 +53,9 @@ except ImportError:
         return {}
 
     def get_external_test_roots(project_root=None):
+        return []
+
+    def get_component_test_roots(project_root=None, components=None):
         return []
 
 
@@ -93,6 +102,8 @@ class TestReference:
     revision: Optional[str] = None
     framework: str = "generic"
     assertions_count: int = 0
+    test_tier: str = "unspecified"  # e2e | unit | local | custom | unspecified
+    component: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -457,7 +468,8 @@ class TestScanner:
     IGNORED_DIRS = {
         ".git", "node_modules", ".next", "dist", "build", "vendor", "target", "target-linux",
         "bin", "obj", ".vs", "TestResults", "packages",
-        "__pycache__", "scratch", ".turbo", "templates"
+        "__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache",
+        "scratch", ".turbo", "templates"
     } | set(AGENT_ENV_DIRS)
 
     IGNORED_FILES = {
@@ -491,7 +503,7 @@ class TestScanner:
                 if cls.ASSERTION_PATTERN.search(line):
                     assertions += 1
 
-        elif framework == "playwright":
+        elif framework in ("playwright", "vitest", "jest", "cypress", "js_unit"):
             # In JS/TS tests (e.g. test('name', { tag: [...] }, async ({ page }) => { ... })),
             # wait until we pass '=>' or 'function' before tracking body brace depth so
             # options objects '{ tag: ... }' do not prematurely close the block at depth 0.
@@ -595,14 +607,53 @@ class TestScanner:
                 assertions_count=assertions_count,
             ))
 
+    _JS_UNIT_FRAMEWORKS = frozenset({"vitest", "jest", "js_unit"})
+
+    @staticmethod
+    def _detect_js_framework(file_path: str, lines: List[str]) -> str:
+        head = "\n".join(lines[:40])
+        if re.search(r"""(?:from\s+['"]|require\(\s*['"])@playwright/test['"]|(?:from\s+['"]|require\(\s*['"])playwright['"]""", head):
+            return "playwright"
+        if re.search(r"""(?:from\s+['"]|require\(\s*['"])vitest['"]|\bvi\.(?:fn|mock|spyOn|stubGlobal)\s*\(""", head):
+            return "vitest"
+        if re.search(r"""(?:from\s+['"]|require\(\s*['"])@jest/globals['"]|\bjest\.(?:fn|mock|spyOn)\s*\(""", head):
+            return "jest"
+        if re.search(r"""(?:from\s+['"]|require\(\s*['"])cypress['"]|\bcy\.""", head):
+            return "cypress"
+
+        low_name = os.path.basename(file_path).lower()
+        if low_name.endswith((".test.ts", ".test.tsx", ".test.js", ".test.jsx")):
+            curr = os.path.dirname(os.path.abspath(file_path))
+            for _ in range(5):
+                try:
+                    entries = os.listdir(curr)
+                except OSError:
+                    break
+                if any(fn.lower().startswith("vitest.config.") for fn in entries):
+                    return "vitest"
+                if any(fn.lower().startswith("jest.config.") for fn in entries):
+                    return "jest"
+                parent = os.path.dirname(curr)
+                if parent == curr:
+                    break
+                curr = parent
+            return "js_unit"
+        return "playwright"
+
     @classmethod
     def scan_file(cls, file_path: str, project_root: str) -> List[TestReference]:
         rel_path = _safe_rel_path(file_path, project_root)
         ext = os.path.splitext(file_path)[1].lower()
 
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.readlines()
+        except Exception:
+            return []
+
         framework = "generic"
         if ext in (".ts", ".tsx", ".js", ".jsx"):
-            framework = "playwright"
+            framework = cls._detect_js_framework(file_path, lines)
         elif ext == ".py":
             framework = "pytest"
         elif ext == ".go":
@@ -611,12 +662,6 @@ class TestScanner:
             framework = "cargo_test"
         elif ext == ".cs":
             framework = "xunit"
-
-        try:
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                lines = f.readlines()
-        except Exception:
-            return []
 
         refs: List[TestReference] = []
         preceding_comments: List[str] = []
@@ -631,9 +676,9 @@ class TestScanner:
             trimmed = line.strip()
 
             # ----------------------------------------------------------
-            # TypeScript / JavaScript (Playwright, Jest, Cypress)
+            # TypeScript / JavaScript (Playwright, Vitest, Jest, Cypress)
             # ----------------------------------------------------------
-            if framework == "playwright":
+            if framework in ("playwright", "vitest", "jest", "cypress", "js_unit"):
                 if not in_js_test_header:
                     title_match = cls.TEST_TITLE_RE.search(trimmed)
                     if title_match:
@@ -895,11 +940,167 @@ class TraceabilityEngine:
                             seen.add(full)
         return spec_files
 
-    def find_all_tests(self, custom_dirs: Optional[List[str]] = None) -> List[TestReference]:
+    @staticmethod
+    def _apply_worktree_override(
+        abs_path: str,
+        component_name: Optional[str],
+        worktree_overrides: Optional[List[Dict[str, str]]],
+    ) -> Tuple[str, bool]:
+        """Map a test root into an active task worktree when one matches component or enclosing repo."""
+        if not worktree_overrides or not abs_path:
+            return abs_path, False
+
+        abs_norm = os.path.abspath(abs_path)
+        comp_low = (component_name or "").strip().lower()
+
+        def _map_into_worktree(wt_entry: Dict[str, str]) -> Optional[str]:
+            wt_dir = str(wt_entry.get("worktree_path") or "").strip()
+            repo_dir = str(wt_entry.get("repo_dir") or "").strip()
+            if not wt_dir or not os.path.isdir(wt_dir):
+                return None
+            if repo_dir:
+                try:
+                    repo_abs = os.path.abspath(repo_dir)
+                    if os.path.normcase(os.path.commonpath([repo_abs, abs_norm])) == os.path.normcase(repo_abs):
+                        rel = os.path.relpath(abs_norm, repo_abs)
+                        cand = os.path.abspath(wt_dir if rel == "." else os.path.join(wt_dir, rel))
+                        if os.path.exists(cand):
+                            return cand
+                except ValueError:
+                    pass
+            return None
+
+        if comp_low:
+            for wt in worktree_overrides:
+                if str(wt.get("component") or "").strip().lower() == comp_low:
+                    mapped = _map_into_worktree(wt)
+                    if mapped:
+                        return mapped, True
+                    wt_dir = str(wt.get("worktree_path") or "").strip()
+                    if wt_dir and os.path.isdir(wt_dir):
+                        return os.path.abspath(wt_dir), True
+
+        for wt in worktree_overrides:
+            mapped = _map_into_worktree(wt)
+            if mapped:
+                return mapped, True
+
+        return abs_norm, False
+
+    def _resolve_local_dir(self, raw_dir: str) -> str:
+        if os.path.isabs(raw_dir) or os.path.exists(raw_dir):
+            return os.path.abspath(raw_dir)
+        return os.path.abspath(os.path.join(self.project_root, raw_dir))
+
+    def discover_test_roots(
+        self,
+        custom_dirs: Optional[List[str]] = None,
+        components: Optional[List[str]] = None,
+        worktree_overrides: Optional[List[Dict[str, str]]] = None,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Resolve test scan roots separated by source and tier:
+        - e2e_roots: E2E contours from `verify.testing_tiers` (`api_e2e`, `ui_e2e`)
+        - component_roots: Service/component unit roots from `components.*.path`
+        - local_roots: In-repo test/source roots (or explicit `traceability.test_dirs`)
+        - custom_roots: Explicit `--tests-dir` / `custom_dirs` overrides
+        """
         if custom_dirs is not None:
-            target_dirs = list(custom_dirs)
+            custom_roots: List[Dict[str, Any]] = []
+            seen_custom: Set[str] = set()
+            for raw_d in custom_dirs:
+                if not raw_d:
+                    continue
+                resolved_d = self._resolve_local_dir(raw_d)
+                if not os.path.exists(resolved_d):
+                    continue
+                norm_d = os.path.normcase(resolved_d)
+                if norm_d in seen_custom:
+                    continue
+                seen_custom.add(norm_d)
+                custom_roots.append({
+                    "abs_path": resolved_d,
+                    "tier": "custom",
+                    "component": None,
+                    "source": "custom",
+                    "is_worktree": False,
+                })
+            return {
+                "e2e_roots": [],
+                "component_roots": [],
+                "local_roots": [],
+                "custom_roots": custom_roots,
+                "warnings": [],
+            }
+
+        e2e_roots: List[Dict[str, Any]] = []
+        component_roots: List[Dict[str, Any]] = []
+        local_roots: List[Dict[str, Any]] = []
+        tier_warnings: List[str] = []
+        seen_paths: Set[str] = set()
+
+        # 1. E2E contours from verify.testing_tiers (api_e2e, ui_e2e)
+        for ext_entry in get_external_test_roots(self.project_root):
+            ext_path = ext_entry.get("abs_path")
+            if not ext_path:
+                continue
+            tier_name = str(ext_entry.get("tier") or "e2e")
+            if ext_entry.get("framework_status") == "mismatch":
+                warn_msg = str(ext_entry.get("framework_warning") or "").strip()
+                if warn_msg:
+                    tier_warnings.append(warn_msg)
+                continue
+            effective_path, is_wt = self._apply_worktree_override(ext_path, tier_name, worktree_overrides)
+            if not os.path.exists(effective_path):
+                continue
+            norm_p = os.path.normcase(os.path.abspath(effective_path))
+            if norm_p in seen_paths:
+                continue
+            seen_paths.add(norm_p)
+            e2e_roots.append({
+                "abs_path": os.path.abspath(effective_path),
+                "tier": tier_name,
+                "component": tier_name,
+                "source": "verify.testing_tiers",
+                "is_worktree": is_wt,
+            })
+
+        # Scan deeper/more-specific E2E directories before enclosing parent directories
+        e2e_roots.sort(
+            key=lambda r: (-len(os.path.normpath(r["abs_path"]).split(os.sep)), r["abs_path"])
+        )
+
+        # 2. Service/component unit-test roots from components.*.path
+        for comp_entry in get_component_test_roots(self.project_root, components=components):
+            comp_path = comp_entry.get("abs_path")
+            comp_name = comp_entry.get("component")
+            if not comp_path:
+                continue
+            effective_path, is_wt = self._apply_worktree_override(comp_path, comp_name, worktree_overrides)
+            if not os.path.exists(effective_path):
+                continue
+            norm_p = os.path.normcase(os.path.abspath(effective_path))
+            if norm_p in seen_paths:
+                continue
+            seen_paths.add(norm_p)
+            component_roots.append({
+                "abs_path": os.path.abspath(effective_path),
+                "tier": "unit",
+                "component": comp_name,
+                "source": "components",
+                "is_worktree": is_wt,
+            })
+
+        component_roots.sort(
+            key=lambda r: (-len(os.path.normpath(r["abs_path"]).split(os.sep)), r["abs_path"])
+        )
+
+        # 3. Local project_root test/source directories (or explicit traceability.test_dirs)
+        configured_dirs = self.config.get("traceability", {}).get("test_dirs")
+        if configured_dirs:
+            raw_local_dirs = [self._resolve_local_dir(str(d)) for d in configured_dirs if d]
         else:
-            target_dirs = list(self.config.get("traceability", {}).get("test_dirs") or [
+            raw_local_dirs = [
                 os.path.join(self.project_root, "tests", "e2e"),
                 os.path.join(self.project_root, "tests", "integration"),
                 os.path.join(self.project_root, "services"),
@@ -907,38 +1108,94 @@ class TraceabilityEngine:
                 os.path.join(self.project_root, "src"),
                 os.path.join(self.project_root, "web"),
                 os.path.join(self.project_root, "tests"),
-            ])
-            for ext_entry in get_external_test_roots(self.project_root):
-                ext_path = ext_entry.get("abs_path")
-                if ext_path:
-                    target_dirs.append(ext_path)
+                os.path.join(self.project_root, "internal"),
+                os.path.join(self.project_root, "pkg"),
+                os.path.join(self.project_root, "cmd"),
+                os.path.join(self.project_root, "app"),
+            ]
+        for local_dir in raw_local_dirs:
+            effective_path, is_wt = self._apply_worktree_override(local_dir, None, worktree_overrides)
+            if not os.path.exists(effective_path):
+                continue
+            norm_p = os.path.normcase(os.path.abspath(effective_path))
+            if norm_p in seen_paths:
+                continue
+            seen_paths.add(norm_p)
+            local_roots.append({
+                "abs_path": os.path.abspath(effective_path),
+                "tier": "local",
+                "component": None,
+                "source": "traceability.test_dirs" if configured_dirs else "local_defaults",
+                "is_worktree": is_wt,
+            })
 
+        return {
+            "e2e_roots": e2e_roots,
+            "component_roots": component_roots,
+            "local_roots": local_roots,
+            "custom_roots": [],
+            "warnings": tier_warnings,
+        }
+
+    def _scan_discovered_roots(self, discovered_roots: Dict[str, List[Dict[str, Any]]]) -> List[TestReference]:
         all_refs: List[TestReference] = []
         seen_dirs: Set[str] = set()
         seen_refs: Set[Tuple[str, str, int]] = set()
-        for d in target_dirs:
-            if not os.path.exists(d):
-                continue
-            norm_d = os.path.normcase(os.path.abspath(d))
-            if norm_d in seen_dirs:
-                continue
-            seen_dirs.add(norm_d)
-            found = (
-                TestScanner.scan_file(d, self.project_root)
-                if os.path.isfile(d)
-                else TestScanner.scan_directory(d, self.project_root)
-            )
-            for ref in found:
-                key = (ref.scenario_id, ref.file_path, ref.line_number)
-                if key not in seen_refs:
-                    seen_refs.add(key)
-                    all_refs.append(ref)
+
+        ordered_buckets = (
+            ("custom", discovered_roots.get("custom_roots") or []),
+            ("e2e", discovered_roots.get("e2e_roots") or []),
+            ("unit", discovered_roots.get("component_roots") or []),
+            ("local", discovered_roots.get("local_roots") or []),
+        )
+
+        for bucket_tier, entries in ordered_buckets:
+            for entry in entries:
+                d = entry.get("abs_path") or ""
+                if not d or not os.path.exists(d):
+                    continue
+                norm_d = os.path.normcase(os.path.abspath(d))
+                if norm_d in seen_dirs:
+                    continue
+                seen_dirs.add(norm_d)
+                found = (
+                    TestScanner.scan_file(d, self.project_root)
+                    if os.path.isfile(d)
+                    else TestScanner.scan_directory(d, self.project_root)
+                )
+                comp_name = entry.get("component")
+                for ref in found:
+                    key = (ref.scenario_id, ref.file_path, ref.line_number)
+                    if key not in seen_refs:
+                        eff_tier = bucket_tier
+                        if bucket_tier == "e2e" and ref.framework in TestScanner._JS_UNIT_FRAMEWORKS:
+                            eff_tier = "unit"
+                        ref.test_tier = eff_tier
+                        if comp_name and not ref.component:
+                            ref.component = comp_name
+                        seen_refs.add(key)
+                        all_refs.append(ref)
         return all_refs
+
+    def find_all_tests(
+        self,
+        custom_dirs: Optional[List[str]] = None,
+        components: Optional[List[str]] = None,
+        worktree_overrides: Optional[List[Dict[str, str]]] = None,
+    ) -> List[TestReference]:
+        discovered = self.discover_test_roots(
+            custom_dirs=custom_dirs,
+            components=components,
+            worktree_overrides=worktree_overrides,
+        )
+        return self._scan_discovered_roots(discovered)
 
     def build_matrix(
         self,
         custom_specs_dirs: Optional[List[str]] = None,
-        custom_tests_dirs: Optional[List[str]] = None
+        custom_tests_dirs: Optional[List[str]] = None,
+        components: Optional[List[str]] = None,
+        worktree_overrides: Optional[List[Dict[str, str]]] = None,
     ) -> MatrixReport:
         # 1. Parse all scenarios from specs
         spec_paths = self.find_all_specs(custom_specs_dirs)
@@ -951,8 +1208,13 @@ class TraceabilityEngine:
         for s in scenarios:
             scenario_map[s.scenario_id] = s
 
-        # 2. Scan all tests
-        test_refs = self.find_all_tests(custom_tests_dirs)
+        # 2. Scan all tests (keeping E2E tier roots and component unit roots separate)
+        discovered_roots = self.discover_test_roots(
+            custom_dirs=custom_tests_dirs,
+            components=components,
+            worktree_overrides=worktree_overrides,
+        )
+        test_refs = self._scan_discovered_roots(discovered_roots)
         tests_by_scenario: Dict[str, List[TestReference]] = {}
         for ref in test_refs:
             tests_by_scenario.setdefault(ref.scenario_id, []).append(ref)
@@ -1106,6 +1368,19 @@ class TraceabilityEngine:
             "passed": (uncovered_count == 0 and drift_count == 0 and tautology_count == 0),
             "service_coverage": service_coverage,
             "transitive_only_services": sorted(svc for svc, m in service_coverage.items() if m["transitive_only"]),
+            "test_roots": {
+                "e2e": [
+                    {"tier": r["tier"], "path": _safe_rel_path(r["abs_path"], self.project_root), "worktree": bool(r.get("is_worktree"))}
+                    for r in discovered_roots["e2e_roots"]
+                ],
+                "unit_components": [
+                    {"component": r["component"], "path": _safe_rel_path(r["abs_path"], self.project_root), "worktree": bool(r.get("is_worktree"))}
+                    for r in discovered_roots["component_roots"]
+                ],
+                "local": [_safe_rel_path(r["abs_path"], self.project_root) for r in discovered_roots["local_roots"]],
+                "custom": [_safe_rel_path(r["abs_path"], self.project_root) for r in discovered_roots["custom_roots"]],
+            },
+            "tier_warnings": list(discovered_roots.get("warnings") or []),
         }
 
         return MatrixReport(summary=summary, items=items, orphan_tests=orphan_tests)
@@ -1230,6 +1505,16 @@ def print_cli_summary(report: MatrixReport) -> None:
     print(f" Drift Warnings  : {s['drift_warning']}")
     print(f" Tautology Warns : {s.get('tautology_warning', 0)}")
     print(f" Orphan Tests    : {s['orphan_tests']}")
+    t_roots = s.get("test_roots") or {}
+    if t_roots:
+        print(
+            f" Test Roots      : e2e={len(t_roots.get('e2e') or [])}, "
+            f"unit_components={len(t_roots.get('unit_components') or [])}, "
+            f"local={len(t_roots.get('local') or [])}"
+            + (f", custom={len(t_roots.get('custom') or [])}" if t_roots.get("custom") else "")
+        )
+    for tw in s.get("tier_warnings") or []:
+        print(f" [WARN] {tw}")
     print("-" * 78)
 
     for item in report.items:
@@ -1265,6 +1550,7 @@ def main():
     )
     parser.add_argument("--specs-dir", nargs="*", help="Directories or files with specs.")
     parser.add_argument("--tests-dir", nargs="*", help="Directories to scan for tests.")
+    parser.add_argument("--components", nargs="*", help="Filter component unit-test roots by component name.")
     parser.add_argument("--output", "-o", help="Write Markdown report to path (e.g. TRACEABILITY_MATRIX.md).")
     parser.add_argument("--json", action="store_true", help="Output JSON result.")
     parser.add_argument("--strict", action="store_true", help="Exit with non-zero code if uncovered or drift detected.")
@@ -1275,6 +1561,7 @@ def main():
     report = engine.build_matrix(
         custom_specs_dirs=args.specs_dir,
         custom_tests_dirs=args.tests_dir,
+        components=args.components,
     )
 
     if args.output:

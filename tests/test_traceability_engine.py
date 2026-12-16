@@ -656,6 +656,241 @@ test('SCN-REM-002: Stale test', { tag: ['@scenario:SCN-REM-002', '@rev:2.0.0'] }
         self.assertIn("`TRANSITIVE_ONLY`", md)
         self.assertIn("`DIRECT_OK`", md)
 
+    def test_metarepo_discovers_e2e_tiers_and_component_unit_roots_separately(self):
+        meta_dir = os.path.join(self.test_dir, "cardmate-ngpowers")
+        auth_svc = os.path.join(self.test_dir, "cardmate", "services", "auth-svc")
+        ledger_svc = os.path.join(self.test_dir, "cardmate", "services", "ledger-svc")
+        api_e2e = os.path.join(self.test_dir, "cardmate", "test", "e2e")
+        os.makedirs(os.path.join(meta_dir, ".ngpowers"), exist_ok=True)
+        os.makedirs(os.path.join(meta_dir, "docs", "active", "TASK-42"), exist_ok=True)
+        os.makedirs(os.path.join(auth_svc, "internal"), exist_ok=True)
+        os.makedirs(os.path.join(ledger_svc, "internal"), exist_ok=True)
+        os.makedirs(os.path.join(api_e2e, "qaapi"), exist_ok=True)
+
+        with open(os.path.join(meta_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                "    unit: { enabled: true, min_coverage: 80.0 }\n"
+                "    api_e2e:\n"
+                "      enabled: true\n"
+                '      path: "../cardmate/test/e2e"\n'
+                "components:\n"
+                '  auth-svc: { path: "../cardmate/services/auth-svc" }\n'
+                '  ledger-svc: { path: "../cardmate/services/ledger-svc" }\n'
+                '  e2e: { path: "../cardmate/test/e2e" }\n'
+            )
+
+        prd_path = os.path.join(meta_dir, "docs", "active", "TASK-42", "prd.md")
+        with open(prd_path, "w", encoding="utf-8") as f:
+            f.write(
+                "---\nid: SPEC-META-01\nversion: 1.0.0\n---\n"
+                "### [SCN-UNIT-01] Token validation in auth-svc [ADDED]\n"
+                "- **Type:** Unit\n"
+                "- **Service:** auth-svc\n"
+                "- **Given:** valid JWT\n"
+                "- **When:** validated\n"
+                "- **Then:** returns claims\n\n"
+                "### [SCN-E2E-01] Login flow via API E2E [ADDED]\n"
+                "- **Type:** E2E\n"
+                "- **Given:** registered user\n"
+                "- **When:** POST /login\n"
+                "- **Then:** 200 OK\n"
+            )
+
+        with open(os.path.join(auth_svc, "internal", "jwt_test.go"), "w", encoding="utf-8") as f:
+            f.write(
+                "package internal_test\n"
+                'import "testing"\n'
+                "// @spec:SPEC-META-01 @scenario:SCN-UNIT-01 @rev:1.0.0\n"
+                "func Test_SCN_UNIT_01_ValidateToken(t *testing.T) {\n"
+                '    if false { t.Fatalf("fail") }\n'
+                "}\n"
+            )
+
+        with open(os.path.join(ledger_svc, "internal", "ledger_test.go"), "w", encoding="utf-8") as f:
+            f.write(
+                "package internal_test\n"
+                'import "testing"\n'
+                "// @scenario:SCN-OTHER-99 @rev:1.0.0\n"
+                "func Test_Other(t *testing.T) {\n"
+                '    if false { t.Fatalf("fail") }\n'
+                "}\n"
+            )
+
+        with open(os.path.join(api_e2e, "qaapi", "auth_e2e_test.go"), "w", encoding="utf-8") as f:
+            f.write(
+                "package qaapi_test\n"
+                'import "testing"\n'
+                "// @spec:SPEC-META-01 @scenario:SCN-E2E-01 @rev:1.0.0\n"
+                "func Test_SCN_E2E_01_Login(t *testing.T) {\n"
+                '    if false { t.Fatalf("fail") }\n'
+                "}\n"
+            )
+
+        engine = TraceabilityEngine(project_root=meta_dir)
+        roots = engine.discover_test_roots()
+        self.assertEqual([r["tier"] for r in roots["e2e_roots"]], ["api_e2e"])
+        # Overlapping `e2e` component path is already owned by verify.testing_tiers.api_e2e
+        self.assertEqual([r["component"] for r in roots["component_roots"]], ["auth-svc", "ledger-svc"])
+
+        report = engine.build_matrix(custom_specs_dirs=[os.path.join(meta_dir, "docs", "active", "TASK-42")])
+        self.assertTrue(report.summary["passed"])
+        self.assertEqual(report.summary["covered"], 2)
+        self.assertEqual(report.summary["uncovered"], 0)
+        self.assertEqual([r["tier"] for r in report.summary["test_roots"]["e2e"]], ["api_e2e"])
+        self.assertEqual(
+            [r["component"] for r in report.summary["test_roots"]["unit_components"]],
+            ["auth-svc", "ledger-svc"],
+        )
+
+        by_id = {it.scenario_id: it for it in report.items}
+        self.assertEqual(by_id["SCN-UNIT-01"].tests[0].test_tier, "unit")
+        self.assertEqual(by_id["SCN-UNIT-01"].tests[0].component, "auth-svc")
+        self.assertEqual(by_id["SCN-E2E-01"].tests[0].test_tier, "e2e")
+        self.assertEqual(by_id["SCN-E2E-01"].tests[0].component, "api_e2e")
+
+        # Filtering by component narrows unit scan without dropping E2E tiers
+        scoped = engine.build_matrix(
+            custom_specs_dirs=[os.path.join(meta_dir, "docs", "active", "TASK-42")],
+            components=["auth-svc"],
+        )
+        self.assertTrue(scoped.summary["passed"])
+        self.assertEqual(
+            [r["component"] for r in scoped.summary["test_roots"]["unit_components"]],
+            ["auth-svc"],
+        )
+        self.assertEqual([o.scenario_id for o in scoped.orphan_tests], [])
+
+    def test_rejects_vitest_only_ui_e2e_mismatch_prioritizes_nested_e2e_and_distinguishes_colocated_tests(self):
+        meta_dir = os.path.join(self.test_dir, "meta")
+        fe_dir = os.path.join(self.test_dir, "ext", "web", "cardmate-ui")
+        e2e_parent = os.path.join(self.test_dir, "ext", "test", "e2e")
+        e2e_pw = os.path.join(e2e_parent, "playwright")
+        e2e_api = os.path.join(e2e_parent, "qaapi")
+        coloc_fe = os.path.join(self.test_dir, "ext", "web", "coloc-ui")
+
+        os.makedirs(os.path.join(meta_dir, ".ngpowers"), exist_ok=True)
+        os.makedirs(os.path.join(meta_dir, "docs", "active", "TASK-55"), exist_ok=True)
+        os.makedirs(os.path.join(fe_dir, "src"), exist_ok=True)
+        os.makedirs(e2e_pw, exist_ok=True)
+        os.makedirs(e2e_api, exist_ok=True)
+        os.makedirs(os.path.join(coloc_fe, "src"), exist_ok=True)
+        os.makedirs(os.path.join(coloc_fe, "e2e"), exist_ok=True)
+
+        with open(os.path.join(fe_dir, "package.json"), "w", encoding="utf-8") as f:
+            f.write('{"dependencies": {"next": "16.0.0"}, "devDependencies": {"vitest": "^3.2.0"}}')
+        with open(os.path.join(fe_dir, "vitest.config.ts"), "w", encoding="utf-8") as f:
+            f.write("export default {};\n")
+        with open(os.path.join(fe_dir, "src", "Widget.test.tsx"), "w", encoding="utf-8") as f:
+            f.write(
+                "import { describe, it, expect } from 'vitest';\n"
+                "// @scenario: SCN-FE-UNIT-01 @rev: 1.0.0\n"
+                "it('renders widget', () => { expect(1).toBe(1); });\n"
+            )
+
+        with open(os.path.join(e2e_api, "go.mod"), "w", encoding="utf-8") as f:
+            f.write("module example.com/qaapi\n")
+        with open(os.path.join(e2e_api, "api_test.go"), "w", encoding="utf-8") as f:
+            f.write(
+                "package qaapi_test\n"
+                'import "testing"\n'
+                "// @scenario: SCN-API-01 @rev: 1.0.0\n"
+                "func Test_API(t *testing.T) { if false { t.Fatal() } }\n"
+            )
+
+        with open(os.path.join(e2e_pw, "package.json"), "w", encoding="utf-8") as f:
+            f.write('{"devDependencies": {"@playwright/test": "^1.50.0"}}')
+        with open(os.path.join(e2e_pw, "playwright.config.ts"), "w", encoding="utf-8") as f:
+            f.write("export default {};\n")
+        with open(os.path.join(e2e_pw, "login.spec.ts"), "w", encoding="utf-8") as f:
+            f.write(
+                "import { test, expect } from '@playwright/test';\n"
+                "test('login', { tag: ['@scenario:SCN-PW-01'] }, async () => { expect(1).toBe(1); });\n"
+            )
+
+        with open(os.path.join(meta_dir, "docs", "active", "TASK-55", "prd.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "### [SCN-FE-UNIT-01] Widget unit\n- **Type:** Unit\n\n"
+                "### [SCN-API-01] API E2E\n- **Type:** E2E\n\n"
+                "### [SCN-PW-01] UI E2E\n- **Type:** UI-E2E\n"
+            )
+
+        # Case 1: Vitest-only frontend mistakenly placed in ui_e2e must emit tier warning & fall back to unit component
+        with open(os.path.join(meta_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                "    unit: { enabled: true }\n"
+                '    api_e2e: { enabled: true, path: "../ext/test/e2e" }\n'
+                '    ui_e2e: { enabled: true, path: "../ext/web/cardmate-ui" }\n'
+                "components:\n"
+                '  cardmate-ui: { path: "../ext/web/cardmate-ui" }\n'
+            )
+        eng_mismatch = TraceabilityEngine(project_root=meta_dir)
+        rep_mismatch = eng_mismatch.build_matrix(custom_specs_dirs=[os.path.join(meta_dir, "docs", "active", "TASK-55")])
+        self.assertTrue(rep_mismatch.summary["passed"])
+        self.assertEqual(len(rep_mismatch.summary["tier_warnings"]), 1)
+        self.assertIn("vitest", rep_mismatch.summary["tier_warnings"][0])
+        self.assertEqual([r["component"] for r in rep_mismatch.summary["test_roots"]["unit_components"]], ["cardmate-ui"])
+        by_id = {it.scenario_id: it for it in rep_mismatch.items}
+        self.assertEqual(by_id["SCN-FE-UNIT-01"].tests[0].framework, "vitest")
+        self.assertEqual(by_id["SCN-FE-UNIT-01"].tests[0].test_tier, "unit")
+
+        # Case 2: Nested ui_e2e (test/e2e/playwright) inside api_e2e parent (test/e2e) keeps ui_e2e ownership
+        with open(os.path.join(meta_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                "    unit: { enabled: true }\n"
+                '    api_e2e: { enabled: true, path: "../ext/test/e2e" }\n'
+                '    ui_e2e: { enabled: true, path: "../ext/test/e2e/playwright" }\n'
+                "components:\n"
+                '  cardmate-ui: { path: "../ext/web/cardmate-ui" }\n'
+            )
+        eng_nested = TraceabilityEngine(project_root=meta_dir)
+        rep_nested = eng_nested.build_matrix(custom_specs_dirs=[os.path.join(meta_dir, "docs", "active", "TASK-55")])
+        self.assertEqual(rep_nested.summary["tier_warnings"], [])
+        by_nested = {it.scenario_id: it for it in rep_nested.items}
+        self.assertEqual(by_nested["SCN-PW-01"].tests[0].component, "ui_e2e")
+        self.assertEqual(by_nested["SCN-PW-01"].tests[0].test_tier, "e2e")
+        self.assertEqual(by_nested["SCN-API-01"].tests[0].component, "api_e2e")
+
+        # Case 3: Co-located frontend project (Playwright + Vitest in same dir) splits e2e vs unit by framework
+        with open(os.path.join(coloc_fe, "package.json"), "w", encoding="utf-8") as f:
+            f.write('{"dependencies": {"react": "^19.0.0"}, "devDependencies": {"@playwright/test": "^1.50.0", "vitest": "^3.2.0"}}')
+        with open(os.path.join(coloc_fe, "e2e", "checkout.spec.ts"), "w", encoding="utf-8") as f:
+            f.write(
+                "import { test, expect } from '@playwright/test';\n"
+                "test('checkout', { tag: ['@scenario:SCN-COLOC-E2E'] }, async () => { expect(1).toBe(1); });\n"
+            )
+        with open(os.path.join(coloc_fe, "src", "Cart.test.tsx"), "w", encoding="utf-8") as f:
+            f.write(
+                "import { it, expect } from 'vitest';\n"
+                "// @scenario: SCN-COLOC-UNIT\n"
+                "it('calc', () => { expect(2).toBe(2); });\n"
+            )
+        with open(os.path.join(meta_dir, "docs", "active", "TASK-55", "prd.md"), "w", encoding="utf-8") as f:
+            f.write("### [SCN-COLOC-E2E] E2E\n### [SCN-COLOC-UNIT] Unit\n")
+        with open(os.path.join(meta_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                '    ui_e2e: { enabled: true, path: "../ext/web/coloc-ui" }\n'
+            )
+        rep_coloc = TraceabilityEngine(project_root=meta_dir).build_matrix(
+            custom_specs_dirs=[os.path.join(meta_dir, "docs", "active", "TASK-55")]
+        )
+        by_coloc = {it.scenario_id: it for it in rep_coloc.items}
+        self.assertEqual(by_coloc["SCN-COLOC-E2E"].tests[0].framework, "playwright")
+        self.assertEqual(by_coloc["SCN-COLOC-E2E"].tests[0].test_tier, "e2e")
+        self.assertEqual(by_coloc["SCN-COLOC-UNIT"].tests[0].framework, "vitest")
+        self.assertEqual(by_coloc["SCN-COLOC-UNIT"].tests[0].test_tier, "unit")
+
 
 if __name__ == "__main__":
     unittest.main()

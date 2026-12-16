@@ -15,6 +15,7 @@ Perform a non-destructive upgrade of a project workspace to current NGPowers sta
 ### 1. Config Schema Drift Audit (`config.yml`)
 - Load `.ngpowers/config.yml`. If missing, delegate to [ngpowers-bootstrap](../ngpowers-bootstrap/SKILL.md).
 - Verify required keys (`git.target_branch: main/master`, `worktrees.mandatory`, `circuit_breaker`, `ciso_audit`, `governance`, `packs`, and for `pslc`/`e2e`: `pslc.runtime`, `pslc.orr`, `pslc.context_connectors`).
+- Check `ngpowers doctor --qa --json` for `unconfirmed_tier_candidates` (empty `verify.testing_tiers` paths where API/UI E2E candidates were auto-detected, including UI E2E embedded in a frontend project) or `invalid_tier_frameworks` (e.g. a Vitest-only frontend wired as `ui_e2e`); verify any detected mismatch or candidate with the user before updating `verify.testing_tiers`.
 - Append missing keys with safe defaults; MUST NOT overwrite custom user settings.
 
 ### 2. Stale Worktree Pruning & `state.db` Cleanup

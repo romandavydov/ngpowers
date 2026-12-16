@@ -408,6 +408,118 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         self.assertTrue(prof["detected_testing"]["ui_e2e"])
         self.assertEqual(prof["detected_testing_paths"]["ui_e2e"], "tests/e2e")
 
+    def test_get_component_test_roots_separated_from_e2e_tiers(self):
+        from load_config import get_component_test_roots, get_external_test_roots
+
+        meta_dir = os.path.join(self.temp_root, "meta-repo")
+        sibling_svc = os.path.join(self.temp_root, "cardmate", "services", "auth-svc")
+        sibling_e2e = os.path.join(self.temp_root, "cardmate", "test", "e2e")
+        local_pkg = os.path.join(meta_dir, "packages", "shared")
+        os.makedirs(os.path.join(meta_dir, ".ngpowers"), exist_ok=True)
+        os.makedirs(sibling_svc, exist_ok=True)
+        os.makedirs(sibling_e2e, exist_ok=True)
+        os.makedirs(local_pkg, exist_ok=True)
+
+        cfg_file = os.path.join(meta_dir, ".ngpowers", "config.yml")
+        with open(cfg_file, "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                "    unit: { enabled: true, min_coverage: 80 }\n"
+                "    api_e2e:\n"
+                "      enabled: true\n"
+                '      path: "../cardmate/test/e2e"\n'
+                "components:\n"
+                '  core: { path: "." }\n'
+                '  auth-svc: { path: "../cardmate/services/auth-svc" }\n'
+                '  shared: { path: "packages/shared" }\n'
+                '  missing-svc: { path: "../cardmate/services/missing-svc" }\n'
+            )
+
+        # E2E helper returns only verify.testing_tiers (not components)
+        e2e_roots = get_external_test_roots(meta_dir)
+        self.assertEqual(len(e2e_roots), 1)
+        self.assertEqual(e2e_roots[0]["tier"], "api_e2e")
+
+        # Component helper returns existing non-root components only
+        comp_roots = get_component_test_roots(meta_dir)
+        self.assertEqual([c["component"] for c in comp_roots], ["auth-svc", "shared"])
+        self.assertTrue(comp_roots[0]["is_external"])
+        self.assertFalse(comp_roots[1]["is_external"])
+        self.assertEqual(comp_roots[0]["tier"], "unit")
+
+        # Component filter works case-insensitively
+        filtered = get_component_test_roots(meta_dir, components=["AUTH-SVC"])
+        self.assertEqual([c["component"] for c in filtered], ["auth-svc"])
+
+        # Disabling unit tier turns off component unit root discovery
+        with open(cfg_file, "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                "    unit: { enabled: false }\n"
+                "components:\n"
+                '  auth-svc: { path: "../cardmate/services/auth-svc" }\n'
+            )
+        self.assertEqual(get_component_test_roots(meta_dir), [])
+
+    def test_inspect_testing_tier_path_and_embedded_frontend_detection(self):
+        from load_config import inspect_testing_tier_path
+        from profile_manager import detect_repo_profile
+
+        vitest_fe = os.path.join(self.temp_root, "vitest-fe")
+        pw_dir = os.path.join(self.temp_root, "pw-e2e")
+        empty_dir = os.path.join(self.temp_root, "empty-e2e")
+        go_api = os.path.join(self.temp_root, "go-api")
+        embedded_fe = os.path.join(self.temp_root, "embedded-fe")
+
+        os.makedirs(vitest_fe, exist_ok=True)
+        os.makedirs(pw_dir, exist_ok=True)
+        os.makedirs(empty_dir, exist_ok=True)
+        os.makedirs(go_api, exist_ok=True)
+        os.makedirs(os.path.join(embedded_fe, ".ngpowers"), exist_ok=True)
+        os.makedirs(os.path.join(embedded_fe, "e2e"), exist_ok=True)
+
+        with open(os.path.join(vitest_fe, "package.json"), "w", encoding="utf-8") as f:
+            f.write('{"dependencies": {"next": "16.0.0"}, "devDependencies": {"vitest": "^3.0.0"}}')
+        with open(os.path.join(pw_dir, "package.json"), "w", encoding="utf-8") as f:
+            f.write('{"devDependencies": {"@playwright/test": "^1.48.0"}}')
+        with open(os.path.join(pw_dir, "playwright.config.ts"), "w", encoding="utf-8") as f:
+            f.write("export default {};\n")
+        with open(os.path.join(go_api, "go.mod"), "w", encoding="utf-8") as f:
+            f.write("module example.com/qaapi\n")
+        with open(os.path.join(go_api, "flow_test.go"), "w", encoding="utf-8") as f:
+            f.write("package qaapi\n")
+
+        res_vitest = inspect_testing_tier_path(vitest_fe, "ui_e2e")
+        self.assertEqual(res_vitest["framework_status"], "mismatch")
+        self.assertFalse(res_vitest["framework_valid"])
+        self.assertEqual(res_vitest["unit_frameworks"], ["vitest"])
+
+        res_pw = inspect_testing_tier_path(pw_dir, "ui_e2e")
+        self.assertEqual(res_pw["framework_status"], "valid")
+        self.assertTrue(res_pw["framework_valid"])
+        self.assertIn("playwright", res_pw["detected_frameworks"])
+
+        res_empty = inspect_testing_tier_path(empty_dir, "ui_e2e")
+        self.assertEqual(res_empty["framework_status"], "unverified")
+        self.assertFalse(res_empty["framework_valid"])
+
+        res_api = inspect_testing_tier_path(go_api, "api_e2e")
+        self.assertEqual(res_api["framework_status"], "valid")
+        self.assertIn("gotest", res_api["detected_frameworks"])
+
+        # Co-located UI E2E inside a frontend project should set embedded_in_frontend=True
+        with open(os.path.join(embedded_fe, "package.json"), "w", encoding="utf-8") as f:
+            f.write('{"dependencies": {"react": "^19.0.0"}, "devDependencies": {"@playwright/test": "^1.48.0", "vitest": "^3.0.0"}}')
+        with open(os.path.join(embedded_fe, "e2e", "home.spec.ts"), "w", encoding="utf-8") as f:
+            f.write("import { test, expect } from '@playwright/test';\n")
+        prof = detect_repo_profile(embedded_fe)
+        ui_cands = (prof.get("detected_testing_candidates") or {}).get("ui_e2e") or []
+        self.assertTrue(any(c.get("embedded_in_frontend") for c in ui_cands), ui_cands)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -220,8 +220,30 @@ def validate_verify(
     ):
         try:
             from traceability_engine import TraceabilityEngine
-            t_report = TraceabilityEngine(project_root).build_matrix(custom_specs_dirs=[artifact_dir])
+            worktree_overrides = []
+            try:
+                for wt in db.get_task_worktrees(task_id, active_only=True) or []:
+                    wt_path = str(wt.get("worktree_path") or "").strip()
+                    repo_dir = str(wt.get("repo_dir") or "").strip()
+                    comp_name = str(wt.get("component") or "").strip()
+                    if wt_path and os.path.isdir(wt_path):
+                        worktree_overrides.append({
+                            "worktree_path": os.path.abspath(wt_path),
+                            "repo_dir": os.path.abspath(repo_dir) if repo_dir else "",
+                            "component": comp_name,
+                        })
+            except Exception:
+                worktree_overrides = []
+
+            engine = TraceabilityEngine(project_root)
+            build_kwargs = {"custom_specs_dirs": [artifact_dir]}
+            if worktree_overrides:
+                build_kwargs["worktree_overrides"] = worktree_overrides
+            t_report = engine.build_matrix(**build_kwargs)
             t_sum = t_report.summary or {}
+            t_tier_warnings = list(t_sum.get("tier_warnings") or [])
+            for tw in t_tier_warnings:
+                all_warnings.append(f"Testing Tier Warning: {tw}")
             t_total = int(t_sum.get("total_scenarios", 0))
             if t_total > 0:
                 t_cov = int(t_sum.get("covered", 0))
@@ -238,6 +260,8 @@ def validate_verify(
                     "tautology_warnings": t_taut,
                     "coverage_pct": t_pct,
                     "transitive_only_services": t_trans,
+                    "test_roots": t_sum.get("test_roots") or {},
+                    "tier_warnings": t_tier_warnings,
                 }
                 if t_uncov > 0 or t_taut > 0 or t_drift > 0:
                     msg = (

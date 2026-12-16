@@ -32,9 +32,11 @@ from load_config import (
     get_framework_root,
     get_framework_version,
     get_project_root,
+    inspect_testing_tier_path,
     load_config,
     load_profile,
     resolve_config_path,
+    resolve_testing_tiers,
 )
 from profile_manager import (
     PRESETS,
@@ -1090,6 +1092,38 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
 
     detected_testing = detected.get("detected_testing") or {}
     detected_testing_paths = detected.get("detected_testing_paths") or {}
+    detected_candidates = detected.get("detected_testing_candidates") or {}
+
+    def _format_candidate(cand: Dict[str, Any]) -> str:
+        fws = ", ".join(cand.get("frameworks") or []) or "heuristic"
+        emb = " [embedded in frontend]" if cand.get("embedded_in_frontend") else ""
+        return f"{cand.get('path')} ({fws}){emb}"
+
+    def _prompt_tier_path(tier_key: str, label: str, default_path: str) -> str:
+        cands = list(detected_candidates.get(tier_key) or [])
+        if cands:
+            print(f"    Detected {label} candidate(s):")
+            for idx, cand in enumerate(cands, 1):
+                print(f"      {idx}. {_format_candidate(cand)}")
+        best_default = (cands[0].get("path") if cands else "") or default_path
+        chosen = ask(
+            f"    {label} directory/repo path (relative like ../qa or absolute)",
+            best_default,
+        )
+        while chosen:
+            abs_chosen = os.path.abspath(chosen if os.path.isabs(chosen) else os.path.join(target_dir, chosen))
+            if os.path.isdir(abs_chosen):
+                fw_info = inspect_testing_tier_path(abs_chosen, tier_key)
+                if fw_info.get("framework_status") == "mismatch":
+                    print(f"    [WARN] {fw_info.get('warning')}")
+                    keep = ask("    Keep this path anyway? (y/n)", "n").lower().startswith("y")
+                    if keep:
+                        break
+                    chosen = ask(f"    Enter corrected {label} path (or leave empty to skip)", best_default if best_default != chosen else "")
+                    continue
+            break
+        return chosen
+
     print("\nStep 6 - Testing Contours (auto-detected; confirm or adjust, do NOT invent missing contours):")
     has_api_e2e = ask(
         "  Enable API E2E testing gate? (y/n)",
@@ -1098,10 +1132,7 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
     api_e2e_path = ""
     api_e2e_cmd = ""
     if has_api_e2e:
-        api_e2e_path = ask(
-            "    API E2E directory/repo path (relative like ../qa-api or absolute)",
-            detected_testing_paths.get("api_e2e", ""),
-        )
+        api_e2e_path = _prompt_tier_path("api_e2e", "API E2E", detected_testing_paths.get("api_e2e", ""))
         api_e2e_cmd = ask("    API E2E command (optional, Enter for default)", "")
 
     has_ui_e2e = ask(
@@ -1111,10 +1142,7 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
     ui_e2e_path = ""
     ui_e2e_cmd = ""
     if has_ui_e2e:
-        ui_e2e_path = ask(
-            "    UI/Playwright E2E directory/repo path (relative like ../qa-ui or absolute)",
-            detected_testing_paths.get("ui_e2e", ""),
-        )
+        ui_e2e_path = _prompt_tier_path("ui_e2e", "UI/Playwright E2E", detected_testing_paths.get("ui_e2e", ""))
         ui_e2e_cmd = ask("    UI E2E command (optional, Enter for Playwright default)", "")
 
     obs_setup: Optional[Dict[str, Any]] = None
@@ -1788,6 +1816,28 @@ def install_ngpowers(
         yaml.dump(cfg_data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
     log("[OK] Created/updated .ngpowers/config.yml and .ngpowers/profile.yml")
 
+    tiers_verification = _collect_testing_tiers_verification(
+        target_dir,
+        detected,
+        existing_raw_tiers=existing_raw_tiers,
+        user_confirmed=isinstance(explicit_tiers, dict),
+    )
+    for item in tiers_verification:
+        t_name = item.get("tier")
+        reason = item.get("reason")
+        cands_str = ", ".join(
+            f"{c.get('path')} ({'/'.join(c.get('frameworks') or ['detected'])}{' [embedded in frontend]' if c.get('embedded_in_frontend') else ''})"
+            for c in (item.get("suggested_candidates") or [])
+        )
+        if reason == "framework_mismatch":
+            log(f"[WARN] Testing tier '{t_name}' verification required: {item.get('warning')}")
+            if cands_str:
+                log(f"       Detected candidate(s): {cands_str}")
+        elif reason == "unconfirmed_candidate":
+            log(f"[ACTION REQUIRED] Testing tier '{t_name}' path is unset, but candidate(s) were detected: {cands_str}")
+        elif reason == "auto_detected_unconfirmed":
+            log(f"[VERIFY] Testing tier '{t_name}' was auto-populated as '{item.get('configured_path')}'. Please verify with user (candidate(s): {cands_str or item.get('configured_path')}).")
+
     if isinstance(obs_wizard_setup, dict) or init_prod_ctx_wizard:
         try:
             from backlog_engine import setup_product_and_observability
@@ -2095,7 +2145,131 @@ def install_ngpowers(
     }
     if pslc_onboard_res is not None:
         out_res["pslc_onboard"] = pslc_onboard_res
+    if tiers_verification:
+        out_res["testing_tiers_verification"] = tiers_verification
     return out_res
+
+
+def _collect_testing_tiers_verification(
+    target_dir: str,
+    detected: Dict[str, Any],
+    existing_raw_tiers: Optional[Dict[str, Any]] = None,
+    user_confirmed: bool = False,
+) -> List[Dict[str, Any]]:
+    """Identify E2E testing tiers needing user confirmation (mismatch, unset with candidates, or auto-filled)."""
+    tiers_info = resolve_testing_tiers(target_dir)
+    candidates_map = detected.get("detected_testing_candidates") or {}
+    det_paths = detected.get("detected_testing_paths") or {}
+    raw_tiers = existing_raw_tiers or {}
+    items: List[Dict[str, Any]] = []
+
+    for tier_key in ("api_e2e", "ui_e2e"):
+        t_info = tiers_info.get(tier_key) or {}
+        suggested = [dict(c) for c in (candidates_map.get(tier_key) or [])]
+        det_fallback = str(det_paths.get(tier_key) or "").strip()
+        if det_fallback and not any(c.get("path") == det_fallback for c in suggested):
+            suggested.append({
+                "path": det_fallback,
+                "frameworks": [],
+                "embedded_in_frontend": False,
+                "component": None,
+            })
+
+        raw_entry = raw_tiers.get(tier_key) if isinstance(raw_tiers.get(tier_key), dict) else {}
+        had_explicit_path = bool(str(raw_entry.get("path") or "").strip()) if raw_entry else False
+        raw_path = str(t_info.get("raw_path") or "").strip()
+
+        if t_info.get("enabled") and t_info.get("framework_status") == "mismatch":
+            items.append({
+                "tier": tier_key,
+                "reason": "framework_mismatch",
+                "configured_path": raw_path,
+                "warning": t_info.get("framework_warning") or "",
+                "unit_frameworks": list(t_info.get("unit_frameworks") or []),
+                "suggested_candidates": suggested,
+            })
+        elif not raw_path and suggested:
+            items.append({
+                "tier": tier_key,
+                "reason": "unconfirmed_candidate",
+                "configured_path": "",
+                "enabled": bool(t_info.get("enabled")),
+                "suggested_candidates": suggested,
+            })
+        elif not user_confirmed and not had_explicit_path and raw_path and t_info.get("enabled"):
+            items.append({
+                "tier": tier_key,
+                "reason": "auto_detected_unconfirmed",
+                "configured_path": raw_path,
+                "enabled": True,
+                "suggested_candidates": suggested,
+            })
+
+    return items
+
+
+def _prompt_verify_testing_tiers_on_update(target_dir: str, verification_items: List[Dict[str, Any]]) -> bool:
+    """Interactively confirm or update unverified/mismatched testing_tiers entries during `ngpowers update`."""
+    if not verification_items:
+        return False
+    cfg_path = resolve_config_path(target_dir)
+    if not os.path.isfile(cfg_path):
+        return False
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg_data = yaml.safe_load(f) or {}
+    except Exception:
+        return False
+    if not isinstance(cfg_data, dict):
+        return False
+
+    verify_cfg = cfg_data.setdefault("verify", {})
+    tiers_cfg = verify_cfg.setdefault("testing_tiers", {})
+    changed = False
+
+    print("\n[Testing Tiers Verification] Detected E2E contour settings requiring confirmation:")
+    for item in verification_items:
+        tier_key = item["tier"]
+        reason = item["reason"]
+        cands = item.get("suggested_candidates") or []
+        best_cand = cands[0].get("path") if cands else ""
+        if reason == "framework_mismatch":
+            print(f"  - {tier_key}: {item.get('warning')}")
+        elif reason == "unconfirmed_candidate":
+            print(f"  - {tier_key}: path is empty, auto-detected candidate(s):")
+        else:
+            print(f"  - {tier_key}: auto-detected path '{item.get('configured_path')}':")
+        for idx, cand in enumerate(cands, 1):
+            emb = " [embedded in frontend]" if cand.get("embedded_in_frontend") else ""
+            fws = ", ".join(cand.get("frameworks") or []) or "heuristic"
+            print(f"      {idx}. {cand.get('path')} ({fws}){emb}")
+
+        curr_entry = tiers_cfg.get(tier_key) if isinstance(tiers_cfg.get(tier_key), dict) else {}
+        default_ans = "y" if best_cand else "n"
+        try:
+            ans = input(f"  Configure/confirm '{tier_key}' now? (y/n) [{default_ans}]: ").strip().lower() or default_ans
+        except EOFError:
+            break
+        if ans.startswith("y"):
+            default_p = best_cand or str(curr_entry.get("path") or "")
+            try:
+                new_path = input(f"    Path for {tier_key} [{default_p}]: ").strip() or default_p
+            except EOFError:
+                break
+            curr_entry["enabled"] = True
+            curr_entry["path"] = new_path
+            curr_entry.setdefault("repo_mode", "auto")
+            curr_entry.setdefault("command", "")
+            curr_entry.setdefault("pr_command", "")
+            curr_entry.setdefault("release_command", "")
+            tiers_cfg[tier_key] = curr_entry
+            changed = True
+
+    if changed:
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            yaml.dump(cfg_data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        print("[OK] Updated verify.testing_tiers in .ngpowers/config.yml")
+    return changed
 
 
 def update_ngpowers(
@@ -2108,6 +2282,7 @@ def update_ngpowers(
     org_mode: Optional[str] = None,
     agent_roster: Optional[str] = None,
     include_admin_skills: Optional[bool] = None,
+    interactive: bool = False,
 ) -> Dict[str, Any]:
     if not quiet:
         print(f"[NGPowers Installer] Updating NGPowers framework at: {target_dir}")
@@ -2122,6 +2297,16 @@ def update_ngpowers(
         agent_roster=agent_roster,
         include_admin_skills=include_admin_skills,
     )
+    if interactive and not quiet and res.get("testing_tiers_verification"):
+        if _prompt_verify_testing_tiers_on_update(target_dir, res["testing_tiers_verification"]):
+            detected_after = detect_repo_profile(target_dir)
+            raw_after = load_config(target_dir).get("verify", {}).get("testing_tiers", {})
+            res["testing_tiers_verification"] = _collect_testing_tiers_verification(
+                target_dir,
+                detected_after,
+                existing_raw_tiers=raw_after,
+                user_confirmed=True,
+            )
     if not quiet:
         print("[OK] NGPowers framework updated successfully (Stale skills auto-cleaned, user config preserved).")
     return res
@@ -2358,6 +2543,7 @@ def main() -> None:
             org_mode=args.org_mode,
             agent_roster=args.agent_roster,
             include_admin_skills=args.include_admin_skills,
+            interactive=(sys.stdin.isatty() and not args.non_interactive and not args.quiet),
         )
     else:
         res = uninstall_ngpowers(target_dir)

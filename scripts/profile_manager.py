@@ -261,6 +261,56 @@ def _detect_default_git_branch(project_root: str, extra_branches: Optional[Dict[
     return "main"
 
 
+_FRONTEND_FRAMEWORK_PKGS = frozenset({
+    "react", "next", "vue", "nuxt", "@angular/core", "svelte",
+    "@sveltejs/kit", "vite", "astro", "solid-js",
+})
+
+_UI_E2E_PROFILE_PKGS = {
+    "@playwright/test": "playwright",
+    "playwright": "playwright",
+    "playwright-core": "playwright",
+    "cypress": "cypress",
+    "webdriverio": "webdriverio",
+    "@wdio/cli": "webdriverio",
+    "@wdio/local-runner": "webdriverio",
+    "puppeteer": "puppeteer",
+    "puppeteer-core": "puppeteer",
+    "selenium-webdriver": "selenium",
+    "testcafe": "testcafe",
+    "nightwatch": "nightwatch",
+}
+
+
+def _record_testing_candidate(
+    candidates: Optional[Dict[str, List[Dict[str, Any]]]],
+    tier_key: str,
+    rel_path: str,
+    frameworks: List[str],
+    embedded_in_frontend: bool = False,
+    component_name: Optional[str] = None,
+) -> None:
+    if candidates is None or not rel_path:
+        return
+    bucket = candidates.setdefault(tier_key, [])
+    norm_rel = rel_path.replace("\\", "/").strip("/") or "."
+    for existing in bucket:
+        if existing.get("path") == norm_rel:
+            merged_fw = sorted(set(existing.get("frameworks") or []) | set(frameworks))
+            existing["frameworks"] = merged_fw
+            if embedded_in_frontend:
+                existing["embedded_in_frontend"] = True
+            if component_name and not existing.get("component"):
+                existing["component"] = component_name
+            return
+    bucket.append({
+        "path": norm_rel,
+        "frameworks": sorted(set(frameworks)),
+        "embedded_in_frontend": bool(embedded_in_frontend),
+        "component": component_name,
+    })
+
+
 def _scan_tree_for_profile(
     scan_root: str,
     rel_prefix: str,
@@ -271,10 +321,13 @@ def _scan_tree_for_profile(
     skip_dirs: set,
     detect_child_git: bool = False,
     detected_testing_paths: Optional[Dict[str, str]] = None,
+    detected_testing_candidates: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    component_name: Optional[str] = None,
 ) -> tuple:
-    """Scans a directory tree (up to depth 3) for stacks, tests, specs, and child git repos."""
+    """Scans a directory tree (up to depth 4) for stacks, tests, specs, and child git repos."""
     found_git = False
     found_specs = False
+    root_has_frontend = False
     for dirpath, dirnames, filenames in os.walk(scan_root):
         visited_dirs.add(os.path.normcase(os.path.abspath(dirpath)))
         rel_dir = os.path.relpath(dirpath, scan_root).replace("\\", "/") if dirpath != scan_root else "."
@@ -290,10 +343,15 @@ def _scan_tree_for_profile(
             continue
         effective_rel = rel_dir if not rel_prefix else (rel_prefix if rel_dir == "." else f"{rel_prefix}/{rel_dir}")
         low_rel_dir = effective_rel.lower()
-        if any(seg in low_rel_dir.split("/") for seg in ("e2e", "api-e2e", "integration")):
+        dir_segs = low_rel_dir.split("/")
+        in_api_e2e_dir = any(seg in dir_segs for seg in ("e2e", "api-e2e", "integration", "qaapi"))
+        if any(seg in dir_segs for seg in ("e2e", "api-e2e", "integration")):
             detected_testing["api_e2e"] = True
             if detected_testing_paths is not None and not detected_testing_paths.get("api_e2e"):
                 detected_testing_paths["api_e2e"] = effective_rel
+        dir_has_frontend = False
+        dir_ui_fws: set[str] = set()
+        dir_api_fws: set[str] = set()
         for fn in filenames:
             low = fn.lower()
             if (
@@ -307,10 +365,19 @@ def _scan_tree_for_profile(
                 or low == "verifyharness.cs"
             ):
                 detected_testing["unit"] = True
-            if low.startswith("playwright.config.") or (low.endswith(".spec.ts") and "e2e" in low_rel_dir):
-                detected_testing["ui_e2e"] = True
-                if detected_testing_paths is not None and not detected_testing_paths.get("ui_e2e"):
-                    detected_testing_paths["ui_e2e"] = effective_rel
+            if low.endswith("_test.go") and in_api_e2e_dir:
+                dir_api_fws.add("gotest")
+            if low.endswith((".api.spec.ts", ".api.spec.js")):
+                dir_api_fws.add("playwright")
+            if low.startswith("playwright.config."):
+                dir_ui_fws.add("playwright")
+            elif low.startswith("cypress.config.") or low == "cypress.json":
+                dir_ui_fws.add("cypress")
+            elif low.startswith("wdio.conf."):
+                dir_ui_fws.add("webdriverio")
+            elif low.endswith(".spec.ts") and "e2e" in low_rel_dir:
+                dir_ui_fws.add("playwright")
+
             if low in ("go.mod", "go.work"):
                 stacks.add("go")
             elif low == "cargo.toml":
@@ -321,12 +388,25 @@ def _scan_tree_for_profile(
                 stacks.add("frontend")
                 try:
                     with open(os.path.join(dirpath, fn), "r", encoding="utf-8", errors="ignore") as pf:
-                        pkg_txt = pf.read()
-                    if "playwright" in pkg_txt.lower():
-                        stacks.add("playwright-e2e")
-                        detected_testing["ui_e2e"] = True
-                        if detected_testing_paths is not None and not detected_testing_paths.get("ui_e2e"):
-                            detected_testing_paths["ui_e2e"] = effective_rel
+                        pkg_data = json.load(pf)
+                    if isinstance(pkg_data, dict):
+                        dep_keys: set[str] = set()
+                        for sec in ("dependencies", "devDependencies"):
+                            sec_val = pkg_data.get(sec)
+                            if isinstance(sec_val, dict):
+                                dep_keys.update(str(k).strip().lower() for k in sec_val.keys())
+                        if dep_keys & _FRONTEND_FRAMEWORK_PKGS:
+                            dir_has_frontend = True
+                            if rel_dir == ".":
+                                root_has_frontend = True
+                        for dep_k in dep_keys:
+                            if dep_k in _UI_E2E_PROFILE_PKGS:
+                                fw_name = _UI_E2E_PROFILE_PKGS[dep_k]
+                                dir_ui_fws.add(fw_name)
+                                if fw_name == "playwright":
+                                    stacks.add("playwright-e2e")
+                            if dep_k in ("supertest", "pactum", "frisby"):
+                                dir_api_fws.add(dep_k)
                 except Exception:
                     pass
             elif low in ("pyproject.toml", "requirements.txt"):
@@ -335,6 +415,29 @@ def _scan_tree_for_profile(
                 stacks.add("sql")
             elif low.endswith(".spec.md") or low == "service_spec.md":
                 found_specs = True
+
+        if dir_ui_fws:
+            detected_testing["ui_e2e"] = True
+            if detected_testing_paths is not None and not detected_testing_paths.get("ui_e2e"):
+                detected_testing_paths["ui_e2e"] = effective_rel
+            _record_testing_candidate(
+                detected_testing_candidates,
+                "ui_e2e",
+                effective_rel,
+                sorted(dir_ui_fws),
+                embedded_in_frontend=(dir_has_frontend or root_has_frontend),
+                component_name=component_name,
+            )
+        if dir_api_fws:
+            detected_testing["api_e2e"] = True
+            _record_testing_candidate(
+                detected_testing_candidates,
+                "api_e2e",
+                effective_rel,
+                sorted(dir_api_fws),
+                embedded_in_frontend=False,
+                component_name=component_name,
+            )
     return found_git, found_specs
 
 
@@ -577,6 +680,10 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
         "api_e2e": "",
         "ui_e2e": "",
     }
+    detected_testing_candidates: Dict[str, List[Dict[str, Any]]] = {
+        "api_e2e": [],
+        "ui_e2e": [],
+    }
 
     skip_dirs = _REPO_SCAN_SKIP_DIRS
     visited_dirs = set()
@@ -590,19 +697,20 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
         skip_dirs,
         detect_child_git=True,
         detected_testing_paths=detected_testing_paths,
+        detected_testing_candidates=detected_testing_candidates,
     )
     has_git = has_git or root_git
     has_specs = has_specs or root_specs
 
     # Multi-repo & split-workspace support: inspect declared config.yml components and *.code-workspace folders
     extra_entries = [
-        (comp["abs_path"], comp["raw_path"])
+        (comp["abs_path"], comp["raw_path"], comp.get("name"))
         for comp in resolve_component_paths(root)
     ] + [
-        (wf["abs_path"], wf["raw_path"])
+        (wf["abs_path"], wf["raw_path"], wf.get("name"))
         for wf in discover_code_workspace_folders(root)
     ]
-    for comp_abs, comp_key in extra_entries:
+    for comp_abs, comp_key, comp_name in extra_entries:
         if not os.path.isdir(comp_abs):
             continue
         git_root = find_git_root(comp_abs, root)
@@ -623,6 +731,8 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
                 skip_dirs,
                 detect_child_git=False,
                 detected_testing_paths=detected_testing_paths,
+                detected_testing_candidates=detected_testing_candidates,
+                component_name=comp_name,
             )
             has_specs = has_specs or comp_specs
         elif any(seg in comp_key.lower().split("/") for seg in ("e2e", "api-e2e", "integration")):
@@ -647,6 +757,7 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
         "repo_branches": repo_branches,
         "detected_testing": detected_testing,
         "detected_testing_paths": detected_testing_paths,
+        "detected_testing_candidates": detected_testing_candidates,
         "detected_runtime": detected_runtime,
     }
 

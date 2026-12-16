@@ -370,6 +370,60 @@ class TestPhase6QaDx(unittest.TestCase):
         self.assertTrue(vv["passed"], vv)
         self.assertEqual(vv["qa_verdict"], "PASSED")
 
+    def test_doctor_qa_reports_framework_mismatch_and_unconfirmed_candidates(self):
+        repo = self.tmp / "doctor_fw_repo"
+        vitest_ui = self.tmp / "vitest_fe"
+        pw_e2e = self.tmp / "pw_e2e"
+        _init_repo(
+            repo,
+            {
+                ".ngpowers/config.yml": (
+                    'version: "2.0"\n'
+                    "verify:\n"
+                    "  testing_tiers:\n"
+                    '    ui_e2e: { enabled: true, path: "../vitest_fe" }\n'
+                    '    api_e2e: { enabled: false, path: "" }\n'
+                ),
+            },
+        )
+        vitest_ui.mkdir()
+        (vitest_ui / "package.json").write_text(
+            '{"dependencies": {"next": "16.0.0"}, "devDependencies": {"vitest": "^3.2.0"}}',
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ngpowers_cli.run_doctor(target_dir=str(repo), as_json=True, qa_only=True)
+        self.assertEqual(rc, 0)
+        rep = json.loads(buf.getvalue())
+        qa_chk = rep["checks"][0]
+        self.assertEqual(qa_chk["status"], "warning")
+        self.assertEqual(qa_chk["tiers"]["ui_e2e"]["framework_status"], "mismatch")
+        self.assertTrue(qa_chk["invalid_tier_frameworks"])
+        self.assertTrue(any("verify.testing_tiers" in a for a in rep["agent_actions_required"]))
+
+        # Unset ui_e2e path while Playwright exists inside a frontend dir -> unconfirmed candidate warning
+        (repo / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            "verify:\n"
+            "  testing_tiers:\n"
+            '    ui_e2e: { enabled: false, path: "" }\n'
+            "components:\n"
+            '  web-app: { path: "../pw_e2e" }\n',
+            encoding="utf-8",
+        )
+        pw_e2e.mkdir()
+        (pw_e2e / "package.json").write_text(
+            '{"dependencies": {"react": "^19.0.0"}, "devDependencies": {"@playwright/test": "^1.50.0"}}',
+            encoding="utf-8",
+        )
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            ngpowers_cli.run_doctor(target_dir=str(repo), as_json=True, qa_only=True)
+        rep2 = json.loads(buf2.getvalue())
+        self.assertEqual(rep2["checks"][0]["status"], "warning")
+        self.assertTrue(rep2["checks"][0]["unconfirmed_tier_candidates"])
+
 
 if __name__ == "__main__":
     unittest.main()

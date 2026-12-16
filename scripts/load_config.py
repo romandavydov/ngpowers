@@ -1397,8 +1397,235 @@ def resolve_component_paths(project_root=None):
     return resolved
 
 
+_TIER_SCAN_SKIP_DIRS = frozenset({
+    ".git", "node_modules", ".next", "dist", "build", "vendor", "target", "target-linux",
+    "bin", "obj", ".vs", "TestResults", "packages", "__pycache__", ".venv", "venv",
+    "test-results", "playwright-report", "allure-report", "allure-results", ".cache",
+}) | AGENT_ENV_DIRS
+
+_UI_E2E_PKG_MAP = {
+    "@playwright/test": "playwright",
+    "playwright": "playwright",
+    "playwright-core": "playwright",
+    "cypress": "cypress",
+    "webdriverio": "webdriverio",
+    "@wdio/cli": "webdriverio",
+    "@wdio/local-runner": "webdriverio",
+    "puppeteer": "puppeteer",
+    "puppeteer-core": "puppeteer",
+    "selenium-webdriver": "selenium",
+    "testcafe": "testcafe",
+    "nightwatch": "nightwatch",
+}
+
+_API_E2E_PKG_MAP = {
+    "@playwright/test": "playwright",
+    "playwright": "playwright",
+    "supertest": "supertest",
+    "pactum": "pactum",
+    "frisby": "frisby",
+    "k6": "k6",
+    "newman": "newman",
+}
+
+_JS_UNIT_PKG_MAP = {
+    "vitest": "vitest",
+    "jest": "jest",
+    "@jest/globals": "jest",
+    "mocha": "mocha",
+}
+
+_UI_E2E_IMPORT_RE = re.compile(
+    r"""(?:from\s+['"]|require\(\s*['"])(@playwright/test|playwright(?:-core)?|cypress|webdriverio|puppeteer(?:-core)?|selenium-webdriver)['"]"""
+)
+_API_E2E_IMPORT_RE = re.compile(
+    r"""(?:from\s+['"]|require\(\s*['"])(@playwright/test|playwright|supertest|pactum|frisby)['"]"""
+)
+
+
+def _read_head_text(file_path: str, max_lines: int = 35, max_bytes: int = 8192) -> str:
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = []
+            total = 0
+            for _ in range(max_lines):
+                ln = f.readline()
+                if not ln:
+                    break
+                lines.append(ln)
+                total += len(ln)
+                if total >= max_bytes:
+                    break
+            return "".join(lines)
+    except OSError:
+        return ""
+
+
+def inspect_testing_tier_path(abs_path: str, tier_key: str) -> Dict[str, Any]:
+    """
+    Inspect a configured E2E testing-tier directory for real framework/dependency evidence.
+
+    Returns 3-state framework_status:
+      - 'missing': directory does not exist on disk
+      - 'valid': matching E2E framework dependencies, config, or test imports found
+      - 'mismatch': project manifest(s) exist without matching E2E framework dependencies
+      - 'unverified': empty/stub directory with neither manifests nor test files
+    """
+    if not abs_path or not os.path.isdir(abs_path):
+        return {
+            "framework_status": "missing",
+            "framework_valid": False,
+            "detected_frameworks": [],
+            "unit_frameworks": [],
+            "warning": "",
+        }
+
+    detected_frameworks: set[str] = set()
+    unit_frameworks: set[str] = set()
+    manifests_found = False
+
+    root_norm = os.path.abspath(abs_path)
+    for dirpath, dirnames, filenames in os.walk(root_norm):
+        rel_dir = os.path.relpath(dirpath, root_norm).replace("\\", "/") if dirpath != root_norm else "."
+        depth = 0 if rel_dir == "." else rel_dir.count("/") + 1
+        dirnames[:] = sorted(d for d in dirnames if d not in _TIER_SCAN_SKIP_DIRS and not d.startswith("target-"))
+        if depth >= 3:
+            dirnames[:] = []
+
+        for fn in filenames:
+            low = fn.lower()
+            fpath = os.path.join(dirpath, fn)
+
+            if low.startswith("vitest.config."):
+                unit_frameworks.add("vitest")
+            elif low.startswith("jest.config."):
+                unit_frameworks.add("jest")
+
+            if low == "package.json":
+                manifests_found = True
+                try:
+                    with open(fpath, "r", encoding="utf-8", errors="ignore") as pf:
+                        pkg = json.load(pf)
+                    if isinstance(pkg, dict):
+                        dep_keys: set[str] = set()
+                        for sec in ("dependencies", "devDependencies"):
+                            sec_val = pkg.get(sec)
+                            if isinstance(sec_val, dict):
+                                dep_keys.update(str(k).strip().lower() for k in sec_val.keys())
+                        for dep_k in dep_keys:
+                            if dep_k in _JS_UNIT_PKG_MAP:
+                                unit_frameworks.add(_JS_UNIT_PKG_MAP[dep_k])
+                            if tier_key == "ui_e2e" and dep_k in _UI_E2E_PKG_MAP:
+                                detected_frameworks.add(_UI_E2E_PKG_MAP[dep_k])
+                            elif tier_key == "api_e2e" and dep_k in _API_E2E_PKG_MAP:
+                                detected_frameworks.add(_API_E2E_PKG_MAP[dep_k])
+                except (OSError, json.JSONDecodeError, ValueError):
+                    pass
+
+            elif low == "go.mod":
+                manifests_found = True
+            elif low == "cargo.toml":
+                manifests_found = True
+                if tier_key == "api_e2e":
+                    txt = _read_head_text(fpath, max_lines=120)
+                    if re.search(r"\breqwest\b", txt):
+                        detected_frameworks.add("cargo_test")
+            elif low.endswith(".csproj"):
+                manifests_found = True
+                if tier_key == "api_e2e":
+                    txt = _read_head_text(fpath, max_lines=120)
+                    if re.search(r"(?:xunit|nunit|mstest|Microsoft\.AspNetCore\.Mvc\.Testing)", txt, re.IGNORECASE):
+                        detected_frameworks.add("xunit")
+            elif low == "pyproject.toml" or (low.startswith("requirements") and low.endswith(".txt")):
+                manifests_found = True
+                txt = _read_head_text(fpath, max_lines=150)
+                if tier_key == "ui_e2e":
+                    for pat, fw in (
+                        (r"\bpytest-playwright\b", "playwright"),
+                        (r"\bplaywright\b", "playwright"),
+                        (r"\bselenium\b", "selenium"),
+                    ):
+                        if re.search(pat, txt, re.IGNORECASE):
+                            detected_frameworks.add(fw)
+                elif tier_key == "api_e2e":
+                    if re.search(r"\bpytest\b", txt, re.IGNORECASE) and re.search(
+                        r"\b(?:httpx|requests|aiohttp|tavern|schemathesis)\b", txt, re.IGNORECASE
+                    ):
+                        detected_frameworks.add("pytest")
+
+            if tier_key == "ui_e2e":
+                if low.startswith("playwright.config."):
+                    detected_frameworks.add("playwright")
+                elif low.startswith("cypress.config.") or low == "cypress.json":
+                    detected_frameworks.add("cypress")
+                elif low.startswith("wdio.conf."):
+                    detected_frameworks.add("webdriverio")
+                elif low.startswith(".testcaferc."):
+                    detected_frameworks.add("testcafe")
+                elif low.startswith("nightwatch.conf."):
+                    detected_frameworks.add("nightwatch")
+                elif low.endswith((".spec.ts", ".spec.js", ".e2e.ts", ".e2e.js")):
+                    head = _read_head_text(fpath, max_lines=30)
+                    m = _UI_E2E_IMPORT_RE.search(head)
+                    if m:
+                        dep = m.group(1).lower()
+                        detected_frameworks.add(_UI_E2E_PKG_MAP.get(dep, dep))
+            elif tier_key == "api_e2e":
+                if low.endswith("_test.go"):
+                    detected_frameworks.add("gotest")
+                elif low.startswith("test_") and low.endswith(".py"):
+                    detected_frameworks.add("pytest")
+                elif low.endswith("tests.cs"):
+                    detected_frameworks.add("xunit")
+                elif low.endswith(".rs") and (rel_dir == "tests" or rel_dir.startswith("tests/")):
+                    detected_frameworks.add("cargo_test")
+                elif low.endswith(".hurl"):
+                    detected_frameworks.add("hurl")
+                elif low.endswith(".bru"):
+                    detected_frameworks.add("bruno")
+                elif low.endswith(".postman_collection.json"):
+                    detected_frameworks.add("postman")
+                elif low.endswith((".api.spec.ts", ".api.spec.js", ".e2e.spec.ts", ".e2e.spec.js", ".spec.ts", ".spec.js")):
+                    head = _read_head_text(fpath, max_lines=30)
+                    m = _API_E2E_IMPORT_RE.search(head)
+                    if m:
+                        dep = m.group(1).lower()
+                        detected_frameworks.add(_API_E2E_PKG_MAP.get(dep, dep))
+
+    if detected_frameworks:
+        return {
+            "framework_status": "valid",
+            "framework_valid": True,
+            "detected_frameworks": sorted(detected_frameworks),
+            "unit_frameworks": sorted(unit_frameworks),
+            "warning": "",
+        }
+    if manifests_found:
+        if unit_frameworks:
+            warn = (
+                f"{tier_key} path '{abs_path}' has no matching E2E framework dependencies "
+                f"(found unit-only: {', '.join(sorted(unit_frameworks))})"
+            )
+        else:
+            warn = f"{tier_key} path '{abs_path}' has project manifest(s) without {tier_key} framework dependencies"
+        return {
+            "framework_status": "mismatch",
+            "framework_valid": False,
+            "detected_frameworks": [],
+            "unit_frameworks": sorted(unit_frameworks),
+            "warning": warn,
+        }
+    return {
+        "framework_status": "unverified",
+        "framework_valid": False,
+        "detected_frameworks": [],
+        "unit_frameworks": sorted(unit_frameworks),
+        "warning": "",
+    }
+
+
 def resolve_testing_tiers(project_root=None):
-    """Resolves verify.testing_tiers paths, execution commands, and git repo boundaries."""
+    """Resolves verify.testing_tiers paths, execution commands, framework validity, and git repo boundaries."""
     root_abs = os.path.abspath(project_root or get_project_root())
     cfg = load_config(root_abs) if os.path.isfile(resolve_config_path(root_abs)) else {}
     verify_cfg = cfg.get("verify") if isinstance(cfg.get("verify"), dict) else {}
@@ -1459,6 +1686,17 @@ def resolve_testing_tiers(project_root=None):
         pr_cmd = str(raw_tier.get("pr_command") or "").strip() or base_cmd
         release_cmd = str(raw_tier.get("release_command") or "").strip() or base_cmd
 
+        if exists and os.path.isdir(abs_path):
+            fw_info = inspect_testing_tier_path(abs_path, tier_key)
+        else:
+            fw_info = {
+                "framework_status": "missing",
+                "framework_valid": False,
+                "detected_frameworks": [],
+                "unit_frameworks": [],
+                "warning": "",
+            }
+
         result[tier_key] = {
             "tier": tier_key,
             "enabled": enabled,
@@ -1471,13 +1709,18 @@ def resolve_testing_tiers(project_root=None):
             "command": base_cmd,
             "pr_command": pr_cmd,
             "release_command": release_cmd,
+            "framework_status": fw_info["framework_status"],
+            "framework_valid": fw_info["framework_valid"],
+            "detected_frameworks": fw_info["detected_frameworks"],
+            "unit_frameworks": fw_info["unit_frameworks"],
+            "framework_warning": fw_info["warning"],
         }
 
     return result
 
 
 def get_external_test_roots(project_root=None):
-    """Returns deduplicated resolved testing tier entries for enabled, existing test roots."""
+    """Returns deduplicated resolved E2E testing-tier entries (api_e2e, ui_e2e) from verify.testing_tiers."""
     tiers = resolve_testing_tiers(project_root)
     roots = []
     seen = set()
@@ -1493,6 +1736,57 @@ def get_external_test_roots(project_root=None):
             continue
         seen.add(norm_key)
         roots.append(entry)
+    return roots
+
+
+def get_e2e_test_roots(project_root=None):
+    """Returns enabled, existing E2E testing-tier roots from verify.testing_tiers."""
+    return get_external_test_roots(project_root)
+
+
+def get_component_test_roots(project_root=None, components=None):
+    """
+    Returns deduplicated service/component test roots declared under `components.*.path`.
+
+    Keeps unit/component test discovery separate from `verify.testing_tiers` E2E contours.
+    Respects `verify.testing_tiers.unit.enabled` (defaults to True) and excludes `path: "."`
+    (the project root itself) so single-repo configs do not blindly scan non-test directories.
+    """
+    root_abs = os.path.abspath(project_root or get_project_root())
+    tiers = resolve_testing_tiers(root_abs)
+    if not (tiers.get("unit") or {}).get("enabled", True):
+        return []
+
+    comp_filter = None
+    if components is not None:
+        comp_filter = {str(c).strip().lower() for c in components if str(c).strip()}
+        if not comp_filter:
+            return []
+
+    roots = []
+    seen = set()
+    norm_root = os.path.normcase(root_abs)
+    for entry in resolve_component_paths(root_abs):
+        comp_name = str(entry.get("name") or "").strip()
+        if comp_filter is not None and comp_name.lower() not in comp_filter:
+            continue
+        abs_path = entry.get("abs_path") or ""
+        if not abs_path or not os.path.isdir(abs_path):
+            continue
+        resolved_abs = os.path.abspath(abs_path)
+        norm_key = os.path.normcase(resolved_abs)
+        if norm_key == norm_root or norm_key in seen:
+            continue
+        seen.add(norm_key)
+        roots.append({
+            "component": comp_name,
+            "tier": "unit",
+            "source": "components",
+            "raw_path": entry.get("raw_path") or "",
+            "abs_path": resolved_abs,
+            "exists": True,
+            "is_external": not _is_within_dir(root_abs, resolved_abs),
+        })
     return roots
 
 
