@@ -27,6 +27,7 @@ import load_config
 import manage_worktree
 import mcp_server
 import metrics_exporter
+import ngpowers_cli
 import profile_manager
 import run_tests
 import state_db
@@ -663,6 +664,74 @@ class TestCliFirstAndEvents(unittest.TestCase):
             project_root=str(proj),
         )
         self.assertEqual(res_block.get("decision"), "deny")
+
+    def test_cli_telemetry_skips_help_calls_and_disabled_env(self):
+        proj = self.tmp / "tel_skip_proj"
+        ng_dir = proj / ".ngpowers"
+        ng_dir.mkdir(parents=True, exist_ok=True)
+        tel_path = ng_dir / "telemetry.jsonl"
+        target_script = str(ROOT / "scripts" / "state_db.py")
+
+        orig_env = {
+            k: os.environ.get(k)
+            for k in ("PROJECT_ROOT", "NGPOWERS_DISABLE_TELEMETRY", "FRAMEWORK_ROOT")
+        }
+        try:
+            os.environ["FRAMEWORK_ROOT"] = str(ROOT)
+            os.environ["PROJECT_ROOT"] = str(proj)
+
+            # 1. --help calls must NOT record spans into telemetry.jsonl
+            os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
+            with self.assertRaises(SystemExit):
+                ngpowers_cli.execute_script(target_script, ["--help"], display_cmd="db")
+            self.assertFalse(tel_path.exists())
+
+            # 2. NGPOWERS_DISABLE_TELEMETRY=1 must suppress telemetry even for real invocations
+            os.environ["NGPOWERS_DISABLE_TELEMETRY"] = "1"
+            ngpowers_cli.execute_script(target_script, ["stats"], display_cmd="db")
+            self.assertFalse(tel_path.exists())
+
+            # 3. Normal non-help invocation with telemetry enabled records a CLI span
+            os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
+            ngpowers_cli.execute_script(target_script, ["stats"], display_cmd="db")
+            self.assertTrue(tel_path.is_file())
+            lines = [json.loads(ln) for ln in tel_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(lines), 1)
+            self.assertEqual(lines[0]["name"], "cli.state_db.py")
+            self.assertEqual(lines[0]["status"]["code"], "OK")
+        finally:
+            for k, v in orig_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_html_reports_escape_xss_and_use_explicit_tab_dataset(self):
+        proj = self.tmp / "xss_reports_proj"
+        ng_dir = proj / ".ngpowers"
+        ng_dir.mkdir(parents=True, exist_ok=True)
+        db_p = str(ng_dir / "state.db")
+
+        xss_desc = "<img src=x onerror=alert(1)></script><script>alert(2)</script>"
+        with state_db.StateDB(db_p) as db:
+            db.init_task("TASK-990", "feat/<bad>branch", track="full")
+            db.add_defect("TASK-990", "src/<evil>.py", 42, xss_desc)
+            db.add_vulnerability("TASK-990", "high", "src/<sec>.py", 7, xss_desc)
+            feat_res = db.export_feature_html_report("TASK-990")
+            dash_res = db.export_html_dashboard()
+
+        feat_html = Path(feat_res["output_path"]).read_text(encoding="utf-8")
+        self.assertNotIn("<script>alert(2)</script>", feat_html)
+        self.assertNotIn("<img src=x onerror=alert(1)>", feat_html)
+        self.assertIn("&lt;script&gt;alert(2)&lt;/script&gt;", feat_html)
+        self.assertIn("feat/&lt;bad&gt;branch", feat_html)
+
+        dash_html = Path(dash_res["output_path"]).read_text(encoding="utf-8")
+        self.assertNotIn("</script><script>alert(2)</script>", dash_html)
+        self.assertIn("<\\/script><script>alert(2)<\\/script>", dash_html)
+        self.assertIn("function escapeHtml(", dash_html)
+        self.assertIn('data-tab="timeline"', dash_html)
+        self.assertIn("t.dataset.tab === tabName", dash_html)
 
 if __name__ == "__main__":
     unittest.main()

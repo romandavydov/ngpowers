@@ -70,7 +70,7 @@ ngpowers repo-skeletonizer services/orders/internal/usecase/order.py --max-lines
 ngpowers code-map --component orders
 
 # 4. TDD Red: фиксируем падение теста ДО реализации
-# (или в MCP вызываем ngpowers_verify(action="red_test", params={...}); в --mode full — ngpowers_verify_red_test)
+# (или через CLI `ngpowers verify ...`, либо в MCP `compact`: `ngpowers_verify(action="red_test", params={...})`)
 # Редактируем код в .ngpowers/workspaces/feat/TASK-42/ ...
 
 # 5. Мгновенная проверка синтаксиса, сжатый прогон тестов, запись фактов и архитектурного решения (Micro-ADR)

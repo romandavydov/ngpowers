@@ -114,7 +114,7 @@ ngpowers reconfigure --dir . --events off --env cursor antigravity vscode
 ```
 При `reconfigure`:
 * добавляются новые навыки и обновляется `.vscode/mcp.json` под новый профиль (`pdlc` -> `e2e`);
-* при `--events on` монтируются навыки `ngpowers-events-setup` и `ngpowers-events-ops`, а в MCP открывается компактный фасад `ngpowers_events` (6 actions; или 6 гранулярных инструментов `ngpowers_events_inbox`, `ngpowers_events_proposals`, `ngpowers_events_decide_proposal`, `ngpowers_events_pick_for_ide`, `ngpowers_events_doctor`, `ngpowers_events_status` в `--mode full`, работает поверх `pdlc-only`, `pslc-only` и `e2e`); при `--events off` они полностью очищаются;
+* при `--events on` монтируются навыки `ngpowers-events-setup` и `ngpowers-events-ops`, а в MCP при `core`/`compact` добавляется фасад `ngpowers_events` (в `off` работает напрямую через `ngpowers events ...` CLI, поверх `pdlc-only`, `pslc-only` и `e2e`); при `--events off` они полностью очищаются;
 * удаляются ссылки IDE, которые были исключены из `--env`;
 * пользовательский `.ngpowers/config.yml` и история `state.db` сохраняются.
 

@@ -818,19 +818,21 @@ def execute_script(script_path: str, script_args: list, display_cmd: Optional[st
                         orig_stdout.write(out_text)
                     if err_text:
                         orig_stderr.write(err_text)
-        try:
-            if os.path.isdir(os.path.join(project_root, ".ngpowers")):
-                from agent_telemetry import AgentTelemetry
-                duration_ms = round((time.perf_counter() - t0) * 1000)
-                AgentTelemetry(project_root).record_span(
-                    name=f"cli.{os.path.basename(script_path)}",
-                    duration_ms=duration_ms,
-                    status=status,
-                    attributes={"args": [str(a) for a in forwarded_args[:5]]},
-                    error_message=err_msg or None,
-                )
-        except Exception:
-            pass
+        telemetry_disabled = str(os.environ.get("NGPOWERS_DISABLE_TELEMETRY") or "").strip().lower() in ("1", "true", "yes")
+        if not is_help_call and not telemetry_disabled:
+            try:
+                if os.path.isdir(os.path.join(project_root, ".ngpowers")):
+                    from agent_telemetry import AgentTelemetry
+                    duration_ms = round((time.perf_counter() - t0) * 1000)
+                    AgentTelemetry(project_root).record_span(
+                        name=f"cli.{os.path.basename(script_path)}",
+                        duration_ms=duration_ms,
+                        status=status,
+                        attributes={"args": [str(a) for a in forwarded_args[:5]]},
+                        error_message=err_msg or None,
+                    )
+            except Exception:
+                pass
 
 
 def _run_script_help(script_path: str, display_cmd: str) -> int:

@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
 """HTML feature report and Enterprise SDLC dashboard rendering mixin for StateDB."""
 
+import html as html_lib
 import json
 import os
 import sqlite3
 import sys
+
+
+def _esc(val) -> str:
+    return html_lib.escape(str(val if val is not None else ""), quote=True)
+
+
+def _safe_script_json(serialized: str) -> str:
+    return serialized.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
 class StateDBReportsMixin:
@@ -25,13 +34,19 @@ class StateDBReportsMixin:
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
         verdict_color = "#4ade80" if f["gate_verdict"] == "PASSED" else "#f87171"
+        e_task = _esc(task_id)
+        e_verdict = _esc(f["gate_verdict"])
+        e_fid = _esc(f["task_id"])
+        e_branch = _esc(f["branch_name"])
+        e_phase = _esc(f["current_phase"])
+        e_art = _esc(f["artifact_dir"])
 
         html_content = f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NGPowers Single Feature Report: {task_id}</title>
+    <title>NGPowers Single Feature Report: {e_task}</title>
     <style>
         body {{
             font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -65,22 +80,22 @@ class StateDBReportsMixin:
     </style>
 </head>
 <body>
-    <h1>🚀 NGPowers Feature Pipeline Report: {task_id}</h1>
+    <h1>🚀 NGPowers Feature Pipeline Report: {e_task}</h1>
     
     <div class="verdict-banner">
-        GATE VERDICT: {f['gate_verdict']}
+        GATE VERDICT: {e_verdict}
     </div>
 
     <div class="card">
         <h3>📋 Сведения о задаче</h3>
-        <p><strong>Feature ID:</strong> {f['task_id']}</p>
-        <p><strong>Git Branch:</strong> <code>{f['branch_name']}</code></p>
-        <p><strong>Текущая Фаза SDLC:</strong> Phase {f['current_phase']}</p>
-        <p><strong>Артефакты:</strong> <code>{f['artifact_dir']}</code></p>
+        <p><strong>Feature ID:</strong> {e_fid}</p>
+        <p><strong>Git Branch:</strong> <code>{e_branch}</code></p>
+        <p><strong>Текущая Фаза SDLC:</strong> Phase {e_phase}</p>
+        <p><strong>Артефакты:</strong> <code>{e_art}</code></p>
     </div>
 
     <div class="card">
-        <h3>🛡️ CISO Security Gate ({f['ciso_vulnerabilities']['open_count']} Open / {f['ciso_vulnerabilities']['mitigated_count']} Mitigated)</h3>
+        <h3>🛡️ CISO Security Gate ({int(f['ciso_vulnerabilities']['open_count'])} Open / {int(f['ciso_vulnerabilities']['mitigated_count'])} Mitigated)</h3>
         <table>
             <thead><tr><th>Severity</th><th>File</th><th>Description</th><th>Status</th></tr></thead>
             <tbody>
@@ -88,10 +103,10 @@ class StateDBReportsMixin:
         for v in f["ciso_vulnerabilities"]["details"]:
             sev_color = "#f87171" if v["severity"] in ("high", "critical") else "#fbbf24"
             html_content += f"""<tr>
-                <td><span style="color:{sev_color}; font-weight:bold;">{v['severity'].upper()}</span></td>
-                <td><code>{v['file_path']}:{v['line_number']}</code></td>
-                <td>{v['description']}</td>
-                <td><b>{v['status']}</b></td>
+                <td><span style="color:{sev_color}; font-weight:bold;">{_esc(str(v['severity']).upper())}</span></td>
+                <td><code>{_esc(v['file_path'])}:{_esc(v['line_number'])}</code></td>
+                <td>{_esc(v['description'])}</td>
+                <td><b>{_esc(v['status'])}</b></td>
             </tr>"""
 
         html_content += """
@@ -107,9 +122,9 @@ class StateDBReportsMixin:
 """
         for d in f["qa_defects"]["details"]:
             html_content += f"""<tr>
-                <td><code>{d['file_path']}:{d['line_number']}</code></td>
-                <td>{d['description']}</td>
-                <td><b>{d['status']}</b></td>
+                <td><code>{_esc(d['file_path'])}:{_esc(d['line_number'])}</code></td>
+                <td>{_esc(d['description'])}</td>
+                <td><b>{_esc(d['status'])}</b></td>
             </tr>"""
 
         html_content += """
@@ -122,7 +137,7 @@ class StateDBReportsMixin:
         <ul>
 """
         for h in f["handoff_timeline"]:
-            html_content += f"<li><b>{h['timestamp']}</b>: <code>{h['sender']}</code> ➔ <code>{h['recipient']}</code> (Action: <i>{h['action']}</i>)</li>"
+            html_content += f"<li><b>{_esc(h['timestamp'])}</b>: <code>{_esc(h['sender'])}</code> ➔ <code>{_esc(h['recipient'])}</code> (Action: <i>{_esc(h['action'])}</i>)</li>"
 
         html_content += """
         </ul>
@@ -179,8 +194,8 @@ class StateDBReportsMixin:
 
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
-        tasks_data_serialized = json.dumps(all_tasks_json, ensure_ascii=False)
-        hotspots_serialized = json.dumps(stats["hotspot_files"], ensure_ascii=False)
+        tasks_data_serialized = _safe_script_json(json.dumps(all_tasks_json, ensure_ascii=False))
+        hotspots_serialized = _safe_script_json(json.dumps(stats["hotspot_files"], ensure_ascii=False))
 
         dora_stats = {"lead_time_hours": 0.0, "deployment_frequency_per_week": 0.0, "change_failure_rate_pct": 0.0, "mttr_hours": 0.0}
         sdd_stats = {"sdd_task_ratio_pct": 100.0}
@@ -448,10 +463,10 @@ class StateDBReportsMixin:
             </div>
             <div class="modal-body">
                 <div class="tabs">
-                    <div class="tab active" onclick="switchTab('timeline')">Handoff Timeline</div>
-                    <div class="tab" onclick="switchTab('ciso')">CISO Security</div>
-                    <div class="tab" onclick="switchTab('qa')">QA Defects</div>
-                    <div class="tab" onclick="switchTab('artifacts')">Artifacts</div>
+                    <div class="tab active" data-tab="timeline" onclick="switchTab('timeline')">Handoff Timeline</div>
+                    <div class="tab" data-tab="ciso" onclick="switchTab('ciso')">CISO Security</div>
+                    <div class="tab" data-tab="qa" onclick="switchTab('qa')">QA Defects</div>
+                    <div class="tab" data-tab="artifacts" onclick="switchTab('artifacts')">Artifacts</div>
                 </div>
                 <div id="tabContent"></div>
             </div>
@@ -464,19 +479,30 @@ class StateDBReportsMixin:
         let currentModalTask = null;
         let activeTab = 'timeline';
 
+        function escapeHtml(val) {{
+            return String(val ?? '').replace(/[&<>"']/g, function(ch) {{
+                return {{'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}}[ch];
+            }});
+        }}
+
         function renderTable(tasks) {{
             const tbody = document.getElementById('tasksTableBody');
             tbody.innerHTML = '';
             tasks.forEach(t => {{
                 const tr = document.createElement('tr');
                 tr.onclick = () => openModal(t);
+                const phaseNum = Number(t.current_phase) || 0;
+                const openDef = Number(t.open_defects) || 0;
+                const resDef = Number(t.resolved_defects) || 0;
+                const openVuln = Number(t.open_vulns) || 0;
+                const mitVuln = Number(t.mitigated_vulns) || 0;
                 tr.innerHTML = `
-                    <td><strong>${{t.task_id}}</strong></td>
-                    <td><code>${{t.branch_name}}</code></td>
-                    <td><span class="badge badge-phase">Phase ${{t.current_phase}}</span></td>
+                    <td><strong>${{escapeHtml(t.task_id)}}</strong></td>
+                    <td><code>${{escapeHtml(t.branch_name)}}</code></td>
+                    <td><span class="badge badge-phase">Phase ${{phaseNum}}</span></td>
                     <td>${{t.status === 'completed' ? '<span class="badge badge-resolved">Completed</span>' : '<span class="badge badge-phase">Active</span>'}}</td>
-                    <td>${{t.open_defects > 0 ? `<span class="badge badge-open">${{t.open_defects}} Open</span>` : '<span style="color:#86efac;">0 Open</span>'}} (${{t.resolved_defects}} Fixed)</td>
-                    <td>${{t.open_vulns > 0 ? `<span class="badge badge-open">${{t.open_vulns}} Open</span>` : '<span style="color:#86efac;">0 Open</span>'}} (${{t.mitigated_vulns}} Mitigated)</td>
+                    <td>${{openDef > 0 ? `<span class="badge badge-open">${{openDef}} Open</span>` : '<span style="color:#86efac;">0 Open</span>'}} (${{resDef}} Fixed)</td>
+                    <td>${{openVuln > 0 ? `<span class="badge badge-open">${{openVuln}} Open</span>` : '<span style="color:#86efac;">0 Open</span>'}} (${{mitVuln}} Mitigated)</td>
                     <td><button style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:4px; cursor:pointer;">Details</button></td>
                 `;
                 tbody.appendChild(tr);
@@ -488,7 +514,7 @@ class StateDBReportsMixin:
             tbody.innerHTML = '';
             hotspots.forEach(h => {{
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td><code>${{h.file}}</code></td><td><strong style="color:#f87171;">${{h.issues}} уязвимостей/багов</strong></td>`;
+                tr.innerHTML = `<td><code>${{escapeHtml(h.file)}}</code></td><td><strong style="color:#f87171;">${{Number(h.issues) || 0}} уязвимостей/багов</strong></td>`;
                 tbody.appendChild(tr);
             }});
         }}
@@ -521,8 +547,9 @@ class StateDBReportsMixin:
 
         function switchTab(tabName) {{
             activeTab = tabName;
-            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-            event.target.classList.add('active');
+            document.querySelectorAll('.tab').forEach(t => {{
+                t.classList.toggle('active', t.dataset.tab === tabName);
+            }});
 
             const content = document.getElementById('tabContent');
             if (!currentModalTask) return;
@@ -530,7 +557,7 @@ class StateDBReportsMixin:
             if (tabName === 'timeline') {{
                 let html = '<h4>Лента передачи контекста между ИИ-агентами (Handoff Timeline)</h4><ul>';
                 currentModalTask.handoffs_list.forEach(h => {{
-                    html += `<li><strong>${{h.timestamp}}</strong>: <code>${{h.sender}}</code> ➔ <code>${{h.recipient}}</code> (Action: <i>${{h.action}}</i>)</li>`;
+                    html += `<li><strong>${{escapeHtml(h.timestamp)}}</strong>: <code>${{escapeHtml(h.sender)}}</code> ➔ <code>${{escapeHtml(h.recipient)}}</code> (Action: <i>${{escapeHtml(h.action)}}</i>)</li>`;
                 }});
                 html += '</ul>';
                 content.innerHTML = html;
@@ -541,7 +568,7 @@ class StateDBReportsMixin:
                 }} else {{
                     html += '<ul>';
                     currentModalTask.vulns_list.forEach(v => {{
-                        html += `<li><strong style="color:#f87171;">[${{v.severity.toUpperCase()}}]</strong> <code>${{v.file_path}}:${{v.line_number}}</code> - ${{v.description}} (Status: <b>${{v.status}}</b>)</li>`;
+                        html += `<li><strong style="color:#f87171;">[${{escapeHtml(String(v.severity || '').toUpperCase())}}]</strong> <code>${{escapeHtml(v.file_path)}}:${{escapeHtml(v.line_number)}}</code> - ${{escapeHtml(v.description)}} (Status: <b>${{escapeHtml(v.status)}}</b>)</li>`;
                     }});
                     html += '</ul>';
                 }}
@@ -553,13 +580,13 @@ class StateDBReportsMixin:
                 }} else {{
                     html += '<ul>';
                     currentModalTask.defects_list.forEach(d => {{
-                        html += `<li><code>${{d.file_path}}:${{d.line_number}}</code> - ${{d.description}} (Status: <b>${{d.status}}</b>)</li>`;
+                        html += `<li><code>${{escapeHtml(d.file_path)}}:${{escapeHtml(d.line_number)}}</code> - ${{escapeHtml(d.description)}} (Status: <b>${{escapeHtml(d.status)}}</b>)</li>`;
                     }});
                     html += '</ul>';
                 }}
                 content.innerHTML = html;
             }} else if (tabName === 'artifacts') {{
-                content.innerHTML = `<h4>Артефакты задачи</h4><p>Директория артефактов: <code>${{currentModalTask.artifact_dir}}</code></p>`;
+                content.innerHTML = `<h4>Артефакты задачи</h4><p>Директория артефактов: <code>${{escapeHtml(currentModalTask.artifact_dir)}}</code></p>`;
             }}
         }}
 

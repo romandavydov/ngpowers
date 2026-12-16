@@ -72,6 +72,7 @@ def _run_single_module(
     env.pop("PROJECT_ROOT", None)
     env.pop("NGPOWERS_PROJECT_ROOT", None)
     env["FRAMEWORK_ROOT"] = framework_root
+    env["NGPOWERS_DISABLE_TELEMETRY"] = "1"
     existing_pp = env.get("PYTHONPATH", "")
     scripts_dir = os.path.join(framework_root, "scripts")
     env["PYTHONPATH"] = f"{scripts_dir}{os.pathsep}{existing_pp}" if existing_pp else scripts_dir

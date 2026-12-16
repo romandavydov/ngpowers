@@ -44,7 +44,7 @@ ngpowers_context(action="phase", params={"task_id": "TASK-301", "phase": 3})
 * `SessionStart` выводит сжатую сводку (`≤ 12` строк) активных задач, ворктри и бюджета контекста.
 * Профили субагентов ограничивают одновременный fan-out по `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `5`) и запрещают polling-циклы.
 * `PreToolUse` включает **аппаратный Scope Guard** по `.ngpowers_handoff.json` (`in_scope_files` / `out_of_scope_files`), блокирует прямые правки кода вне `.ngpowers/workspaces/` при `worktrees.mandatory: true` (разрешая `.ngpowers/`, `.agents/`, `.cursor/`, `.claude/`, `.vscode/`, `docs/` и `.md`/`.mdx`/`.txt`), перехватывает шумные команды гардом под `run-compact` и блокирует опасные команды (`rm -rf .ngpowers`, опционально `kubectl delete pvc|secret`).
-* Независимо от IDE (включая GigaCode или обход через shell) `ngpowers dispatch complete` выполняет **post-hoc `git diff` Scope Audit** и фиксирует `scope_violations` / `SCORE_VIOLATION_REVIEW`.
+* Независимо от IDE (включая GigaCode или обход через shell) `ngpowers dispatch complete` выполняет **post-hoc `git diff` Scope Audit** и фиксирует `scope_violations` / `SCOPE_VIOLATION_REVIEW`.
 
 Поведение хуков настраивается в `.ngpowers/config.yml`:
 

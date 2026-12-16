@@ -399,6 +399,21 @@ class TestRegistryConsistency(unittest.TestCase):
         }
         self.assertTrue(required_keys.issubset(set(payload.keys())))
 
+    def test_docs_do_not_reference_removed_mcp_full_mode(self):
+        doc_files = [ROOT / "README.md"]
+        doc_files.extend((ROOT / "docs").glob("*.md"))
+        doc_files.extend((ROOT / "docs" / "cases").glob("*.md"))
+        stale_re = re.compile(r"--mode\s+full\b|mcp_mode[\"']?\s*[:=]\s*[\"']?full\b")
+        offenders = []
+        for path in doc_files:
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for idx, line in enumerate(text.splitlines(), 1):
+                if stale_re.search(line):
+                    offenders.append(f"{path.relative_to(ROOT)}:{idx}: {line.strip()}")
+        self.assertEqual(offenders, [], f"Docs still reference removed MCP full mode: {offenders}")
+
 
 if __name__ == "__main__":
     unittest.main()
