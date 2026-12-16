@@ -109,9 +109,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Install NGPowers links, skills, rules, and CLI into a project",
         script="install_agent_env.py",
-        usage="ngpowers install [--dir DIR] [--env IDE...] [--preset PRESET]",
+        usage="ngpowers install [--dir DIR] [--env IDE...] [--preset PRESET] [--mcp-mode core|compact|off]",
         examples=(
-            "ngpowers install --dir . --env cursor",
+            "ngpowers install --dir . --env antigravity --mcp-mode core",
+            "ngpowers install --dir . --env cursor claude gigacode --non-interactive",
             "ngpowers install --preset pdlc-standard --non-interactive",
         ),
         common=True,
@@ -287,11 +288,15 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="dispatch",
         group="sdlc",
-        summary="Prepare, complete, and inspect typed subagent dispatch handoffs",
+        summary="Prepare, complete, audit scope, and measure subagent handoffs",
         script="handoff_dispatcher.py",
+        usage="ngpowers dispatch <prepare|complete|status|metrics> [options]",
         examples=(
-            "ngpowers dispatch prepare --task TASK-101 --role ngpowers-backend-dev --json",
+            "ngpowers dispatch prepare --task TASK-101 --role backend --files src/api/ --out-of-scope contracts/ --json",
+            "ngpowers dispatch prepare --task TASK-101 --role architect --mode conflict-resolver --json",
+            "ngpowers dispatch complete --handoff-id HND-01 --status done --summary \"Implemented API\"",
             "ngpowers dispatch status --task TASK-101 --json",
+            "ngpowers dispatch metrics --json",
         ),
     ),
     CommandSpec(
@@ -307,12 +312,15 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="db",
         group="sdlc",
-        summary="Query and manage the isolated project SQLite state database",
+        summary="Query and manage project SQLite state DB, transitions, and event outbox",
         script="state_db.py",
         aliases=("state", "state-db"),
         examples=(
             "ngpowers db --help",
             "ngpowers db get-status TASK-101 --json",
+            "ngpowers db board-transition --task TASK-101 --to in_review --source cli --expected-version 1",
+            "ngpowers db task-events --task TASK-101 --after-id 0",
+            "ngpowers db consume-events --consumer kanban_ui --exclude-source board_ui --ack",
         ),
     ),
     CommandSpec(
@@ -800,9 +808,13 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="metrics",
         group="observability",
-        summary="Export engineering telemetry, DORA, and SDD coverage metrics",
+        summary="Export DORA, SDD coverage, delegation ROI, and CLI friction metrics",
         script="metrics_exporter.py",
-        examples=("ngpowers metrics export --json",),
+        examples=(
+            "ngpowers metrics export --json",
+            "ngpowers metrics export --format html --output metrics.html",
+            "ngpowers metrics export --format otel --json",
+        ),
     ),
     CommandSpec(
         name="telemetry",
@@ -927,8 +939,14 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="agy-hooks",
         group="internal",
-        summary="Execute deterministic Antigravity lifecycle hook handlers",
+        summary="Execute deterministic lifecycle hook handlers for Antigravity, Claude Code, and Cursor",
         script="agy_hooks.py",
+        usage="ngpowers agy-hooks --format <antigravity|claude|cursor> --event <SessionStart|PreToolUse|PostToolUse|Stop>",
+        examples=(
+            "ngpowers agy-hooks --format antigravity --event SessionStart",
+            "ngpowers agy-hooks --format claude --event PreToolUse",
+            "ngpowers agy-hooks --format cursor --event PreToolUse",
+        ),
     ),
     CommandSpec(
         name="hygiene",

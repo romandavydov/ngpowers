@@ -1,4 +1,4 @@
-# Документация NGPowers (`v2.0.0`)
+# Документация NGPowers (`v2.2.0`)
 
 Этот раздел объединяет подробное описание архитектуры, доказанных инженерных преимуществ фреймворка, матрицу режимов внедрения (от минимального `PDLC Lite` до связки `PDLC + AI-PSLC`) и пошаговые практические кейсы с рабочими командами CLI и MCP.
 
@@ -19,7 +19,7 @@
 | Запустить **AI Product Owner (`Phase -1`)**: сбор сигналов Grafana/Prometheus/Loki/PSLC, OST, доказательный бэклог и Outcome Review | [07-ai-product-owner-continuous-discovery.md](cases/07-ai-product-owner-continuous-discovery.md) | `pdlc-discovery` / `e2e-standard` |
 | Провести **CISO v3.0 Adversarial Security Audit** (Maximum by Default, Zero Theater, Coverage Ledger, 4 Hunters, FP-Check, Variant Analysis) | [08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md) | Любой пресет (`security.strictness: maximum`) |
 | Подключить **Event-Driven Continuous AI (Pull-First Daemon, Dedup + Event Doctor, 3-канальный бэклог)** поверх PDLC/PSLC | [09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md) | Любой пресет + `--events on` (`addon: events`) |
-| Оптимизировать **Turn-0 бюджет контекста, хуки Antigravity, гигиену и авто-evals (Lean Harness)** | [10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md) | Любой пресет (`mcp_mode: compact`, `agent_roster: lean`) |
+| Оптимизировать **Turn-0 бюджет, CLI-First (`mcp_mode: core`), мульти-IDE хуки и Harness Eval** | [10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md) | Любой пресет (`mcp_mode: core \| compact \| off`, `agent_roster: lean`) |
 | Проверить **безопасность, честность и целостность навыков (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | Все `52` навыка + SHA-256 lockfile |
 | Провести Security / Code Review с привязкой к стандартам **CWE / OWASP Top 10:2025 / AI AppSec 2026** | [../templates/security/INDEX.md](../templates/security/INDEX.md) | `triage-security auto` / `security-surface` |
 
@@ -58,9 +58,9 @@ flowchart LR
   5. `Flow Engine` + декларативный `Policy Engine` + `Agent Control Plane (ACP R0–R5)`.
   6. Двусторонний контракт `PDLC <-> AI-PSLC` и защита от деградации навыков (`No-AI Drills`).
   7. Внутренняя безопасность фреймворка (Guardrails, Kill-Switch, защита от Path Traversal и Command Injection, SQLite `WAL`, non-editable wheel).
-  8. Наблюдаемость (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
-  9. Lean Harness: `mcp_mode: compact`, `agent_roster: lean`, хуки `agy_hooks.py` (`run-compact` guard), анти-поллинг, `max_parallel_dev_subagents`, bloat-аудиты (`context-audit`/`hygiene`), авто-обновление `code-map` и `harness-eval`.
-* **[adoption-modes.md](adoption-modes.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`10–31` базовых навыков при `include_admin_skills: false`, до `36` с `admin` и до `52` со стеками/events), сравнение `--scope project` и `--scope global`, профилирование FastMCP (`compact`: `pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `events`; `--mode full`: `pslc=34`, `pdlc=53`, `e2e=70`, `76` с `events`), `agent_roster: lean | full`, сценарии постепенного апгрейда через `ngpowers reconfigure` и безопасного отключения через `ngpowers uninstall`.
+  8. Наблюдаемость (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, `Delegation ROI`, `CLI Friction`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
+  9. Lean Harness & CLI-First: `mcp_mode: core` (`4–6` фасадов по умолчанию, плюс `compact` и `off`), `agent_roster: lean`, мульти-IDE хуки `agy_hooks.py` (Antigravity, Claude Code, Cursor) + поддержка GigaCode, аппаратный и post-hoc `git diff` Scope Guard (`in_scope_files` / `out_of_scope_files`), `max_parallel_dev_subagents`, авто-evals и `ngpowers test`.
+* **[adoption-modes.md](adoption-modes.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`10–31` базовых навыков при `include_admin_skills: false`, до `36` с `admin` и до `52` со стеками/events), сравнение `--scope project` и `--scope global`, профилирование FastMCP (`core`: `pslc=4`, `pdlc=4`, `e2e=5`, `+1` с `events`; `compact`: `pslc=7`, `pdlc=11`, `e2e=12`, `+1` с `events`; `off`: `0`), `agent_roster: lean | full`, мульти-IDE цели (`antigravity`, `claude`, `cursor`, `opencode`, `gigacode`), сценарии апгрейда и отключения.
 * **[skill-audit-report.md](skill-audit-report.md)** — итоговый отчёт гибридного аудита всех `52` навыков (`ngpowers skill-audit`: встроенный движок `SPEC/ERR/HON/SEC` + `SkillSpector` + `cisco-ai-skill-scanner`, исключения пользовательских `data/`) и эталонная проверка по SHA-256 lockfile.
 
 ### Практические кейсы использования
@@ -73,7 +73,7 @@ flowchart LR
 7. **[07-ai-product-owner-continuous-discovery.md](cases/07-ai-product-owner-continuous-discovery.md)** — контур AI Product Owner (`Phase -1`): read-only сбор сигналов из Grafana/Prometheus/Loki/логов и AI-PSLC, дерево возможностей OST, доказательный скоринг RICE/WSJF с Evidence Gate (`POL-PROD-001`), HITL-промоция в PDLC и Post-Release Outcome Review.
 8. **[08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md)** — контур CISO v3.0 (Maximum Security by Default, Zero Theater): честный мульти-сканер `triage-security auto`, карта поверхности атаки и удалённых проверок `security-surface`, 4 Hunters + Skeptic FP-Check + Variant Analysis, Anti-Rubber-Stamp гейт `validate-security-audit` и мост в PO-бэклог.
 9. **[09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md)** — ортогональный модуль Event-Driven Continuous AI (`--events on`): Pull-First демон без ОС-автозапуска (`auto_respawn_on_ide`), 2-уровневая дедупликация с `Event Doctor`, 3-канальный бэклог рекомендаций (`Cockpit`/`CLI`/`MCP`), L1–L5 политики и строгое правило `NO SYNTHETIC IN PROD`.
-10. **[10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md)** — тонкая настройка Lean Harness: `mcp_mode: compact`, `agent_roster: lean`, `include_admin_skills: false`, хуки Antigravity (`agy_hooks.py` + `run-compact` guard), анти-поллинг и лимит `max_parallel_dev_subagents`, авто-обновление `code-map`, bloat-аудиты (`context-audit`/`hygiene`) и автопроверка `harness-eval`.
+10. **[10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md)** — тонкая настройка Lean Harness & CLI-First: `mcp_mode: core | compact | off`, `agent_roster: lean`, `include_admin_skills: false`, мульти-IDE хуки (`ngpowers agy-hooks --format <antigravity|claude|cursor>` + `run-compact` guard), аппаратный Scope Guard, лимит `max_parallel_dev_subagents`, авто-обновление `code-map`, bloat-аудиты (`context-audit`/`hygiene`) и автопроверка `harness-eval`.
 
 ### Агентные инварианты безопасности (Стандарт 2026)
 * **[../templates/security/INDEX.md](../templates/security/INDEX.md)** — компактные проверочные карточки инвариантов безопасности для ИИ-агентов (**Go**, **JS/TS/React**, **Python**, **Rust**, **C#**, **DevOps/CI/K8s** и **QA/AppSec**).

@@ -122,12 +122,42 @@ def _git_authors_for_path(project_root: str, rel_path: str) -> List[str]:
 def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] = None) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
     resolved_db = resolve_db_path(db_path, project_root=root)
-    db = StateDB(resolved_db)
+    with StateDB(resolved_db) as db:
+        task_rows = db.run_query(
+            "SELECT task_id, status, track, sdd_spec_id, created_at, deployed_at, updated_at FROM tasks;",
+            fetch_all=True,
+        ) or []
+        dep_rows = db.run_query("SELECT status, deployed_at FROM deployments;", fetch_all=True) or []
+        inc_rows = db.run_query("SELECT created_at, resolved_at FROM incidents;", fetch_all=True) or []
+        comp_rows = db.run_query(
+            "SELECT component, engineer, competency_level FROM competency_matrix;",
+            fetch_all=True,
+        ) or []
+        acp_rows = db.run_query(
+            "SELECT decision, post_verify_status, rollback_status FROM acp_audit_log;",
+            fetch_all=True,
+        ) or []
+        inc_pm_rows = db.run_query(
+            "SELECT closed_at, resolved_at, postmortem_approved_at, problem_id FROM incidents;",
+            fetch_all=True,
+        ) or []
+        km_rows = db.run_query(
+            "SELECT review_sla_days, last_reviewed_at FROM knowledge_mesh_nodes WHERE status = 'active';",
+            fetch_all=True,
+        ) or []
+        svc_orr_rows = db.run_query(
+            "SELECT orr_status FROM service_catalog WHERE lifecycle_stage != 'decommissioned';",
+            fetch_all=True,
+        ) or []
+        open_prob_row = db.run_query("SELECT COUNT(*) FROM problems WHERE status != 'resolved';", fetch_all=False)
+        open_fb_row = db.run_query("SELECT COUNT(*) FROM ops_feedback_events WHERE status = 'open';", fetch_all=False)
+        open_sig_row = db.run_query("SELECT COUNT(*) FROM product_signals WHERE status = 'open';", fetch_all=False)
+        bl_rows = db.run_query(
+            "SELECT status, quadrant, unvalidated_hypothesis FROM backlog_items;",
+            fetch_all=True,
+        ) or []
+        out_rows = db.run_query("SELECT verdict FROM outcome_reviews;", fetch_all=True) or []
 
-    task_rows = db.run_query(
-        "SELECT task_id, status, track, sdd_spec_id, created_at, deployed_at, updated_at FROM tasks;",
-        fetch_all=True,
-    ) or []
     total_tasks = len(task_rows)
     completed_tasks = sum(1 for r in task_rows if r[1] == "completed")
     sdd_covered = sum(1 for r in task_rows if (r[3] or "").strip() or (r[2] or "full") != "fast_track")
@@ -143,11 +173,9 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             lead_hours_list.append((end_dt - start_dt).total_seconds() / 3600.0)
     avg_lead_time_hrs = round(sum(lead_hours_list) / len(lead_hours_list), 2) if lead_hours_list else 0.0
 
-    dep_rows = db.run_query("SELECT status, deployed_at FROM deployments;", fetch_all=True) or []
     total_deploys = len(dep_rows)
     failed_deploys = sum(1 for r in dep_rows if str(r[0]).lower() in ("failed", "rolled_back"))
 
-    inc_rows = db.run_query("SELECT created_at, resolved_at FROM incidents;", fetch_all=True) or []
     mttr_list: List[float] = []
     for r in inc_rows:
         s_dt = _parse_iso_dt(r[0])
@@ -168,10 +196,6 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         deploy_freq_wk = 0.0
 
     # Competency Matrix & Bus-Factor / SPOF detection
-    comp_rows = db.run_query(
-        "SELECT component, engineer, competency_level FROM competency_matrix;",
-        fetch_all=True,
-    ) or []
     comp_map: Dict[str, set] = {}
     for comp, eng, _ in comp_rows:
         comp_map.setdefault(comp, set()).add(eng)
@@ -212,10 +236,6 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             })
 
     # PSLC Operational Metrics (AI-Disrupt PSLC Slide 19)
-    acp_rows = db.run_query(
-        "SELECT decision, post_verify_status, rollback_status FROM acp_audit_log;",
-        fetch_all=True,
-    ) or []
     acp_total = len(acp_rows)
     acp_allow = sum(1 for r in acp_rows if r[0] == "ALLOW")
     acp_hitl = sum(1 for r in acp_rows if r[0] == "REQUIRE_HITL")
@@ -230,10 +250,6 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
     degraded_rate_pct = round((degraded_actions / acp_total) * 100.0, 1) if acp_total > 0 else 0.0
 
     # Incident-to-postmortem approval time & recurrence rate
-    inc_pm_rows = db.run_query(
-        "SELECT closed_at, resolved_at, postmortem_approved_at, problem_id FROM incidents;",
-        fetch_all=True,
-    ) or []
     pm_lag_hours: List[float] = []
     recurring_inc_cnt = 0
     for closed_at, resolved_at, pm_app_at, prob_id in inc_pm_rows:
@@ -247,10 +263,6 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
     inc_recurrence_pct = round((recurring_inc_cnt / len(inc_pm_rows)) * 100.0, 1) if inc_pm_rows else 0.0
 
     # Knowledge Mesh freshness & Service ORR readiness
-    km_rows = db.run_query(
-        "SELECT review_sla_days, last_reviewed_at FROM knowledge_mesh_nodes WHERE status = 'active';",
-        fetch_all=True,
-    ) or []
     now_utc = datetime.now(timezone.utc)
     stale_km_cnt = 0
     for sla_days, rev_at in km_rows:
@@ -259,15 +271,8 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             stale_km_cnt += 1
     km_freshness_pct = round(((len(km_rows) - stale_km_cnt) / len(km_rows)) * 100.0, 1) if km_rows else 100.0
 
-    svc_orr_rows = db.run_query(
-        "SELECT orr_status FROM service_catalog WHERE lifecycle_stage != 'decommissioned';",
-        fetch_all=True,
-    ) or []
     orr_passed_cnt = sum(1 for (st,) in svc_orr_rows if str(st or "").lower() == "passed")
     orr_ready_pct = round((orr_passed_cnt / len(svc_orr_rows)) * 100.0, 1) if svc_orr_rows else 100.0
-
-    open_prob_row = db.run_query("SELECT COUNT(*) FROM problems WHERE status != 'resolved';", fetch_all=False)
-    open_fb_row = db.run_query("SELECT COUNT(*) FROM ops_feedback_events WHERE status = 'open';", fetch_all=False)
 
     drill_info = {"manual_task_pct": 100.0, "overdue_drill": True}
     try:
@@ -277,15 +282,9 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         pass
 
     # Product Owner / Continuous Discovery metrics
-    open_sig_row = db.run_query("SELECT COUNT(*) FROM product_signals WHERE status = 'open';", fetch_all=False)
-    bl_rows = db.run_query(
-        "SELECT status, quadrant, unvalidated_hypothesis FROM backlog_items;",
-        fetch_all=True,
-    ) or []
     active_bl = [r for r in bl_rows if r[0] not in ("promoted", "pruned", "rejected")]
     quick_wins_cnt = sum(1 for r in active_bl if r[1] == "quick_win")
     unval_bl_cnt = sum(1 for r in active_bl if int(r[2] or 0) == 1)
-    out_rows = db.run_query("SELECT verdict FROM outcome_reviews;", fetch_all=True) or []
     out_verified_cnt = sum(1 for (v,) in out_rows if v == "outcome_verified")
     out_verified_pct = round((out_verified_cnt / len(out_rows)) * 100.0, 1) if out_rows else 100.0
 
@@ -300,6 +299,13 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         "stale_memory_count": 0,
         "pruning_suggestions": [],
         "audit_passed": True,
+    }
+    cli_telemetry: Dict[str, Any] = {
+        "total_spans": 0,
+        "error_spans": 0,
+        "error_rate_pct": 0.0,
+        "cli_to_mcp_ratio": 0.0,
+        "friction_commands": [],
     }
     try:
         from context_audit import audit_context, prune_context
@@ -317,6 +323,13 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "pruning_suggestions": [c.get("action", "") for c in (prune_rep.get("candidates") or [])],
             "audit_passed": bool(ca.get("passed", True)),
         }
+        cli_telemetry = {
+            "total_spans": int(cm.get("cli_telemetry_spans", 0)),
+            "error_spans": int(cm.get("cli_error_spans", 0)),
+            "error_rate_pct": float(cm.get("cli_error_rate_pct", 0.0)),
+            "cli_to_mcp_ratio": float(cm.get("cli_to_mcp_ratio", 0.0)),
+            "friction_commands": list(cm.get("cli_friction_commands") or []),
+        }
     except Exception:
         pass
 
@@ -330,6 +343,8 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         "inline_override_count": 0,
         "delegation_rate_pct": 100.0,
         "avg_duration_seconds": 0.0,
+        "scope_violations_total": 0,
+        "handoffs_with_scope_violations": 0,
         "by_role": {},
         "by_stream": {},
     }
@@ -347,6 +362,8 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
                 "inline_override_count": int(dm.get("inline_override_count", 0)),
                 "delegation_rate_pct": float(dm.get("delegation_rate_pct", 100.0)),
                 "avg_duration_seconds": float(dm.get("avg_duration_seconds", 0.0)),
+                "scope_violations_total": int(dm.get("scope_violations_total", 0)),
+                "handoffs_with_scope_violations": int(dm.get("handoffs_with_scope_violations", 0)),
                 "by_role": dict(dm.get("by_role") or {}),
                 "by_stream": dict(dm.get("by_stream") or {}),
             }
@@ -402,6 +419,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "outcome_verified_pct": out_verified_pct,
         },
         "context_health": context_health,
+        "cli_telemetry": cli_telemetry,
         "delegation": delegation,
     }
 
@@ -428,6 +446,7 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
 
     pslc = metrics.get("pslc", {})
     deleg = metrics.get("delegation", {})
+    cli_t = metrics.get("cli_telemetry", {})
     metric_points = [
         _gauge("ngpowers.dora.lead_time_hours", "h", dora["lead_time_hours"]),
         _gauge("ngpowers.dora.deployment_frequency_per_week", "{deploy}/wk", dora["deployment_frequency_per_week"]),
@@ -450,6 +469,9 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
             "%",
             round(float(deleg.get("needs_contract_change_rate", 0.0)) * 100.0, 1),
         ),
+        _gauge("ngpowers.delegation.scope_violations_total", "{violation}", deleg.get("scope_violations_total", 0)),
+        _gauge("ngpowers.cli.spans_total", "{span}", cli_t.get("total_spans", 0)),
+        _gauge("ngpowers.cli.error_rate_pct", "%", cli_t.get("error_rate_pct", 0.0)),
     ]
 
     return {
@@ -478,6 +500,7 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
     c = metrics["competency"]
     p = metrics.get("pslc", {})
     ch = metrics.get("context_health", {})
+    ct = metrics.get("cli_telemetry", {})
     dg = metrics.get("delegation", {})
     spof_rows = "".join(
         f"<li><strong>{html_lib.escape(w['component'])}</strong>: bus_factor={w['bus_factor']} ({html_lib.escape(w['warning'])})</li>"
@@ -514,12 +537,15 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
         f"<div class='card'><div>MCP Mode</div><div class='val'>{html_lib.escape(str(ch.get('mcp_mode', 'core')))} ({ch.get('mcp_estimated_tool_count', 0)})</div></div>"
         f"<div class='card'><div>Dead MCP Tools</div><div class='val'>{len(ch.get('dead_mcp_tools') or [])}</div></div>"
         f"<div class='card'><div>Static Agents</div><div class='val'>{ch.get('static_agents_count', 0)}</div></div>"
+        f"<div class='card'><div>CLI Spans</div><div class='val'>{ct.get('total_spans', 0)}</div></div>"
+        f"<div class='card'><div>CLI Friction Rate</div><div class='val'>{ct.get('error_rate_pct', 0.0)}%</div></div>"
         "</div><h2>Subagent Delegation &amp; ROI</h2><div class='grid'>"
         f"<div class='card'><div>Delegation Rate</div><div class='val'>{dg.get('delegation_rate_pct', 100.0)}%</div></div>"
         f"<div class='card'><div>Total Handoffs</div><div class='val'>{dg.get('total_handoffs', 0)}</div></div>"
         f"<div class='card'><div>Contract Escalations</div><div class='val'>{dg.get('needs_contract_change_count', 0)}</div></div>"
         f"<div class='card'><div>Inline Overrides</div><div class='val'>{dg.get('inline_override_count', 0)}</div></div>"
         f"<div class='card'><div>Avg Duration (s)</div><div class='val'>{dg.get('avg_duration_seconds', 0.0)}</div></div>"
+        f"<div class='card'><div>Scope Violations</div><div class='val'>{dg.get('scope_violations_total', 0)}</div></div>"
         "</div><ul>"
         + prune_rows
         + "</ul><h2>Bus-Factor &amp; SPOF Warnings</h2><ul>"

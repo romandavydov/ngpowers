@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -389,6 +391,7 @@ def prepare_dispatch(
     worktree_path: str = "",
     branch_name: str = "",
     files: Optional[Sequence[str]] = None,
+    out_of_scope: Optional[Sequence[str]] = None,
     model_tier: str = "auto",
     mode: str = "standard",
     conflict_files: Optional[Sequence[str]] = None,
@@ -479,6 +482,10 @@ def prepare_dispatch(
             raw_in, raw_out = _extract_delta_files(combined_spec, stream=norm_stream)
             in_scope_files, partitioned_out = _filter_files_for_stream(raw_in, norm_stream, norm_role)
             out_of_scope_files = list(dict.fromkeys([*raw_out, *partitioned_out]))
+
+        if out_of_scope:
+            explicit_out = [_normalize_scope_path(str(f)) for f in out_of_scope if _normalize_scope_path(str(f))]
+            out_of_scope_files = list(dict.fromkeys([*out_of_scope_files, *explicit_out]))
 
         contracts_excerpt = _extract_section(
             spec_text or prd_text or task_text,
@@ -635,6 +642,116 @@ def prepare_dispatch(
         }
 
 
+_INTERNAL_WORKTREE_MARKERS = frozenset({".ngpowers_handoff.json", ".ngpowers_task.json"})
+
+
+def _normalize_scope_path(path_value: str) -> str:
+    norm = str(path_value or "").strip().strip('"').replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm.lstrip("/")
+
+
+def _fallback_path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:
+    norm = _normalize_scope_path(rel_posix)
+    if not norm:
+        return False
+    base = os.path.basename(norm)
+    for raw in patterns or ():
+        pat = _normalize_scope_path(str(raw or ""))
+        if not pat:
+            continue
+        pat_clean = pat.rstrip("/")
+        if norm == pat_clean or norm.startswith(pat_clean + "/"):
+            return True
+        if fnmatch.fnmatch(norm, pat) or fnmatch.fnmatch(norm, pat_clean):
+            return True
+        if "**/" in pat:
+            trimmed = pat.replace("**/", "")
+            if fnmatch.fnmatch(norm, trimmed) or fnmatch.fnmatch(base, trimmed):
+                return True
+    return False
+
+
+def _collect_worktree_changed_files(worktree_abs: str, commit_sha: str = "") -> List[str]:
+    """Inspect real modified/untracked/committed files inside a worktree for post-hoc scope auditing."""
+    if not worktree_abs or not os.path.isdir(worktree_abs):
+        return []
+    found: set[str] = set()
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=worktree_abs,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        if proc.returncode == 0:
+            for raw_line in proc.stdout.splitlines():
+                if len(raw_line) < 4:
+                    continue
+                path_part = raw_line[3:].strip()
+                if " -> " in path_part:
+                    path_part = path_part.split(" -> ", 1)[1].strip()
+                norm = _normalize_scope_path(path_part)
+                if norm and os.path.basename(norm) not in _INTERNAL_WORKTREE_MARKERS:
+                    found.add(norm)
+    except Exception:
+        pass
+
+    clean_sha = str(commit_sha or "").strip()
+    if clean_sha:
+        try:
+            proc_c = subprocess.run(
+                ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", clean_sha],
+                cwd=worktree_abs,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+            if proc_c.returncode == 0:
+                for raw_line in proc_c.stdout.splitlines():
+                    norm = _normalize_scope_path(raw_line)
+                    if norm and os.path.basename(norm) not in _INTERNAL_WORKTREE_MARKERS:
+                        found.add(norm)
+        except Exception:
+            pass
+    return sorted(found)
+
+
+def _audit_scope_violations(
+    changed_files: Sequence[str],
+    in_scope_files: Sequence[str],
+    out_of_scope_files: Sequence[str],
+) -> List[Dict[str, str]]:
+    """Compare effective changed files against handoff in_scope/out_of_scope contracts."""
+    try:
+        from agy_hooks import _path_matches_scope as _matcher
+    except Exception:
+        _matcher = _fallback_path_matches_scope
+
+    in_pats = [str(x).strip() for x in (in_scope_files or []) if str(x).strip()]
+    out_pats = [str(x).strip() for x in (out_of_scope_files or []) if str(x).strip()]
+    if not in_pats and not out_pats:
+        return []
+
+    violations: List[Dict[str, str]] = []
+    for raw_path in changed_files or ():
+        norm = _normalize_scope_path(raw_path)
+        if not norm or os.path.basename(norm) in _INTERNAL_WORKTREE_MARKERS:
+            continue
+        if out_pats and _matcher(norm, out_pats):
+            violations.append({"file": norm, "reason": "out_of_scope"})
+            continue
+        if in_pats and not _matcher(norm, in_pats):
+            violations.append({"file": norm, "reason": "outside_in_scope"})
+    return violations
+
+
 def complete_dispatch(
     handoff_id: str,
     status: str,
@@ -647,7 +764,7 @@ def complete_dispatch(
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Record a subagent Return Envelope and enforce summary bounds + contract escalation."""
+    """Record a subagent Return Envelope and enforce summary bounds + post-hoc git diff scope audit."""
     clean_summary = str(summary or "").strip()
     if not clean_summary:
         raise ValueError("summary is required and must be non-empty.")
@@ -661,12 +778,57 @@ def complete_dispatch(
     root = os.path.abspath(project_root or get_project_root())
     resolved_db = resolve_db_path(db_path, project_root=root)
     with StateDB(resolved_db) as db:
+        existing_row = db.run_query(
+            "SELECT worktree_path, payload FROM handoffs WHERE handoff_id = ? LIMIT 1;",
+            (str(handoff_id or "").strip(),),
+            fetch_all=False,
+        )
+        wt_raw = str(existing_row[0] or "").strip() if existing_row else ""
+        stored_payload: Dict[str, Any] = {}
+        if existing_row and existing_row[1]:
+            try:
+                parsed = json.loads(existing_row[1])
+                if isinstance(parsed, dict):
+                    stored_payload = parsed
+            except Exception:
+                stored_payload = {}
+
+        in_scope_files = [str(x).strip() for x in (stored_payload.get("in_scope_files") or []) if str(x).strip()]
+        out_of_scope_files = [str(x).strip() for x in (stored_payload.get("out_of_scope_files") or []) if str(x).strip()]
+
+        wt_abs = ""
+        marker_file = ""
+        if wt_raw:
+            wt_abs = wt_raw if os.path.isabs(wt_raw) else os.path.join(root, wt_raw)
+            marker_file = _prepare_handoff_marker_path(wt_abs)
+            if os.path.isfile(marker_file):
+                try:
+                    with open(marker_file, "r", encoding="utf-8") as mf:
+                        m_data = json.load(mf)
+                    if isinstance(m_data, dict) and m_data.get("handoff_id") == handoff_id:
+                        if not in_scope_files:
+                            in_scope_files = [str(x).strip() for x in (m_data.get("in_scope_files") or []) if str(x).strip()]
+                        if not out_of_scope_files:
+                            out_of_scope_files = [str(x).strip() for x in (m_data.get("out_of_scope_files") or []) if str(x).strip()]
+                except Exception:
+                    pass
+
+        declared_changed = {
+            _normalize_scope_path(str(x))
+            for x in (changed_files or [])
+            if _normalize_scope_path(str(x)) and os.path.basename(_normalize_scope_path(str(x))) not in _INTERNAL_WORKTREE_MARKERS
+        }
+        git_changed = set(_collect_worktree_changed_files(wt_abs, commit_sha=commit_sha)) if wt_abs else set()
+        effective_changed = sorted(declared_changed | git_changed)
+        scope_violations = _audit_scope_violations(effective_changed, in_scope_files, out_of_scope_files)
 
         extra_payload: Dict[str, Any] = {
-            "changed_files": [str(x).strip() for x in (changed_files or []) if str(x).strip()],
+            "changed_files": effective_changed,
             "checks": checks or {},
             "spec_sync_notes": [str(x).strip() for x in (spec_sync_notes or []) if str(x).strip()],
             "summary_truncated": summary_truncated,
+            "scope_violations": scope_violations,
+            "scope_violations_count": len(scope_violations),
         }
         if contract_diff:
             extra_payload["contract_diff"] = contract_diff
@@ -678,18 +840,19 @@ def complete_dispatch(
             commit_sha=commit_sha,
             payload_data=extra_payload,
         )
-        wt_raw = str(updated.get("worktree_path") or "").strip()
-        if wt_raw:
-            wt_abs = wt_raw if os.path.isabs(wt_raw) else os.path.join(root, wt_raw)
-            marker_file = _prepare_handoff_marker_path(wt_abs)
-            if os.path.isfile(marker_file):
-                try:
-                    with open(marker_file, "r", encoding="utf-8") as mf:
-                        m_data = json.load(mf)
-                    if isinstance(m_data, dict) and m_data.get("handoff_id") == handoff_id:
-                        os.unlink(marker_file)
-                except Exception:
-                    pass
+        if not wt_raw:
+            wt_raw = str(updated.get("worktree_path") or "").strip()
+            if wt_raw:
+                wt_abs = wt_raw if os.path.isabs(wt_raw) else os.path.join(root, wt_raw)
+                marker_file = _prepare_handoff_marker_path(wt_abs)
+        if marker_file and os.path.isfile(marker_file):
+            try:
+                with open(marker_file, "r", encoding="utf-8") as mf:
+                    m_data = json.load(mf)
+                if isinstance(m_data, dict) and m_data.get("handoff_id") == handoff_id:
+                    os.unlink(marker_file)
+            except Exception:
+                pass
 
         norm_status = updated["status"]
         orchestrator_action = "PROCEED"
@@ -697,11 +860,16 @@ def complete_dispatch(
             orchestrator_action = "PAUSE_STREAMS_AND_SYNC_CONTRACT"
         elif norm_status in ("blocked", "fail"):
             orchestrator_action = "ESCALATE_OR_REWORK"
+        elif scope_violations:
+            orchestrator_action = "SCOPE_VIOLATION_REVIEW"
 
         return {
             "status": "success",
             "orchestrator_action": orchestrator_action,
             "summary_truncated": summary_truncated,
+            "scope_audit_passed": len(scope_violations) == 0,
+            "scope_violations": scope_violations,
+            "scope_violations_count": len(scope_violations),
             **updated,
         }
 
@@ -777,7 +945,7 @@ def compute_dispatch_metrics(
             params.append(str(task_id).strip().upper())
 
         rows = db.run_query(
-            f"SELECT handoff_id, task_id, role, stream, model_tier, status, timestamp, completed_at "
+            f"SELECT handoff_id, task_id, role, stream, model_tier, status, timestamp, completed_at, payload "
             f"FROM handoffs WHERE {' AND '.join(where)};",
             tuple(params),
         ) or []
@@ -787,6 +955,8 @@ def compute_dispatch_metrics(
         open_cnt = 0
         failed = 0
         contract_chg = 0
+        scope_violations_total = 0
+        handoffs_with_scope_violations = 0
         durations: List[float] = []
         by_role: Dict[str, Dict[str, int]] = {}
         by_stream: Dict[str, Dict[str, int]] = {}
@@ -806,7 +976,7 @@ def compute_dispatch_metrics(
             elif st == "dispatched":
                 b["open"] += 1
 
-        for _, _, role_v, stream_v, _, st_v, ts_v, comp_v in rows:
+        for _, _, role_v, stream_v, _, st_v, ts_v, comp_v, payload_raw in rows:
             st = str(st_v or "").strip().lower()
             if st in ("done", "pass"):
                 completed += 1
@@ -816,6 +986,16 @@ def compute_dispatch_metrics(
                 failed += 1
             elif st == "needs_contract_change":
                 contract_chg += 1
+            if payload_raw:
+                try:
+                    p_obj = json.loads(payload_raw) if isinstance(payload_raw, str) else payload_raw
+                    if isinstance(p_obj, dict):
+                        v_cnt = int(p_obj.get("scope_violations_count") or len(p_obj.get("scope_violations") or []))
+                        if v_cnt > 0:
+                            scope_violations_total += v_cnt
+                            handoffs_with_scope_violations += 1
+                except Exception:
+                    pass
             _bump(by_role, str(role_v or "unknown"), st)
             _bump(by_stream, str(stream_v or "default"), st)
             dt0, dt1 = _parse_ts(ts_v), _parse_ts(comp_v)
@@ -860,6 +1040,8 @@ def compute_dispatch_metrics(
             "inline_override_count": inline_overrides,
             "delegation_rate_pct": delegation_rate,
             "avg_duration_seconds": avg_dur,
+            "scope_violations_total": scope_violations_total,
+            "handoffs_with_scope_violations": handoffs_with_scope_violations,
             "by_role": by_role,
             "by_stream": by_stream,
         }
@@ -890,6 +1072,7 @@ def main() -> None:
     p_prep.add_argument("--worktree", default="", help="Explicit worktree directory override")
     p_prep.add_argument("--branch", default="", help="Explicit git branch override")
     p_prep.add_argument("--files", default="", help="Comma-separated IN-SCOPE file paths override")
+    p_prep.add_argument("--out-of-scope", default="", help="Comma-separated OUT-OF-SCOPE file paths override")
     p_prep.add_argument("--model-tier", default="auto", help="Model tier: auto | inherit | pro | flash | flash_lite")
     p_prep.add_argument("--mode", default="standard", choices=["standard", "conflict-resolver", "contract-sync"], help="Auto-brief generation mode")
     p_prep.add_argument("--conflict-files", default="", help="Comma-separated conflict file paths for mode=conflict-resolver")
@@ -934,6 +1117,7 @@ def main() -> None:
                 worktree_path=args.worktree,
                 branch_name=args.branch,
                 files=_split_csv(args.files) or None,
+                out_of_scope=_split_csv(args.out_of_scope) or None,
                 model_tier=args.model_tier,
                 mode=args.mode,
                 conflict_files=_split_csv(args.conflict_files) or None,

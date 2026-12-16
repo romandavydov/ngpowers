@@ -251,14 +251,21 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
     return {"decision": "allow"}
 
 
+def _strip_rel_prefix(raw_path: str) -> str:
+    norm = str(raw_path or "").strip().replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm.lstrip("/")
+
+
 def _path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:
     """Match a worktree-relative POSIX path against explicit file, prefix, or glob patterns."""
-    norm = str(rel_posix or "").replace("\\", "/").lstrip("./")
+    norm = _strip_rel_prefix(rel_posix)
     if not norm:
         return False
     base = os.path.basename(norm)
     for raw in patterns or ():
-        pat = str(raw or "").strip().replace("\\", "/").lstrip("./")
+        pat = _strip_rel_prefix(raw)
         if not pat:
             continue
         pat_clean = pat.rstrip("/")

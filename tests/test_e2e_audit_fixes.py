@@ -48,6 +48,8 @@ def _init_git(path: Path) -> None:
 
 def _cli_env() -> dict:
     env = os.environ.copy()
+    env.pop("PROJECT_ROOT", None)
+    env.pop("NGPOWERS_PROJECT_ROOT", None)
     env["FRAMEWORK_ROOT"] = str(ROOT)
     env["PYTHONUTF8"] = "1"
     return env

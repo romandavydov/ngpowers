@@ -61,10 +61,16 @@ def _init_repo(repo_dir: Path, files: dict[str, str], branch: str = "master") ->
 class TestWorktreeWavesAndCargoCache(unittest.TestCase):
     def setUp(self):
         self.orig_cwd = os.getcwd()
+        self._orig_env = {k: os.environ.pop(k, None) for k in ("PROJECT_ROOT", "NGPOWERS_PROJECT_ROOT")}
         self.tmp = Path(tempfile.mkdtemp(prefix="ngp_wt_wave_"))
 
     def tearDown(self):
         os.chdir(self.orig_cwd)
+        for k, v in self._orig_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _setup_polyrepo(self, with_cargo: bool = False) -> tuple[Path, Path, Path]:

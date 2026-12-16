@@ -180,17 +180,17 @@ def revoke_kill_switch(
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
     norm_scope = _normalize_kill_scope(scope)
-    db.run_query(
-        """
-        INSERT INTO acp_kill_switch (scope, revoked, reason, revoked_by, updated_at)
-        VALUES (?, 1, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(scope) DO UPDATE SET revoked = 1, reason = excluded.reason, revoked_by = excluded.revoked_by, updated_at = CURRENT_TIMESTAMP;
-        """,
-        (norm_scope, reason, revoked_by),
-        commit=True,
-    )
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        db.run_query(
+            """
+            INSERT INTO acp_kill_switch (scope, revoked, reason, revoked_by, updated_at)
+            VALUES (?, 1, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(scope) DO UPDATE SET revoked = 1, reason = excluded.reason, revoked_by = excluded.revoked_by, updated_at = CURRENT_TIMESTAMP;
+            """,
+            (norm_scope, reason, revoked_by),
+            commit=True,
+        )
     append_audit_event("acp_kill_switch_revoked", {"scope": norm_scope, "reason": reason, "revoked_by": revoked_by}, project_root=root)
     return {"status": "revoked", "scope": norm_scope, "reason": reason, "revoked_by": revoked_by}
 
@@ -202,13 +202,13 @@ def restore_kill_switch(
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
     norm_scope = _normalize_kill_scope(scope)
-    db.run_query(
-        "UPDATE acp_kill_switch SET revoked = 0, updated_at = CURRENT_TIMESTAMP WHERE scope IN (?, 'all', 'global') AND (? = 'global' OR scope = ?);",
-        (norm_scope, norm_scope, norm_scope),
-        commit=True,
-    )
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        db.run_query(
+            "UPDATE acp_kill_switch SET revoked = 0, updated_at = CURRENT_TIMESTAMP WHERE scope IN (?, 'all', 'global') AND (? = 'global' OR scope = ?);",
+            (norm_scope, norm_scope, norm_scope),
+            commit=True,
+        )
     append_audit_event("acp_kill_switch_restored", {"scope": norm_scope, "restored_by": restored_by}, project_root=root)
     return {"status": "restored", "scope": norm_scope}
 
@@ -359,32 +359,32 @@ def approve_hitl_token(
     if not token or not token.strip():
         return {"status": "error", "message": "Non-empty HITL approval token is required."}
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
-    row = db.run_query(
-        "SELECT action_id, target_resource, target_env, token_expires_at, token_consumed_at "
-        "FROM acp_audit_log WHERE approval_token = ? AND approval_token != '';",
-        (token,),
-        fetch_all=False,
-    )
-    if not row:
-        return {"status": "error", "message": f"Unknown HITL approval token: {token}"}
-    if not approver.strip():
-        return {"status": "error", "message": "Non-empty approver is required."}
-    if row[4]:
-        return {"status": "error", "message": f"HITL token already consumed: {token}"}
-    exp_dt = _parse_dt(row[3])
-    if exp_dt and _utc_now() > exp_dt:
-        return {"status": "error", "message": f"HITL token expired at {row[3]}: {token}"}
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        row = db.run_query(
+            "SELECT action_id, target_resource, target_env, token_expires_at, token_consumed_at "
+            "FROM acp_audit_log WHERE approval_token = ? AND approval_token != '';",
+            (token,),
+            fetch_all=False,
+        )
+        if not row:
+            return {"status": "error", "message": f"Unknown HITL approval token: {token}"}
+        if not approver.strip():
+            return {"status": "error", "message": "Non-empty approver is required."}
+        if row[4]:
+            return {"status": "error", "message": f"HITL token already consumed: {token}"}
+        exp_dt = _parse_dt(row[3])
+        if exp_dt and _utc_now() > exp_dt:
+            return {"status": "error", "message": f"HITL token expired at {row[3]}: {token}"}
 
-    db.run_query(
-        """
-        UPDATE acp_audit_log
-        SET decision = 'ALLOW', approved_by = ?, rollback_plan = CASE WHEN ? != '' THEN ? ELSE rollback_plan END
-        WHERE approval_token = ?;
-        """,
-        (approver.strip(), rollback_plan, rollback_plan, token),
-        commit=True,
-    )
+        db.run_query(
+            """
+            UPDATE acp_audit_log
+            SET decision = 'ALLOW', approved_by = ?, rollback_plan = CASE WHEN ? != '' THEN ? ELSE rollback_plan END
+            WHERE approval_token = ?;
+            """,
+            (approver.strip(), rollback_plan, rollback_plan, token),
+            commit=True,
+        )
     res = {"status": "approved", "action_id": row[0], "token": token, "approved_by": approver.strip(), "target_resource": row[1], "target_env": row[2]}
     append_audit_event("acp_hitl_approved", res, project_root=root)
     return res
@@ -405,45 +405,45 @@ def verify_hitl_token(
     if not token or not token.strip():
         return {"valid": False, "code": "MISSING_TOKEN", "message": "Non-empty HITL token is required."}
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
-    row = db.run_query(
-        """
-        SELECT action_id, decision, approved_by, target_resource, target_env, token_expires_at, token_consumed_at
-        FROM acp_audit_log
-        WHERE approval_token = ? AND approval_token != '';
-        """,
-        (token.strip(),),
-        fetch_all=False,
-    )
-    if not row:
-        return {"valid": False, "code": "UNKNOWN_TOKEN", "message": f"Unknown HITL token: {token}"}
-
-    action_id, decision, approved_by, tok_res, tok_env, exp_str, consumed_at = row
-    if decision != "ALLOW" or not (approved_by or "").strip():
-        return {"valid": False, "code": "TOKEN_NOT_APPROVED", "message": f"HITL token '{token}' has not been approved by a human yet."}
-    if consumed_at:
-        return {"valid": False, "code": "TOKEN_ALREADY_CONSUMED", "message": f"HITL token '{token}' was already consumed at {consumed_at}."}
-    exp_dt = _parse_dt(exp_str)
-    if exp_dt and _utc_now() > exp_dt:
-        return {"valid": False, "code": "TOKEN_EXPIRED", "message": f"HITL token '{token}' expired at {exp_str}."}
-    if tok_res != target_resource or tok_env != target_env:
-        return {
-            "valid": False,
-            "code": "TOKEN_SCOPE_MISMATCH",
-            "message": f"HITL token '{token}' is scoped to ({tok_res}, {tok_env}), not ({target_resource}, {target_env}).",
-        }
-
-    if consume:
-        db.run_query(
-            "UPDATE acp_audit_log SET token_consumed_at = CURRENT_TIMESTAMP WHERE action_id = ?;",
-            (action_id,),
-            commit=True,
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        row = db.run_query(
+            """
+            SELECT action_id, decision, approved_by, target_resource, target_env, token_expires_at, token_consumed_at
+            FROM acp_audit_log
+            WHERE approval_token = ? AND approval_token != '';
+            """,
+            (token.strip(),),
+            fetch_all=False,
         )
-        append_audit_event(
-            "acp_hitl_consumed",
-            {"action_id": action_id, "token": token.strip(), "approved_by": approved_by, "target_resource": tok_res, "target_env": tok_env},
-            project_root=root,
-        )
+        if not row:
+            return {"valid": False, "code": "UNKNOWN_TOKEN", "message": f"Unknown HITL token: {token}"}
+
+        action_id, decision, approved_by, tok_res, tok_env, exp_str, consumed_at = row
+        if decision != "ALLOW" or not (approved_by or "").strip():
+            return {"valid": False, "code": "TOKEN_NOT_APPROVED", "message": f"HITL token '{token}' has not been approved by a human yet."}
+        if consumed_at:
+            return {"valid": False, "code": "TOKEN_ALREADY_CONSUMED", "message": f"HITL token '{token}' was already consumed at {consumed_at}."}
+        exp_dt = _parse_dt(exp_str)
+        if exp_dt and _utc_now() > exp_dt:
+            return {"valid": False, "code": "TOKEN_EXPIRED", "message": f"HITL token '{token}' expired at {exp_str}."}
+        if tok_res != target_resource or tok_env != target_env:
+            return {
+                "valid": False,
+                "code": "TOKEN_SCOPE_MISMATCH",
+                "message": f"HITL token '{token}' is scoped to ({tok_res}, {tok_env}), not ({target_resource}, {target_env}).",
+            }
+
+        if consume:
+            db.run_query(
+                "UPDATE acp_audit_log SET token_consumed_at = CURRENT_TIMESTAMP WHERE action_id = ?;",
+                (action_id,),
+                commit=True,
+            )
+            append_audit_event(
+                "acp_hitl_consumed",
+                {"action_id": action_id, "token": token.strip(), "approved_by": approved_by, "target_resource": tok_res, "target_env": tok_env},
+                project_root=root,
+            )
 
     return {
         "valid": True,
@@ -462,12 +462,12 @@ def record_rollback_status(
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
-    db.run_query(
-        "UPDATE acp_audit_log SET rollback_status = ? WHERE action_id = ?;",
-        (rollback_status, action_id),
-        commit=True,
-    )
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        db.run_query(
+            "UPDATE acp_audit_log SET rollback_status = ? WHERE action_id = ?;",
+            (rollback_status, action_id),
+            commit=True,
+        )
     res = {"action_id": action_id, "rollback_status": rollback_status}
     append_audit_event("acp_rollback_status", res, project_root=root)
     return res
@@ -479,22 +479,21 @@ def get_acp_status(
 ) -> Dict[str, Any]:
     """Returns live ACP kill-switches, pending HITL approvals, and recent denials."""
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
-
-    ks_rows = db.run_query(
-        "SELECT scope, reason, revoked_by, updated_at FROM acp_kill_switch WHERE revoked = 1;",
-        fetch_all=True,
-    ) or []
-    pending_rows = db.run_query(
-        "SELECT action_id, action_name, target_resource, target_env, approval_token, token_expires_at "
-        "FROM acp_audit_log WHERE decision = 'REQUIRE_HITL' AND token_consumed_at IS NULL ORDER BY created_at DESC LIMIT 20;",
-        fetch_all=True,
-    ) or []
-    deny_rows = db.run_query(
-        "SELECT action_id, actor_role, action_name, target_resource, target_env, created_at "
-        "FROM acp_audit_log WHERE decision = 'DENY' ORDER BY created_at DESC LIMIT 10;",
-        fetch_all=True,
-    ) or []
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        ks_rows = db.run_query(
+            "SELECT scope, reason, revoked_by, updated_at FROM acp_kill_switch WHERE revoked = 1;",
+            fetch_all=True,
+        ) or []
+        pending_rows = db.run_query(
+            "SELECT action_id, action_name, target_resource, target_env, approval_token, token_expires_at "
+            "FROM acp_audit_log WHERE decision = 'REQUIRE_HITL' AND token_consumed_at IS NULL ORDER BY created_at DESC LIMIT 20;",
+            fetch_all=True,
+        ) or []
+        deny_rows = db.run_query(
+            "SELECT action_id, actor_role, action_name, target_resource, target_env, created_at "
+            "FROM acp_audit_log WHERE decision = 'DENY' ORDER BY created_at DESC LIMIT 10;",
+            fetch_all=True,
+        ) or []
 
     return {
         "active_kill_switches": [
@@ -533,7 +532,6 @@ def post_action_verify(
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
     output = ""
     ok = passed if passed is not None else True
     if verify_cmd:
@@ -551,11 +549,12 @@ def post_action_verify(
         output = (proc.stdout + "\n" + proc.stderr).strip()[:400]
 
     v_status = "verified_ok" if ok else "verified_failed"
-    db.run_query(
-        "UPDATE acp_audit_log SET post_verify_status = ? WHERE action_id = ?;",
-        (v_status, action_id),
-        commit=True,
-    )
+    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
+        db.run_query(
+            "UPDATE acp_audit_log SET post_verify_status = ? WHERE action_id = ?;",
+            (v_status, action_id),
+            commit=True,
+        )
     res = {"action_id": action_id, "post_verify_status": v_status, "passed": ok, "output": output}
     append_audit_event("acp_post_verify", res, project_root=root)
     return res

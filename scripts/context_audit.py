@@ -341,14 +341,28 @@ def _check_broken_file_links(root: str, doc_name: str) -> List[Dict[str, Any]]:
 
 
 def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, Any]:
-    """Identify active MCP tools with zero observed telemetry spans (requires >= 10 MCP spans)."""
+    """Identify dead MCP tools and compute CLI telemetry & Agent Friction Score in a single pass."""
     tel_path = os.path.join(root, ".ngpowers", "telemetry.jsonl")
+    empty_res: Dict[str, Any] = {
+        "total_spans": 0,
+        "mcp_spans": 0,
+        "dead_tools": [],
+        "observed_names": [],
+        "cli_spans": 0,
+        "cli_error_spans": 0,
+        "cli_error_rate_pct": 0.0,
+        "cli_to_mcp_ratio": 0.0,
+        "cli_friction_commands": [],
+    }
     if not os.path.isfile(tel_path):
-        return {"total_spans": 0, "mcp_spans": 0, "dead_tools": [], "observed_names": []}
+        return empty_res
 
     observed_mcp: set[str] = set()
     total_spans = 0
     mcp_spans = 0
+    cli_spans = 0
+    cli_error_spans = 0
+    cli_cmd_stats: Dict[str, Dict[str, int]] = {}
     try:
         with open(tel_path, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -359,13 +373,27 @@ def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, An
                     rec = json.loads(s)
                     total_spans += 1
                     name = str(rec.get("name") or "").strip()
-                    if name and (name.startswith("mcp.") or name.startswith("ngpowers_")):
+                    if not name:
+                        continue
+                    if name.startswith("mcp.") or name.startswith("ngpowers_"):
                         mcp_spans += 1
                         observed_mcp.add(name.lower())
+                    elif name.startswith("cli."):
+                        cli_spans += 1
+                        cmd_name = name[4:] or name
+                        bucket = cli_cmd_stats.setdefault(cmd_name, {"total": 0, "errors": 0})
+                        bucket["total"] += 1
+                        is_err = (
+                            str(rec.get("status") or "").strip().lower() == "error"
+                            or bool(str(rec.get("error_message") or "").strip())
+                        )
+                        if is_err:
+                            cli_error_spans += 1
+                            bucket["errors"] += 1
                 except Exception:
                     continue
     except OSError:
-        return {"total_spans": 0, "mcp_spans": 0, "dead_tools": [], "observed_names": []}
+        return empty_res
 
     dead_tools: List[str] = []
     if mcp_spans >= 10:
@@ -376,11 +404,36 @@ def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, An
             if t_low not in obs_blob and short not in obs_blob:
                 dead_tools.append(t)
 
+    cli_error_rate_pct = round((cli_error_spans / cli_spans) * 100.0, 1) if cli_spans > 0 else 0.0
+    cli_to_mcp_ratio = (
+        round(cli_spans / mcp_spans, 2)
+        if mcp_spans > 0
+        else (float(cli_spans) if cli_spans > 0 else 0.0)
+    )
+    cli_friction_commands = sorted(
+        (
+            {
+                "command": cmd,
+                "total": st["total"],
+                "errors": st["errors"],
+                "error_rate_pct": round((st["errors"] / st["total"]) * 100.0, 1),
+            }
+            for cmd, st in cli_cmd_stats.items()
+            if st["errors"] > 0
+        ),
+        key=lambda item: (-item["errors"], -item["error_rate_pct"], item["command"]),
+    )[:5]
+
     return {
         "total_spans": total_spans,
         "mcp_spans": mcp_spans,
         "dead_tools": dead_tools,
         "observed_names": sorted(observed_mcp),
+        "cli_spans": cli_spans,
+        "cli_error_spans": cli_error_spans,
+        "cli_error_rate_pct": cli_error_rate_pct,
+        "cli_to_mcp_ratio": cli_to_mcp_ratio,
+        "cli_friction_commands": cli_friction_commands,
     }
 
 
@@ -1126,6 +1179,11 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "telemetry_spans": tel_usage["total_spans"],
             "mcp_telemetry_spans": tel_usage["mcp_spans"],
             "dead_mcp_tools": tel_usage["dead_tools"],
+            "cli_telemetry_spans": tel_usage["cli_spans"],
+            "cli_error_spans": tel_usage["cli_error_spans"],
+            "cli_error_rate_pct": tel_usage["cli_error_rate_pct"],
+            "cli_to_mcp_ratio": tel_usage["cli_to_mcp_ratio"],
+            "cli_friction_commands": tel_usage["cli_friction_commands"],
             "turn0_total_bytes": turn0_total_bytes,
             "turn0_estimated_tokens": turn0_total_bytes // 4,
         },

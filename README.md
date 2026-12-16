@@ -260,11 +260,11 @@ flowchart TD
 * **Детектор рассинхронизаций (`diagnose_sdlc.py`):** находит зависшие или брошенные ворктри, задачи, заархивированные без удаления рабочей папки, и осиротевшие записи в `state.db`, предлагая безопасное автоисправление (`ngpowers diagnose --fix-all`).
 * **Локальные HTML-отчеты и дашборд (`state_db.py` + `agent_telemetry.py`):** генерирует автономные HTML-отчеты по отдельной фиче (`sdlc_report_<task_id>.html`) для прикрепления к PR/MR, а также общий дашборд проекта (`sdlc_dashboard.html`) с таймлайном фаз, статистикой дефектов и рейтингом наиболее часто ломающихся файлов (Hotspot File Radar).
 
-### 4.7. Lean Harness (`v2.0.0`): Turn-0 бюджет, хуки Antigravity, гигиена и Harness Eval
-* **Сверхлёгкий Turn-0 профиль (`mcp_mode: compact`, `agent_roster: lean`, `include_admin_skills: false`):** снижает накладные расходы стартового контекста за счёт `7–13` доменных MCP-фасадов со строгим `Literal` enum `action`, `≤ 4` стековых профилей субагентов во всех IDE и скрытия `5` редких `admin`-навыков по умолчанию.
-* **Детерминированные хуки Antigravity и анти-поллинг (`agy_hooks.py`):** `.agents/plugins/ngpowers-mcp/hooks.json` (`SessionStart` и `PreToolUse`) выдаёт сжатую сводку активных задач/ворктри, перехватывает шумные тестовые/сборочные команды гардом под `run-compact` (чтобы длинные логи не раздували контекст), блокирует прямые правки кода мимо worktree и деструктивные команды, а профили субагентов ограничивают одновременный fan-out по `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `3`) с запретом циклов опроса.
-* **Постоянный индекс и расширенная гигиена (`code-map`, `run-compact`, `context-audit`, `hygiene`):** `ngpowers code-map` формирует и автоматически обновляет кэш символов `.ngpowers/code_map/`, `ngpowers run-compact` сжимает шумные логи в `.ngpowers/logs/`, `ngpowers context-audit` / `prune-context` контролируют пороги `context_budget:` и аудит раздувания (worktrees / skills / artifacts), а `ngpowers hygiene` ротирует `.jsonl` > `5 MB` в `.gz` и чистит пустые/устаревшие worktree.
-* **Автопроверка харнеса и `context_health` (`harness-selftest` / `harness-eval`):** проверяет 8 встроенных инвариантов (бюджеты Turn-0, контракт MCP-фасадов, хуки) и проектные сценарии из `.ngpowers/evals/*.yml`, а `ngpowers metrics export` включает метрики `context_health`. Подробнее — в [Кейсе 10](docs/cases/10-lean-harness-context-budget-and-hooks.md).
+### 4.7. Lean Harness (`v2.2.0`): CLI-First, мульти-IDE хуки, Scope Guard и Harness Eval
+* **Сверхлёгкий Turn-0 профиль (`mcp_mode: core`, `agent_roster: lean`, `include_admin_skills: false`):** по умолчанию публикует только **`4–6` минимальных MCP-фасадов** (`compact`: `7–13`, `off`: `0` — чистый CLI-First), `≤ 4` стековых профилей субагентов и скрывает `5` редких `admin`-навыков.
+* **Мульти-IDE хуки и Scope Guard (`agy_hooks.py`, `handoff_dispatcher.py`):** единая команда `ngpowers agy-hooks --format <antigravity|claude|cursor>` выдаёт краткий `SessionStart` и в `PreToolUse` включает аппаратный Scope Guard по `.ngpowers_handoff.json` (`in_scope_files` / `out_of_scope_files`), защиту от правок мимо worktree, гард под `run-compact` и блокировку опасных команд; при завершении `ngpowers dispatch complete` выполняет **post-hoc `git diff` Scope Audit** (работает в любой IDE, включая GigaCode без хуков).
+* **Параллелизм и гигиена (`code-map`, `run-compact`, `context-audit`, `hygiene`):** `circuit_breaker.max_parallel_dev_subagents` = `5` (без циклов опроса), `ngpowers code-map` кэширует сигнатуры в `.ngpowers/code_map/`, `ngpowers run-compact` сжимает шумные логи, а `ngpowers context-audit` / `prune-context` контролируют Turn-0 бюджет, неиспользуемые MCP-тулы и CLI-телеметрию.
+* **Автопроверка харнеса и метрики (`harness-selftest` / `harness-eval`, `ngpowers test`):** проверяет встроенные инварианты и сценарии `.ngpowers/evals/*.yml`, `ngpowers test --fast | --all --parallel 4` запускает тесты фреймворка, а `ngpowers metrics export` включает `context_health`, `cli_telemetry` и `delegation`. Подробнее — в [Кейсе 10](docs/cases/10-lean-harness-context-budget-and-hooks.md).
 
 ---
 
@@ -288,7 +288,7 @@ flowchart TD
 | `ngpowers ops-triage --service <svc> [--log-file <path> \| --connector <name\|all>]` | Компрессор логов и `ChangePassport` в дайджест `<40` строк с дисклеймером ИИ |
 | `ngpowers bridge <publish-readiness\|emit-feedback\|warnings\|ingest>` | Двусторонний контракт PDLC <-> PSLC и генерация `[ADDED] SCN-OPS-*` дельт |
 | `ngpowers drill <record\|status>` | Учёт ручных задач и периодических No-AI аварийных учений |
-| `ngpowers metrics export --format <json\|html\|otel>` | Экспорт DORA, SDD Coverage и Bus-Factor/SPOF метрик |
+| `ngpowers metrics export --format <json\|html\|otel>` | Экспорт DORA, SDD Coverage, Bus-Factor/SPOF, `delegation` ROI и `cli_telemetry` |
 | `ngpowers ontology <validate\|query>` / `ngpowers portfolio status` | Семантическая онтология `ONTOLOGY.yml` и месрепозиторный радар блокеров |
 | `ngpowers events <init\|validate\|inbox\|proposals\|review\|doctor\|dashboard\|simulate\|compile-ci>` | Ортогональный событийный аддон: `grill-me` мастер, бэклог, HITL-рекомендации, Эпизодический Доктор и локальный Web Cockpit |
 | `ngpowers daemon <start\|stop\|resume\|status\|run-once\|print-service-template>` | Tier 2 Pull-First демон с Crash Recovery и Zero-Autostart Wakeup (без записи в автозапуск ОС) |
@@ -306,14 +306,15 @@ flowchart TD
 | `ngpowers doctor [--dir <path>] [--fix] [--json]` | Проверка целостности путей `FRAMEWORK_ROOT` / `PROJECT_ROOT`, БД `state.db`, схемы конфига, сканеров безопасности и симлинков |
 | `ngpowers diagnose [--fix-all]` | Поиск и автоисправление рассинхронизаций между Git Worktrees, `state.db` и архивом задач, включая `TASK_ID_COLLISION` и polyrepo orphan-детекцию |
 | `ngpowers setup-hooks [--with-pre-push]` | Установка Git `pre-commit`, `post-checkout` и `post-merge` хуков (с `--with-pre-push` — также 2-ступенчатый `pre-push`: `skill-audit` + diff-mutation с `NGPOWERS_MUTATION_MAX_DURATION=90`) |
-| `ngpowers agy-hooks --event <SessionStart\|PreToolUse\|PostToolUse\|Stop>` | Детерминистичный обработчик жизненных хуков Antigravity (настраивается через `hooks:` в `config.yml`) |
+| `ngpowers agy-hooks --format <antigravity\|claude\|cursor> --event <SessionStart\|PreToolUse\|PostToolUse\|Stop>` | Детерминистичный обработчик хуков и аппаратный Scope Guard для Antigravity, Claude Code и Cursor |
 | `ngpowers context-audit [--strict] [--json]` | Аудит Turn-0 бюджета (`AGENTS.md`/`GEMINI.md`), правил `.agents/rules/*.md`, битых ссылок (включая `context_overlays`), bloat-проверки worktrees/skills/артефактов, памяти и MCP-тулов |
 | `ngpowers prune-context [--dry-run\|--apply] [--json]` | Выявление и очистка раздутого контекста, пустых worktree и старых логов |
 | `ngpowers hygiene [--rotate-logs] [--prune-empty-worktrees] [--max-mb 5.0] [--json]` | Ротация `.jsonl` > порога (`5.0 MB` по умолчанию) в `.gz`, аудит раздутых артефактов и очистка пустых директорий |
 | `ngpowers skill-audit [--since <ref>\|--all] [--scanners auto\|native\|all] [--verify-lock\|--update-lock] [--fail-on high\|medium]` | Гибридный аудит безопасности и качества навыков (`SPEC/ERR/HON/SEC` + внешние сканеры + SHA-256 lockfile; алиас `audit-skills`) |
 | `ngpowers quick-validate <skill_dir> [--strict]` | Строгая валидация структуры и метаданных `SKILL.md` (включая проверку описаний и word-boundary guardrails) |
 | `ngpowers harness-selftest` / `ngpowers harness-eval [--json]` | Самодиагностика контрактов харнеса (Turn-0, MCP compact, хуки) и прогон проектных evals из `.ngpowers/evals/*.yml` |
-| `ngpowers --version` / `-V` / `ngpowers list` / `ngpowers mcp --profile <pdlc\|pslc\|e2e> [--mode compact\|full]` | Проверка версии CLI (`2.0.0`), список скриптов (`run <script>`) и запуск FastMCP-сервера |
+| `ngpowers test [--fast \| --all] [--parallel N]` | Быстрый или полный параллельный запуск тестов фреймворка с буферизацией логов |
+| `ngpowers --version` / `-V` / `ngpowers version --bump X.Y.Z` / `ngpowers mcp --profile <pdlc\|pslc\|e2e> [--mode core\|compact\|off]` | Версия CLI (`2.2.0`), SSOT-релизы и запуск FastMCP-сервера (`core` по умолчанию) |
 
 ### Управление задачами, памятью и изолированными воркспейсами
 | Команда | Описание |
@@ -322,7 +323,8 @@ flowchart TD
 | `ngpowers worktree dashboard [--watch]` | Таблица активных воркспейсов, текущих фаз SDLC и статусов задач |
 | `ngpowers worktree overlaps` | Проверка пересечения измененных файлов между параллельными ворктри до слияния |
 | `ngpowers worktree merge <branch>` / `merge-wave --tasks <ID1,ID2>` | Проверка гейта Фазы 4, одиночное или волновое слияние веток в `target_branch`, архивация и удаление ворктри |
-| `ngpowers state <action> [args]` | Прямое управление `state.db` (`init-task`, `update-phase`, `get-next-task-id [--count N --claim]`, `check-id-collisions`, `add-defect`, `add-vulnerability`, `report`, `export-feature-report`, `export-dashboard`) |
+| `ngpowers dispatch <prepare\|complete\|status\|metrics> [args]` | Подготовка типизированного бриф-конверта (включая `conflict-resolver`/`contract-sync`), завершение с post-hoc `git diff` Scope Guard и ROI-метрики |
+| `ngpowers state <action> [args]` | Прямое управление `state.db` (`init-task`, `update-phase`, `board-transition`, `task-events`, `consume-events --ack`, `get-next-task-id`, `report`, `export-dashboard`) |
 | `ngpowers task-lifecycle <init\|status\|transition\|record-adr\|archive-adrs>` | Оркестратор конечного автомата задачи и Micro-ADR |
 | `ngpowers run-preflight [--epic <E> [--wave <N>] \| --task <T>] [--json]` | Pre-Flight Reality Check (проверка дрейфа файлов и пост-спек коммитов) и планировщик бесконфликтных параллельных волн эпика (алиас `epic-plan`) |
 | `ngpowers activate-subtask --epic <E> [--task <T> \| --wave <N>]` | Создание компактного `docs/active/<TASK>/task.md` (`track=epic_slice`) со ссылкой `source_spec` без дублирования `purpose.md`/`prd.md` |

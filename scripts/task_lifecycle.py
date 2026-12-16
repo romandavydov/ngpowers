@@ -80,12 +80,12 @@ class TaskLifecycleFSM:
             try:
                 db_path = resolve_db_path(project_root=self.project_root)
                 if os.path.isfile(db_path):
-                    db = StateDB(db_path)
-                    row = db.run_query(
-                        "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
-                        (task_id,),
-                        fetch_all=False,
-                    )
+                    with StateDB(db_path) as db:
+                        row = db.run_query(
+                            "SELECT artifact_dir FROM task_artifacts WHERE task_id = ?;",
+                            (task_id,),
+                            fetch_all=False,
+                        )
                     if row and row[0]:
                         cand = row[0] if os.path.isabs(row[0]) else os.path.join(self.project_root, row[0])
                         return ensure_within_root(self.project_root, cand, "task_folder")
@@ -116,22 +116,21 @@ class TaskLifecycleFSM:
             return
         try:
             db_path = resolve_db_path(project_root=self.project_root)
-            db = StateDB(db_path)
             phase = self.STATE_TO_PHASE.get(state, 0)
             status = "completed" if state == "CONSOLIDATED" else "active"
-            
-            rows = db.run_query("SELECT task_id FROM tasks WHERE task_id = ?;", (task_id,), fetch_all=False)
-            if not rows:
-                db.run_query(
-                    "INSERT INTO tasks (task_id, branch_name, current_phase, status) VALUES (?, ?, ?, ?);",
-                    (task_id, f"feat/{task_id}", phase, status),
-                    commit=True
-                )
-            else:
-                db.update_task_state(task_id, phase=phase, status=status)
+            with StateDB(db_path) as db:
+                rows = db.run_query("SELECT task_id FROM tasks WHERE task_id = ?;", (task_id,), fetch_all=False)
+                if not rows:
+                    db.run_query(
+                        "INSERT INTO tasks (task_id, branch_name, current_phase, status) VALUES (?, ?, ?, ?);",
+                        (task_id, f"feat/{task_id}", phase, status),
+                        commit=True
+                    )
+                else:
+                    db.update_task_state(task_id, phase=phase, status=status)
 
-            rel_dir = os.path.relpath(self._get_task_folder(task_id), self.project_root).replace("\\", "/")
-            db.set_artifact_dir(task_id, rel_dir, overwrite=False)
+                rel_dir = os.path.relpath(self._get_task_folder(task_id), self.project_root).replace("\\", "/")
+                db.set_artifact_dir(task_id, rel_dir, overwrite=False)
         except (ImportError, OSError, ValueError) as exc:
             print(f"Warning: Failed syncing task {task_id} to state.db: {exc}", file=sys.stderr)
 
@@ -151,15 +150,15 @@ class TaskLifecycleFSM:
             db_path = resolve_db_path(project_root=self.project_root)
             if not os.path.isfile(db_path):
                 return None
-            db = StateDB(db_path)
-            cols_rows = db.run_query("PRAGMA table_info(tasks);", fetch_all=True)
-            col_names = {r[1] for r in (cols_rows or [])}
-            sel = "current_phase, title" if "title" in col_names else "current_phase, ''"
-            row = db.run_query(
-                f"SELECT {sel} FROM tasks WHERE task_id = ?;",
-                (task_id,),
-                fetch_all=False,
-            )
+            with StateDB(db_path) as db:
+                cols_rows = db.run_query("PRAGMA table_info(tasks);", fetch_all=True)
+                col_names = {r[1] for r in (cols_rows or [])}
+                sel = "current_phase, title" if "title" in col_names else "current_phase, ''"
+                row = db.run_query(
+                    f"SELECT {sel} FROM tasks WHERE task_id = ?;",
+                    (task_id,),
+                    fetch_all=False,
+                )
             if not row:
                 return None
             phase = int(row[0] or 0)

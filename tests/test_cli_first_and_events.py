@@ -5,6 +5,7 @@ PreToolUse hardware scope guard, auto-briefs, dispatch metrics, task_events outb
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import acp_gate
 import agy_hooks
+import context_audit
 import flow_engine
 import handoff_dispatcher
 import install_agent_env
@@ -27,6 +29,7 @@ import metrics_exporter
 import profile_manager
 import run_tests
 import state_db
+import state_db_schema
 
 
 def _init_git_repo(repo_dir: Path, files: dict[str, str]) -> None:
@@ -44,7 +47,7 @@ def _init_git_repo(repo_dir: Path, files: dict[str, str]) -> None:
 
 class TestCliFirstAndEvents(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="ngp_v31_"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="ngp_cli_"))
         self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
 
     def test_mcp_off_installer_cleans_only_ngpowers_triage_and_keeps_hooks(self):
@@ -402,6 +405,218 @@ class TestCliFirstAndEvents(unittest.TestCase):
         html = metrics_exporter.to_html_report(m)
         self.assertIn("Subagent Delegation &amp; ROI", html)
         self.assertIn("Delegation Rate", html)
+
+    def test_schema_user_version_caching_and_legacy_task_events_migration(self):
+        proj = self.tmp / "schema_ver_proj"
+        ng_dir = proj / ".ngpowers"
+        ng_dir.mkdir(parents=True, exist_ok=True)
+        db_p = str(ng_dir / "state.db")
+
+        # Create legacy DB missing correlation_id / idempotency_key and with user_version = 0
+        conn = sqlite3.connect(db_p)
+        try:
+            conn.execute(
+                "CREATE TABLE task_events ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "task_id TEXT NOT NULL, "
+                "actor_source TEXT NOT NULL, "
+                "from_status TEXT, "
+                "to_status TEXT NOT NULL, "
+                "payload_json TEXT DEFAULT '{}', "
+                "created_at TEXT NOT NULL);"
+            )
+            conn.execute(
+                "INSERT INTO task_events (task_id, actor_source, from_status, to_status, created_at) "
+                "VALUES ('TASK-1', 'cli', 'active', 'in_progress', '2026-12-01T00:00:00Z');"
+            )
+            conn.execute("PRAGMA user_version = 0;")
+            conn.commit()
+        finally:
+            conn.close()
+
+        with state_db.StateDB(db_p) as db:
+            ver_row = db.run_query("PRAGMA user_version;", fetch_all=False)
+            self.assertEqual(int(ver_row[0]), state_db_schema.SCHEMA_VERSION)
+            cols = {r[1] for r in (db.run_query("PRAGMA table_info(task_events);", fetch_all=True) or [])}
+            self.assertIn("correlation_id", cols)
+            self.assertIn("idempotency_key", cols)
+            evs = db.get_task_events(task_id="TASK-1")
+            self.assertEqual(len(evs), 1)
+            self.assertEqual(evs[0]["correlation_id"], "")
+            self.assertEqual(evs[0]["idempotency_key"], "")
+
+    def test_idempotent_board_transition_exclude_source_and_consume_events_ack(self):
+        proj = self.tmp / "outbox_ack_proj"
+        (proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        db_p = str(proj / ".ngpowers" / "state.db")
+
+        with state_db.StateDB(db_p) as db:
+            db.init_task("TASK-960", "feat/task-960", track="full")
+            first = db.transition_task_board_status(
+                "TASK-960",
+                "in_progress",
+                actor_source="board_ui",
+                expected_version=1,
+                correlation_id="corr-ui-1",
+                idempotency_key="idem-ui-1",
+            )
+            self.assertEqual(first["status"], "success")
+            self.assertEqual(first["version"], 2)
+
+            # Replaying the same idempotency_key must deduplicate cleanly without mutating version
+            dup = db.transition_task_board_status(
+                "TASK-960",
+                "in_progress",
+                actor_source="board_ui",
+                expected_version=1,
+                correlation_id="corr-ui-1",
+                idempotency_key="idem-ui-1",
+            )
+            self.assertEqual(dup["status"], "duplicate")
+            self.assertTrue(dup["deduplicated"])
+            self.assertEqual(dup["version"], 2)
+            self.assertEqual(dup["event_id"], first["event_id"])
+
+            second = db.transition_task_board_status(
+                "TASK-960",
+                "in_review",
+                actor_source="flow_engine",
+                expected_version=2,
+                correlation_id="corr-flow-2",
+                idempotency_key="idem-flow-2",
+            )
+            self.assertEqual(second["version"], 3)
+
+        # CLI consume-events filters out echo from board_ui and advances cursor when --ack is passed
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "ngpowers_cli.py"),
+                "db",
+                "consume-events",
+                "--db",
+                db_p,
+                "--consumer",
+                "board_sync",
+                "--exclude-source",
+                "board_ui",
+                "--ack",
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": str(proj), "PYTHONPATH": str(ROOT / "scripts")},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertEqual(out["status"], "success")
+        self.assertTrue(out["acked"])
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(out["events"][0]["actor_source"], "flow_engine")
+        self.assertEqual(out["events"][0]["correlation_id"], "corr-flow-2")
+
+        with state_db.StateDB(db_p) as db:
+            self.assertEqual(db.get_event_cursor("board_sync"), out["next_cursor"])
+            self.assertEqual(db.consume_task_events("board_sync")["count"], 0)
+
+    def test_post_hoc_git_diff_scope_guard_in_complete_dispatch_and_metrics(self):
+        repo = self.tmp / "posthoc_scope_repo"
+        _init_git_repo(repo, {
+            "src/api/routes.py": "def ok(): return 1\n",
+            "src/ui/app.ts": "export const x = 1;\n",
+            "contracts/api.yaml": "openapi: 3.0.0\n",
+        })
+        (repo / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (repo / ".ngpowers" / "config.yml").write_text(
+            yaml.safe_dump({"version": "2.0", "project": {"name": "scope-test", "type": "monorepo"}, "git": {"target_branch": "master"}}),
+            encoding="utf-8",
+        )
+        wt = repo / ".ngpowers" / "workspaces" / "feat" / "task-970"
+        subprocess.run(["git", "worktree", "add", "-b", "feat/task-970", str(wt)], cwd=str(repo), check=True, capture_output=True)
+
+        db_p = str(repo / ".ngpowers" / "state.db")
+        with state_db.StateDB(db_p) as db:
+            db.init_task("TASK-970", "feat/task-970", track="full")
+
+        prep = handoff_dispatcher.prepare_dispatch(
+            task_id="TASK-970",
+            role="ngpowers-backend-dev",
+            stream="backend",
+            files=["src/api/"],
+            out_of_scope=["contracts/"],
+            worktree_path=str(wt),
+            project_root=str(repo),
+            db_path=db_p,
+        )
+
+        # Simulate bypass (e.g. bash/redirect or hookless IDE like GigaCode) modifying out-of-scope + outside-in-scope files
+        (wt / "src" / "api" / "routes.py").write_text("def ok(): return 2\n", encoding="utf-8")
+        (wt / "src" / "ui" / "app.ts").write_text("export const x = 2;\n", encoding="utf-8")
+        (wt / "contracts" / "api.yaml").write_text("openapi: 3.1.0\n", encoding="utf-8")
+
+        comp = handoff_dispatcher.complete_dispatch(
+            handoff_id=prep["handoff_id"],
+            status="done",
+            summary="Modified api and extra files",
+            project_root=str(repo),
+            db_path=db_p,
+        )
+        self.assertEqual(comp["status"], "done")
+        self.assertFalse(comp["scope_audit_passed"])
+        self.assertEqual(comp["orchestrator_action"], "SCOPE_VIOLATION_REVIEW")
+        self.assertEqual(comp["scope_violations_count"], 2)
+        reasons = {v["file"]: v["reason"] for v in comp["scope_violations"]}
+        self.assertEqual(reasons["src/ui/app.ts"], "outside_in_scope")
+        self.assertEqual(reasons["contracts/api.yaml"], "out_of_scope")
+
+        dm = handoff_dispatcher.compute_dispatch_metrics(project_root=str(repo), db_path=db_p)
+        self.assertEqual(dm["scope_violations_total"], 2)
+        self.assertEqual(dm["handoffs_with_scope_violations"], 1)
+
+        m = metrics_exporter.compute_metrics(project_root=str(repo), db_path=db_p)
+        self.assertEqual(m["delegation"]["scope_violations_total"], 2)
+        self.assertEqual(m["delegation"]["handoffs_with_scope_violations"], 1)
+        otlp_names = {pt["name"] for pt in metrics_exporter.to_otlp_json(m)["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]}
+        self.assertIn("ngpowers.delegation.scope_violations_total", otlp_names)
+        self.assertIn("Scope Violations", metrics_exporter.to_html_report(m))
+
+    def test_cli_telemetry_and_agent_friction_score(self):
+        proj = self.tmp / "cli_tel_proj"
+        ng_dir = proj / ".ngpowers"
+        ng_dir.mkdir(parents=True, exist_ok=True)
+        (proj / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+        (ng_dir / "config.yml").write_text(yaml.safe_dump({"version": "2.0", "profile": {"mcp_mode": "core"}}), encoding="utf-8")
+        spans = [
+            {"name": "cli.state_db.py", "status": "ok", "duration_ms": 12},
+            {"name": "cli.state_db.py", "status": "error", "error_message": "bad flag", "duration_ms": 8},
+            {"name": "cli.manage_worktree.py", "status": "ok", "duration_ms": 50},
+            {"name": "cli.handoff_dispatcher.py", "status": "error", "error_message": "missing task", "duration_ms": 9},
+            {"name": "mcp.ngpowers_task", "status": "ok", "duration_ms": 15},
+        ]
+        (ng_dir / "telemetry.jsonl").write_text("\n".join(json.dumps(s) for s in spans) + "\n", encoding="utf-8")
+
+        ca = context_audit.audit_context(str(proj))
+        self.assertTrue(ca["passed"])
+        cm = ca["metrics"]
+        self.assertEqual(cm["cli_telemetry_spans"], 4)
+        self.assertEqual(cm["cli_error_spans"], 2)
+        self.assertAlmostEqual(cm["cli_error_rate_pct"], 50.0)
+        self.assertAlmostEqual(cm["cli_to_mcp_ratio"], 4.0)
+        self.assertEqual(len(cm["cli_friction_commands"]), 2)
+
+        db_p = str(ng_dir / "state.db")
+        with state_db.StateDB(db_p):
+            pass
+        m = metrics_exporter.compute_metrics(project_root=str(proj), db_path=db_p)
+        self.assertEqual(m["cli_telemetry"]["total_spans"], 4)
+        self.assertEqual(m["cli_telemetry"]["error_spans"], 2)
+        self.assertAlmostEqual(m["cli_telemetry"]["error_rate_pct"], 50.0)
+        otlp_names = {pt["name"] for pt in metrics_exporter.to_otlp_json(m)["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]}
+        self.assertIn("ngpowers.cli.spans_total", otlp_names)
+        self.assertIn("ngpowers.cli.error_rate_pct", otlp_names)
+        html = metrics_exporter.to_html_report(m)
+        self.assertIn("CLI Spans", html)
+        self.assertIn("CLI Friction Rate", html)
 
 if __name__ == "__main__":
     unittest.main()

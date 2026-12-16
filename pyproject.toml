@@ -37,6 +37,8 @@ py-modules = [
     "cli_catalog",
     "load_config",
     "state_db",
+    "state_db_schema",
+    "state_db_events",
     "manage_worktree",
     "install_agent_env",
     "archive_task",
