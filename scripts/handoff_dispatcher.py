@@ -1,0 +1,734 @@
+#!/usr/bin/env python3
+"""
+handoff_dispatcher.py - Bidirectional Typed Handoff Protocol for NGPowers v3.
+
+Builds minimal, role-scoped Dispatch Envelopes (`prepare`), records bounded
+Return Envelopes (`complete`), and summarizes active subagent states (`status`)
+in `state.db` (`handoffs`) for thin orchestrator coordination.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+_script_dir = os.path.dirname(os.path.realpath(__file__))
+if _script_dir not in sys.path:
+    sys.path.insert(0, _script_dir)
+
+from load_config import (
+    bootstrap_framework_paths,
+    find_epic_subtask_spec_by_task_id,
+    get_framework_root,
+    get_project_root,
+    load_config,
+    parse_delta_tag_line,
+    resolve_component_paths,
+    resolve_task_components_and_repos,
+    resolve_task_source_spec,
+)
+from state_db import StateDB, resolve_db_path
+
+bootstrap_framework_paths()
+
+_PATH_TOKEN_RE = re.compile(r"(?:file:///[^\s)]+|`([A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)+)`|([A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)+))")
+_SCN_LINE_RE = re.compile(r"\[SCN(?:-[A-Z0-9]+)+(?:\])?", re.IGNORECASE)
+
+_ROLE_ALIASES: Dict[str, str] = {
+    "qa": "ngpowers-qa",
+    "code-reviewer": "ngpowers-code-reviewer",
+    "reviewer": "ngpowers-code-reviewer",
+    "security": "ngpowers-security",
+    "ciso": "ngpowers-security",
+    "backend": "ngpowers-backend-dev",
+    "backend-dev": "ngpowers-backend-dev",
+    "frontend": "ngpowers-frontend-dev",
+    "frontend-dev": "ngpowers-frontend-dev",
+    "dba": "ngpowers-dba",
+    "architect": "ngpowers-architect",
+    "analyst": "ngpowers-analyst",
+    "po": "ngpowers-product-owner",
+    "product-owner": "ngpowers-product-owner",
+}
+
+_SECURITY_CARD_MAP: Dict[str, str] = {
+    "go": "go.md",
+    "golang": "go.md",
+    "rust": "rust.md",
+    "csharp": "csharp.md",
+    "c#": "csharp.md",
+    "dotnet": "csharp.md",
+    "python": "python.md",
+    "frontend": "js-ts-react.md",
+    "typescript": "js-ts-react.md",
+    "javascript": "js-ts-react.md",
+    "react": "js-ts-react.md",
+    "nextjs": "js-ts-react.md",
+}
+
+_STACK_SKILL_MAP: Dict[str, str] = {
+    "go": "ngpowers-go",
+    "golang": "ngpowers-go",
+    "rust": "ngpowers-rust",
+    "csharp": "ngpowers-csharp",
+    "c#": "ngpowers-csharp",
+    "dotnet": "ngpowers-csharp",
+    "frontend": "ngpowers-frontend",
+    "typescript": "ngpowers-frontend",
+    "javascript": "ngpowers-frontend",
+    "react": "ngpowers-frontend",
+    "nextjs": "ngpowers-frontend",
+    "sql": "ngpowers-sql",
+}
+
+_TRIAGE_CMD_MAP: Dict[str, str] = {
+    "go": "ngpowers triage-go",
+    "golang": "ngpowers triage-go",
+    "rust": "ngpowers triage-rust",
+    "csharp": "ngpowers triage-csharp",
+    "c#": "ngpowers triage-csharp",
+    "dotnet": "ngpowers triage-csharp",
+    "frontend": "ngpowers triage-frontend",
+    "typescript": "ngpowers triage-frontend",
+    "javascript": "ngpowers triage-frontend",
+    "sql": "ngpowers triage-db",
+}
+
+
+def normalize_role(role: str) -> str:
+    raw = str(role or "").strip().lower()
+    return _ROLE_ALIASES.get(raw, raw)
+
+
+def resolve_model_tier(
+    role: str,
+    requested_tier: str = "auto",
+    cfg: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Resolve model tier (`flash` | `inherit` | `pro` | `flash_lite`) for a role."""
+    req = str(requested_tier or "auto").strip().lower()
+    if req and req != "auto":
+        return req
+
+    norm_role = normalize_role(role)
+    if norm_role in ("ngpowers-qa", "research", "spec-sync", "micro"):
+        return "flash"
+    if norm_role == "ngpowers-security":
+        strictness = str(((cfg or {}).get("security") or {}).get("strictness") or "maximum").strip().lower()
+        return "flash" if strictness in ("minimal", "balanced") else "inherit"
+    return "inherit"
+
+
+def _read_text(path: Optional[str]) -> str:
+    if not path or not os.path.isfile(path):
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def _extract_section(markdown: str, headings: Sequence[str], max_chars: int = 1600) -> str:
+    if not markdown:
+        return ""
+    lines = markdown.splitlines()
+    captured: List[str] = []
+    capture_level: Optional[int] = None
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            lvl = len(stripped) - len(stripped.lstrip("#"))
+            low = stripped.lower()
+            if capture_level is not None and lvl <= capture_level:
+                break
+            if capture_level is None and any(h in low for h in headings):
+                capture_level = lvl
+                captured.append(line)
+                continue
+        if capture_level is not None:
+            captured.append(line)
+            if sum(len(x) + 1 for x in captured) >= max_chars:
+                break
+
+    text = "\n".join(captured).strip()
+    if len(text) > max_chars:
+        text = text[: max_chars - 3].rstrip() + "..."
+    return text
+
+
+def _extract_delta_files(markdown: str, stream: str = "") -> Tuple[List[str], List[str]]:
+    """Extract IN-SCOPE and OUT-OF-SCOPE file paths from spec/prd/task markdown."""
+    in_scope: List[str] = []
+    out_scope: List[str] = []
+    section_mode = "none"
+    stream_low = str(stream or "").strip().lower()
+
+    for line in (markdown or "").splitlines():
+        low = line.strip().lower()
+        if low.startswith("#"):
+            if any(k in low for k in ("out-of-scope", "out of scope", "вне рамок", "non-goals")):
+                section_mode = "out"
+            elif any(k in low for k in ("in-scope", "delta specs", "дельта-спецификац", "execution streams", "потоки исполнен")):
+                section_mode = "in"
+            elif "фаза 3" in low or "phase 3" in low or "план реализации" in low:
+                section_mode = "in"
+            else:
+                section_mode = "none"
+            continue
+
+        parsed = parse_delta_tag_line(line)
+        is_stream_match = bool(stream_low and f"[{stream_low}]" in low or f"stream {stream_low}" in low)
+        if not (parsed or section_mode in ("in", "out") or is_stream_match):
+            continue
+
+        target_bucket = out_scope if section_mode == "out" else in_scope
+        for match in _PATH_TOKEN_RE.finditer(line):
+            raw = match.group(1) or match.group(2) or match.group(0)
+            if not raw:
+                continue
+            cleaned = raw.replace("file:///", "").split("#", 1)[0].strip().lstrip("/")
+            # Strip Windows drive prefix if file:///d:/repo/rel
+            if len(cleaned) >= 3 and cleaned[1] == ":" and "/" in cleaned:
+                parts = cleaned.split("/", 3)
+                cleaned = parts[-1] if len(parts) > 3 else cleaned
+            if "/" not in cleaned or cleaned.startswith(("http://", "https://", "docs/")):
+                continue
+            if cleaned not in target_bucket:
+                target_bucket.append(cleaned)
+
+    return in_scope, out_scope
+
+
+def _filter_files_for_stream(files: Sequence[str], stream: str, role: str) -> Tuple[List[str], List[str]]:
+    """Partition candidate files into stream-owned in-scope vs sibling out-of-scope."""
+    s = str(stream or "").strip().lower()
+    r = normalize_role(role)
+    if not files:
+        return [], []
+    if not s or s in ("default", "verify", "research"):
+        return list(files), []
+
+    def _is_test(p: str) -> bool:
+        pl = p.lower()
+        base = os.path.basename(pl)
+        return (
+            "/tests/" in f"/{pl}"
+            or "/test/" in f"/{pl}"
+            or "/e2e/" in f"/{pl}"
+            or base.startswith("test_")
+            or "_test." in base
+            or ".test." in base
+            or ".spec." in base
+        )
+
+    def _is_front(p: str) -> bool:
+        pl = p.lower()
+        return pl.startswith(("web/", "apps/web", "frontend/", "ui/", "src/components/", "src/features/", "src/pages/")) or pl.endswith((".tsx", ".jsx", ".css", ".scss"))
+
+    def _is_dba(p: str) -> bool:
+        pl = p.lower()
+        return pl.endswith(".sql") or "/migrations/" in f"/{pl}"
+
+    owned: List[str] = []
+    other: List[str] = []
+    for fpath in files:
+        if s == "tests" or r == "ngpowers-qa":
+            (owned if _is_test(fpath) else other).append(fpath)
+        elif s == "frontend" or r == "ngpowers-frontend-dev":
+            (owned if (_is_front(fpath) and not _is_test(fpath)) else other).append(fpath)
+        elif s == "dba" or r == "ngpowers-dba":
+            (owned if _is_dba(fpath) else other).append(fpath)
+        elif s == "backend" or r == "ngpowers-backend-dev":
+            (owned if (not _is_front(fpath) and not _is_test(fpath)) else other).append(fpath)
+        else:
+            owned.append(fpath)
+
+    return (owned or list(files)), other
+
+
+def _extract_bdd_scenarios(markdown: str, limit: int = 12) -> List[str]:
+    found: List[str] = []
+    for line in (markdown or "").splitlines():
+        if _SCN_LINE_RE.search(line):
+            cleaned = line.strip().lstrip("-* ").strip()
+            if cleaned and cleaned not in found:
+                found.append(cleaned)
+            if len(found) >= limit:
+                break
+    return found
+
+
+def _select_skills(role: str, languages: Sequence[str], stream: str) -> List[str]:
+    norm_role = normalize_role(role)
+    skills: List[str] = []
+    if norm_role in ("ngpowers-backend-dev", "ngpowers-frontend-dev", "ngpowers-dba"):
+        skills.append("ngpowers-coder")
+    elif norm_role == "ngpowers-qa":
+        skills.append("ngpowers-verify" if stream != "tests" else "ngpowers-webapp-testing")
+    elif norm_role == "ngpowers-code-reviewer":
+        skills.append("ngpowers-code-review")
+    elif norm_role == "ngpowers-security":
+        skills.append("ngpowers-security-ciso")
+    elif norm_role == "ngpowers-architect":
+        skills.append("ngpowers-design")
+    elif norm_role == "ngpowers-analyst":
+        skills.append("ngpowers-prd-generator")
+    elif norm_role == "ngpowers-product-owner":
+        skills.append("ngpowers-product-discovery")
+
+    for lang in languages:
+        sk = _STACK_SKILL_MAP.get(str(lang).strip().lower())
+        if sk and sk not in skills:
+            skills.append(sk)
+    return skills
+
+
+def _select_verify_commands(
+    project_root: str,
+    comp_names: Sequence[str],
+    languages: Sequence[str],
+    stream: str,
+) -> List[str]:
+    cfg = load_config(project_root) or {}
+    comps = cfg.get("components") or {}
+    cmds: List[str] = []
+    for cname in comp_names:
+        cmeta = comps.get(cname) if isinstance(comps, dict) else None
+        if isinstance(cmeta, dict):
+            for key in ("lint_cmd", "test_cmd"):
+                val = str(cmeta.get(key) or "").strip()
+                if val and val not in cmds:
+                    cmds.append(val)
+    if not cmds:
+        for lang in languages:
+            tcmd = _TRIAGE_CMD_MAP.get(str(lang).strip().lower())
+            if tcmd and tcmd not in cmds:
+                cmds.append(tcmd)
+    if stream in ("tests", "verify") and "ngpowers test-honesty" not in cmds:
+        cmds.append("ngpowers test-honesty")
+    if not cmds:
+        cmds.append("ngpowers fast-lint")
+    return cmds
+
+
+def _resolve_worktree_for_dispatch(
+    db: StateDB,
+    task_id: str,
+    stream: str = "",
+    explicit_worktree: str = "",
+    explicit_branch: str = "",
+) -> Tuple[str, str]:
+    if explicit_worktree:
+        return explicit_worktree, explicit_branch
+
+    wts = db.get_task_worktrees(task_id, active_only=True) if hasattr(db, "get_task_worktrees") else []
+    stream_low = str(stream or "").strip().lower()
+    if stream_low:
+        for wt in wts:
+            if str(wt.get("stream") or "").strip().lower() == stream_low:
+                return wt.get("worktree_path") or "", wt.get("branch_name") or explicit_branch
+    for wt in wts:
+        if not str(wt.get("stream") or "").strip():
+            return wt.get("worktree_path") or "", wt.get("branch_name") or explicit_branch
+    if wts:
+        return wts[0].get("worktree_path") or "", wts[0].get("branch_name") or explicit_branch
+
+    branch = explicit_branch or (db.get_task_branch(task_id) if hasattr(db, "get_task_branch") else "") or ""
+    return "", branch
+
+
+def prepare_dispatch(
+    task_id: str,
+    role: str,
+    stream: str = "",
+    run_id: str = "",
+    node_id: str = "",
+    worktree_path: str = "",
+    branch_name: str = "",
+    files: Optional[Sequence[str]] = None,
+    model_tier: str = "auto",
+    project_root: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Assemble a minimal, role-scoped Dispatch Envelope and register it in state.db."""
+    root = os.path.abspath(project_root or get_project_root())
+    resolved_db = resolve_db_path(db_path, project_root=root)
+    db = StateDB(resolved_db)
+    cfg = load_config(root) or {}
+
+    task_id = db._require_initialized_task(task_id)
+    norm_role = normalize_role(role)
+    norm_stream = str(stream or "").strip().lower()
+    effective_tier = resolve_model_tier(norm_role, requested_tier=model_tier, cfg=cfg)
+
+    art_res = db.get_artifact_dir(task_id)
+    artifact_rel = art_res.get("artifact_dir", "") if art_res.get("status") == "success" else ""
+    artifact_abs = os.path.join(root, artifact_rel) if artifact_rel else ""
+
+    source_spec = resolve_task_source_spec(artifact_abs, project_root=root, task_id=task_id, db=db) or ""
+    if not source_spec:
+        found = find_epic_subtask_spec_by_task_id(task_id, project_root=root)
+        if found:
+            source_spec = os.path.relpath(found, root).replace("\\", "/")
+
+    source_spec_abs = (
+        (source_spec if os.path.isabs(source_spec) else os.path.join(root, source_spec))
+        if source_spec
+        else ""
+    )
+    prd_abs = os.path.join(artifact_abs, "prd.md") if artifact_abs else ""
+    task_md_abs = os.path.join(artifact_abs, "task.md") if artifact_abs else ""
+
+    spec_text = _read_text(source_spec_abs)
+    prd_text = _read_text(prd_abs)
+    task_text = _read_text(task_md_abs)
+    combined_spec = "\n\n".join(t for t in (spec_text, prd_text, task_text) if t)
+
+    if files:
+        in_scope_files = [str(f).strip().replace("\\", "/") for f in files if str(f).strip()]
+        _, out_of_scope_files = _extract_delta_files(combined_spec, stream=norm_stream)
+    else:
+        raw_in, raw_out = _extract_delta_files(combined_spec, stream=norm_stream)
+        in_scope_files, partitioned_out = _filter_files_for_stream(raw_in, norm_stream, norm_role)
+        out_of_scope_files = list(dict.fromkeys([*raw_out, *partitioned_out]))
+
+    contracts_excerpt = _extract_section(
+        spec_text or prd_text or task_text,
+        ("контракт", "contract", "api", "технический дизайн", "schema", "delta specs"),
+        max_chars=1600,
+    )
+    bdd_scenarios = _extract_bdd_scenarios(combined_spec)
+
+    scope_info = resolve_task_components_and_repos(
+        project_root=root,
+        task_id=task_id,
+        artifact_dir=artifact_rel,
+        db_path=resolved_db,
+    )
+    comp_names = list(scope_info.get("components") or [])
+    comp_entries = resolve_component_paths(root)
+    languages: List[str] = []
+    for ce in comp_entries:
+        if not comp_names or ce["name"] in comp_names:
+            lang = str(ce.get("language") or "").strip().lower()
+            if lang and lang not in languages:
+                languages.append(lang)
+    if not languages:
+        primary_lang = str((cfg.get("project") or {}).get("primary_language") or "").strip().lower()
+        if primary_lang:
+            languages.append(primary_lang)
+
+    skills_to_load = _select_skills(norm_role, languages, norm_stream)
+    verify_commands = _select_verify_commands(root, comp_names, languages, norm_stream)
+
+    sec_card_rel = ""
+    for lang in languages:
+        card_file = _SECURITY_CARD_MAP.get(lang)
+        if card_file:
+            cand_rel = f"templates/security/{card_file}"
+            if os.path.isfile(os.path.join(get_framework_root(), cand_rel)) or os.path.isfile(os.path.join(root, ".ngpowers", cand_rel)):
+                sec_card_rel = cand_rel
+                break
+
+    resolved_wt, resolved_branch = _resolve_worktree_for_dispatch(
+        db,
+        task_id,
+        stream=norm_stream,
+        explicit_worktree=worktree_path,
+        explicit_branch=branch_name,
+    )
+    max_edits = int(((cfg.get("circuit_breaker") or {}).get("max_file_edits_without_check")) or 5)
+
+    dispatch_payload = {
+        "in_scope_files": in_scope_files,
+        "out_of_scope_files": out_of_scope_files,
+        "skills_to_load": skills_to_load,
+        "verify_commands": verify_commands,
+        "branch": resolved_branch,
+    }
+    created = db.create_dispatch_handoff(
+        task_id=task_id,
+        role=norm_role,
+        stream=norm_stream,
+        run_id=run_id,
+        node_id=node_id,
+        model_tier=effective_tier,
+        worktree_path=resolved_wt,
+        payload_data=dispatch_payload,
+    )
+    handoff_id = created["handoff_id"]
+
+    spawn_hint = ""
+    if not resolved_wt and norm_role in ("ngpowers-backend-dev", "ngpowers-frontend-dev", "ngpowers-dba") or (norm_stream == "tests" and not resolved_wt):
+        br_suffix = f"--{norm_stream}" if norm_stream else ""
+        spawn_hint = f"ngpowers worktree spawn feat/{task_id.lower()}{br_suffix} --task-id {task_id}" + (
+            f" --stream {norm_stream}" if norm_stream else ""
+        )
+
+    brief_lines = [
+        f"## Dispatch Brief: {handoff_id}",
+        f"- Task: `{task_id}` | Role: `{norm_role}` | Stream: `{norm_stream or 'default'}` | Model Tier: `{effective_tier}`",
+        f"- Worktree: `{resolved_wt or '(spawn required)'}` | Branch: `{resolved_branch or 'N/A'}`",
+        f"- Source Spec: `{source_spec or artifact_rel or 'N/A'}`",
+        f"- Skills to load: {', '.join(skills_to_load) if skills_to_load else 'none'}",
+    ]
+    if sec_card_rel:
+        brief_lines.append(f"- Security card: `.ngpowers/{sec_card_rel}`")
+    if in_scope_files:
+        brief_lines.append(f"- IN-SCOPE files: {', '.join(in_scope_files)}")
+    if out_of_scope_files:
+        brief_lines.append(f"- OUT-OF-SCOPE (DO NOT EDIT): {', '.join(out_of_scope_files[:12])}")
+    if bdd_scenarios:
+        brief_lines.append("- BDD Scenarios:")
+        brief_lines.extend(f"  * {s}" for s in bdd_scenarios[:6])
+    if contracts_excerpt:
+        brief_lines.append("- Contracts Excerpt:")
+        brief_lines.append(contracts_excerpt)
+    brief_lines.extend([
+        f"- Verify commands: `{'; '.join(verify_commands)}` (circuit breaker: max {max_edits} edits without check)",
+        "- Contract conflict rule: If frozen contracts are impossible/contradictory, STOP and complete with `--status needs_contract_change` instead of editing contracts silently.",
+        f"- Completion command (MUST run before returning <=200-word summary): `ngpowers dispatch complete --handoff-id {handoff_id} --status <done|pass|fail|blocked|needs_contract_change> --summary \"<concise <=200w summary>\"`",
+    ])
+
+    return {
+        "status": "success",
+        "handoff_id": handoff_id,
+        "task_id": task_id,
+        "role": norm_role,
+        "stream": norm_stream,
+        "run_id": run_id,
+        "node_id": node_id,
+        "model_tier": effective_tier,
+        "worktree_path": resolved_wt,
+        "branch": resolved_branch,
+        "spawn_hint": spawn_hint,
+        "artifact_dir": artifact_rel,
+        "source_spec": source_spec,
+        "in_scope_files": in_scope_files,
+        "out_of_scope_files": out_of_scope_files,
+        "contracts_excerpt": contracts_excerpt,
+        "bdd_scenarios": bdd_scenarios,
+        "skills_to_load": skills_to_load,
+        "security_card": sec_card_rel,
+        "verify_commands": verify_commands,
+        "max_edits_without_check": max_edits,
+        "return_contract": {
+            "required_fields": ["handoff_id", "status", "summary", "changed_files", "checks", "commit_sha"],
+            "valid_statuses": ["done", "pass", "fail", "blocked", "needs_contract_change"],
+            "max_summary_words": 200,
+        },
+        "prompt_brief": "\n".join(brief_lines),
+    }
+
+
+def complete_dispatch(
+    handoff_id: str,
+    status: str,
+    summary: str,
+    commit_sha: str = "",
+    changed_files: Optional[Sequence[str]] = None,
+    checks: Optional[Dict[str, Any]] = None,
+    spec_sync_notes: Optional[Sequence[str]] = None,
+    contract_diff: str = "",
+    project_root: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Record a subagent Return Envelope and enforce summary bounds + contract escalation."""
+    clean_summary = str(summary or "").strip()
+    if not clean_summary:
+        raise ValueError("summary is required and must be non-empty.")
+
+    words = clean_summary.split()
+    summary_truncated = False
+    if len(words) > 200:
+        clean_summary = " ".join(words[:200]) + " ..."
+        summary_truncated = True
+
+    root = os.path.abspath(project_root or get_project_root())
+    resolved_db = resolve_db_path(db_path, project_root=root)
+    db = StateDB(resolved_db)
+
+    extra_payload: Dict[str, Any] = {
+        "changed_files": [str(x).strip() for x in (changed_files or []) if str(x).strip()],
+        "checks": checks or {},
+        "spec_sync_notes": [str(x).strip() for x in (spec_sync_notes or []) if str(x).strip()],
+        "summary_truncated": summary_truncated,
+    }
+    if contract_diff:
+        extra_payload["contract_diff"] = contract_diff
+
+    updated = db.complete_dispatch_handoff(
+        handoff_id=handoff_id,
+        status=status,
+        summary=clean_summary,
+        commit_sha=commit_sha,
+        payload_data=extra_payload,
+    )
+    norm_status = updated["status"]
+    orchestrator_action = "PROCEED"
+    if norm_status == "needs_contract_change":
+        orchestrator_action = "PAUSE_STREAMS_AND_SYNC_CONTRACT"
+    elif norm_status in ("blocked", "fail"):
+        orchestrator_action = "ESCALATE_OR_REWORK"
+
+    return {
+        "status": "success",
+        "orchestrator_action": orchestrator_action,
+        "summary_truncated": summary_truncated,
+        **updated,
+    }
+
+
+def dispatch_status(
+    task_id: str,
+    run_id: Optional[str] = None,
+    node_id: Optional[str] = None,
+    project_root: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Summarize all typed dispatch handoffs for a task (or specific run/node)."""
+    root = os.path.abspath(project_root or get_project_root())
+    resolved_db = resolve_db_path(db_path, project_root=root)
+    db = StateDB(resolved_db)
+
+    items = db.get_dispatch_handoffs(task_id, run_id=run_id, node_id=node_id)
+    counts: Dict[str, int] = {
+        "dispatched": 0,
+        "done": 0,
+        "pass": 0,
+        "fail": 0,
+        "blocked": 0,
+        "needs_contract_change": 0,
+        "inline_override": 0,
+    }
+    for item in items:
+        st = item["status"]
+        counts[st] = counts.get(st, 0) + 1
+
+    all_completed = bool(items) and counts["dispatched"] == 0 and counts["blocked"] == 0 and counts["fail"] == 0 and counts["needs_contract_change"] == 0
+    return {
+        "status": "success",
+        "task_id": task_id.upper(),
+        "run_id": run_id or "",
+        "node_id": node_id or "",
+        "total": len(items),
+        "counts": counts,
+        "all_completed": all_completed,
+        "handoffs": items,
+    }
+
+
+def _split_csv(raw: str) -> List[str]:
+    return [part.strip() for part in str(raw or "").split(",") if part.strip()]
+
+
+def main() -> None:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root")
+    common.add_argument("--db", default=None, help="Optional path to SQLite state.db")
+    common.add_argument("--json", action="store_true", help="Output structured JSON")
+
+    parser = argparse.ArgumentParser(
+        description="NGPowers Typed Handoff Dispatcher (prepare, complete, status).",
+        parents=[common],
+    )
+    subparsers = parser.add_subparsers(dest="action", help="Dispatch actions")
+
+    p_prep = subparsers.add_parser("prepare", help="Build a scoped Dispatch Envelope for a subagent", parents=[common])
+    p_prep.add_argument("--task", required=True, help="Task ID (e.g. TASK-101)")
+    p_prep.add_argument("--role", required=True, help="Target subagent role (e.g. ngpowers-backend-dev, ngpowers-qa)")
+    p_prep.add_argument("--stream", default="", help="Optional stream name (backend, frontend, tests, dba, verify, research)")
+    p_prep.add_argument("--run", default="", help="Optional flow run ID")
+    p_prep.add_argument("--node", default="", help="Optional flow node ID")
+    p_prep.add_argument("--worktree", default="", help="Explicit worktree directory override")
+    p_prep.add_argument("--branch", default="", help="Explicit git branch override")
+    p_prep.add_argument("--files", default="", help="Comma-separated IN-SCOPE file paths override")
+    p_prep.add_argument("--model-tier", default="auto", help="Model tier: auto | inherit | pro | flash | flash_lite")
+
+    p_comp = subparsers.add_parser("complete", help="Complete a dispatch handoff with bounded summary", parents=[common])
+    p_comp.add_argument("--handoff-id", required=True, help="Handoff ID (HND-...)")
+    p_comp.add_argument(
+        "--status",
+        required=True,
+        choices=["done", "pass", "fail", "blocked", "needs_contract_change", "inline_override"],
+        help="Completion outcome status",
+    )
+    p_comp.add_argument("--summary", required=True, help="Concise return summary (<= 200 words)")
+    p_comp.add_argument("--commit", default="", help="Git commit SHA produced by subagent")
+    p_comp.add_argument("--changed-files", default="", help="Comma-separated changed file paths")
+    p_comp.add_argument("--checks-json", default="{}", help="JSON object of check results")
+    p_comp.add_argument("--spec-sync-notes", default="", help="Comma-separated spec sync notes")
+    p_comp.add_argument("--contract-diff", default="", help="Proposed contract delta when status=needs_contract_change")
+
+    p_stat = subparsers.add_parser("status", help="Inspect dispatch handoff status for a task", parents=[common])
+    p_stat.add_argument("--task", required=True, help="Task ID")
+    p_stat.add_argument("--run", default=None, help="Optional flow run ID filter")
+    p_stat.add_argument("--node", default=None, help="Optional flow node ID filter")
+
+    args = parser.parse_args()
+    if not args.action:
+        parser.print_help()
+        sys.exit(1)
+
+    try:
+        if args.action == "prepare":
+            res = prepare_dispatch(
+                task_id=args.task,
+                role=args.role,
+                stream=args.stream,
+                run_id=args.run,
+                node_id=args.node,
+                worktree_path=args.worktree,
+                branch_name=args.branch,
+                files=_split_csv(args.files) or None,
+                model_tier=args.model_tier,
+                project_root=args.project_root,
+                db_path=args.db,
+            )
+        elif args.action == "complete":
+            try:
+                checks_obj = json.loads(args.checks_json) if args.checks_json else {}
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid --checks-json: {exc}") from exc
+            res = complete_dispatch(
+                handoff_id=args.handoff_id,
+                status=args.status,
+                summary=args.summary,
+                commit_sha=args.commit,
+                changed_files=_split_csv(args.changed_files),
+                checks=checks_obj,
+                spec_sync_notes=_split_csv(args.spec_sync_notes),
+                contract_diff=args.contract_diff,
+                project_root=args.project_root,
+                db_path=args.db,
+            )
+        else:
+            res = dispatch_status(
+                task_id=args.task,
+                run_id=args.run,
+                node_id=args.node,
+                project_root=args.project_root,
+                db_path=args.db,
+            )
+    except Exception as exc:
+        err = {"status": "error", "message": str(exc)}
+        print(json.dumps(err, indent=2, ensure_ascii=False))
+        sys.exit(1)
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        if args.action == "prepare":
+            print(res["prompt_brief"])
+        else:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

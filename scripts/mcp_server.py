@@ -257,6 +257,10 @@ def _is_mutating_script_call(script_path, args):
         if first == "setup":
             return "--detect-only" not in arg_list
         return first in ("ingest-signals", "opp-add", "add", "prioritize", "approve", "promote", "prune", "outcome-review", "export-md")
+    if name == "handoff_dispatcher.py":
+        return first in ("prepare", "complete")
+    if name == "flow_engine.py":
+        return first in ("start", "advance", "rework", "takeover", "resume")
     if name == "validate_security_audit.py":
         return True
     return False
@@ -1126,6 +1130,111 @@ def ngpowers_flow_status(run_id: str = "", task_id: str = "") -> str:
     return run_script("scripts/flow_engine.py", args, task_id=task_id)
 
 
+def _mcp_flow_start(flow: str = "full-sdd", task_id: str = "", actor: str = "agent") -> str:
+    if not task_id:
+        return "Error: Missing required param 'task_id'."
+    args = ["start", "--flow", str(flow or "full-sdd"), "--task", task_id, "--actor", str(actor or "agent"), "--json"]
+    return run_script("scripts/flow_engine.py", args, task_id=task_id)
+
+
+def _mcp_flow_next(task_id: str = "", run_id: str = "") -> str:
+    args = ["next", "--json"]
+    if run_id:
+        args.extend(["--run", run_id])
+    if task_id:
+        args.extend(["--task", task_id])
+    return run_script("scripts/flow_engine.py", args, task_id=task_id)
+
+
+def _mcp_flow_advance(
+    run_id: str = "",
+    task_id: str = "",
+    summary: str = "",
+    actor: str = "agent",
+    inline_override: bool = False,
+    reason: str = "",
+) -> str:
+    args = ["advance", "--actor", str(actor or "agent"), "--json"]
+    if run_id:
+        args.extend(["--run", run_id])
+    if task_id:
+        args.extend(["--task", task_id])
+    if summary:
+        args.extend(["--summary", summary])
+    if inline_override:
+        args.append("--inline-override")
+    if reason:
+        args.extend(["--reason", reason])
+    return run_script("scripts/flow_engine.py", args, task_id=task_id)
+
+
+def _mcp_dispatch_prepare(
+    task_id: str,
+    role: str,
+    stream: str = "",
+    run_id: str = "",
+    node_id: str = "",
+    worktree_path: str = "",
+    branch: str = "",
+    files: str = "",
+    model_tier: str = "auto",
+) -> str:
+    args = ["prepare", "--task", task_id, "--role", role, "--model-tier", str(model_tier or "auto"), "--json"]
+    if stream:
+        args.extend(["--stream", stream])
+    if run_id:
+        args.extend(["--run", run_id])
+    if node_id:
+        args.extend(["--node", node_id])
+    if worktree_path:
+        args.extend(["--worktree", worktree_path])
+    if branch:
+        args.extend(["--branch", branch])
+    if files:
+        args.extend(["--files", files])
+    return run_script("scripts/handoff_dispatcher.py", args, task_id=task_id)
+
+
+def _mcp_dispatch_complete(
+    handoff_id: str,
+    status: str,
+    summary: str,
+    commit_sha: str = "",
+    changed_files: str = "",
+    checks_json: str = "{}",
+    contract_diff: str = "",
+    task_id: str = "",
+) -> str:
+    args = [
+        "complete",
+        "--handoff-id",
+        handoff_id,
+        "--status",
+        status,
+        "--summary",
+        summary,
+        "--json",
+    ]
+    if commit_sha:
+        args.extend(["--commit", commit_sha])
+    if changed_files:
+        args.extend(["--changed-files", changed_files])
+    if checks_json and checks_json != "{}":
+        args.extend(["--checks-json", checks_json])
+    if contract_diff:
+        args.extend(["--contract-diff", contract_diff])
+    return run_script("scripts/handoff_dispatcher.py", args, task_id=task_id)
+
+
+def _mcp_dispatch_status(task_id: str, run_id: str = "", node_id: str = "") -> str:
+    args = ["status", "--task", task_id, "--json"]
+    if run_id:
+        args.extend(["--run", run_id])
+    if node_id:
+        args.extend(["--node", node_id])
+    return run_script("scripts/handoff_dispatcher.py", args, task_id=task_id)
+
+
 @mcp.tool()
 def ngpowers_ops_triage(service_id: str = "", raw_log_text: str = "", log_file: str = "", connector: str = "") -> str:
     """
@@ -1945,10 +2054,16 @@ def ngpowers_task(
         "fast_track",
         "hotfix",
         "flow_status",
+        "flow_start",
+        "flow_next",
+        "flow_advance",
+        "dispatch_prepare",
+        "dispatch_complete",
+        "dispatch_status",
     ] = "transition",
     params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Task lifecycle facade. Actions: begin(task_id,title?), transition(task_id,state), activate_subtask(epic?,task?,wave?), create_item(item_type?,title?,parent_id?,service_id?), create_children(parent_id,items), link_relation(source_id,target_id), tree(task_id), detect_tracker(limit?), checkpoint(task_id,next_action?), record_adr(task_id,title,context,decision,consequences), fast_track(desc), hotfix(desc,root_cause,resolution), flow_status(task_id?)."""
+    """Task lifecycle, flow & handoff facade. Actions: begin, transition, activate_subtask, create_item, create_children, link_relation, tree, detect_tracker, checkpoint, record_adr, fast_track, hotfix, flow_status, flow_start, flow_next, flow_advance, dispatch_prepare, dispatch_complete, dispatch_status."""
     act = str(action or "transition").strip().lower()
     raw_p = _extract_params(params)
     fixed = {"action": str(raw_p.get("subaction", "start"))} if act in ("fast_track", "hotfix") else None
@@ -1969,6 +2084,12 @@ def ngpowers_task(
             "fast_track": ngpowers_fast_track,
             "hotfix": ngpowers_hotfix,
             "flow_status": ngpowers_flow_status,
+            "flow_start": _mcp_flow_start,
+            "flow_next": _mcp_flow_next,
+            "flow_advance": _mcp_flow_advance,
+            "dispatch_prepare": _mcp_dispatch_prepare,
+            "dispatch_complete": _mcp_dispatch_complete,
+            "dispatch_status": _mcp_dispatch_status,
         },
         raw_p,
         aliases={"file": ("file_path",)},
@@ -1976,11 +2097,20 @@ def ngpowers_task(
     )
 
 
+def _mcp_merge_streams(task_id: str, branch: str = "", force: bool = False) -> str:
+    args = ["merge-streams", "--task", task_id, "--json"]
+    if branch:
+        args.extend(["--branch", branch])
+    if force:
+        args.append("--force")
+    return run_script("scripts/manage_worktree.py", args, task_id=task_id)
+
+
 def ngpowers_worktree(
-    action: Literal["spawn", "dashboard", "conflicts", "merge", "manage"] = "dashboard",
+    action: Literal["spawn", "dashboard", "conflicts", "merge", "merge_streams", "manage"] = "dashboard",
     params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Git worktree isolation facade. Actions: spawn(branch, task_id?, title?, service?, sparse?), dashboard(as_json?), conflicts(as_json?), merge(branch, force?), manage(command, branch?)."""
+    """Git worktree facade. Actions: spawn, dashboard, conflicts, merge, merge_streams, manage."""
     return _dispatch_facade(
         "ngpowers_worktree",
         action,
@@ -1989,6 +2119,7 @@ def ngpowers_worktree(
             "dashboard": ngpowers_worktree_dashboard,
             "conflicts": ngpowers_check_worktree_conflicts,
             "merge": ngpowers_merge_worktree,
+            "merge_streams": _mcp_merge_streams,
             "manage": ngpowers_manage_worktree,
         },
         params,

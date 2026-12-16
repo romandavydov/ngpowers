@@ -21,7 +21,7 @@ _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-from load_config import bootstrap_framework_paths, get_project_root, load_config, resolve_component_paths
+from load_config import bootstrap_framework_paths, get_project_root, load_config, load_profile, resolve_component_paths
 
 bootstrap_framework_paths()
 
@@ -177,7 +177,7 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
         ws_rel = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces").strip()
         ws_abs = ws_rel if os.path.isabs(ws_rel) else os.path.join(project_root, ws_rel)
         if _is_within(abs_target, ws_abs):
-            return {"decision": "allow"}
+            return _check_worktree_delegation(cfg, project_root, abs_target)
 
         if _is_within(abs_target, os.path.join(project_root, ".ngpowers")):
             return {"decision": "allow"}
@@ -227,6 +227,78 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
     return {"decision": "allow"}
 
 
+def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_target: str) -> Dict[str, Any]:
+    """Check whether edits inside a tracked non-fast-track worktree have an active dispatch handoff."""
+    gov_cfg = cfg.get("governance") if isinstance(cfg.get("governance"), dict) else {}
+    del_mode = gov_cfg.get("delegation_hook_mode", "auto")
+    if del_mode is False or str(del_mode or "").strip().lower() == "off":
+        return {"decision": "allow"}
+
+    db_path = os.path.join(project_root, ".ngpowers", "state.db")
+    if not os.path.isfile(db_path):
+        return {"decision": "allow"}
+
+    try:
+        prof = load_profile(project_root) or {}
+    except Exception:
+        prof = {}
+    org_mode = str(prof.get("org_mode") or "small_team").strip().lower()
+    pdlc_depth = str(prof.get("pdlc_depth") or "standard").strip().lower()
+    del_low = str(del_mode or "auto").strip().lower()
+    if org_mode == "solo" or (pdlc_depth == "lite" and del_low not in ("blocking", "strict")):
+        return {"decision": "allow"}
+
+    matched_tid = ""
+    try:
+        conn = sqlite3.connect(db_path, timeout=1.0)
+        try:
+            rows = conn.execute(
+                "SELECT tw.task_id, tw.worktree_path, COALESCE(t.track, 'full') "
+                "FROM task_worktrees tw LEFT JOIN tasks t ON tw.task_id = t.task_id "
+                "WHERE LOWER(COALESCE(tw.status, 'active')) = 'active';"
+            ).fetchall() or []
+            for tid, wt_raw, track in rows:
+                if str(track or "").strip().lower() == "fast_track":
+                    continue
+                wt_str = str(wt_raw or "").strip()
+                if not wt_str:
+                    continue
+                wt_abs = wt_str if os.path.isabs(wt_str) else os.path.join(project_root, wt_str)
+                if _is_within(abs_target, wt_abs):
+                    matched_tid = str(tid)
+                    break
+            if not matched_tid:
+                return {"decision": "allow"}
+            open_row = conn.execute(
+                "SELECT 1 FROM handoffs WHERE task_id = ? AND LOWER(COALESCE(status, '')) = 'dispatched' LIMIT 1;",
+                (matched_tid,),
+            ).fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        return {"decision": "allow"}
+
+    if open_row:
+        return {"decision": "allow"}
+
+    is_blocking = del_low in ("blocking", "strict") or (del_low == "auto" and pdlc_depth == "strict")
+    if is_blocking:
+        return {
+            "decision": "deny",
+            "reason": (
+                f"NGPowers strict delegation gate: open a dispatch handoff via "
+                f"'ngpowers dispatch prepare --task {matched_tid} --role <role>' before editing worktree code."
+            ),
+        }
+    return {
+        "decision": "allow",
+        "warning": (
+            f"Advisory: no active dispatch handoff found for {matched_tid}. "
+            f"Prefer delegating via 'ngpowers dispatch prepare --task {matched_tid} --role <role>' + subagent."
+        ),
+    }
+
+
 def _count_open_worktrees(project_root: str, wt_rel: str) -> int:
     ws_abs = wt_rel if os.path.isabs(wt_rel) else os.path.join(project_root, wt_rel)
     if not os.path.isdir(ws_abs):
@@ -248,6 +320,8 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
     ws_rel = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces")
 
     active_tasks: List[str] = []
+    active_flows = 0
+    open_dispatches = 0
     db_path = os.path.join(project_root, ".ngpowers", "state.db")
     if os.path.isfile(db_path):
         try:
@@ -263,10 +337,25 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
                 ).fetchall()
                 for tid, phase, status in rows:
                     active_tasks.append(f"{tid}(p{phase}:{status})")
+                fr_row = conn.execute(
+                    "SELECT COUNT(*) FROM flow_runs WHERE status IN ('RUNNING', 'WAITING_HUMAN');"
+                ).fetchone()
+                active_flows = int(fr_row[0]) if fr_row else 0
+                hd_row = conn.execute(
+                    "SELECT COUNT(*) FROM handoffs WHERE LOWER(COALESCE(status, '')) = 'dispatched';"
+                ).fetchone()
+                open_dispatches = int(hd_row[0]) if hd_row else 0
             finally:
                 conn.close()
         except Exception:
             pass
+
+    try:
+        prof = load_profile(project_root) or {}
+    except Exception:
+        prof = {}
+    org_mode = str(prof.get("org_mode") or "small_team").strip().lower()
+    delegation_label = "solo-lens" if org_mode == "solo" else f"subagent-default (org_mode={org_mode})"
 
     cb_cfg = cfg.get("context_budget") if isinstance(cfg.get("context_budget"), dict) else {}
     doc_warn_bytes = int(cb_cfg.get("doc_warn_bytes") or 16384)
@@ -296,6 +385,7 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
 
     lines = [
         "[NGPowers Session]",
+        f"Delegation: {delegation_label} | Active flows: {active_flows} | Open dispatches: {open_dispatches}",
         f"Active tasks: {', '.join(active_tasks) if active_tasks else 'none'}",
         f"Open worktrees: {wt_count} (mandatory={bool(wt_cfg.get('mandatory', False))})",
     ]

@@ -636,7 +636,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         ng_list = sorted(os.listdir(os.path.join(lean_proj, ".ngpowers", "agents")))
         agy_list = sorted(os.listdir(os.path.join(lean_proj, ".agents", "agents")))
         self.assertEqual(ng_list, agy_list)
-        self.assertLessEqual(len(agy_list), 4)
+        self.assertLessEqual(len(agy_list), 5)
 
         # 6. Global scope Antigravity sync populates ~/.agents/agents with adapted frontmatter while keeping $NGPOWERS_HOME/agents canonical
         global_ag_proj = os.path.join(self.tmp.name, "agy_global_agents_proj")

@@ -42,7 +42,13 @@ def check_task_all_phases_completed(task_file):
 
     return len(uncompleted) == 0, uncompleted
 
-def validate_verify(task_id, project_root, resolved_db):
+def validate_verify(
+    task_id,
+    project_root,
+    resolved_db,
+    inline_override: bool = False,
+    override_reason: str = "",
+):
     db = StateDB(resolved_db)
     res = db.get_artifact_dir(task_id)
 
@@ -131,7 +137,9 @@ def validate_verify(task_id, project_root, resolved_db):
     # Load verification, profile, and git configuration once
     config = {}
     verify_cfg = {}
+    prof = {}
     pdlc_depth = "standard"
+    org_mode = "small_team"
     target_branch = "main"
     strict_spec_drift = False
     try:
@@ -140,6 +148,7 @@ def validate_verify(task_id, project_root, resolved_db):
         verify_cfg = config.get("verify") or {}
         prof = load_profile(project_root) or {}
         pdlc_depth = str(prof.get("pdlc_depth", "standard")).lower()
+        org_mode = str(prof.get("org_mode", "small_team")).lower()
         target_branch = get_target_branch(project_root) or "main"
         strict_spec_drift = bool(verify_cfg.get("strict_spec_drift", False))
     except Exception:
@@ -339,6 +348,100 @@ def validate_verify(task_id, project_root, resolved_db):
         except Exception as exc:
             print(f"Warning: Contract diff check error: {exc}", file=sys.stderr)
 
+    # 6. Independent Verification Handoffs Gate (QA, Code Reviewer, Security)
+    vh_mode_raw = verify_cfg.get("require_verify_handoffs", None)
+    vh_mode_low = str(vh_mode_raw).strip().lower() if vh_mode_raw is not None else ""
+    skip_vh = (
+        vh_mode_low in ("false", "off")
+        or org_mode == "solo"
+        or task_track.lower() == "fast_track"
+        or (pdlc_depth == "lite" and vh_mode_low not in ("true", "blocking", "strict"))
+    )
+    if not skip_vh:
+        if inline_override:
+            clean_reason = str(override_reason or "").strip()
+            if not clean_reason:
+                issues.append("Verification Handoffs Gate: --inline-override requires a non-empty --reason.")
+            else:
+                try:
+                    from policy_engine import append_audit_event
+                    append_audit_event(
+                        "VERIFY_INLINE_OVERRIDE",
+                        {"task_id": task_id, "reason": clean_reason},
+                        project_root=project_root,
+                    )
+                except Exception:
+                    pass
+                gate_meta["verify_handoffs"] = {"status": "inline_override", "reason": clean_reason}
+        else:
+            try:
+                role_aliases = {
+                    "qa": "ngpowers-qa",
+                    "ngpowers-qa": "ngpowers-qa",
+                    "code-reviewer": "ngpowers-code-reviewer",
+                    "reviewer": "ngpowers-code-reviewer",
+                    "ngpowers-code-reviewer": "ngpowers-code-reviewer",
+                    "security": "ngpowers-security",
+                    "ciso": "ngpowers-security",
+                    "ngpowers-security": "ngpowers-security",
+                }
+                dispatch_items = db.get_dispatch_handoffs(task_id) if hasattr(db, "get_dispatch_handoffs") else []
+                flow_row = db.run_query(
+                    "SELECT 1 FROM flow_runs WHERE task_id = ? LIMIT 1;",
+                    (task_id,),
+                    fetch_all=False,
+                )
+                latest_by_role = {}
+                has_global_override = False
+                for item in dispatch_items:
+                    if item["status"] == "inline_override" and item["role"] in ("orchestrator", ""):
+                        has_global_override = True
+                    canon = role_aliases.get(str(item.get("role") or "").strip().lower())
+                    if canon:
+                        latest_by_role[canon] = item
+
+                required_roles = ("ngpowers-qa", "ngpowers-code-reviewer", "ngpowers-security")
+                missing_or_incomplete = []
+                failed_roles = []
+                if not has_global_override:
+                    for req_role in required_roles:
+                        rec = latest_by_role.get(req_role)
+                        if not rec:
+                            if req_role == "ngpowers-qa" and gate_meta.get("qa_verdict") in ("PASS", "PASSED", "APPROVED"):
+                                continue
+                            missing_or_incomplete.append(req_role)
+                        elif rec["status"] in ("fail", "blocked", "needs_contract_change"):
+                            failed_roles.append(f"{req_role}:{rec['status']}")
+                        elif rec["status"] not in ("pass", "done", "inline_override"):
+                            missing_or_incomplete.append(f"{req_role}({rec['status']})")
+
+                gate_meta["verify_handoffs"] = {
+                    "checked_roles": list(required_roles),
+                    "missing_or_incomplete": missing_or_incomplete,
+                    "failed": failed_roles,
+                }
+                if failed_roles:
+                    issues.append(
+                        f"Verification Handoffs Gate blocked: failed verify verdict(s) {', '.join(failed_roles)}."
+                    )
+                elif missing_or_incomplete:
+                    explicit_blocking = (vh_mode_raw is True) or (vh_mode_low in ("true", "blocking", "strict"))
+                    auto_blocking = (
+                        (vh_mode_low == "auto" or bool(flow_row) or bool(dispatch_items))
+                        and pdlc_depth in ("standard", "strict")
+                    )
+                    msg = (
+                        f"Verification Handoffs Gate: missing/incomplete independent verify handoffs for "
+                        f"{', '.join(missing_or_incomplete)}. Run 'ngpowers dispatch prepare --task {task_id} "
+                        f"--role <role> --stream verify' or pass --inline-override --reason \"...\"."
+                    )
+                    if explicit_blocking or auto_blocking:
+                        issues.append(msg)
+                    else:
+                        all_warnings.append(msg)
+            except Exception as exc:
+                print(f"Warning: Verify handoffs gate error: {exc}", file=sys.stderr)
+
     if issues:
         payload = {
             "status": "blocked",
@@ -375,6 +478,8 @@ def main():
     parser.add_argument("--task", default=None, help="Task ID to validate Phase 4")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
     parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--inline-override", action="store_true", help="Explicitly override independent verify handoff gate (audited)")
+    parser.add_argument("--reason", default="", help="Required justification when --inline-override is used")
     parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
@@ -386,7 +491,13 @@ def main():
     resolved_db = resolve_db_path(args.db, project_root=args.project_root)
     project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
 
-    res = validate_verify(task_id, project_root, resolved_db)
+    res = validate_verify(
+        task_id,
+        project_root,
+        resolved_db,
+        inline_override=args.inline_override,
+        override_reason=args.reason,
+    )
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if not res.get("passed"):
         sys.exit(1)

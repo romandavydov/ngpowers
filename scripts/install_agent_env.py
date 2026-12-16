@@ -783,7 +783,7 @@ def render_entry_doc_block(project_root: str, cfg: Dict[str, Any], profile: Dict
         "### Multi-Role & Parallel Execution Policy (Always-On)",
         "",
         f"- **Mode:** {mode_hint}. See [{team_skill_ref}]({team_skill_uri}) and `{agents_ref}` (`ngpowers-*.md`).",
-        "- **Parallel / Solo:** Run M/L/XL, cross-stack, and Phase 4 Verify roles in parallel via native subagents; use competence-lens switching when `org_mode=solo`.",
+        "- **Delegation-by-Default:** Thin Orchestrator (`ngpowers flow` + `ngpowers dispatch`); isolate tasks/streams (up to 5 parallel) and Phase 4 Verify in subagents; switch lenses only when `org_mode=solo`.",
         "",
         "### Component Routing (`Requirement -> Implementation -> Verify`)",
         "",

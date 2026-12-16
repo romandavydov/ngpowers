@@ -29,7 +29,7 @@ Before creating any epic folder, assess real engineering scope:
 
 | Size | Criteria | Action |
 | :--- | :--- | :--- |
-| **XS (Fast-Track)** | 1–2 files, <= 50 LOC (constant, copy, tiny fix, config) | **STOP.** No epic needed. Recommend atomic edit via `ngpowers-git` (`fast_track_change.py`). |
+| **XS (Fast-Track)** | 1–2 files, <= 50 LOC (constant, copy, tiny fix, config) | **STOP.** No epic needed. Recommend atomic edit via `ngpowers-git` (`ngpowers fast-track`). |
 | **S (Single PR Feature)** | 1 cohesive feature/endpoint/component (<= 300–400 LOC, 1 PR) | **NO EPIC.** Do NOT micro-slice into nano-PRs. Initialize a single task in `<active_dir>/<task_id>_<slug>/` (Phases 0–2). |
 | **M / L / XL (Epic)** | Multiple endpoints/features, Cross-Stack (Back + Front), DB migrations + logic + UI, multi-service, or > 400 LOC | **RUN FULL EPIC DECOMPOSITION** (Steps 1–6). |
 
@@ -46,8 +46,10 @@ Before creating any epic folder, assess real engineering scope:
    - Read root and service-level `service_spec.md` / `frontend_spec.md`.
    - Inspect existing domain models (`domain/`, `entities/`), DB migrations (`db/migrations/`), repositories, transport handlers, UI widgets, stores, and configs (`config.go`, `package.json`).
    - **HARD RULE:** You MUST NOT ask the user anything already answered by the codebase or configs.
-4. **Roles & Parallelism (`ngpowers-agent-team`):**
-   - For large cross-service epics, follow [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/ngpowers-*.md`. When subagents are available in the IDE, run independent `As-Is` service audits in parallel, and specify the target role (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba` when mounted, or via `define_subagent` / inline fallback) and `[Parallel Subagent]` marker in each `tasks/<task_id>_<slug>.md` for conflict-free waves.
+4. **Roles, Continuous DAG & Parallelism (`ngpowers-agent-team`):**
+   - For large cross-service epics, run independent `As-Is` service audits in parallel via `flash` `research` subagents (or `run_workflow`).
+   - All non-Foundation subtasks default to **`Parallel Subagent`** mode (file-level conflict checks replace coarse component locks; `ngpowers run-preflight` plans a Continuous DAG `ready_queue` up to `5` concurrent dev subagents). Mark a subtask `Sequential` ONLY when it mutates shared Foundation/DB contracts (`Wave 0`) or shared lockfiles (`go.mod`, `package.json`, `Cargo.toml`, `routes.*`).
+   - Specify target roles and **Execution Streams** (`Stream A: Backend`, `Stream B: Frontend`, `Stream C: QA Red-TDD Tests`) in each `tasks/<task_id>_<slug>.md`.
 
 ---
 
@@ -177,7 +179,7 @@ After generating `epic_decomposition.md` and `tasks/<task_id>_<slug>.md`:
    1. `(Recommended)` Keep artifacts in `<epics_dir>/` only (pick up later).
    2. Activate initial wave (`Wave 0` or specific `TASK-ID`) into `<active_dir>/`.
    3. Activate selected tasks or the entire epic into `<active_dir>/`.
-3. **Only when explicitly requested by the user**, run [activate_subtask.py](scripts/activate_subtask.py) (or MCP `ngpowers_task(action="activate_subtask")`) to create a slim `docs/active/<task_id>_<slug>/task.md` (`track=epic_slice`, referencing `source_spec` without duplicating `purpose.md`/`prd.md`):
+3. **Only when explicitly requested by the user**, run `ngpowers activate-subtask` (or MCP `ngpowers_task(action="activate_subtask")`) to create a slim `docs/active/<task_id>_<slug>/task.md` (`track=epic_slice`, referencing `source_spec` without duplicating `purpose.md`/`prd.md`):
    ```bash
    ngpowers activate-subtask --epic <EPIC-ID> --task <TASK-ID>   # or --task <TASK-ID> | --wave 0 | --all
    ```

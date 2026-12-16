@@ -140,12 +140,16 @@ class TestCompactMcpAndRoster(unittest.TestCase):
             quiet=True,
         )
         self.assertEqual(res["status"], "success")
-        # Lean roster <= 4
+        # Lean roster <= 5 (operational delivery roles: backend-dev, frontend-dev, qa, code-reviewer, security)
         mounted_agents = sorted(os.listdir(os.path.join(proj, ".agents", "agents")))
-        self.assertLessEqual(len(mounted_agents), 4)
-        self.assertIn("ngpowers-architect.md", mounted_agents)
+        self.assertLessEqual(len(mounted_agents), 5)
+        self.assertIn("ngpowers-backend-dev.md", mounted_agents)
         self.assertIn("ngpowers-frontend-dev.md", mounted_agents)
+        self.assertIn("ngpowers-qa.md", mounted_agents)
+        self.assertIn("ngpowers-code-reviewer.md", mounted_agents)
+        self.assertIn("ngpowers-security.md", mounted_agents)
         self.assertNotIn("ngpowers-dba.md", mounted_agents)
+        self.assertNotIn("ngpowers-architect.md", mounted_agents)
 
         # No .agents/rules/ngpowers.mdc when cursor is not in ides
         self.assertFalse(os.path.exists(os.path.join(proj, ".agents", "rules", "ngpowers.mdc")))
@@ -179,7 +183,7 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         self.assertEqual(res["status"], "success")
         for rel_dir in (".agents/agents", ".claude/agents", ".cursor/agents"):
             mounted = sorted(os.listdir(os.path.join(proj, rel_dir)))
-            self.assertLessEqual(len(mounted), 4, f"Expected lean roster in {rel_dir}, got {mounted}")
+            self.assertLessEqual(len(mounted), 5, f"Expected lean roster in {rel_dir}, got {mounted}")
 
         res_full = install_agent_env.install_ngpowers(
             proj,

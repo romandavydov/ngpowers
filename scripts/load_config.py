@@ -385,6 +385,7 @@ def get_default_config():
             "require_human_spec_approval": True,
             "audit_log_path": ".ngpowers/audit.jsonl",
             "external_policy_hooks": [],
+            "delegation_hook_mode": "auto",
         },
         "harness": {
             "runtime": "local",
@@ -615,7 +616,7 @@ def get_default_config():
             "skills_total_warn_bytes": 15360,
             "skills_total_fail_bytes": 20480,
             "mcp_tools_warn_count": 20,
-            "static_agents_warn_count": 4,
+            "static_agents_warn_count": 5,
             "service_spec_warn_bytes": 30720,
             "stale_memory_days": 30,
             "max_log_mb": 5.0,
@@ -624,10 +625,26 @@ def get_default_config():
             "worktree_stale_days": 3,
             "skill_binary_max_mb": 10.0,
         },
+        "parallelism": {
+            "shared_lock_patterns": [
+                "go.mod",
+                "go.sum",
+                "Cargo.toml",
+                "Cargo.lock",
+                "package.json",
+                "package-lock.json",
+                "pnpm-lock.yaml",
+                "yarn.lock",
+                "pyproject.toml",
+                "routes.*",
+                "main.*",
+                "db/migrations/*",
+            ],
+        },
         "circuit_breaker": {
             "max_file_edits_without_check": 5,
             "max_triage_errors": 5,
-            "max_parallel_dev_subagents": 3,
+            "max_parallel_dev_subagents": 5,
         },
     }
 

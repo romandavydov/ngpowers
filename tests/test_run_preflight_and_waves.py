@@ -165,7 +165,7 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         # Strictly read-only: must not create state.db when none exists
         self.assertFalse((self.tmp / ".ngpowers" / "state.db").exists())
 
-    def test_case_b_completed_wave0_batches_disjoint_and_serializes_same_component(self):
+    def test_case_b_completed_wave0_batches_disjoint_files_in_same_component_in_parallel(self):
         db_path = self.tmp / ".ngpowers" / "state.db"
         db = state_db.StateDB(str(db_path))
         db.init_task("TASK-1", "feat/task-1", track="epic_slice")
@@ -176,15 +176,12 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         self.assertEqual(res["selected_wave"], 1)
         self.assertEqual(res["overall_preflight_status"], "ready")
         batches = res["parallel_batches"]
-        self.assertEqual(len(batches), 2)
-        # Batch 1 runs svc-a (TASK-2) and svc-b (TASK-3) in parallel
-        self.assertEqual(batches[0]["task_ids"], ["TASK-2", "TASK-3"])
-        self.assertIn("ngpowers worktree merge-wave --tasks TASK-2,TASK-3", batches[0]["recommended_commands"][-1])
-        # Batch 2 serializes TASK-4 because it overlaps component svc-a with TASK-2
-        self.assertEqual(batches[1]["task_ids"], ["TASK-4"])
+        # Disjoint files in svc-a (TASK-2: app.py/new_handler.py, TASK-4: other.py) + svc-b (TASK-3) run in parallel
+        self.assertEqual(len(batches), 1)
+        self.assertEqual(batches[0]["task_ids"], ["TASK-2", "TASK-3", "TASK-4"])
+        self.assertIn("ngpowers worktree merge-wave --tasks TASK-2,TASK-3,TASK-4", batches[0]["recommended_commands"][-1])
         task4_meta = next(t for t in res["tasks"] if t["task_id"] == "TASK-4")
-        conflict_ids = [c["task_id"] for c in task4_meta["conflicts_with"]]
-        self.assertIn("TASK-2", conflict_ids)
+        self.assertEqual(task4_meta["conflicts_with"], [])
 
     def test_case_c_lockstep_link_suggested_when_dep_has_active_worktree(self):
         db_path = self.tmp / ".ngpowers" / "state.db"
@@ -401,6 +398,78 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["selected_wave"], 0)
+
+    def test_default_max_parallel_5_default_parallel_mode_shared_locks_and_dag_ready_queue(self):
+        # Remove explicit circuit_breaker cap and explicit [Parallel Subagent] marker on Wave 2 task
+        cfg_file = self.tmp / ".ngpowers" / "config.yml"
+        cfg_file.write_text(
+            "version: '2.0'\n"
+            "project:\n  name: poly-test\n  type: polyrepo\n  primary_language: python\n"
+            "components:\n"
+            "  sdk:\n    path: sdk\n"
+            "  svc-a:\n    path: svc-a\n"
+            "  svc-b:\n    path: svc-b\n",
+            encoding="utf-8",
+        )
+        # Add shared lock file in svc-a and a Wave 2 task depending only on TASK-1 (not blocked by Wave 1)
+        (self.tmp / "svc-a" / "pyproject.toml").write_text("[project]\nname='svc-a'\n", encoding="utf-8")
+        _git(self.tmp / "svc-a", "add", "pyproject.toml")
+        _git(
+            self.tmp / "svc-a",
+            "commit",
+            "-m",
+            "add pyproject",
+            env_extra={"GIT_AUTHOR_DATE": "2026-01-01T10:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T10:00:00Z"},
+        )
+        tasks_dir = self.epic_dir / "tasks"
+        (tasks_dir / "TASK-4_svc_a_other.md").write_text(
+            "# TASK-4 — Svc A pyproject & other\n\n"
+            "* **Волна и Зависимости:** `Wave 1` | **Depends On:** `TASK-1`\n"
+            "* **Стек и Тип задачи:** `Python` (`svc-a`)\n\n"
+            "## Delta Specs\n"
+            "- Modify [pyproject.toml](file:///svc-a/pyproject.toml)\n",
+            encoding="utf-8",
+        )
+        (tasks_dir / "TASK-2_svc_a_handler.md").write_text(
+            "# TASK-2 — Svc A handler + pyproject\n\n"
+            "* **Волна и Зависимости:** `Wave 1` | **Depends On:** `TASK-1`\n"
+            "* **Стек и Тип задачи:** `Python` (`svc-a`)\n\n"
+            "## Delta Specs\n"
+            "- **[MODIFIED]** `[app.py](file:///svc-a/app.py)` — handler\n"
+            "- **[MODIFIED]** `[pyproject.toml](file:///svc-a/pyproject.toml)` — deps\n",
+            encoding="utf-8",
+        )
+        (tasks_dir / "TASK-5_wave2_unblocked.md").write_text(
+            "# TASK-5 — Wave 2 unblocked slice\n\n"
+            "* **Волна и Зависимости:** `Wave 2` | **Depends On:** `TASK-1`\n"
+            "* **Стек и Тип задачи:** `Python` (`svc-b`)\n\n"
+            "## Delta Specs\n"
+            "- **[ADDED]** `svc-b/wave2.py` — independent wave 2 feature\n",
+            encoding="utf-8",
+        )
+        spec_ts = 1769940000
+        for md in tasks_dir.glob("*.md"):
+            os.utime(md, (spec_ts, spec_ts))
+
+        db = state_db.StateDB(str(self.tmp / ".ngpowers" / "state.db"))
+        db.init_task("TASK-1", "feat/task-1", track="epic_slice")
+        db.update_task_state("TASK-1", status="completed")
+        db.close()
+
+        res = preflight_run.plan_epic_wave(str(self.epic_dir), project_root=str(self.tmp))
+        self.assertEqual(res["max_parallel_dev_subagents"], 5)
+        self.assertEqual(res["dispatch_slots_available"], 5)
+        # Wave 1 TASK-2 and TASK-4 default to parallel mode even without [Parallel Subagent] tag,
+        # but serialize due to shared_lock_overlap / file_overlap on pyproject.toml
+        t4 = next(t for t in res["tasks"] if t["task_id"] == "TASK-4")
+        self.assertEqual(t4["mode"], "parallel")
+        self.assertTrue(any(c["task_id"] == "TASK-2" for c in t4["conflicts_with"]))
+        # Continuous DAG ready_queue pulls unblocked Wave 2 TASK-5 immediately alongside Wave 1!
+        rq_ids = [r["task_id"] for r in res["ready_queue"]]
+        self.assertIn("TASK-5", rq_ids)
+        self.assertIn("TASK-2", rq_ids)
+        self.assertIn("TASK-3", rq_ids)
+        self.assertNotIn("TASK-4", rq_ids)
 
 
 if __name__ == "__main__":

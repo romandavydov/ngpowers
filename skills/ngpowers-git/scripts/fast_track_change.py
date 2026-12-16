@@ -68,18 +68,31 @@ def _collect_workspace_changes(workspace_dir, target_branch):
 
 
 def _run_lightweight_checks(workspace_dir, changed_files):
-    """Run fast syntax/format verification on modified code files before merging."""
+    """Run fast polyglot syntax/lint verification on modified code files before merging."""
     failures = []
+    linter = None
+    try:
+        from fast_lint import FastLinter
+        linter = FastLinter(project_root=workspace_dir)
+    except Exception:
+        linter = None
+
     for rel in changed_files:
         full_path = os.path.join(workspace_dir, rel)
         if not os.path.isfile(full_path):
             continue
-        if rel.endswith(".py"):
+        if linter is not None:
+            res = linter.lint_file(full_path)
+            if res.get("status") not in ("ok", "skipped"):
+                errs = res.get("errors") or [f"fast_lint failed ({res.get('status')})"]
+                failures.append(f"{rel}: {'; '.join(str(e) for e in errs[:3])}")
+                continue
+        elif rel.endswith(".py"):
             ok, _, err = run_cmd([sys.executable, "-m", "py_compile", full_path], cwd=workspace_dir)
             if not ok:
                 failures.append(f"py_compile failed for {rel}: {err.strip()}")
-        elif rel.endswith(".go"):
-            ok, out, err = run_cmd(["gofmt", "-l", full_path], cwd=workspace_dir)
+        if rel.endswith(".go"):
+            ok, out, _ = run_cmd(["gofmt", "-l", full_path], cwd=workspace_dir)
             if ok and out.strip():
                 failures.append(f"gofmt check failed for {rel}")
     return failures

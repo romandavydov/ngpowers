@@ -812,7 +812,8 @@ def resolve_agent_roster(
 ) -> List[str]:
     """
     Resolves declarative subagent profile filenames (`ngpowers-*.md`) uniformly across all IDEs.
-    Default (`lean` / `auto`) returns <= 4 stack-relevant core subagents to preserve Turn-0 budget;
+    Default (`lean` / `auto`) mounts the 4-5 core operational delivery roles (dev + qa + reviewer + security)
+    to preserve Turn-0 budget while guaranteeing parallel Phase 3 & Phase 4 Verify;
     explicit `agent_roster: full` returns all declarative subagent profiles.
     """
     fw_root = framework_root or get_framework_root()
@@ -852,18 +853,19 @@ def resolve_agent_roster(
         enabled_stacks & {"go", "golang", "rust", "csharp", "c#", "dotnet", "python", "sql", "java"}
     ) or not has_frontend
 
-    candidates = ["ngpowers-architect.md"]
+    candidates = []
     if has_backend:
         candidates.append("ngpowers-backend-dev.md")
     if has_frontend:
         candidates.append("ngpowers-frontend-dev.md")
-    if has_backend and has_frontend:
-        candidates.append("ngpowers-qa.md")
-    else:
-        candidates.extend(["ngpowers-qa.md", "ngpowers-security.md"])
+    candidates.extend([
+        "ngpowers-qa.md",
+        "ngpowers-code-reviewer.md",
+        "ngpowers-security.md",
+    ])
 
     all_set = set(all_agents)
-    return [fn for fn in candidates if fn in all_set][:4]
+    return [fn for fn in candidates if fn in all_set][:5]
 
 
 _NGP_TOKEN_RE = re.compile(r"\b(ngpowers-[a-z0-9-]+)\b")

@@ -14,6 +14,7 @@ Provides deterministic pre-coding verification before spawning worktrees:
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -115,6 +116,51 @@ SPECIAL_BASENAMES = frozenset({
     "package.json", "pyproject.toml", "go.mod", "go.sum",
 })
 CODE_MAP_HASH_RE = re.compile(r"(?:commit|head|sha)\s*[:=]\s*`?([0-9a-f]{7,40})`?", re.IGNORECASE)
+DEFAULT_SHARED_LOCK_PATTERNS: Tuple[str, ...] = (
+    "go.mod",
+    "go.sum",
+    "Cargo.toml",
+    "Cargo.lock",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "pyproject.toml",
+    "routes.*",
+    "main.*",
+    "db/migrations/*",
+)
+
+
+def _get_shared_lock_patterns(cfg: Optional[Dict[str, Any]] = None) -> Tuple[str, ...]:
+    raw = ((cfg or {}).get("parallelism") or {}).get("shared_lock_patterns")
+    if isinstance(raw, list):
+        cleaned = tuple(str(p).strip() for p in raw if str(p).strip())
+        if cleaned:
+            return cleaned
+    return DEFAULT_SHARED_LOCK_PATTERNS
+
+
+def _matches_shared_lock(rel_path: str, patterns: Sequence[str]) -> bool:
+    norm = _norm_posix(rel_path)
+    base = os.path.basename(norm)
+    for pat in patterns:
+        if fnmatch.fnmatch(base, pat) or fnmatch.fnmatch(norm, pat):
+            return True
+    return False
+
+
+def _infer_dispatch_role(task_item: Dict[str, Any]) -> str:
+    files = list(task_item.get("referenced_files") or []) + list(task_item.get("new_files") or [])
+    if files:
+        front_hits = sum(
+            1 for fp in files
+            if fp.lower().startswith(("web/", "apps/web", "frontend/", "ui/"))
+            or fp.lower().endswith((".tsx", ".jsx", ".css", ".scss"))
+        )
+        if front_hits == len(files):
+            return "ngpowers-frontend-dev"
+    return "ngpowers-backend-dev"
 
 
 def _norm_posix(path_str: str) -> str:
@@ -490,9 +536,15 @@ def parse_subtask_spec(
     if not found_dep_line and table_row.get("depends_on"):
         depends_on = list(table_row["depends_on"])
 
-    # Mode resolution
+    # Mode resolution (parallel by default unless explicitly Sequential / Foundation / Wave 0)
     mode_source = f"{header_block}\n{table_row.get('mode_raw', '')}".lower()
-    mode = "parallel" if ("parallel" in mode_source or "параллел" in mode_source) else "sequential"
+    is_explicit_seq = any(tok in mode_source for tok in ("sequential", "последоват", "foundation"))
+    if "parallel" in mode_source or "параллел" in mode_source:
+        mode = "sequential" if is_explicit_seq else "parallel"
+    elif is_explicit_seq or int(wave or 0) == 0:
+        mode = "sequential"
+    else:
+        mode = "parallel"
 
     # Extract referenced existing files vs explicitly marked new files
     comp_prefixes: Set[str] = {
@@ -917,14 +969,16 @@ def run_preflight_for_task(
 def _find_task_conflict(
     cand: Dict[str, Any],
     batch_items: Sequence[Dict[str, Any]],
+    shared_lock_patterns: Sequence[str] = DEFAULT_SHARED_LOCK_PATTERNS,
 ) -> List[Dict[str, str]]:
     conflicts: List[Dict[str, str]] = []
     cand_comps = set(cand.get("components") or ["."])
-    cand_files = set(cand.get("referenced_files") or [])
+    cand_files = set(cand.get("referenced_files") or []) | set(cand.get("new_files") or [])
+    cand_locks = {f for f in cand_files if _matches_shared_lock(f, shared_lock_patterns)}
 
     for existing in batch_items:
         ex_comps = set(existing.get("components") or ["."])
-        ex_files = set(existing.get("referenced_files") or [])
+        ex_files = set(existing.get("referenced_files") or []) | set(existing.get("new_files") or [])
         file_overlap = sorted(cand_files & ex_files)
         comp_overlap = sorted(cand_comps & ex_comps)
         if file_overlap:
@@ -933,12 +987,15 @@ def _find_task_conflict(
                 "reason": "file_overlap",
                 "details": ", ".join(file_overlap[:3]),
             })
-        elif comp_overlap:
-            conflicts.append({
-                "task_id": existing["task_id"],
-                "reason": "component_overlap",
-                "details": ", ".join(comp_overlap),
-            })
+            continue
+        if comp_overlap and cand_locks:
+            ex_locks = {f for f in ex_files if _matches_shared_lock(f, shared_lock_patterns)}
+            if ex_locks:
+                conflicts.append({
+                    "task_id": existing["task_id"],
+                    "reason": "shared_lock_overlap",
+                    "details": ", ".join(sorted(cand_locks | ex_locks)[:3]),
+                })
     return conflicts
 
 
@@ -988,7 +1045,8 @@ def plan_epic_wave(
         return {"status": "error", "message": f"Tasks directory not found in epic: {epic_dir}"}
 
     cfg = load_config(project_root)
-    max_parallel = max(1, int((cfg.get("circuit_breaker") or {}).get("max_parallel_dev_subagents", 3) or 3))
+    max_parallel = max(1, int((cfg.get("circuit_breaker") or {}).get("max_parallel_dev_subagents", 5) or 5))
+    shared_lock_patterns = _get_shared_lock_patterns(cfg)
     comp_entries = resolve_component_paths(project_root)
     comp_map = {c["name"]: c for c in comp_entries}
     table_rows = parse_epic_decomposition_table(epic_dir)
@@ -1063,24 +1121,34 @@ def plan_epic_wave(
             "selected_wave": None,
             "overall_preflight_status": "completed",
             "max_parallel_dev_subagents": max_parallel,
+            "active_dev_count": 0,
+            "dispatch_slots_available": max_parallel,
             "waves_summary": {str(k): v for k, v in sorted(waves_summary.items())},
             "tasks": [],
             "parallel_batches": [],
+            "ready_queue": [],
         }
 
-    wave_tasks = [
-        t for t in parsed_tasks
-        if int(t["wave"]) == int(selected_wave) and status_map[t["task_id"]]["state"] != "completed"
-    ]
+    # Check all non-completed tasks across all waves for Continuous DAG ready_queue
+    all_checked_by_id: Dict[str, Dict[str, Any]] = {}
+    for t in parsed_tasks:
+        if status_map[t["task_id"]]["state"] != "completed":
+            all_checked_by_id[t["task_id"]] = run_preflight_for_task(
+                t, project_root, comp_entries, status_map, worktrees_by_task
+            )
+
     checked_tasks = [
-        run_preflight_for_task(t, project_root, comp_entries, status_map, worktrees_by_task)
-        for t in wave_tasks
+        all_checked_by_id[t["task_id"]]
+        for t in parsed_tasks
+        if int(t["wave"]) == int(selected_wave) and t["task_id"] in all_checked_by_id
     ]
 
     # Annotate pairwise conflicts across all checked wave tasks
     for item in checked_tasks:
         item["conflicts_with"] = _find_task_conflict(
-            item, [other for other in checked_tasks if other["task_id"] != item["task_id"]]
+            item,
+            [other for other in checked_tasks if other["task_id"] != item["task_id"]],
+            shared_lock_patterns=shared_lock_patterns,
         )
 
     eligible = [item for item in checked_tasks if item["preflight_status"] != "blocked_dependencies"]
@@ -1098,7 +1166,7 @@ def plan_epic_wave(
                 if (
                     len(batch) < max_parallel
                     and cand["mode"] != "sequential"
-                    and not _find_task_conflict(cand, batch)
+                    and not _find_task_conflict(cand, batch, shared_lock_patterns=shared_lock_patterns)
                 ):
                     batch.append(cand)
                 else:
@@ -1115,6 +1183,49 @@ def plan_epic_wave(
             "has_drift_warning": any(t["preflight_status"] == "needs_spec_sync" for t in batch),
             "lockstep_links": [lnk for t in batch for lnk in t.get("lockstep_links") or []],
             "recommended_commands": _build_batch_commands(batch, comp_map, epic_rel, int(selected_wave)),
+        })
+
+    # Continuous DAG Ready-Queue across ALL waves (excludes active tasks & conflicts with active worktrees)
+    active_items = [
+        item for item in all_checked_by_id.values()
+        if item["task_state"] == "active"
+    ]
+    active_dev_count = sum(
+        1 for tid in all_ids
+        if status_map[tid]["state"] == "active" and status_map[tid]["active_worktrees"] > 0
+    )
+    dispatch_slots_available = max(0, max_parallel - active_dev_count)
+
+    dag_candidates = sorted(
+        (
+            item for item in all_checked_by_id.values()
+            if item["task_state"] != "active" and item["preflight_status"] != "blocked_dependencies"
+        ),
+        key=lambda x: (int(x["wave"]), x["task_id"]),
+    )
+    packed_dag: List[Dict[str, Any]] = []
+    for cand in dag_candidates:
+        if len(packed_dag) >= dispatch_slots_available:
+            break
+        if _find_task_conflict(cand, active_items + packed_dag, shared_lock_patterns=shared_lock_patterns):
+            continue
+        if cand["mode"] == "sequential" and (active_dev_count > 0 or packed_dag):
+            continue
+        packed_dag.append(cand)
+        if cand["mode"] == "sequential":
+            break
+
+    ready_queue: List[Dict[str, Any]] = []
+    for item in packed_dag:
+        role_hint = _infer_dispatch_role(item)
+        ready_queue.append({
+            "task_id": item["task_id"],
+            "wave": item["wave"],
+            "mode": item["mode"],
+            "preflight_status": item["preflight_status"],
+            "components": item["components"],
+            "lockstep_links": item.get("lockstep_links") or [],
+            "recommended_dispatch_cmd": f"ngpowers dispatch prepare --task {item['task_id']} --role {role_hint} --json",
         })
 
     if any(t["preflight_status"] == "needs_spec_sync" for t in checked_tasks):
@@ -1134,10 +1245,13 @@ def plan_epic_wave(
         "selected_wave": int(selected_wave),
         "overall_preflight_status": overall,
         "max_parallel_dev_subagents": max_parallel,
+        "active_dev_count": active_dev_count,
+        "dispatch_slots_available": dispatch_slots_available,
         "waves_summary": {str(k): v for k, v in sorted(waves_summary.items())},
         "tasks": checked_tasks,
         "blocked_tasks": [t["task_id"] for t in blocked],
         "parallel_batches": parallel_batches,
+        "ready_queue": ready_queue,
     }
 
 
@@ -1197,6 +1311,9 @@ def _print_human_summary(payload: Dict[str, Any]) -> None:
     for b in payload.get("parallel_batches") or []:
         warn = " [DRIFT WARNING]" if b.get("has_drift_warning") else ""
         print(f"  Batch {b['batch_index']} ({b['parallel_count']} parallel): {', '.join(b['task_ids'])}{warn}")
+    if payload.get("ready_queue") is not None:
+        rq_ids = [f"{r['task_id']}(W{r['wave']})" for r in payload["ready_queue"]]
+        print(f"  DAG Ready-Queue ({payload.get('dispatch_slots_available', 0)} slot(s) free): {', '.join(rq_ids) or 'none'}")
     for t in payload.get("tasks") or []:
         if t["preflight_status"] != "ready":
             print(f"  ! {t['task_id']} [{t['preflight_status']}]: {'; '.join(t['drift_reasons'])}")

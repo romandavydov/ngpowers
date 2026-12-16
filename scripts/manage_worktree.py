@@ -955,9 +955,28 @@ def _get_workspaces_root(project_root):
         return os.path.join(os.path.abspath(project_root), ".ngpowers", "workspaces")
 
 
-def _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=None):
+def _normalize_stream_slug(stream):
+    """Normalize an optional stream name (backend, frontend, tests, dba) into a safe slug."""
+    if not stream:
+        return ""
+    import re
+    return re.sub(r"[^a-zA-Z0-9._-]+", "-", str(stream).strip().lower()).strip("-")
+
+
+def _apply_stream_to_branch(branch_name, stream_slug):
+    """Append --<stream> suffix to branch_name when a stream is specified and not yet present."""
+    if not stream_slug:
+        return branch_name
+    suffix = f"--{stream_slug}"
+    if str(branch_name).lower().endswith(suffix.lower()):
+        return branch_name
+    return f"{branch_name}{suffix}"
+
+
+def _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=None, stream=None):
     """Resolve the isolated worktree path, namespacing child repos in polyrepos."""
     ws_root = _get_workspaces_root(project_root)
+    stream_slug = _normalize_stream_slug(stream)
     is_child_repo = os.path.normcase(os.path.abspath(git_root)) != os.path.normcase(os.path.abspath(project_root))
     if is_child_repo:
         repo_name = os.path.basename(os.path.normpath(os.path.abspath(git_root)))
@@ -968,7 +987,10 @@ def _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id
                 clean_tid = validate_safe_identifier(str(task_id), "task_id")
             except Exception:
                 clean_tid = str(task_id).strip().strip("/\\")
-        ns_prefix = clean_tid if clean_tid else branch_name
+        if clean_tid and stream_slug:
+            ns_prefix = f"{clean_tid}--{stream_slug}"
+        else:
+            ns_prefix = clean_tid if clean_tid else branch_name
         return os.path.join(ws_root, ns_prefix, repo_name)
     return os.path.join(ws_root, branch_name)
 
@@ -982,8 +1004,9 @@ def _get_configured_node_modules_mode(project_root):
         return "auto"
 
 
-def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None):
-    branch_name = _validate_branch_name(branch_name)
+def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None, stream=None):
+    stream_slug = _normalize_stream_slug(stream)
+    branch_name = _apply_stream_to_branch(_validate_branch_name(branch_name), stream_slug)
     project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
     if not os.path.exists(os.path.join(git_root, ".git")):
@@ -992,7 +1015,7 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
 
     auto_prune_worktrees(git_root)
 
-    workspace_dir = _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=task_id)
+    workspace_dir = _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=task_id, stream=stream_slug)
 
     if is_junction_or_symlink(workspace_dir):
         print(f"[Polyrepo Sibling] Replacing temporary sibling link at {workspace_dir} with dedicated worktree...")
@@ -1778,9 +1801,11 @@ def prune_worktrees(repo_dir=None, force=False):
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
     return True
 
-def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None):
+def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None, stream=None):
     """Programmatically setup a worktree workspace and initialize task state in SQLite."""
-    print(f"Spawning isolated worktree workspace for branch: {branch_name} (service='{service or 'all'}')...")
+    stream_slug = _normalize_stream_slug(stream)
+    branch_name = _apply_stream_to_branch(branch_name, stream_slug)
+    print(f"Spawning isolated worktree workspace for branch: {branch_name} (service='{service or 'all'}', stream='{stream_slug or 'default'}')...")
     requested_task_id = task_id
     success = setup_worktree(
         branch_name,
@@ -1792,6 +1817,7 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
         link_tasks=link_tasks,
         cargo_target_dir=cargo_target_dir,
         python_venv_mode=python_venv_mode,
+        stream=stream_slug,
     )
     if not success:
         return False
@@ -1799,7 +1825,7 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
     db_path = resolve_db_path(repo_dir)
     project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
-    workspace_dir = _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=requested_task_id)
+    workspace_dir = _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=requested_task_id, stream=stream_slug)
 
     try:
         rel_repo = os.path.relpath(git_root, project_root).replace("\\", "/")
@@ -1861,6 +1887,7 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
             worktree_path=workspace_dir,
             component=service or "",
             status="active",
+            stream=stream_slug,
         )
         db.get_artifact_dir(task_id)
         print(f"Initialized task {task_id} ('{title}') in SQLite state DB (phase={target_phase}).")
@@ -1894,6 +1921,7 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
             "task_id": task_id,
             "branch": branch_name,
             "title": title,
+            "stream": stream_slug,
             "created_at": datetime.now().isoformat(),
             "workspace_path": os.path.relpath(workspace_dir, project_root)
         }
@@ -2410,6 +2438,283 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
         print(f"[OK] {payload['message']}")
     return payload
 
+
+_STREAM_MERGE_ORDER = {
+    "foundation": 0,
+    "dba": 1,
+    "backend": 2,
+    "frontend": 3,
+    "tests": 4,
+}
+
+
+def _check_branches_merge_clean(repo_abs: str, branches: list) -> tuple:
+    """Run zero-mutation merge conflict preflight across ordered branches using git merge-tree."""
+    if len(branches) < 2:
+        return True, []
+
+    base_ref = branches[0]
+    conflicts = []
+    for next_br in branches[1:]:
+        ok_mt, out_mt, err_mt = run_cmd(
+            ["git", "merge-tree", "--write-tree", base_ref, next_br],
+            cwd=repo_abs,
+            quiet=True,
+        )
+        combined = f"{out_mt}\n{err_mt}"
+        if ok_mt:
+            continue
+        if "unknown option" in combined.lower() or "usage:" in combined.lower():
+            # Older Git fallback: 3-arg merge-tree against merge-base
+            ok_mb, mb_out, _ = run_cmd(["git", "merge-base", base_ref, next_br], cwd=repo_abs, quiet=True)
+            mb = mb_out.strip() if ok_mb and mb_out.strip() else base_ref
+            _, legacy_out, _ = run_cmd(["git", "merge-tree", mb, base_ref, next_br], cwd=repo_abs, quiet=True)
+            if "<<<<<<<" in legacy_out or "changed in both" in legacy_out:
+                conflicts.append({"branches": [base_ref, next_br], "details": legacy_out[:400]})
+            continue
+
+        conflict_files = []
+        for ln in combined.splitlines():
+            if "CONFLICT" in ln:
+                conflict_files.append(ln.strip())
+        conflicts.append({
+            "branches": [base_ref, next_br],
+            "files": conflict_files,
+            "details": combined.strip()[:400],
+        })
+    return len(conflicts) == 0, conflicts
+
+
+def merge_streams(
+    task_id: str,
+    target_branch_name: str = None,
+    force: bool = False,
+    as_json: bool = False,
+    project_root: str = None,
+    db_path: str = None,
+) -> dict:
+    """Task Refinery: preflight and merge parallel stream worktrees for a single task into feat/<task_id>."""
+    root = os.path.abspath(project_root or get_project_root())
+    resolved_db = db_path or resolve_db_path(root)
+    if not os.path.isfile(resolved_db):
+        payload = {"status": "error", "passed": False, "message": f"state.db not found at {resolved_db}"}
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return payload
+
+    from load_config import resolve_repo_target_branch, validate_safe_identifier
+    from state_db import StateDB
+
+    clean_tid = validate_safe_identifier(task_id, "task_id")
+    db = StateDB(resolved_db)
+    if hasattr(db, "reconcile_task_worktrees"):
+        db.reconcile_task_worktrees(project_root=root, task_id=clean_tid)
+
+    all_wts = db.get_task_worktrees(clean_tid, active_only=True)
+    stream_wts = [wt for wt in all_wts if str(wt.get("stream") or "").strip()]
+    if not stream_wts:
+        if all_wts:
+            payload = {
+                "status": "noop",
+                "passed": True,
+                "task_id": clean_tid,
+                "merged_streams": [],
+                "integration_worktrees": [
+                    {
+                        "repo_dir": w["repo_dir"],
+                        "branch_name": w["branch_name"],
+                        "worktree_path": w["worktree_path"],
+                    }
+                    for w in all_wts
+                ],
+                "message": f"Task {clean_tid} already uses a unified worktree; no stream merge needed.",
+            }
+        else:
+            payload = {
+                "status": "error",
+                "passed": False,
+                "task_id": clean_tid,
+                "message": f"No active worktrees found for task {clean_tid}.",
+            }
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return payload
+
+    by_repo = {}
+    for wt in stream_wts:
+        r_raw = str(wt.get("repo_dir") or ".")
+        r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root, r_raw))
+        by_repo.setdefault(os.path.normcase(r_abs), {"repo_abs": r_abs, "repo_rel": r_raw, "streams": []})["streams"].append(wt)
+
+    # Phase A: Zero-Mutation Preflight across all repos & streams
+    preflight_errors = []
+    conflict_reports = []
+    for entry in by_repo.values():
+        entry["streams"].sort(key=lambda w: (_STREAM_MERGE_ORDER.get((w.get("stream") or "").lower(), 99), w.get("stream") or ""))
+        for wt in entry["streams"]:
+            w_dir = wt.get("worktree_path") or ""
+            w_abs = os.path.abspath(w_dir if os.path.isabs(w_dir) else os.path.join(root, w_dir))
+            wt["_abs_wt"] = w_abs
+            if not os.path.isdir(w_abs):
+                preflight_errors.append(f"Missing stream worktree '{wt.get('stream')}' at {w_abs}")
+                continue
+            if not force:
+                ok_st, st_out, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=w_abs, quiet=True)
+                if ok_st and st_out.strip():
+                    dirty = [
+                        ln for ln in st_out.splitlines()
+                        if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
+                    ]
+                    if dirty:
+                        preflight_errors.append(
+                            f"Stream '{wt.get('stream')}' has uncommitted changes ({len(dirty)} file(s)) at {w_abs}"
+                        )
+        if len(entry["streams"]) >= 2:
+            branches = [w["branch_name"] for w in entry["streams"]]
+            clean_ok, confs = _check_branches_merge_clean(entry["repo_abs"], branches)
+            if not clean_ok:
+                conflict_reports.extend(confs)
+
+    if preflight_errors:
+        payload = {
+            "status": "blocked",
+            "passed": False,
+            "task_id": clean_tid,
+            "preflight_errors": preflight_errors,
+            "message": f"Stream merge blocked at preflight ({len(preflight_errors)} issue(s)).",
+        }
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return payload
+
+    if conflict_reports:
+        payload = {
+            "status": "conflict",
+            "passed": False,
+            "task_id": clean_tid,
+            "conflicts": conflict_reports,
+            "message": f"Merge conflict detected across stream branches for {clean_tid}; zero branches mutated.",
+        }
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return payload
+
+    # Phase B: Deterministic Task Refinery integration per repository
+    merged_streams = []
+    integration_worktrees = []
+    for entry in by_repo.values():
+        r_abs = entry["repo_abs"]
+        r_rel = entry["repo_rel"]
+        streams = entry["streams"]
+        if len(streams) == 1:
+            sole = streams[0]
+            integration_worktrees.append({
+                "repo_dir": r_rel,
+                "branch_name": sole["branch_name"],
+                "worktree_path": sole["_abs_wt"],
+                "stream": sole.get("stream", ""),
+            })
+            continue
+
+        stream_branches = [s["branch_name"] for s in streams]
+        integ_branch = _validate_branch_name(target_branch_name or f"feat/{clean_tid.lower()}")
+        if integ_branch in stream_branches:
+            integ_branch = _validate_branch_name(f"{integ_branch}-integ")
+
+        base_target = resolve_repo_target_branch(r_abs, root, component=streams[0].get("component") or None)
+        ok_mb, mb_out, _ = run_cmd(["git", "merge-base", stream_branches[0], stream_branches[1]], cwd=r_abs, quiet=True)
+        start_point = mb_out.strip() if ok_mb and mb_out.strip() else base_target
+
+        integ_ws = _resolve_worktree_workspace_dir(root, r_abs, integ_branch, task_id=clean_tid, stream="")
+        if os.path.exists(integ_ws):
+            payload = {
+                "status": "error",
+                "passed": False,
+                "task_id": clean_tid,
+                "message": f"Integration worktree directory already exists: {integ_ws}",
+            }
+            if as_json:
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return payload
+
+        br_exists, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{integ_branch}"], cwd=r_abs, quiet=True)
+        if br_exists:
+            add_cmd = ["git", "worktree", "add", integ_ws, integ_branch]
+        else:
+            add_cmd = ["git", "worktree", "add", integ_ws, "-b", integ_branch, start_point]
+
+        add_ok, _, add_err = run_cmd(add_cmd, cwd=r_abs)
+        if not add_ok:
+            payload = {
+                "status": "error",
+                "passed": False,
+                "task_id": clean_tid,
+                "message": f"Failed creating integration worktree '{integ_branch}': {add_err}",
+            }
+            if as_json:
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return payload
+
+        for swt in streams:
+            s_br = swt["branch_name"]
+            s_name = swt.get("stream") or ""
+            m_ok, m_out, m_err = run_cmd(["git", "merge", "--no-ff", "--no-edit", s_br], cwd=integ_ws)
+            if not m_ok:
+                run_cmd(["git", "merge", "--abort"], cwd=integ_ws, quiet=True)
+                run_cmd(["git", "worktree", "remove", "--force", integ_ws], cwd=r_abs, quiet=True)
+                payload = {
+                    "status": "conflict",
+                    "passed": False,
+                    "task_id": clean_tid,
+                    "failed_stream": s_name,
+                    "branch": s_br,
+                    "message": f"Merge conflict integrating stream '{s_name}' ({s_br}): {m_err or m_out}",
+                }
+                if as_json:
+                    print(json.dumps(payload, indent=2, ensure_ascii=False))
+                return payload
+            merged_streams.append({"stream": s_name, "branch_name": s_br, "repo_dir": r_rel})
+
+        # Clean up merged stream worktrees and branches
+        for swt in streams:
+            s_br = swt["branch_name"]
+            s_ws = swt["_abs_wt"]
+            if os.path.isdir(s_ws):
+                run_cmd(["git", "worktree", "remove", "--force", s_ws], cwd=r_abs, quiet=True)
+            db.update_task_worktree_status(clean_tid, s_br, "removed", repo_dir=r_abs)
+            run_cmd(["git", "branch", "-D", s_br], cwd=r_abs, quiet=True)
+
+        db.register_task_worktree(
+            task_id=clean_tid,
+            repo_dir=r_rel,
+            branch_name=integ_branch,
+            worktree_path=integ_ws,
+            component=streams[0].get("component") or "",
+            status="active",
+            stream="",
+        )
+        db.run_query("UPDATE tasks SET branch_name = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;", (integ_branch, clean_tid), commit=True)
+        integration_worktrees.append({
+            "repo_dir": r_rel,
+            "branch_name": integ_branch,
+            "worktree_path": integ_ws,
+            "stream": "",
+        })
+
+    payload = {
+        "status": "success",
+        "passed": True,
+        "task_id": clean_tid,
+        "merged_streams": merged_streams,
+        "integration_worktrees": integration_worktrees,
+        "message": f"Merged {len(merged_streams)} stream(s) for {clean_tid} into integration worktree.",
+    }
+    if as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print(f"[OK] {payload['message']}")
+    return payload
+
 def main():
     parent_parser = argparse.ArgumentParser(add_help=False)
     parent_parser.add_argument(
@@ -2452,6 +2757,11 @@ def main():
         default=None,
         help="Strategy for Python .venv/venv in the worktree (default from config: auto).",
     )
+    add_parser.add_argument(
+        "--stream",
+        default=None,
+        help="Optional stream identifier (e.g. backend, frontend, tests, dba) for parallel task isolation.",
+    )
 
     spawn_parser = subparsers.add_parser("spawn", help="Spawn an isolated worktree and initialize SDLC task state.", parents=[parent_parser])
     spawn_parser.add_argument("branch", help="Name of the branch to create/checkout.")
@@ -2482,6 +2792,11 @@ def main():
         default=None,
         help="Strategy for Python .venv/venv in the worktree (default from config: auto).",
     )
+    spawn_parser.add_argument(
+        "--stream",
+        default=None,
+        help="Optional stream identifier (e.g. backend, frontend, tests, dba) for parallel task isolation.",
+    )
 
     merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge/PR -> Archive -> Teardown.", parents=[parent_parser])
     merge_parser.add_argument("branch", help="Name of the branch workspace to merge.")
@@ -2494,6 +2809,12 @@ def main():
     wave_parser.add_argument("--force", action="store_true", help="Bypass verification quality gate.")
     wave_parser.add_argument("--local-merge", action="store_true", help="Force local git merge instead of remote PR push.")
     wave_parser.add_argument("--json", action="store_true", help="Output result as JSON.")
+
+    streams_parser = subparsers.add_parser("merge-streams", help="Task Refinery: merge parallel stream worktrees for a single task.", parents=[parent_parser])
+    streams_parser.add_argument("--task", required=True, help="Task ID whose stream worktrees will be merged.")
+    streams_parser.add_argument("--branch", default=None, help="Optional target integration branch name (default: feat/<task_id>).")
+    streams_parser.add_argument("--force", action="store_true", help="Ignore uncommitted changes warnings when merging.")
+    streams_parser.add_argument("--json", action="store_true", help="Output result as JSON.")
 
     remove_parser = subparsers.add_parser("remove", help="Remove an existing worktree workspace.", parents=[parent_parser])
     remove_parser.add_argument("branch", help="Name of the branch workspace to remove.")
@@ -2524,11 +2845,13 @@ def main():
     cargo_target_dir = getattr(args, "cargo_target_dir", None)
     python_venv_mode = getattr(args, "python_venv_mode", None)
 
+    stream = getattr(args, "stream", None)
+
     ok = True
     if args.command == "add":
-        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None), node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode))
+        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None), node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode, stream=stream))
     elif args.command == "spawn":
-        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse, node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode))
+        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse, node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode, stream=stream))
     elif args.command == "merge":
         ok = bool(merge_worktree(args.branch, force, repo_dir, local_merge=getattr(args, "local_merge", False)))
     elif args.command == "merge-wave":
@@ -2537,6 +2860,14 @@ def main():
             epic=getattr(args, "epic", None),
             force=force,
             local_merge=getattr(args, "local_merge", False),
+            as_json=getattr(args, "json", False),
+        )
+        ok = bool(res.get("passed"))
+    elif args.command == "merge-streams":
+        res = merge_streams(
+            task_id=args.task,
+            target_branch_name=getattr(args, "branch", None),
+            force=force,
             as_json=getattr(args, "json", False),
         )
         ok = bool(res.get("passed"))

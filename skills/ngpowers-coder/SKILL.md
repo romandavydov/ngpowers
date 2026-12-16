@@ -35,10 +35,10 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
      ```
      *(or MCP: `ngpowers_task(action="fast_track")`)*.
 
-3. **MANDATORY: Spawn & Enter Isolated Git Worktree:**
-   - For full features, spawn an isolated workspace. In Multi-Repo projects (e.g., `services/<name>`), MUST pass `--repo-dir`:
+3. **MANDATORY: Spawn & Enter Isolated Git Worktree(s):**
+   - For single-stream features, spawn 1 isolated workspace; for multi-stream (`backend` + `frontend` + `tests` Red-TDD), spawn separate `--stream` worktrees per stream:
      ```bash
-     ngpowers worktree spawn <branch_name> --task-id <feature_id> --repo-dir <target_service_path>
+     ngpowers worktree spawn <branch_name> --task-id <feature_id> --repo-dir <target_service_path> [--stream <backend|frontend|tests>] [--link-task <comp>=<dep>]
      ```
    - **MUST NOT** silently fall back to `git checkout -b` in the root repo. If `.git` is not found, specify the service repo via `--repo-dir`.
    - Register active focus in Memory Bank:
@@ -51,15 +51,18 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
    - For files > 300 LOC, inspect via AST skeletonizer (`ngpowers repo-skeletonizer <path>`) or compactor (`ngpowers compact-context --file <path>`).
    - Monitor spend via `ngpowers token-budget`.
 
-5. **Parallel Subagents & Scope Creep Guard:**
+5. **Delegation-by-Default, Parallel Streams & Task Refinery:**
    - > [!CRITICAL]
-     > **MANDATORY PARALLEL SUBAGENTS (`ngpowers-agent-team`):**
-     > For cross-stack tasks (Backend/Systems + Frontend + SQL) or when `task.md` has `[Parallel Subagent]` items, open [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and launch matching enabled stack skills and independent subagents **in parallel** via the IDE's native mechanism (`invoke_subagent` in Antigravity using `.agents/agents/`, `Agent` in Claude Code using `.claude/agents/`, Subagents in Cursor `.cursor/agents/` or OpenCode/Codex `.opencode/agents/`, with canonical role prompts in `.ngpowers/agents/`; when `agent_roster: lean` omits a role, spawn via `define_subagent` or run inline):
-     > - **`ngpowers-backend-dev`** (`.agents/agents/ngpowers-backend-dev.md` / `.ngpowers/agents/ngpowers-backend-dev.md` + `ngpowers-go` / `ngpowers-rust` / `ngpowers-csharp`) for `services/`, `crates/`, `*.csproj`.
-     > - **`ngpowers-frontend-dev`** (`.agents/agents/ngpowers-frontend-dev.md` / `.ngpowers/agents/ngpowers-frontend-dev.md` + `ngpowers-frontend`) for `web/` / `apps/`.
-     > - **`ngpowers-dba`** (`.agents/agents/ngpowers-dba.md` / `.ngpowers/agents/ngpowers-dba.md` + `ngpowers-sql`) for complex DB migrations.
-     > If `profile.agent_roster=lean` omitted an optional specialist (e.g., `ngpowers-dba`), register it via `define_subagent` with full write/exec `tools` from `.ngpowers/agents/<role>.md` or switch `profile.agent_roster: full` + `ngpowers update`.
-     > **MUST NOT** code independent backend and frontend streams sequentially in one Orchestrator context when parallel subagents are supported. In `org_mode: solo` or without subagents, switch competence lenses explicitly.
+     > **MANDATORY SUBAGENT DELEGATION (`ngpowers-agent-team` + `ngpowers dispatch`):**
+     > In non-`solo` profiles, open [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and delegate Phase 3 implementation (`1 task = minimum 1 isolated subagent`) rather than writing source code inline.
+     > Prepare a typed brief per stream via `ngpowers dispatch prepare --task <feature_id> --role <role> --stream <stream> --json` and launch subagents via the IDE's native mechanism (`invoke_subagent` / `define_subagent` in Antigravity, `Agent` in Claude Code, Subagents in Cursor/OpenCode):
+     > - **`ngpowers-backend-dev`** (`--stream backend`, `inherit` tier) for `services/`, `crates/`, `*.csproj`.
+     > - **`ngpowers-frontend-dev`** (`--stream frontend`, `inherit` tier) for `web/` / `apps/`.
+     > - **`ngpowers-qa`** (`--stream tests`, `flash` tier — Red-TDD stream for `M/L/XL` or cross-stack tasks once contracts are frozen) for contract/E2E/`[SCN-SEC-*]` tests.
+     > - **`ngpowers-dba`** (via `define_subagent`, `inherit` tier) for complex DB migrations.
+     > Each stream subagent works strictly within its `IN-SCOPE` files, obeys the 5-edit circuit breaker, escalates impossible contracts via `--status needs_contract_change`, commits its stream branch, and returns via `ngpowers dispatch complete --handoff-id <ID> --status done --summary "<=200w>"`.
+     > **Task Refinery:** When 2+ streams complete, integrate them cleanly into `feat/<feature_id>` via `ngpowers worktree merge-streams --task <feature_id> --json` and verify Red-TDD + unit tests pass on the merged worktree.
+     > Only `org_mode: solo`, `fast-track` micro edits, or explicit `--inline-override` may run inline.
    - Edit strictly within the allowed `prd.md` file scope (`validate_delta_compliance.py`).
    - **Circuit Breaker:** MUST NOT exceed 5 file edits without running compile/lint.
    - **Defect Logging:** Log compile/test errors to `state.db`:

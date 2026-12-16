@@ -6,6 +6,7 @@ import difflib
 import sqlite3
 import json
 import argparse
+from typing import Optional
 
 _script_dir = os.path.dirname(os.path.realpath(__file__))
 if _script_dir not in sys.path:
@@ -40,6 +41,8 @@ VALID_TASK_STATUSES = (
     "design_done",
     "plan_done",
     "code_done",
+    "in_review",
+    "waiting_human",
     "verify_done",
     "blocked",
     "completed",
@@ -47,6 +50,16 @@ VALID_TASK_STATUSES = (
     "closed",
     "merged",
     "cancelled",
+)
+
+VALID_DISPATCH_HANDOFF_STATUSES = (
+    "dispatched",
+    "done",
+    "pass",
+    "fail",
+    "blocked",
+    "needs_contract_change",
+    "inline_override",
 )
 
 VALID_VULNERABILITY_STATUSES = ("open", "mitigated", "false_positive")
@@ -189,6 +202,8 @@ class StateDB:
             ("wave", "INTEGER"),
             ("spec_path", "TEXT DEFAULT ''"),
             ("backlog_item_id", "TEXT DEFAULT ''"),
+            ("external_source", "TEXT DEFAULT ''"),
+            ("external_synced_at", "DATETIME"),
             ("created_at", "DATETIME"),
             ("deployed_at", "DATETIME"),
         ]
@@ -220,9 +235,38 @@ class StateDB:
             recipient TEXT,
             action TEXT,
             payload TEXT,
+            handoff_id TEXT DEFAULT '',
+            run_id TEXT DEFAULT '',
+            node_id TEXT DEFAULT '',
+            stream TEXT DEFAULT '',
+            role TEXT DEFAULT '',
+            model_tier TEXT DEFAULT '',
+            status TEXT DEFAULT 'logged',
+            worktree_path TEXT DEFAULT '',
+            commit_sha TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            completed_at DATETIME,
             timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
         );""")
+        existing_handoff_cols = {row[1] for row in cursor.execute("PRAGMA table_info(handoffs);").fetchall()}
+        for col_name, col_def in (
+            ("handoff_id", "TEXT DEFAULT ''"),
+            ("run_id", "TEXT DEFAULT ''"),
+            ("node_id", "TEXT DEFAULT ''"),
+            ("stream", "TEXT DEFAULT ''"),
+            ("role", "TEXT DEFAULT ''"),
+            ("model_tier", "TEXT DEFAULT ''"),
+            ("status", "TEXT DEFAULT 'logged'"),
+            ("worktree_path", "TEXT DEFAULT ''"),
+            ("commit_sha", "TEXT DEFAULT ''"),
+            ("summary", "TEXT DEFAULT ''"),
+            ("completed_at", "DATETIME"),
+        ):
+            if col_name not in existing_handoff_cols:
+                cursor.execute(f"ALTER TABLE handoffs ADD COLUMN {col_name} {col_def};")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_task_status ON handoffs(task_id, status);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_hid ON handoffs(handoff_id);")
         
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS defects (
@@ -897,11 +941,15 @@ class StateDB:
             component TEXT NOT NULL DEFAULT '',
             branch_name TEXT NOT NULL,
             worktree_path TEXT NOT NULL,
+            stream TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'active',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             UNIQUE(task_id, repo_dir, branch_name)
         );""")
+        existing_wt_cols = {row[1] for row in cursor.execute("PRAGMA table_info(task_worktrees);").fetchall()}
+        if "stream" not in existing_wt_cols:
+            cursor.execute("ALTER TABLE task_worktrees ADD COLUMN stream TEXT NOT NULL DEFAULT '';")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_task_worktrees_task ON task_worktrees(task_id, status);")
 
         self.conn.commit()
@@ -1072,6 +1120,7 @@ class StateDB:
         worktree_path: str,
         component: str = "",
         status: str = "active",
+        stream: str = "",
     ) -> dict:
         """Register or update an isolated worktree entry for a task in task_worktrees."""
         task_id = validate_safe_identifier(task_id, "task_id")
@@ -1080,19 +1129,25 @@ class StateDB:
         comp_val = str(component or "").strip()
         branch_val = str(branch_name or "").strip()
         status_val = str(status or "active").strip().lower() or "active"
+        stream_val = str(stream or "").strip().lower()
 
         query = """
         INSERT INTO task_worktrees (
-            task_id, repo_dir, component, branch_name, worktree_path, status, created_at, updated_at
+            task_id, repo_dir, component, branch_name, worktree_path, stream, status, created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(task_id, repo_dir, branch_name) DO UPDATE SET
             component = CASE WHEN excluded.component != '' THEN excluded.component ELSE task_worktrees.component END,
             worktree_path = excluded.worktree_path,
+            stream = CASE WHEN excluded.stream != '' THEN excluded.stream ELSE task_worktrees.stream END,
             status = excluded.status,
             updated_at = CURRENT_TIMESTAMP;
         """
-        self.run_query(query, (task_id, norm_repo, comp_val, branch_val, norm_wt, status_val), commit=True)
+        self.run_query(
+            query,
+            (task_id, norm_repo, comp_val, branch_val, norm_wt, stream_val, status_val),
+            commit=True,
+        )
         return {
             "status": "success",
             "task_id": task_id,
@@ -1100,6 +1155,7 @@ class StateDB:
             "component": comp_val,
             "branch_name": branch_val,
             "worktree_path": norm_wt,
+            "stream": stream_val,
             "worktree_status": status_val,
         }
 
@@ -1108,13 +1164,13 @@ class StateDB:
         task_id = validate_safe_identifier(task_id, "task_id")
         if active_only:
             rows = self.run_query(
-                "SELECT id, task_id, repo_dir, component, branch_name, worktree_path, status, created_at, updated_at "
+                "SELECT id, task_id, repo_dir, component, branch_name, worktree_path, stream, status, created_at, updated_at "
                 "FROM task_worktrees WHERE task_id = ? AND status = 'active' ORDER BY id ASC;",
                 (task_id,),
             ) or []
         else:
             rows = self.run_query(
-                "SELECT id, task_id, repo_dir, component, branch_name, worktree_path, status, created_at, updated_at "
+                "SELECT id, task_id, repo_dir, component, branch_name, worktree_path, stream, status, created_at, updated_at "
                 "FROM task_worktrees WHERE task_id = ? ORDER BY id ASC;",
                 (task_id,),
             ) or []
@@ -1126,9 +1182,10 @@ class StateDB:
                 "component": r[3],
                 "branch_name": r[4],
                 "worktree_path": r[5],
-                "status": r[6],
-                "created_at": r[7],
-                "updated_at": r[8],
+                "stream": r[6] or "",
+                "status": r[7],
+                "created_at": r[8],
+                "updated_at": r[9],
             }
             for r in rows
         ]
@@ -1763,9 +1820,220 @@ class StateDB:
             "sender": r[1],
             "recipient": r[2],
             "action": r[3],
-            "payload": json.loads(r[4]),
+            "payload": json.loads(r[4]) if r[4] else {},
             "timestamp": r[5]
         } for r in rows]
+
+    def create_dispatch_handoff(
+        self,
+        task_id: str,
+        role: str,
+        stream: str = "",
+        run_id: str = "",
+        node_id: str = "",
+        model_tier: str = "inherit",
+        worktree_path: str = "",
+        payload_data: Optional[dict] = None,
+        handoff_id: Optional[str] = None,
+        initial_status: str = "dispatched",
+    ) -> dict:
+        """Create a typed dispatch handoff record in state.db for a subagent assignment."""
+        import re
+        import uuid
+
+        task_id = self._require_initialized_task(task_id)
+        role_val = str(role or "").strip()
+        if not role_val:
+            raise ValueError("role must be non-empty.")
+        stream_val = str(stream or "").strip().lower()
+        status_val = str(initial_status or "dispatched").strip().lower()
+        if status_val not in VALID_DISPATCH_HANDOFF_STATUSES:
+            raise ValueError(f"Invalid handoff status '{initial_status}'.")
+
+        tag_raw = (stream_val or role_val).upper()
+        tag_clean = re.sub(r"[^A-Z0-9]+", "", tag_raw)[:10] or "WORKER"
+        hid = str(handoff_id or "").strip() or f"HND-{task_id}-{tag_clean}-{uuid.uuid4().hex[:6].upper()}"
+        payload_str = json.dumps(payload_data or {}, ensure_ascii=False)
+        norm_wt = self._normalize_worktree_path_field(worktree_path) if worktree_path else ""
+
+        self.run_query(
+            """
+            INSERT INTO handoffs (
+                task_id, sender, recipient, action, payload,
+                handoff_id, run_id, node_id, stream, role, model_tier,
+                status, worktree_path
+            )
+            VALUES (?, 'orchestrator', ?, 'dispatch', ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                task_id,
+                role_val,
+                payload_str,
+                hid,
+                str(run_id or "").strip(),
+                str(node_id or "").strip(),
+                stream_val,
+                role_val,
+                str(model_tier or "inherit").strip(),
+                status_val,
+                norm_wt,
+            ),
+            commit=True,
+        )
+        return {
+            "status": status_val,
+            "handoff_id": hid,
+            "task_id": task_id,
+            "role": role_val,
+            "stream": stream_val,
+            "run_id": str(run_id or "").strip(),
+            "node_id": str(node_id or "").strip(),
+            "model_tier": str(model_tier or "inherit").strip(),
+            "worktree_path": norm_wt,
+        }
+
+    def complete_dispatch_handoff(
+        self,
+        handoff_id: str,
+        status: str,
+        summary: str = "",
+        commit_sha: str = "",
+        payload_data: Optional[dict] = None,
+    ) -> dict:
+        """Complete an existing typed dispatch handoff with return envelope metadata."""
+        hid = str(handoff_id or "").strip()
+        if not hid:
+            raise ValueError("handoff_id is required.")
+        norm_status = str(status or "").strip().lower()
+        allowed_complete = (
+            "done",
+            "pass",
+            "fail",
+            "blocked",
+            "needs_contract_change",
+            "inline_override",
+        )
+        if norm_status not in allowed_complete:
+            raise ValueError(
+                f"Invalid completion status '{status}'. Expected one of: {', '.join(allowed_complete)}"
+            )
+
+        row = self.run_query(
+            "SELECT task_id, role, stream, run_id, node_id, model_tier, worktree_path, payload "
+            "FROM handoffs WHERE handoff_id = ? LIMIT 1;",
+            (hid,),
+            fetch_all=False,
+        )
+        if not row:
+            raise FileNotFoundError(f"Dispatch handoff not found: {hid}")
+
+        existing_payload = {}
+        if row[7]:
+            try:
+                loaded = json.loads(row[7])
+                if isinstance(loaded, dict):
+                    existing_payload = loaded
+            except json.JSONDecodeError:
+                pass
+        if isinstance(payload_data, dict):
+            existing_payload.update(payload_data)
+
+        self.run_query(
+            """
+            UPDATE handoffs
+            SET status = ?,
+                summary = ?,
+                commit_sha = ?,
+                payload = ?,
+                completed_at = CURRENT_TIMESTAMP
+            WHERE handoff_id = ?;
+            """,
+            (
+                norm_status,
+                str(summary or "").strip(),
+                str(commit_sha or "").strip(),
+                json.dumps(existing_payload, ensure_ascii=False),
+                hid,
+            ),
+            commit=True,
+        )
+        return {
+            "handoff_id": hid,
+            "task_id": row[0],
+            "role": row[1] or "",
+            "stream": row[2] or "",
+            "run_id": row[3] or "",
+            "node_id": row[4] or "",
+            "model_tier": row[5] or "",
+            "worktree_path": row[6] or "",
+            "status": norm_status,
+            "commit_sha": str(commit_sha or "").strip(),
+            "summary": str(summary or "").strip(),
+            "payload": existing_payload,
+        }
+
+    def get_dispatch_handoffs(
+        self,
+        task_id: str,
+        run_id: Optional[str] = None,
+        node_id: Optional[str] = None,
+        status: Optional[str] = None,
+        role: Optional[str] = None,
+        stream: Optional[str] = None,
+    ) -> list:
+        """Query typed dispatch handoff records for a task ordered by id ASC."""
+        task_id = validate_safe_identifier(task_id, "task_id")
+        clauses = ["task_id = ?", "COALESCE(handoff_id, '') != ''"]
+        params = [task_id]
+        if run_id is not None:
+            clauses.append("run_id = ?")
+            params.append(str(run_id).strip())
+        if node_id is not None:
+            clauses.append("node_id = ?")
+            params.append(str(node_id).strip())
+        if status is not None:
+            clauses.append("LOWER(status) = ?")
+            params.append(str(status).strip().lower())
+        if role is not None:
+            clauses.append("LOWER(role) = ?")
+            params.append(str(role).strip().lower())
+        if stream is not None:
+            clauses.append("LOWER(stream) = ?")
+            params.append(str(stream).strip().lower())
+
+        where_sql = " AND ".join(clauses)
+        rows = self.run_query(
+            f"SELECT id, handoff_id, task_id, run_id, node_id, stream, role, model_tier, status, "
+            f"worktree_path, commit_sha, summary, payload, timestamp, completed_at "
+            f"FROM handoffs WHERE {where_sql} ORDER BY id ASC;",
+            tuple(params),
+        ) or []
+        out = []
+        for r in rows:
+            parsed_payload = {}
+            if r[12]:
+                try:
+                    parsed_payload = json.loads(r[12])
+                except json.JSONDecodeError:
+                    parsed_payload = {}
+            out.append({
+                "id": r[0],
+                "handoff_id": r[1],
+                "task_id": r[2],
+                "run_id": r[3] or "",
+                "node_id": r[4] or "",
+                "stream": r[5] or "",
+                "role": r[6] or "",
+                "model_tier": r[7] or "",
+                "status": (r[8] or "logged").lower(),
+                "worktree_path": r[9] or "",
+                "commit_sha": r[10] or "",
+                "summary": r[11] or "",
+                "payload": parsed_payload,
+                "timestamp": r[13],
+                "completed_at": r[14],
+            })
+        return out
 
     def record_test_run(
         self,

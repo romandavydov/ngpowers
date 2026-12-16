@@ -1,0 +1,54 @@
+name: "epic-slice"
+version: "3.0"
+description: "Zero-duplication epic subtask flow with parallel stream fan-out, Task Refinery, and parallel Verify"
+initial_node: "preflight_gate"
+nodes:
+  preflight_gate:
+    type: "deterministic_gate"
+    phase: 2
+    board_status: "plan_done"
+    on_success: "implement_fanout"
+  implement_fanout:
+    type: "parallel_fanout"
+    phase: 3
+    board_status: "in_progress"
+    workspace_mode: "stream_worktree"
+    streams_from: "task_streams"
+    default_model_tier: "inherit"
+    join_policy: "all_done"
+    on_contract_change: "contract_sync"
+    on_success: "refinery_merge"
+  refinery_merge:
+    type: "refinery_merge"
+    phase: 3
+    board_status: "code_done"
+    on_success: "verify_parallel"
+    on_rework:
+      target: "implement_fanout"
+      keep_changes: true
+      max_retries: 3
+      rework_instruction: "Resolve stream merge conflicts or Green Run test failures in stream worktrees."
+  verify_parallel:
+    type: "parallel_fanout"
+    phase: 4
+    board_status: "in_review"
+    workspace_mode: "readonly"
+    roles:
+      - role: "ngpowers-code-reviewer"
+        model_tier: "inherit"
+      - role: "ngpowers-qa"
+        model_tier: "flash"
+      - role: "ngpowers-security"
+        model_tier: "risk_adaptive"
+    join_policy: "all_passed"
+    on_success: "consolidate_and_archive"
+    on_rework:
+      target: "implement_fanout"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Verification gate failed; resolve QA, code review, or security findings."
+  consolidate_and_archive:
+    type: "deterministic_gate"
+    phase: 4
+    board_status: "completed"
+    on_success: null

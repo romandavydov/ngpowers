@@ -135,6 +135,43 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(agy_hooks.evaluate_hook("PostToolUse", {}, project_root=self.repo), {})
         self.assertEqual(agy_hooks.evaluate_hook("Stop", {"continuationActive": True}, project_root=self.repo), {"decision": "allow"})
         self.assertEqual(agy_hooks.evaluate_hook("Stop", {"continuationActive": False}, project_root=self.repo), {"decision": "allow"})
+        self.assertIn("Delegation:", msg)
+
+    def test_pretooluse_worktree_delegation_advisory_in_standard_and_blocking_in_strict(self):
+        wt_dir = os.path.join(self.repo, ".ngpowers", "workspaces", "feat-1")
+        db = state_db.StateDB(os.path.join(self.repo, ".ngpowers", "state.db"))
+        db.init_task("TASK-98", "feat/task-98", track="full")
+        db.register_task_worktree("TASK-98", ".", "feat/task-98", wt_dir, status="active")
+
+        # Standard profile -> advisory warning when no open dispatch handoff exists
+        with open(os.path.join(self.repo, ".ngpowers", "profile.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump({"org_mode": "small_team", "pdlc_depth": "standard"}, f)
+        adv = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(wt_dir, "app.py")}}},
+            project_root=self.repo,
+        )
+        self.assertEqual(adv.get("decision"), "allow")
+        self.assertIn("Advisory:", adv.get("warning", ""))
+
+        # Strict profile -> deny until dispatch handoff is opened
+        with open(os.path.join(self.repo, ".ngpowers", "profile.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump({"org_mode": "small_team", "pdlc_depth": "strict"}, f)
+        blk = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(wt_dir, "app.py")}}},
+            project_root=self.repo,
+        )
+        self.assertEqual(blk.get("decision"), "deny")
+
+        # Opening a dispatched handoff unblocks edits cleanly
+        db.create_dispatch_handoff("TASK-98", "ngpowers-backend-dev", stream="backend", worktree_path=wt_dir)
+        ok = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(wt_dir, "app.py")}}},
+            project_root=self.repo,
+        )
+        self.assertEqual(ok, {"decision": "allow"})
 
         # Malformed stdin fails open cleanly
         proc = subprocess.run(

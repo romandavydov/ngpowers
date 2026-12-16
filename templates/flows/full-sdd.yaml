@@ -1,12 +1,23 @@
 name: "full-sdd"
-version: "2.0"
-description: "Full 5-phase SDD delivery flow with human spec approval, rework loop, and takeover support"
-initial_node: "purpose_discovery"
+version: "3.0"
+description: "Full SDLC delivery flow with parallel research, contract approval, parallel stream fan-out, Task Refinery, and parallel Verify"
+initial_node: "parallel_research"
 nodes:
+  parallel_research:
+    type: "parallel_fanout"
+    phase: 0
+    board_status: "active"
+    workspace_mode: "readonly"
+    roles:
+      - role: "research"
+        model_tier: "flash"
+    join_policy: "all_done"
+    on_success: "purpose_discovery"
   purpose_discovery:
     type: "ai_executor"
     skill: "ngpowers-purpose"
     phase: 0
+    board_status: "purpose_done"
     on_success: "spec_design"
     on_rework:
       target: "purpose_discovery"
@@ -17,6 +28,7 @@ nodes:
     type: "ai_executor"
     skill: "ngpowers-design"
     phase: 1
+    board_status: "design_done"
     on_success: "spec_approval"
     on_rework:
       target: "spec_design"
@@ -26,32 +38,65 @@ nodes:
   spec_approval:
     type: "human_gate"
     phase: 2
-    on_success: "implementation"
+    board_status: "waiting_human"
+    on_success: "plan_streams"
     on_rework:
       target: "spec_design"
       keep_changes: true
       max_retries: 3
       rework_instruction: "Address human reviewer comments on PRD/delta spec before coding."
-  implementation:
+  plan_streams:
     type: "ai_executor"
-    skill: "ngpowers-coder"
+    skill: "ngpowers-plan"
+    phase: 2
+    board_status: "plan_done"
+    on_success: "implement_fanout"
+  implement_fanout:
+    type: "parallel_fanout"
     phase: 3
-    on_success: "verification_gate"
+    board_status: "in_progress"
+    workspace_mode: "stream_worktree"
+    streams_from: "task_streams"
+    default_model_tier: "inherit"
+    join_policy: "all_done"
+    on_contract_change: "spec_design"
+    on_success: "refinery_merge"
     on_rework:
-      target: "implementation"
+      target: "implement_fanout"
       keep_changes: true
       max_retries: 3
       rework_instruction: "Resolve failing tests, lint errors, or security issues."
-  verification_gate:
-    type: "deterministic_gate"
-    phase: 4
-    on_success: "consolidate"
+  refinery_merge:
+    type: "refinery_merge"
+    phase: 3
+    board_status: "code_done"
+    on_success: "verify_parallel"
     on_rework:
-      target: "implementation"
+      target: "implement_fanout"
       keep_changes: true
       max_retries: 2
-      rework_instruction: "Quality/traceability/honesty gate failed; fix code or tests in worktree."
-  consolidate:
+      rework_instruction: "Merge stream conflicts or Green Run failures detected in Task Refinery."
+  verify_parallel:
+    type: "parallel_fanout"
+    phase: 4
+    board_status: "in_review"
+    workspace_mode: "readonly"
+    roles:
+      - role: "ngpowers-code-reviewer"
+        model_tier: "inherit"
+      - role: "ngpowers-qa"
+        model_tier: "flash"
+      - role: "ngpowers-security"
+        model_tier: "risk_adaptive"
+    join_policy: "all_passed"
+    on_success: "consolidate_and_archive"
+    on_rework:
+      target: "implement_fanout"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Quality/traceability/honesty/security gate failed; fix code or tests in worktree."
+  consolidate_and_archive:
     type: "deterministic_gate"
     phase: 4
+    board_status: "completed"
     on_success: null

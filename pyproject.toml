@@ -60,6 +60,7 @@ py-modules = [
     "spec_diff",
     "spec_store",
     "flow_engine",
+    "handoff_dispatcher",
     "policy_engine",
     "acp_gate",
     "execution_backend",

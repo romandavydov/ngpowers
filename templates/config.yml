@@ -90,6 +90,7 @@ governance:
   require_human_spec_approval: true # Require human confirmation of PRD/specs before Phase 3 implementation
   audit_log_path: ".ngpowers/audit.jsonl" # Tamper-evident SHA-256 hash-chained policy & ACP audit log
   external_policy_hooks: [] # Optional custom policy check commands/scripts executed by policy_engine.py
+  delegation_hook_mode: "auto" # auto (advisory in standard, blocking in strict) | advisory | blocking | off
 
 # --- Execution Harness & Runtime Guardrails ---
 harness:
@@ -108,6 +109,7 @@ telemetry:
 verify:
   min_test_coverage: 80.0 # Global minimum unit test coverage percentage enforced by enforce-coverage
   strict_spec_drift: false # true fails validate-verify when code has undocumented modules/endpoints
+  require_verify_handoffs: "auto" # auto (blocking in standard/strict when flow/dispatch/config active) | blocking | advisory | off
   testing_tiers:
     unit:
       enabled: true # Tier 1 unit test suite (mandatory by default)
@@ -238,7 +240,7 @@ context_budget:
   skills_total_warn_bytes: 15360 # Combined Turn-0 skill descriptions warning threshold
   skills_total_fail_bytes: 20480 # Combined Turn-0 skill descriptions failure gate
   mcp_tools_warn_count: 20 # Warn when exposed MCP tools exceed this count (prefer mcp_mode: compact)
-  static_agents_warn_count: 4 # Warn when static IDE agent profiles exceed lean roster budget
+  static_agents_warn_count: 5 # Warn when static IDE agent profiles exceed lean roster budget (5 operational roles)
   service_spec_warn_bytes: 30720 # Warn when service_spec.md exceeds 30 KB (split into capability specs)
   stale_memory_days: 30 # Flag memory_bank entries unverified for more than N days
   max_log_mb: 5.0 # Rotate .ngpowers/*.jsonl logs to .gz above this size
@@ -247,8 +249,12 @@ context_budget:
   worktree_stale_days: 3 # Warn when worktrees remain untouched for more than N days
   skill_binary_max_mb: 10.0 # Warn and skip hashing/staging binary or dataset files > N MB inside skills/
 
+# --- Parallel Subagent Scheduling & Conflict Guard ---
+parallelism:
+  shared_lock_patterns: ["go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "routes.*", "main.*", "db/migrations/*"]
+
 # --- Anti-Loop Circuit Breaker ---
 circuit_breaker:
   max_file_edits_without_check: 5 # Max consecutive source edits without running build/lint/test
   max_triage_errors: 5 # Halt and escalate after N consecutive identical triage failures
-  max_parallel_dev_subagents: 3 # Maximum parallel dev subagents spawned per component/repository
+  max_parallel_dev_subagents: 5 # Maximum parallel dev subagents spawned per component/repository

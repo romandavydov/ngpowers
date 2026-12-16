@@ -55,6 +55,7 @@ COMMAND_ALIASES: Dict[str, str] = {
     "store": "spec_store.py",
     "spec-store": "spec_store.py",
     "flow": "flow_engine.py",
+    "dispatch": "handoff_dispatcher.py",
     "policy": "policy_engine.py",
     "acp": "acp_gate.py",
     "runbook": "runbook_engine.py",

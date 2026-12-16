@@ -32,10 +32,14 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
      ```
      *(or MCP: `ngpowers_review(action="refactor_impact")`)*.
 
-4. **Generate `task.md` Checklist (in Russian):**
+4. **Generate `task.md` Checklist & Execution Streams (in Russian):**
    - Use [templates/task.md](../../templates/task.md).
    - For Phase 3 subtasks, MUST specify **exact target files and symbols** (e.g., `internal/transport/http/user_handler.go:GetUserProfile`).
-   - Tag independent parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) / `.ngpowers/agents/ngpowers-*.md` (e.g., `- [ ] [Parallel Subagent][ngpowers-frontend-dev] Разработать UI-компонент...`, `- [ ] [Parallel Subagent][ngpowers-backend-dev] Реализовать REST-хэндлер...`; if `lean` roster omits a role, spawn via `define_subagent` or execute inline) so Phase 3 executes without file conflicts.
+   - Group Phase 3 items into explicit **Execution Streams** (`Потоки исполнения`, profile-scoped — launch any unmounted role via `define_subagent`) with disjoint file ownership:
+     - `Stream A [ngpowers-backend-dev | --stream backend]`: backend/SQL files *(when enabled in profile or via `define_subagent`)*.
+     - `Stream B [ngpowers-frontend-dev | --stream frontend]`: frontend UI/state/API files *(when enabled in profile or via `define_subagent`)*.
+     - `Stream C [ngpowers-qa | --stream tests | Red-TDD]`: for `M/L/XL` and cross-stack tasks once contracts are frozen, contract/integration/Playwright E2E/`[SCN-SEC-*]` test files *(when enabled in profile or via `define_subagent`)*.
+   - Tag parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) (if an optional role is absent from the `lean` roster, launch via `define_subagent` rather than falling back to inline execution).
    - Include Rollback strategy, affected services list, and Phase 4 test commands.
    - Save as `<project_root>/<artifact_dir>/task.md`.
 

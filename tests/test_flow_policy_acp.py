@@ -28,37 +28,60 @@ class TestWave2FlowPolicyACP(unittest.TestCase):
         state_db.StateDB(self.db_path).close()
 
     def test_flow_engine_rework_takeover_resume_and_run_console(self):
+        db = state_db.StateDB(self.db_path)
+        db.init_task("TASK-201", "feat/task-201")
+
         eng = flow_engine.FlowEngine(project_root=self.proj, db_path=self.db_path)
         started = eng.start_run("full-sdd", "TASK-201")
         run_id = started["run_id"]
-        self.assertEqual(started["current_node"], "purpose_discovery")
+        self.assertEqual(started["current_node"], "parallel_research")
         self.assertTrue(os.path.isfile(os.path.join(started["run_console_dir"], "instruction.md")))
         self.assertTrue(os.path.isfile(os.path.join(started["run_console_dir"], "execution.log")))
 
-        # Advance to spec_design -> spec_approval (human_gate)
+        # Complete research handoff -> purpose_discovery -> spec_design -> spec_approval (human_gate)
+        h_res = db.create_dispatch_handoff("TASK-201", "research", run_id=run_id, node_id="parallel_research", model_tier="flash")
+        db.complete_dispatch_handoff(h_res["handoff_id"], "done", summary="Codebase audited")
+        s0 = eng.advance(run_id, summary="Research complete")
+        self.assertEqual(s0["current_node"], "purpose_discovery")
+
         s1 = eng.advance(run_id, summary="Purpose drafted")
         self.assertEqual(s1["current_node"], "spec_design")
         s2 = eng.advance(run_id, summary="Design drafted")
         self.assertEqual(s2["current_node"], "spec_approval")
         self.assertEqual(s2["status"], "WAITING_HUMAN")
+        self.assertEqual(db.get_task_status("TASK-201")["status"], "waiting_human")
 
         # Agent alone cannot bypass human_gate
         blocked = eng.advance(run_id, actor="agent")
         self.assertEqual(blocked["status"], "WAITING_HUMAN")
 
-        # Human approves -> moves to implementation -> verification_gate
+        # Human approves -> plan_streams -> implement_fanout -> refinery_merge -> verify_parallel
         s3 = eng.advance(run_id, actor="human", summary="Approved")
-        self.assertEqual(s3["current_node"], "implementation")
+        self.assertEqual(s3["current_node"], "plan_streams")
+        s3b = eng.advance(run_id, summary="Planned streams")
+        self.assertEqual(s3b["current_node"], "implement_fanout")
+
+        h_dev = db.create_dispatch_handoff("TASK-201", "ngpowers-backend-dev", stream="backend", run_id=run_id, node_id="implement_fanout")
+        db.complete_dispatch_handoff(h_dev["handoff_id"], "done", summary="Backend implemented")
         s4 = eng.advance(run_id, summary="Code written")
-        self.assertEqual(s4["current_node"], "verification_gate")
+        self.assertEqual(s4["current_node"], "refinery_merge")
+        s4b = eng.advance(run_id, summary="Streams merged")
+        self.assertEqual(s4b["current_node"], "verify_parallel")
+        self.assertEqual(db.get_task_status("TASK-201")["status"], "in_review")
 
         # Rework loop twice, then 3rd exceeds max_retries=2 -> PAUSED_TAKEOVER
         rw1 = eng.rework(run_id, rework_instruction="Fix test 1")
-        self.assertEqual(rw1["current_node"], "implementation")
+        self.assertEqual(rw1["current_node"], "implement_fanout")
+        h_dev2 = db.create_dispatch_handoff("TASK-201", "ngpowers-backend-dev", stream="backend", run_id=run_id, node_id="implement_fanout")
+        db.complete_dispatch_handoff(h_dev2["handoff_id"], "done", summary="Fix 1")
         eng.advance(run_id)
+        eng.advance(run_id)  # refinery_merge -> verify_parallel
         rw2 = eng.rework(run_id, rework_instruction="Fix test 2")
         self.assertEqual(rw2["retry_count"], 2)
+        h_dev3 = db.create_dispatch_handoff("TASK-201", "ngpowers-backend-dev", stream="backend", run_id=run_id, node_id="implement_fanout")
+        db.complete_dispatch_handoff(h_dev3["handoff_id"], "done", summary="Fix 2")
         eng.advance(run_id)
+        eng.advance(run_id)  # refinery_merge -> verify_parallel
         paused = eng.rework(run_id, rework_instruction="Still failing")
         self.assertEqual(paused["status"], "PAUSED_TAKEOVER")
 
@@ -66,13 +89,17 @@ class TestWave2FlowPolicyACP(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             eng.advance(run_id)
 
-        # Resume after human intervention -> advance to consolidate -> complete
+        # Resume after human intervention -> complete verify handoffs -> consolidate_and_archive -> COMPLETED
         resumed = eng.resume(run_id, note="Operator fixed flaky env")
         self.assertEqual(resumed["status"], "RUNNING")
+        for vrole in ("ngpowers-code-reviewer", "ngpowers-qa", "ngpowers-security"):
+            hv = db.create_dispatch_handoff("TASK-201", vrole, stream="verify", run_id=run_id, node_id="verify_parallel")
+            db.complete_dispatch_handoff(hv["handoff_id"], "pass", summary=f"{vrole} passed")
         s5 = eng.advance(run_id)
-        self.assertEqual(s5["current_node"], "consolidate")
+        self.assertEqual(s5["current_node"], "consolidate_and_archive")
         done = eng.advance(run_id)
         self.assertEqual(done["status"], "COMPLETED")
+        self.assertEqual(db.get_task_status("TASK-201")["status"], "completed")
 
     def test_spec_approved_gate_and_pr_aware_merge(self):
         with open(os.path.join(self.proj, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:

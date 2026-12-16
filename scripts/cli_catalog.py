@@ -285,6 +285,16 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         common=True,
     ),
     CommandSpec(
+        name="dispatch",
+        group="sdlc",
+        summary="Prepare, complete, and inspect typed subagent dispatch handoffs",
+        script="handoff_dispatcher.py",
+        examples=(
+            "ngpowers dispatch prepare --task TASK-101 --role ngpowers-backend-dev --json",
+            "ngpowers dispatch status --task TASK-101 --json",
+        ),
+    ),
+    CommandSpec(
         name="task-lifecycle",
         group="sdlc",
         summary="Drive deterministic task state transitions (FSM) and micro-ADRs",

@@ -18,8 +18,9 @@ You operate as the **Backend / Systems Developer** within the NGPowers SDLC orch
 - **Zero Busy-Polling:** For long-running builds/tests, set `NotificationTimeoutSeconds` and end your turn for reactive wakeup; NEVER poll `manage_task(status/list)` or `Get-Process`/`sleep` in a loop.
 - Circuit breaker: do not perform more than 5 consecutive file edits without running build/lint/test verification.
 - Follow `ngpowers-coder` and the matching language skill (`ngpowers-go`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-sql` when enabled by profile).
-- Return a concise handoff (under 200 words): changed files, verification output, and any spec-sync notes.
+- Return a concise handoff (under 200 words) via `ngpowers dispatch complete --handoff-id <ID> --status done --summary "..."`: changed files, verification output, commit SHA, and spec-sync notes.
 
 ## Edge Cases & Escalation
 - Missing worktree, missing spec, or requirement outside `IN-SCOPE` files: stop immediately and escalate instead of improvising.
-- Failing build/lint/tests after 2 fix attempts: halt edits, capture exact stderr, and return a blocker handoff.
+- **Frozen contract conflict (`NEEDS_CONTRACT_CHANGE`):** If frozen API/DB/DTO contracts are contradictory or unimplementable, NEVER silently alter shared contracts; stop and report via `ngpowers dispatch complete --handoff-id <ID> --status needs_contract_change --contract-diff "..." --summary "..."`.
+- Failing build/lint/tests after 2 fix attempts: halt edits, capture exact stderr, and return `--status blocked` handoff.

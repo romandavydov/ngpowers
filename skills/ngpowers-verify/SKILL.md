@@ -33,14 +33,15 @@ Execute all 6 steps sequentially without skipping:
 
 ---
 
-### Step 2. Parallel Multi-Role Verification (Tests, Code Review, CISO Audit — run omitted roles inline in lean roster)
+### Step 2. Parallel Multi-Role Verification (Default-FAIL, Mandatory in `standard`/`strict`)
 > [!IMPORTANT]
-> **PARALLEL ROLE VERIFICATION (`ngpowers-agent-team`):**
-> For `M/L/XL` tasks, `pdlc_depth: strict`, or when IDE subagents are available, run 3 independent verification contours **in parallel** per [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) and `.ngpowers/agents/` *(when `agent_roster: lean` omits a specialist role, spawn via `define_subagent` or execute inline)*:
-> - **`ngpowers-qa`:** tests, `enforce-coverage`, `test-honesty`, `mutate --diff`.
-> - **`ngpowers-code-reviewer`:** Devil's-advocate `git diff` review (`ngpowers code-review`, KISS/SOLID, spec drift).
-> - **`ngpowers-security`:** OWASP/secrets (`ngpowers owasp-scan`), STRIDE, dependency audit.
-> In `org_mode: solo`, without subagents, or when `agent_roster: lean` omits a specialist profile, execute any unmounted roles sequentially inline with explicit lens switching.
+> **PARALLEL ROLE VERIFICATION (`ngpowers-agent-team` + `ngpowers dispatch`):**
+> In non-`solo` profiles, ALWAYS prepare typed briefs (`ngpowers dispatch prepare --task <feature_id> --role <role> --stream verify --json`) and run 3 independent read-only verifiers **in parallel** (starting from Default-FAIL):
+> - **`ngpowers-code-reviewer` (`inherit` tier):** Two-Stage Review (Stage 1 Spec Compliance & Delta Scope -> Stage 2 Code Quality, KISS/SOLID, `ngpowers code-review`, `ngpowers detect-spec-drift`).
+> - **`ngpowers-qa` (`flash` tier):** tests, `enforce-coverage`, `test-honesty`, `mutate --diff`, traceability.
+> - **`ngpowers-security` (`risk_adaptive` tier):** OWASP/secrets (`ngpowers owasp-scan`), `security-surface`, 4-Hunter CISO audit, `[SCN-SEC-*]` check.
+> Each verifier MUST record its verdict via `ngpowers dispatch complete --handoff-id <ID> --status <pass|fail|blocked> --summary "..."`.
+> `ngpowers flow advance` and `ngpowers validate-verify` **block** when required verify handoffs are missing or failed (bypassed only for `org_mode=solo`, `fast_track`, or explicit `--inline-override --reason "..."`).
 
 1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test --with-coverage`, `ngpowers triage-rust lint` / `ngpowers triage-rust test --with-coverage`, `ngpowers triage-csharp test --with-coverage`, `npm test`, etc.).
 2. **Automatic Execution Cadence (`L0–L3`, zero extra user prompts):**
@@ -88,6 +89,7 @@ Run:
 ```bash
 ngpowers validate-verify <feature_id>
 ```
+*(Pass `--inline-override --reason "<why>"` only when IDE subagents are unavailable.)*
 Confirm verdict: `SUCCESS: Verification Quality Gate PASSED`.
 
 ---

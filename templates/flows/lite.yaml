@@ -1,24 +1,44 @@
 name: "lite"
-version: "2.0"
-description: "Lightweight SDD track without mandatory PRD ceremony or blocking worktree gates"
-initial_node: "intent_and_spec"
+version: "3.0"
+description: "Lightweight SDD track with isolated subagent implementation and parallel Verify"
+initial_node: "intent_and_plan"
 nodes:
-  intent_and_spec:
+  intent_and_plan:
     type: "ai_executor"
-    skill: "ngpowers-purpose"
-    phase: 1
-    on_success: "implement"
-  implement:
-    type: "ai_executor"
-    skill: "ngpowers-coder"
+    skill: "ngpowers-plan"
+    phase: 2
+    board_status: "plan_done"
+    on_success: "implement_isolated"
+  implement_isolated:
+    type: "parallel_fanout"
     phase: 3
-    on_success: "verify_lite"
-  verify_lite:
-    type: "deterministic_gate"
+    board_status: "in_progress"
+    workspace_mode: "stream_worktree"
+    streams_from: "task_streams"
+    default_model_tier: "inherit"
+    join_policy: "all_done"
+    on_success: "verify_parallel"
+  verify_parallel:
+    type: "parallel_fanout"
     phase: 4
-    on_success: null
+    board_status: "in_review"
+    workspace_mode: "readonly"
+    roles:
+      - role: "ngpowers-code-reviewer"
+        model_tier: "inherit"
+      - role: "ngpowers-qa"
+        model_tier: "flash"
+      - role: "ngpowers-security"
+        model_tier: "risk_adaptive"
+    join_policy: "all_passed"
+    on_success: "consolidate_and_archive"
     on_rework:
-      target: "implement"
+      target: "implement_isolated"
       keep_changes: true
       max_retries: 2
-      rework_instruction: "Fix lint or unit test failures before closing task."
+      rework_instruction: "Fix lint, unit test, review, or security findings before closing task."
+  consolidate_and_archive:
+    type: "deterministic_gate"
+    phase: 4
+    board_status: "completed"
+    on_success: null

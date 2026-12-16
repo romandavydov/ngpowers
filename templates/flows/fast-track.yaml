@@ -1,22 +1,26 @@
 name: "fast-track"
-version: "2.0"
-description: "Atomic micro-change flow for trivial single-file edits"
+version: "3.0"
+description: "Atomic micro-change flow for trivial 1-2 file edits with polyglot syntax/lint check"
 initial_node: "spawn_micro"
 nodes:
   spawn_micro:
     type: "deterministic_gate"
     phase: 3
-    on_success: "apply_and_check"
-  apply_and_check:
+    board_status: "in_progress"
+    on_success: "apply_and_lint"
+  apply_and_lint:
     type: "deterministic_gate"
     phase: 4
+    board_status: "code_done"
+    model_tier: "flash"
     on_success: "merge_micro"
     on_rework:
-      target: "apply_and_check"
+      target: "apply_and_lint"
       keep_changes: true
       max_retries: 2
-      rework_instruction: "Ensure workspace has non-empty clean syntax diff before merging."
+      rework_instruction: "Ensure workspace has clean syntax/lint diff before merging."
   merge_micro:
     type: "deterministic_gate"
     phase: 4
+    board_status: "completed"
     on_success: null
