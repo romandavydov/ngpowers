@@ -7,6 +7,7 @@ worktree dirs, stale memory entries (>30d), and dead tools/skills from telemetry
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -541,6 +542,54 @@ def _audit_code_maps(root: str, warnings: List[Dict[str, Any]]) -> List[Dict[str
     return stale
 
 
+_GLOB_TOKEN_RE = re.compile(r"^[a-z0-9][a-z0-9_./-]*[*?][a-z0-9_./*?-]*$")
+
+
+def _extract_component_globs(doc_text: str) -> List[str]:
+    """Extract safe glob patterns from backticked spans and Markdown table cells."""
+    candidates: List[str] = []
+    for span in re.findall(r"`([^`\n]+)`", doc_text):
+        candidates.extend(span.split())
+    for line in doc_text.splitlines():
+        if "|" not in line:
+            continue
+        for cell in line.split("|"):
+            cleaned = re.sub(r"(^|\s)\*{1,2}([^\s*][^*]*?)\*{1,2}(?=$|\s)", r"\1\2", cell)
+            candidates.extend(cleaned.split())
+
+    patterns: List[str] = []
+    seen = set()
+    for raw_tok in candidates:
+        tok = raw_tok.strip("()[]{},;:'\"`").replace("\\", "/").lower()
+        if "*" not in tok and "?" not in tok:
+            continue
+        if not _GLOB_TOKEN_RE.fullmatch(tok):
+            continue
+        prefix = re.split(r"[*?]", tok, maxsplit=1)[0]
+        if len(prefix) < 2 or sum(1 for ch in tok if ch.isalnum()) < 2:
+            continue
+        if tok not in seen:
+            seen.add(tok)
+            patterns.append(tok)
+    return patterns
+
+
+def _component_matches_docs(comp: Dict[str, Any], combined: str, glob_patterns: List[str]) -> bool:
+    name_l = str(comp.get("name") or "").lower()
+    raw_path_l = str(comp.get("raw_path") or "").lower()
+    if name_l and name_l in combined:
+        return True
+    if raw_path_l and raw_path_l != "." and raw_path_l in combined:
+        return True
+    norm_path_l = raw_path_l.replace("\\", "/")
+    for pat in glob_patterns:
+        if name_l and fnmatch.fnmatchcase(name_l, pat):
+            return True
+        if norm_path_l and norm_path_l != "." and fnmatch.fnmatchcase(norm_path_l, pat):
+            return True
+    return False
+
+
 def _audit_component_doc_drift(root: str, warnings: List[Dict[str, Any]]) -> List[str]:
     """Detect components declared in config.yml missing from root GEMINI.md / AGENTS.md component tables."""
     comps = resolve_component_paths(root)
@@ -560,11 +609,11 @@ def _audit_component_doc_drift(root: str, warnings: List[Dict[str, Any]]) -> Lis
     if not doc_blobs:
         return []
     combined = "\n".join(doc_blobs)
+    glob_patterns = _extract_component_globs(combined)
     missing = [
         c["name"]
         for c in comps
-        if c["name"].lower() not in combined
-        and (c["raw_path"] == "." or c["raw_path"].lower() not in combined)
+        if not _component_matches_docs(c, combined, glob_patterns)
     ]
     if missing:
         warnings.append({

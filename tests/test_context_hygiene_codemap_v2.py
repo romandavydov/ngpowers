@@ -183,6 +183,41 @@ class TestContextHygieneCodemapV2(unittest.TestCase):
         self.assertIn("COMPONENT_DOC_DRIFT", warn_rules)
         self.assertIn("web", rep["metrics"]["missing_components_in_docs"])
 
+    def test_component_doc_drift_supports_glob_grouped_components(self):
+        proj = self.tmp / "doc_drift_glob_proj"
+        (proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (proj / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\n"
+            "components:\n"
+            "  indicator-dom-armor:\n    path: indicator-dom-armor\n"
+            "  indicator-flow-xray:\n    path: indicator-flow-xray\n"
+            "  unlisted-service:\n    path: services/unlisted-service\n",
+            encoding="utf-8",
+        )
+        for comp_dir in ("indicator-dom-armor", "indicator-flow-xray", "services/unlisted-service"):
+            (proj / comp_dir).mkdir(parents=True, exist_ok=True)
+
+        # Bare `*` / `**/*` prose must NOT mask unlisted-service, while `indicator-*` covers both indicators
+        (proj / "GEMINI.md").write_text(
+            "# Workspace\n\n"
+            "| Component | Path | Spec |\n"
+            "| :--- | :--- | :--- |\n"
+            "| `indicator-*` (2 components) | `indicator-*` | `service_spec.md` |\n\n"
+            "Notes: `*` and `**/*` and `*italic*` should not suppress drift.\n",
+            encoding="utf-8",
+        )
+
+        rep = context_audit.audit_context(str(proj))
+        warn_rules = {w["rule"] for w in rep["warnings"]}
+        self.assertIn("COMPONENT_DOC_DRIFT", warn_rules)
+        self.assertEqual(["unlisted-service"], rep["metrics"]["missing_components_in_docs"])
+
+        # Now add unlisted-service via path glob -> COMPONENT_DOC_DRIFT disappears
+        (proj / "AGENTS.md").write_text("- `services/unlisted-*`\n", encoding="utf-8")
+        rep_clean = context_audit.audit_context(str(proj))
+        self.assertNotIn("COMPONENT_DOC_DRIFT", {w["rule"] for w in rep_clean["warnings"]})
+        self.assertEqual([], rep_clean["metrics"]["missing_components_in_docs"])
+
     def test_code_map_head_staleness_and_auto_refresh_on_archive(self):
         proj = self.tmp / "codemap_proj"
         (proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
