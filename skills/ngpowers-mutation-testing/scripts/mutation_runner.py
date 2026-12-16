@@ -61,6 +61,7 @@ except ImportError:
 
 
 DISABLE_MARKERS = ("mutate: disable", "pragma: no mutate", "no-mutate")
+DEFAULT_EXCLUDE_FUNCTIONS = frozenset({"_bootstrap_ngpowers"})
 NOISY_CALL_NAMES = frozenset({"print", "debug", "info", "warning", "warn", "error", "exception", "critical"})
 
 COMPARE_MUTATIONS = {
@@ -87,6 +88,15 @@ BINOP_MUTATIONS = {
     ast.Mult: ast.Div,
     ast.Div: ast.Mult,
     ast.FloorDiv: ast.Div,
+    ast.Mod: ast.FloorDiv,
+    ast.Pow: ast.Mult,
+}
+
+AUGASSIGN_MUTATIONS = {
+    ast.Add: ast.Sub,
+    ast.Sub: ast.Add,
+    ast.Mult: ast.Div,
+    ast.Div: ast.Mult,
 }
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -189,6 +199,22 @@ def _is_string_concat(node: ast.BinOp) -> bool:
     )
 
 
+def _is_printf_mod(node: ast.BinOp) -> bool:
+    return (
+        isinstance(node.op, ast.Mod)
+        and isinstance(node.left, ast.Constant)
+        and isinstance(node.left.value, str)
+    )
+
+
+def _is_non_numeric_augassign(node: ast.AugAssign) -> bool:
+    if not isinstance(node.op, ast.Add):
+        return False
+    return isinstance(node.value, (ast.JoinedStr, ast.List, ast.Tuple, ast.Set)) or (
+        isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+    )
+
+
 def _slice_source_span(source: str, lineno: int, col: int, end_lineno: int, end_col: int) -> Tuple[int, int, str]:
     """Convert 1-based line + UTF-8 byte offsets into Python string character offsets."""
     lines = source.splitlines(keepends=True)
@@ -220,12 +246,16 @@ def discover_mutants(
     source: str,
     file_path: str,
     allowed_lines: Optional[Set[int]] = None,
+    exclude_functions: Optional[Iterable[str]] = None,
 ) -> List[Mutant]:
     """Discover high-signal, syntactically valid AST mutants in Python source."""
     tree = ast.parse(source, filename=file_path)
     lines = source.splitlines()
     mutants: List[Mutant] = []
     seen_keys: Set[Tuple[int, int, int, int, str]] = set()
+    excluded_funcs = set(DEFAULT_EXCLUDE_FUNCTIONS)
+    if exclude_functions:
+        excluded_funcs.update(str(fn).strip() for fn in exclude_functions if str(fn).strip())
 
     def _add(node: ast.AST, kind: str, mutated_expr: str) -> None:
         lineno = getattr(node, "lineno", None)
@@ -272,6 +302,16 @@ def discover_mutants(
         mutants.append(candidate)
 
     class _Visitor(ast.NodeVisitor):
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            if node.name in excluded_funcs:
+                return
+            self.generic_visit(node)
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            if node.name in excluded_funcs:
+                return
+            self.generic_visit(node)
+
         def visit_If(self, node: ast.If) -> None:
             if _is_main_guard(node):
                 return
@@ -304,14 +344,41 @@ def discover_mutants(
         def visit_UnaryOp(self, node: ast.UnaryOp) -> None:
             if isinstance(node.op, ast.Not):
                 _add(node, "negate_not", f"({ast.unparse(node.operand)})")
+            elif isinstance(node.op, ast.USub):
+                _add(node, "unary_usub", f"(+{ast.unparse(node.operand)})")
             self.generic_visit(node)
 
         def visit_BinOp(self, node: ast.BinOp) -> None:
             op_cls = type(node.op)
-            if op_cls in BINOP_MUTATIONS and not _is_string_concat(node):
+            if op_cls in BINOP_MUTATIONS and not _is_string_concat(node) and not _is_printf_mod(node):
                 mutated_node = ast.BinOp(left=node.left, op=BINOP_MUTATIONS[op_cls](), right=node.right)
                 _add(node, "bin_op", f"({ast.unparse(mutated_node)})")
             self.generic_visit(node)
+
+        def visit_AugAssign(self, node: ast.AugAssign) -> None:
+            op_cls = type(node.op)
+            if op_cls in AUGASSIGN_MUTATIONS and not _is_non_numeric_augassign(node):
+                mutated_node = ast.AugAssign(
+                    target=node.target,
+                    op=AUGASSIGN_MUTATIONS[op_cls](),
+                    value=node.value,
+                )
+                _add(node, "aug_assign", ast.unparse(mutated_node))
+            self.generic_visit(node)
+
+        def visit_IfExp(self, node: ast.IfExp) -> None:
+            _add(
+                node,
+                "ternary_swap",
+                f"({ast.unparse(node.orelse)} if {ast.unparse(node.test)} else {ast.unparse(node.body)})",
+            )
+            self.generic_visit(node)
+
+        def visit_Break(self, node: ast.Break) -> None:
+            _add(node, "loop_control", "continue")
+
+        def visit_Continue(self, node: ast.Continue) -> None:
+            _add(node, "loop_control", "break")
 
         def visit_Constant(self, node: ast.Constant) -> None:
             if isinstance(node.value, bool):
@@ -643,6 +710,68 @@ def _clear_pycache_for(file_path: Path) -> None:
                 pass
 
 
+def _compute_tests_fingerprint(project_root: str, test_files: Sequence[str], test_runner: str = "unittest") -> str:
+    h = hashlib.sha256()
+    h.update(f"runner={test_runner}\n".encode("utf-8"))
+    root = Path(project_root)
+    if not test_files:
+        tests_dir = root / "tests"
+        if tests_dir.is_dir():
+            for p in sorted(tests_dir.rglob("*.py")):
+                try:
+                    h.update(p.relative_to(root).as_posix().encode("utf-8"))
+                    h.update(p.read_bytes())
+                except OSError:
+                    pass
+    else:
+        for t in sorted(test_files):
+            rel_f = t.split("::")[0]
+            cand = root / rel_f
+            if not cand.is_file() and "." in t and test_runner == "unittest":
+                mod_cand = root / (t.split(".")[0] + ".py")
+                if not mod_cand.is_file():
+                    parts = t.split(".")
+                    for k in range(len(parts), 0, -1):
+                        p_cand = root / ("/".join(parts[:k]) + ".py")
+                        if p_cand.is_file():
+                            cand = p_cand
+                            break
+            h.update(t.encode("utf-8"))
+            if cand.is_file():
+                try:
+                    h.update(cand.read_bytes())
+                except OSError:
+                    pass
+    return h.hexdigest()[:16]
+
+
+def _load_mutation_cache(cache_path: str) -> Dict[str, Dict[str, object]]:
+    p = Path(cache_path)
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        entries = data.get("entries")
+        return dict(entries) if isinstance(entries, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_mutation_cache(cache_path: str, entries: Dict[str, Dict[str, object]]) -> None:
+    p = Path(cache_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    # Keep cache bounded to recent entries
+    if len(entries) > 5000:
+        trimmed_keys = sorted(entries.keys())[-5000:]
+        entries = {k: entries[k] for k in trimmed_keys}
+    payload = {"version": "1.0", "entries": entries}
+    p.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _mutant_cache_key(file_hash: str, tests_fp: str, mutant: Mutant) -> str:
+    return f"{file_hash}:{tests_fp}:{mutant.mutant_id}"
+
+
 def run_mutations_for_file(
     project_root: str,
     target_rel: str,
@@ -655,6 +784,9 @@ def run_mutations_for_file(
     verbose: bool = False,
     baseline_timeout: float = DEFAULT_BASELINE_TIMEOUT,
     deadline: Optional[float] = None,
+    exclude_functions: Optional[Iterable[str]] = None,
+    cache: Optional[Dict[str, Dict[str, object]]] = None,
+    tests_fingerprint: str = "",
 ) -> TargetSummary:
     """Execute mutation testing on a single Python file with guaranteed source restoration."""
     abs_path = Path(project_root) / target_rel
@@ -662,7 +794,12 @@ def run_mutations_for_file(
     original_source = original_bytes.decode("utf-8")
     file_hash = hashlib.sha256(original_bytes).hexdigest()[:16]
 
-    mutants = discover_mutants(original_source, target_rel, allowed_lines=allowed_lines)
+    mutants = discover_mutants(
+        original_source,
+        target_rel,
+        allowed_lines=allowed_lines,
+        exclude_functions=exclude_functions,
+    )
     if max_mutants is not None and max_mutants > 0 and len(mutants) > max_mutants:
         mutants = mutants[:max_mutants]
 
@@ -680,28 +817,42 @@ def run_mutations_for_file(
             file_hash=file_hash,
         )
 
-    cmd = _build_test_cmd(test_runner, test_files)
-    _clear_pycache_for(abs_path)
-
-    # Sanity check: baseline tests must pass before mutating
-    eff_base_timeout = max(min_timeout * 4, baseline_timeout)
-    if deadline is not None:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeBudgetExceeded(f"budget exhausted before {target_rel}")
-        eff_base_timeout = min(eff_base_timeout, remaining)
-
-    base_status, base_dur, base_details = _run_test_suite(cmd, project_root, timeout_sec=eff_base_timeout)
-    if base_status == "TIMEOUT" and deadline is not None and time.monotonic() >= deadline:
-        raise TimeBudgetExceeded(f"budget exhausted during baseline for {target_rel}")
-    if base_status != "PASS":
-        raise RuntimeError(
-            f"Baseline tests failed for {target_rel} before mutation ({base_status}): {base_details}"
+    tests_fp = tests_fingerprint or _compute_tests_fingerprint(project_root, test_files, test_runner=test_runner)
+    cache_keys = [_mutant_cache_key(file_hash, tests_fp, m) for m in mutants]
+    valid_cached_statuses = ("KILLED", "SURVIVED", "TIMEOUT")
+    has_uncached = (
+        cache is None
+        or any(
+            not isinstance(cache.get(ck), dict) or cache[ck].get("status") not in valid_cached_statuses
+            for ck in cache_keys
         )
+    )
 
-    mutant_timeout = max(min_timeout, base_dur * timeout_factor)
+    cmd = _build_test_cmd(test_runner, test_files)
+    mutant_timeout = min_timeout
+    base_dur = 0.0
+    if has_uncached:
+        _clear_pycache_for(abs_path)
 
-    restored = False
+        # Sanity check: baseline tests must pass before mutating
+        eff_base_timeout = max(min_timeout * 4, baseline_timeout)
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeBudgetExceeded(f"budget exhausted before {target_rel}")
+            eff_base_timeout = min(eff_base_timeout, remaining)
+
+        base_status, base_dur, base_details = _run_test_suite(cmd, project_root, timeout_sec=eff_base_timeout)
+        if base_status == "TIMEOUT" and deadline is not None and time.monotonic() >= deadline:
+            raise TimeBudgetExceeded(f"budget exhausted during baseline for {target_rel}")
+        if base_status != "PASS":
+            raise RuntimeError(
+                f"Baseline tests failed for {target_rel} before mutation ({base_status}): {base_details}"
+            )
+
+        mutant_timeout = max(min_timeout, base_dur * timeout_factor)
+
+    restored = not has_uncached
 
     def _restore_original() -> None:
         nonlocal restored
@@ -710,14 +861,17 @@ def run_mutations_for_file(
             _clear_pycache_for(abs_path)
             restored = True
 
-    atexit.register(_restore_original)
-    prev_sigint = signal.getsignal(signal.SIGINT)
+    if has_uncached:
+        atexit.register(_restore_original)
+        prev_sigint = signal.getsignal(signal.SIGINT)
 
-    def _handle_sigint(signum, frame):
-        _restore_original()
-        raise KeyboardInterrupt
+        def _handle_sigint(signum, frame):
+            _restore_original()
+            raise KeyboardInterrupt
 
-    signal.signal(signal.SIGINT, _handle_sigint)
+        signal.signal(signal.SIGINT, _handle_sigint)
+    else:
+        prev_sigint = None
 
     killed = 0
     survived = 0
@@ -728,7 +882,31 @@ def run_mutations_for_file(
     t_start = time.monotonic()
 
     try:
-        for idx, mutant in enumerate(mutants, 1):
+        for idx, (mutant, ckey) in enumerate(zip(mutants, cache_keys), 1):
+            cached_entry = cache.get(ckey) if cache is not None else None
+            if isinstance(cached_entry, dict) and cached_entry.get("status") in valid_cached_statuses:
+                tag = str(cached_entry["status"])
+                executed += 1
+                if tag == "KILLED":
+                    killed += 1
+                elif tag == "TIMEOUT":
+                    timeout += 1
+                elif tag == "SURVIVED":
+                    survived += 1
+                    survived_details.append({
+                        "id": mutant.mutant_id,
+                        "line": mutant.lineno,
+                        "kind": mutant.kind,
+                        "original": mutant.original_code,
+                        "mutated": mutant.mutated_code,
+                    })
+                if verbose:
+                    print(
+                        f"  [{idx}/{len(mutants)}] {tag:8s} {target_rel}:{mutant.lineno} "
+                        f"[{mutant.kind}] {mutant.original_code} -> {mutant.mutated_code} (cache_hit)"
+                    )
+                continue
+
             if deadline is not None:
                 rem = deadline - time.monotonic()
                 if rem <= 0 or rem < min(mutant_timeout, max(base_dur, 1.0)):
@@ -760,15 +938,20 @@ def run_mutations_for_file(
                 errors += 1
                 tag = "ERROR"
 
+            if cache is not None and tag in valid_cached_statuses:
+                cache[ckey] = {"status": tag, "duration_sec": round(dur, 3)}
+
             if verbose:
                 print(
                     f"  [{idx}/{len(mutants)}] {tag:8s} {target_rel}:{mutant.lineno} "
                     f"[{mutant.kind}] {mutant.original_code} -> {mutant.mutated_code} ({dur:.2f}s)"
                 )
     finally:
-        _restore_original()
-        signal.signal(signal.SIGINT, prev_sigint)
-        atexit.unregister(_restore_original)
+        if has_uncached:
+            _restore_original()
+            if prev_sigint is not None:
+                signal.signal(signal.SIGINT, prev_sigint)
+            atexit.unregister(_restore_original)
 
     total_dur = round(time.monotonic() - t_start, 2)
     return TargetSummary(
@@ -1104,6 +1287,398 @@ def run_rust_mutations(
         return summaries, failures
 
 
+def _targets_involve_ext_or_marker(
+    project_root: str,
+    raw_targets: Sequence[str],
+    extensions: Tuple[str, ...],
+    marker_files: Tuple[str, ...] = (),
+    marker_suffixes: Tuple[str, ...] = (),
+) -> bool:
+    root = Path(project_root)
+    for raw in raw_targets:
+        norm = str(raw).replace("\\", "/")
+        if any(norm.endswith(ext) for ext in extensions):
+            return True
+        p = Path(raw) if os.path.isabs(raw) else (root / raw)
+        if p.is_file():
+            if any(p.name == m for m in marker_files) or any(p.name.endswith(s) for s in marker_suffixes):
+                return True
+        elif p.is_dir():
+            for mf in marker_files:
+                if (p / mf).is_file():
+                    return True
+            if marker_suffixes and any(
+                f.is_file() and any(f.name.endswith(s) for s in marker_suffixes) for f in p.iterdir()
+            ):
+                return True
+            for ext in extensions:
+                if next(p.rglob(f"*{ext}"), None) is not None:
+                    return True
+    return False
+
+
+def _detect_polyglot_engine(
+    project_root: str,
+    raw_targets: Sequence[str],
+    changed_paths: Sequence[str],
+) -> str:
+    """Detect native mutation engine (rust | go | ts | csharp) when Python targets are absent."""
+    if any(p.endswith(".rs") for p in changed_paths) or (
+        raw_targets and _targets_involve_rust(project_root, raw_targets)
+    ):
+        return "rust"
+    if any(p.endswith(".go") for p in changed_paths) or (
+        raw_targets and _targets_involve_ext_or_marker(project_root, raw_targets, (".go",), ("go.mod",))
+    ):
+        return "go"
+    ts_exts = (".ts", ".tsx", ".js", ".jsx")
+    if any(p.endswith(ts_exts) for p in changed_paths) or (
+        raw_targets
+        and _targets_involve_ext_or_marker(
+            project_root,
+            raw_targets,
+            ts_exts,
+            ("package.json", "stryker.config.mjs", "stryker.config.js", "stryker.config.json"),
+        )
+    ):
+        return "ts"
+    if any(p.endswith((".cs", ".csproj", ".sln")) for p in changed_paths) or (
+        raw_targets
+        and _targets_involve_ext_or_marker(
+            project_root, raw_targets, (".cs",), (), (".csproj", ".sln")
+        )
+    ):
+        return "csharp"
+    return "python"
+
+
+def _file_sha256_prefix(abs_file: Path) -> str:
+    if not abs_file.is_file():
+        return ""
+    try:
+        return hashlib.sha256(abs_file.read_bytes()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def _build_summaries_from_grouped(
+    grouped: Dict[str, Dict[str, object]],
+    project_root: str,
+) -> List[TargetSummary]:
+    root = Path(project_root)
+    summaries: List[TargetSummary] = []
+    for file_rel, bucket in sorted(grouped.items()):
+        killed = int(bucket["killed"])
+        survived = int(bucket["survived"])
+        timeout = int(bucket["timeout"])
+        errors = int(bucket["errors"])
+        total = killed + survived + timeout + errors
+        survived_list = bucket["survived_mutants"]
+        assert isinstance(survived_list, list)
+        summaries.append(
+            TargetSummary(
+                file_path=file_rel,
+                total=total,
+                killed=killed,
+                survived=survived,
+                timeout=timeout,
+                errors=errors,
+                score=compute_score(killed, timeout, survived),
+                duration_sec=round(float(bucket.get("duration", 0.0)), 2),
+                survived_mutants=survived_list,
+                file_hash=_file_sha256_prefix(root / file_rel),
+            )
+        )
+    return summaries
+
+
+def build_go_gremlins_command(
+    project_root: str,
+    output_path: str,
+    diff_ref: Optional[str] = None,
+    raw_targets: Sequence[str] = (),
+) -> List[str]:
+    """Construct `gremlins unleash` command for Go mutation testing."""
+    gremlins = shutil.which("gremlins") or "gremlins"
+    cmd: List[str] = [gremlins, "unleash", "--output", str(output_path)]
+    if diff_ref:
+        cmd.extend(["--diff", str(diff_ref)])
+    for tgt in raw_targets:
+        norm = str(tgt).replace("\\", "/").strip()
+        if norm:
+            cmd.append(norm)
+    return cmd
+
+
+def parse_gremlins_output(json_path: str, project_root: str) -> List[TargetSummary]:
+    """Parse Gremlins JSON report into per-file TargetSummary objects."""
+    data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    grouped: Dict[str, Dict[str, object]] = {}
+
+    file_entries: List[Tuple[str, List[Dict[str, object]]]] = []
+    if isinstance(data.get("files"), list):
+        for fobj in data["files"]:
+            if isinstance(fobj, dict):
+                fname = str(fobj.get("fileName") or fobj.get("file") or "unknown")
+                file_entries.append((fname, list(fobj.get("mutations") or [])))
+    elif isinstance(data.get("mutations"), list):
+        by_file: Dict[str, List[Dict[str, object]]] = {}
+        for mobj in data["mutations"]:
+            if isinstance(mobj, dict):
+                fname = str(mobj.get("file") or mobj.get("fileName") or "unknown")
+                by_file.setdefault(fname, []).append(mobj)
+        file_entries = list(by_file.items())
+
+    for raw_file, muts in file_entries:
+        file_rel = raw_file.replace("\\", "/")
+        bucket = grouped.setdefault(
+            file_rel,
+            {"killed": 0, "survived": 0, "timeout": 0, "errors": 0, "duration": 0.0, "survived_mutants": []},
+        )
+        for m in muts:
+            if not isinstance(m, dict):
+                continue
+            status = str(m.get("status") or "").upper()
+            if status in ("KILLED",):
+                bucket["killed"] = int(bucket["killed"]) + 1
+            elif status in ("TIMED_OUT", "TIMEOUT"):
+                bucket["timeout"] = int(bucket["timeout"]) + 1
+            elif status in ("LIVED", "SURVIVED", "NOT_COVERED"):
+                bucket["survived"] = int(bucket["survived"]) + 1
+                ln = int(m.get("line") or 0)
+                col = int(m.get("column") or m.get("col") or 0)
+                kind = str(m.get("type") or "mutant")
+                digest = hashlib.sha256(f"{file_rel}:{ln}:{col}:{kind}".encode("utf-8")).hexdigest()[:10]
+                s_list = bucket["survived_mutants"]
+                assert isinstance(s_list, list)
+                s_list.append({
+                    "id": f"{Path(file_rel).stem}:{ln}:{digest}",
+                    "line": ln,
+                    "kind": kind,
+                    "original": str(m.get("original") or m.get("type") or kind),
+                    "mutated": str(m.get("mutated") or m.get("replacement") or f"<mutated:{kind}>"),
+                })
+            elif status in ("NOT_VIABLE", "RUNNABLE_ERROR", "ERROR"):
+                bucket["errors"] = int(bucket["errors"]) + 1
+
+    return _build_summaries_from_grouped(grouped, project_root)
+
+
+def run_go_mutations(
+    project_root: str,
+    diff_ref: Optional[str] = None,
+    raw_targets: Sequence[str] = (),
+    max_duration: Optional[float] = None,
+    verbose: bool = False,
+) -> Tuple[List[TargetSummary], List[str]]:
+    failures: List[str] = []
+    with tempfile.TemporaryDirectory(prefix="ngp_gremlins_") as tmp_dir:
+        out_json = Path(tmp_dir) / "gremlins.json"
+        cmd = build_go_gremlins_command(project_root, str(out_json), diff_ref=diff_ref, raw_targets=raw_targets)
+        print(f"[NGPowers Mutate] Engine: go | Command: {' '.join(cmd)}", flush=True)
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max_duration if (max_duration and max_duration > 0) else None,
+                shell=False,
+            )
+        except FileNotFoundError:
+            return [], ["gremlins binary not found in PATH for Go mutation testing."]
+        except subprocess.TimeoutExpired:
+            return [], [f"gremlins timed out after {max_duration:.0f}s"]
+
+        if verbose:
+            if proc.stdout:
+                print(proc.stdout, flush=True)
+            if proc.stderr:
+                print(proc.stderr, file=sys.stderr, flush=True)
+        if not out_json.is_file():
+            detail = f"exit code {proc.returncode}"
+            return [], [f"gremlins did not produce JSON report ({detail})"]
+        try:
+            return parse_gremlins_output(str(out_json), project_root), []
+        except Exception as exc:
+            return [], [f"Failed parsing gremlins output: {exc}"]
+
+
+def parse_stryker_mutation_report(json_path: str, project_root: str) -> List[TargetSummary]:
+    """Parse mutation-testing-elements JSON report (shared by StrykerJS & Stryker.NET)."""
+    data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    files_obj = data.get("files") or {}
+    grouped: Dict[str, Dict[str, object]] = {}
+
+    for raw_file, fdata in files_obj.items():
+        if not isinstance(fdata, dict):
+            continue
+        file_rel = str(raw_file).replace("\\", "/")
+        bucket = grouped.setdefault(
+            file_rel,
+            {"killed": 0, "survived": 0, "timeout": 0, "errors": 0, "duration": 0.0, "survived_mutants": []},
+        )
+        for m in fdata.get("mutants") or []:
+            if not isinstance(m, dict):
+                continue
+            status = str(m.get("status") or "")
+            if status == "Ignored":
+                continue
+            if status == "Killed":
+                bucket["killed"] = int(bucket["killed"]) + 1
+            elif status == "Timeout":
+                bucket["timeout"] = int(bucket["timeout"]) + 1
+            elif status in ("Survived", "NoCoverage"):
+                bucket["survived"] = int(bucket["survived"]) + 1
+                loc = (m.get("location") or {}).get("start") or {}
+                ln = int(loc.get("line") or 0)
+                col = int(loc.get("column") or 0)
+                kind = str(m.get("mutatorName") or "mutant")
+                mutated = str(m.get("replacement") or "")
+                digest = hashlib.sha256(f"{file_rel}:{ln}:{col}:{kind}:{mutated}".encode("utf-8")).hexdigest()[:10]
+                s_list = bucket["survived_mutants"]
+                assert isinstance(s_list, list)
+                s_list.append({
+                    "id": str(m.get("id") or f"{Path(file_rel).stem}:{ln}:{digest}"),
+                    "line": ln,
+                    "kind": kind,
+                    "original": str(m.get("description") or kind),
+                    "mutated": mutated,
+                })
+            elif status in ("CompileError", "RuntimeError"):
+                bucket["errors"] = int(bucket["errors"]) + 1
+
+    return _build_summaries_from_grouped(grouped, project_root)
+
+
+def build_stryker_js_command(
+    project_root: str,
+    report_path: str,
+    mutate_files: Sequence[str] = (),
+    since_ref: Optional[str] = None,
+) -> List[str]:
+    """Construct `npx stryker run` command for TypeScript/JavaScript mutation testing."""
+    npx = shutil.which("npx") or "npx"
+    cmd: List[str] = [
+        npx,
+        "--no-install",
+        "stryker",
+        "run",
+        "--reporters",
+        "json",
+        "--jsonReporter.fileName",
+        str(report_path),
+    ]
+    if since_ref:
+        cmd.extend(["--incremental", "--since", str(since_ref)])
+    cleaned_files = [str(f).replace("\\", "/").strip() for f in mutate_files if str(f).strip()]
+    if cleaned_files:
+        cmd.extend(["-m", ",".join(cleaned_files)])
+    return cmd
+
+
+def run_ts_mutations(
+    project_root: str,
+    since_ref: Optional[str] = None,
+    mutate_files: Sequence[str] = (),
+    max_duration: Optional[float] = None,
+    verbose: bool = False,
+) -> Tuple[List[TargetSummary], List[str]]:
+    with tempfile.TemporaryDirectory(prefix="ngp_stryker_js_") as tmp_dir:
+        rep_json = Path(tmp_dir) / "mutation-report.json"
+        cmd = build_stryker_js_command(project_root, str(rep_json), mutate_files=mutate_files, since_ref=since_ref)
+        print(f"[NGPowers Mutate] Engine: ts | Command: {' '.join(cmd)}", flush=True)
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max_duration if (max_duration and max_duration > 0) else None,
+                shell=False,
+            )
+        except FileNotFoundError:
+            return [], ["npx binary not found in PATH for TypeScript/JS mutation testing."]
+        except subprocess.TimeoutExpired:
+            return [], [f"StrykerJS timed out after {max_duration:.0f}s"]
+
+        if verbose:
+            if proc.stdout:
+                print(proc.stdout, flush=True)
+            if proc.stderr:
+                print(proc.stderr, file=sys.stderr, flush=True)
+        if not rep_json.is_file():
+            return [], [f"StrykerJS did not produce JSON report (exit code {proc.returncode})"]
+        try:
+            return parse_stryker_mutation_report(str(rep_json), project_root), []
+        except Exception as exc:
+            return [], [f"Failed parsing StrykerJS report: {exc}"]
+
+
+def build_stryker_net_command(
+    project_root: str,
+    output_dir: str,
+    mutate_files: Sequence[str] = (),
+    since_ref: Optional[str] = None,
+) -> List[str]:
+    """Construct `dotnet stryker` command for C# / .NET mutation testing."""
+    dotnet = shutil.which("dotnet") or "dotnet"
+    cmd: List[str] = [dotnet, "stryker", "--reporter", "json", "--output", str(output_dir)]
+    if since_ref:
+        cmd.append(f"--since:{since_ref}")
+    cleaned_files = [str(f).replace("\\", "/").strip() for f in mutate_files if str(f).strip()]
+    if cleaned_files:
+        cmd.extend(["--mutate", ",".join(cleaned_files)])
+    return cmd
+
+
+def run_csharp_mutations(
+    project_root: str,
+    since_ref: Optional[str] = None,
+    mutate_files: Sequence[str] = (),
+    max_duration: Optional[float] = None,
+    verbose: bool = False,
+) -> Tuple[List[TargetSummary], List[str]]:
+    with tempfile.TemporaryDirectory(prefix="ngp_stryker_net_") as tmp_dir:
+        out_dir = Path(tmp_dir) / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        cmd = build_stryker_net_command(project_root, str(out_dir), mutate_files=mutate_files, since_ref=since_ref)
+        print(f"[NGPowers Mutate] Engine: csharp | Command: {' '.join(cmd)}", flush=True)
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max_duration if (max_duration and max_duration > 0) else None,
+                shell=False,
+            )
+        except FileNotFoundError:
+            return [], ["dotnet binary not found in PATH for C# mutation testing."]
+        except subprocess.TimeoutExpired:
+            return [], [f"Stryker.NET timed out after {max_duration:.0f}s"]
+
+        if verbose:
+            if proc.stdout:
+                print(proc.stdout, flush=True)
+            if proc.stderr:
+                print(proc.stderr, file=sys.stderr, flush=True)
+
+        candidates = list(out_dir.rglob("*mutation-report*.json"))
+        if not candidates:
+            return [], [f"Stryker.NET did not produce mutation-report.json (exit code {proc.returncode})"]
+        try:
+            return parse_stryker_mutation_report(str(candidates[0]), project_root), []
+        except Exception as exc:
+            return [], [f"Failed parsing Stryker.NET report: {exc}"]
+
+
 def load_mutation_config(config_path: str) -> Dict[str, object]:
     """Load .ngpowers/mutation.yml configuration."""
     p = Path(config_path)
@@ -1217,10 +1792,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--since", help="Mutate only lines changed since given git ref (e.g. origin/main).")
     parser.add_argument(
         "--engine",
-        choices=("auto", "python", "rust"),
+        choices=("auto", "python", "rust", "go", "ts", "csharp"),
         default="auto",
-        help="Mutation engine to use (auto detects Rust when .rs/Cargo.toml targets match and no Python targets match).",
+        help="Mutation engine to use (auto detects rust/go/ts/csharp when targets match and no Python targets match).",
     )
+    parser.add_argument("--dry-run", action="store_true", help="Print resolved engine and native command without executing mutations.")
     parser.add_argument("--runner", choices=("unittest", "pytest"), default="unittest", help="Test runner to invoke.")
     parser.add_argument("--min-score", type=float, default=None, help="Minimum required overall mutation score (%%).")
     parser.add_argument("--max-mutants", type=int, default=None, help="Cap mutants per target file (for fast local runs).")
@@ -1235,6 +1811,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--advisory", action="store_true", help="Report findings without failing exit code on low score.")
     parser.add_argument("--report-json", help="Write full JSON report to this path.")
     parser.add_argument("--report-md", help="Write Markdown report to this path.")
+    parser.add_argument("--exclude-func", action="append", default=[], help="Function name to skip when mutating (repeatable).")
+    parser.add_argument("--no-cache", action="store_true", help="Disable local mutant result cache.")
     parser.add_argument("--verbose", action="store_true", help="Print outcome for every single mutant.")
 
     args = parser.parse_args(argv)
@@ -1252,6 +1830,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cfg = load_mutation_config(default_cfg)
 
     exclude_patterns = list(cfg.get("exclude_patterns", ["*/__pycache__/*", "tests/*"]))
+    exclude_functions = list(cfg.get("exclude_functions") or []) + list(args.exclude_func or [])
+    cache_path = os.path.join(project_root, ".ngpowers", "cache", "mutation-cache.json")
+    mutant_cache = None if args.no_cache else _load_mutation_cache(cache_path)
+    cache_snapshot_len = len(mutant_cache) if mutant_cache is not None else 0
     baseline_rel = args.baseline_file or str(cfg.get("baseline_file", ".ngpowers/mutation-baseline.json"))
     baseline_path = baseline_rel if os.path.isabs(baseline_rel) else os.path.join(project_root, baseline_rel)
     timeout_factor = float(cfg.get("timeout_factor", args.timeout_factor))
@@ -1303,7 +1885,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     elif args.target:
         for raw_target in args.target:
             tpath = Path(project_root) / raw_target
-            files = [tpath] if tpath.is_file() else sorted(tpath.rglob("*.py")) if tpath.is_dir() else []
+            files = [tpath] if (tpath.is_file() and tpath.suffix == ".py") else sorted(tpath.rglob("*.py")) if tpath.is_dir() else []
             for f in files:
                 rel = f.relative_to(project_root).as_posix()
                 if is_excluded(rel, exclude_patterns):
@@ -1320,60 +1902,131 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if not isinstance(item, dict) or not item.get("path"):
                 continue
             rel = str(item["path"]).replace("\\", "/")
-            if not os.path.isfile(os.path.join(project_root, rel)):
+            if not rel.endswith(".py") or not os.path.isfile(os.path.join(project_root, rel)):
                 continue
             mapped_tests = list(item.get("tests") or []) or discover_tests_for_target(
                 project_root, rel, test_runner=test_runner
             )
             t_min = float(item["min_score"]) if item.get("min_score") is not None else args.min_score
             plan.append((rel, mapped_tests, None, t_min))
-    elif args.engine != "rust":
+    elif args.engine not in ("rust", "go", "ts", "csharp"):
         parser.print_help()
         return 2
 
     engine = args.engine
     if engine == "auto" and isinstance(cfg.get("engine"), str):
         cfg_engine = str(cfg["engine"]).lower()
-        if cfg_engine in ("python", "rust"):
+        if cfg_engine in ("python", "rust", "go", "ts", "csharp"):
             engine = cfg_engine
 
-    use_rust = engine == "rust"
-    if not use_rust and engine == "auto" and not plan:
-        if diff_mode:
-            use_rust = any(p.endswith(".rs") for p in changed_map)
-        elif args.target:
-            use_rust = _targets_involve_rust(project_root, args.target)
-        elif cfg.get("targets"):
-            cfg_paths = [
-                str(item["path"])
-                for item in cfg["targets"]
-                if isinstance(item, dict) and item.get("path")
-            ]
-            use_rust = _targets_involve_rust(project_root, cfg_paths)
+    if engine == "auto" and not plan:
+        cfg_paths = [
+            str(item["path"])
+            for item in (cfg.get("targets") or [])
+            if isinstance(item, dict) and item.get("path")
+        ]
+        probe_targets = list(args.target) or cfg_paths
+        detected = _detect_polyglot_engine(project_root, probe_targets, list(changed_map.keys()))
+        if detected != "python":
+            engine = detected
 
     summaries: List[TargetSummary] = []
     executed_entries: List[Tuple[str, Optional[float], TargetSummary]] = []
     failures: List[str] = []
 
-    if use_rust:
-        if diff_mode and not diff_text.strip():
-            print("[NGPowers Mutate] No eligible Rust targets/lines found to mutate.")
+    raw_poly_targets = list(args.target)
+    if not raw_poly_targets and cfg.get("targets") and not diff_mode:
+        raw_poly_targets = [
+            str(item["path"])
+            for item in cfg["targets"]
+            if isinstance(item, dict) and item.get("path")
+        ]
+
+    if engine in ("rust", "go", "ts", "csharp"):
+        if args.dry_run:
+            if engine == "rust":
+                preview_cmd = build_cargo_mutants_command(
+                    project_root,
+                    output_dir="<temp_out>",
+                    patch_file="<changes.patch>" if diff_mode else None,
+                    raw_targets=raw_poly_targets,
+                )
+            elif engine == "go":
+                preview_cmd = build_go_gremlins_command(
+                    project_root,
+                    output_path="<gremlins.json>",
+                    diff_ref=(args.since or "HEAD") if diff_mode else None,
+                    raw_targets=raw_poly_targets,
+                )
+            elif engine == "ts":
+                ts_files = [p for p in changed_map if p.endswith((".ts", ".tsx", ".js", ".jsx"))] if diff_mode else raw_poly_targets
+                preview_cmd = build_stryker_js_command(
+                    project_root,
+                    report_path="<mutation-report.json>",
+                    mutate_files=ts_files,
+                    since_ref=(args.since or "main") if diff_mode else None,
+                )
+            else:
+                cs_files = [p for p in changed_map if p.endswith(".cs")] if diff_mode else raw_poly_targets
+                preview_cmd = build_stryker_net_command(
+                    project_root,
+                    output_dir="<stryker_out>",
+                    mutate_files=cs_files,
+                    since_ref=(args.since or "main") if diff_mode else None,
+                )
+            print(f"[NGPowers Mutate] Dry-run Engine: {engine} | Command: {' '.join(preview_cmd)}", flush=True)
             return 0
-        raw_rust_targets = list(args.target)
-        if not raw_rust_targets and cfg.get("targets") and not diff_mode:
-            raw_rust_targets = [
-                str(item["path"])
-                for item in cfg["targets"]
-                if isinstance(item, dict) and item.get("path")
-            ]
-        summaries, failures = run_rust_mutations(
-            project_root=project_root,
-            diff_text=diff_text if diff_mode else None,
-            raw_targets=raw_rust_targets,
-            max_duration=max_duration,
-            verbose=args.verbose,
-        )
+
+        if engine == "rust":
+            if diff_mode and not diff_text.strip():
+                print("[NGPowers Mutate] No eligible Rust targets/lines found to mutate.")
+                return 0
+            summaries, failures = run_rust_mutations(
+                project_root=project_root,
+                diff_text=diff_text if diff_mode else None,
+                raw_targets=raw_poly_targets,
+                max_duration=max_duration,
+                verbose=args.verbose,
+            )
+        elif engine == "go":
+            if diff_mode and not any(p.endswith(".go") for p in changed_map):
+                print("[NGPowers Mutate] No eligible Go targets/lines found to mutate.")
+                return 0
+            summaries, failures = run_go_mutations(
+                project_root=project_root,
+                diff_ref=(args.since or "HEAD") if diff_mode else None,
+                raw_targets=raw_poly_targets,
+                max_duration=max_duration,
+                verbose=args.verbose,
+            )
+        elif engine == "ts":
+            ts_files = [p for p in changed_map if p.endswith((".ts", ".tsx", ".js", ".jsx"))] if diff_mode else raw_poly_targets
+            if diff_mode and not ts_files:
+                print("[NGPowers Mutate] No eligible TypeScript/JS targets/lines found to mutate.")
+                return 0
+            summaries, failures = run_ts_mutations(
+                project_root=project_root,
+                since_ref=(args.since or "main") if diff_mode else None,
+                mutate_files=ts_files,
+                max_duration=max_duration,
+                verbose=args.verbose,
+            )
+        elif engine == "csharp":
+            cs_files = [p for p in changed_map if p.endswith(".cs")] if diff_mode else raw_poly_targets
+            if diff_mode and not cs_files:
+                print("[NGPowers Mutate] No eligible C# targets/lines found to mutate.")
+                return 0
+            summaries, failures = run_csharp_mutations(
+                project_root=project_root,
+                since_ref=(args.since or "main") if diff_mode else None,
+                mutate_files=cs_files,
+                max_duration=max_duration,
+                verbose=args.verbose,
+            )
     else:
+        if args.dry_run:
+            print(f"[NGPowers Mutate] Dry-run Engine: python | Targets: {len(plan)}", flush=True)
+            return 0
         if not plan:
             print("[NGPowers Mutate] No eligible Python targets/lines found to mutate.")
             return 0
@@ -1408,6 +2061,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     verbose=args.verbose,
                     baseline_timeout=baseline_timeout,
                     deadline=deadline,
+                    exclude_functions=exclude_functions,
+                    cache=mutant_cache,
                 )
             except TimeBudgetExceeded:
                 print(
@@ -1436,6 +2091,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     flush=True,
                 )
                 break
+
+        if mutant_cache is not None and len(mutant_cache) > cache_snapshot_len:
+            _save_mutation_cache(cache_path, mutant_cache)
 
     tot_killed = sum(s.killed for s in summaries)
     tot_timeout = sum(s.timeout for s in summaries)

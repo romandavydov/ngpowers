@@ -528,6 +528,13 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         examples=("ngpowers test-honesty --dir . --json",),
     ),
     CommandSpec(
+        name="qa-verdict",
+        group="quality",
+        summary="Aggregate QA gates into a compact handoff verdict and walkthrough metrics",
+        script="qa_verdict.py",
+        examples=("ngpowers qa-verdict --task TASK-1 --write --json",),
+    ),
+    CommandSpec(
         name="e2e-gen",
         group="quality",
         summary="Generate Playwright E2E and integration test stubs",

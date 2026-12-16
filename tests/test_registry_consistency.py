@@ -354,6 +354,43 @@ class TestRegistryConsistency(unittest.TestCase):
             if cmd.script is not None:
                 self.assertIn(cmd.script, registry, f"{cmd.name} points to missing script {cmd.script}")
 
+    def test_python_stack_skill_and_qa_verdict_handoff_schema(self):
+        import profile_manager
+
+        catalog = profile_manager.load_skill_catalog(str(ROOT))
+        self.assertIn("ngpowers-python", catalog)
+        py_meta = catalog["ngpowers-python"]
+        self.assertEqual(py_meta.get("pack"), "stacks")
+        self.assertEqual(py_meta.get("stack"), "python")
+        self.assertEqual(py_meta.get("min_depth"), "lite")
+
+        py_skills = set(
+            profile_manager.resolve_enabled_skills(
+                profile_manager.apply_preset("pdlc-standard", {"stacks": ["python"]}),
+                str(ROOT),
+            )
+        )
+        self.assertIn("ngpowers-python", py_skills)
+
+        handoff_path = ROOT / "templates" / "handoffs" / "qa_verdict_handoff.json"
+        self.assertTrue(handoff_path.is_file())
+        raw_bytes = handoff_path.read_bytes()
+        self.assertLessEqual(len(raw_bytes), 1536)
+        payload = json.loads(raw_bytes.decode("utf-8"))
+        required_keys = {
+            "taskId",
+            "verdict",
+            "executionTier",
+            "e2eHygiene",
+            "metrics",
+            "serviceCoverage",
+            "securityQaChecked",
+            "strengths",
+            "risksOrGaps",
+            "defects",
+        }
+        self.assertTrue(required_keys.issubset(set(payload.keys())))
+
 
 if __name__ == "__main__":
     unittest.main()

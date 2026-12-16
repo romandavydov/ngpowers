@@ -20,7 +20,8 @@ Or run the composite **Day 1 Pre-Deploy Gate** (combines `bridge warnings` + `ch
 ```bash
 ngpowers change pre-deploy --service <service_id> --env prod --json
 ```
-(Or via MCP tool `ngpowers_ops(action="change_assess")`.)
+*(Or via MCP tool `ngpowers_ops(action="change_assess")`.)*
+Before production deployment, execute enabled E2E contours at **L3 Release Gate** (`ngpowers triage-qa api-e2e --tier release` / `ngpowers triage-qa playwright --tier release` when enabled in `verify.testing_tiers`) so full regression runs at release without slowing feature PR cycles.
 
 The engine computes a transparent `0–100` score across 6 operational dimensions:
 1. **Service Tier (`tier0_critical` .. `tier3_internal`)**

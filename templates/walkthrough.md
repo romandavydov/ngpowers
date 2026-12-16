@@ -22,6 +22,9 @@
 | Модульные тесты | `<unit test command>` | `<N>` тестов, покрытие `<X>%` | PASSED |
 | E2E / Интеграционные тесты | `<e2e command или N/A>` | `<N>` сценариев | PASSED / N/A |
 | Честность тестов | `ngpowers test-honesty` | Антипаттерны не обнаружены | PASSED |
+| Профиль и E2E-гигиена | `L1_PR` / `L3_RELEASE` | `E2E: +<N> new, <M> extended, <K> regression, <P> push_down` | PASSED / N/A |
+| Мутации и дифф-покрытие | `ngpowers mutate --diff` | Mutation `<X>%`, diff coverage `<Y>%` (`measured`) | PASSED / N/A |
+| Охват сервисов | `ngpowers traceability` | `Direct: <services>` \| `Transitive-only: <services или нет>` | PASSED |
 
 ## 4. Безопасность и архитектура (CISO / STRIDE)
 
@@ -32,4 +35,5 @@
 ## 5. Синхронизация спецификаций и остаточные риски
 
 - **Обновлённые спецификации:** `<service>/service_spec.md`, корневой `service_spec.md`.
+- **Сильные стороны и отложенные проверки:** `<1–2 факта, например: граничные случаи закрыты юнитами; полный UI-регресс отложен до L3 Release Gate>`.
 - **Известные ограничения / откат:** перечислите остаточные риски или способ отката (`git revert` / откат миграции).

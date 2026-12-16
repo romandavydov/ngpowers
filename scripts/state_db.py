@@ -262,6 +262,18 @@ class StateDB:
         );""")
 
         cursor.execute("""
+        CREATE TABLE IF NOT EXISTS test_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT DEFAULT '',
+            test_id TEXT NOT NULL,
+            tier TEXT DEFAULT 'unit',
+            status TEXT NOT NULL,
+            duration_ms INTEGER DEFAULT 0,
+            commit_sha TEXT DEFAULT '',
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );""")
+
+        cursor.execute("""
         CREATE TABLE IF NOT EXISTS task_artifacts (
             task_id TEXT PRIMARY KEY,
             artifact_dir TEXT NOT NULL,
@@ -1755,6 +1767,81 @@ class StateDB:
             "timestamp": r[5]
         } for r in rows]
 
+    def record_test_run(
+        self,
+        task_id,
+        test_id,
+        status,
+        tier="unit",
+        duration_ms=0,
+        commit_sha="",
+    ):
+        norm_status = str(status or "").strip().lower()
+        if norm_status not in ("passed", "failed", "skipped"):
+            raise ValueError(f"Invalid test run status '{status}'. Expected passed|failed|skipped.")
+        clean_test_id = str(test_id or "").strip()
+        if not clean_test_id:
+            raise ValueError("test_id must be non-empty.")
+        query = """
+        INSERT INTO test_runs (task_id, test_id, tier, status, duration_ms, commit_sha)
+        VALUES (?, ?, ?, ?, ?, ?);
+        """
+        self.run_query(
+            query,
+            (
+                str(task_id or "").strip(),
+                clean_test_id,
+                str(tier or "unit").strip(),
+                norm_status,
+                int(duration_ms or 0),
+                str(commit_sha or "").strip(),
+            ),
+            commit=True,
+        )
+        return {
+            "status": "recorded",
+            "test_id": clean_test_id,
+            "run_status": norm_status,
+            "tier": str(tier or "unit").strip(),
+            "commit_sha": str(commit_sha or "").strip(),
+        }
+
+    def get_flaky_candidates(self, task_id=None, commit_sha=None):
+        where_clauses = []
+        params = []
+        if task_id:
+            where_clauses.append("task_id = ?")
+            params.append(str(task_id).strip())
+        if commit_sha is not None and str(commit_sha).strip() != "":
+            where_clauses.append("commit_sha = ?")
+            params.append(str(commit_sha).strip())
+        where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
+        query = f"""
+        SELECT
+            test_id,
+            tier,
+            commit_sha,
+            SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) AS passed_count,
+            SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count
+        FROM test_runs
+        {where_sql}
+        GROUP BY test_id, tier, commit_sha, CASE WHEN COALESCE(commit_sha, '') = '' THEN COALESCE(task_id, '') ELSE '' END
+        HAVING passed_count > 0 AND failed_count > 0
+        ORDER BY failed_count DESC, test_id ASC;
+        """
+        rows = self.run_query(query, tuple(params), fetch_all=True) or []
+        return [
+            {
+                "test_id": r[0],
+                "tier": r[1],
+                "commit_sha": r[2],
+                "passed_count": int(r[3] or 0),
+                "failed_count": int(r[4] or 0),
+                "classification": "FLAKY_CANDIDATE",
+            }
+            for r in rows
+        ]
+
     @staticmethod
     def _find_existing_task_dir(project_root, active_base, task_id):
         """Find existing active task directory by exact task_id or '<task_id>_*' prefix."""
@@ -3195,6 +3282,77 @@ class StateDB:
 
 
 
+def record_triage_test_outcome(
+    project_root,
+    test_id,
+    status,
+    tier="unit",
+    duration_ms=0,
+):
+    """Best-effort recording of triage test outcomes into existing state.db for flaky tracking."""
+    try:
+        import subprocess
+        root = os.path.abspath(project_root or os.getcwd())
+        db_path = resolve_db_path(project_root=root)
+        if not os.path.isfile(db_path):
+            return False
+
+        task_id = ""
+        for cand_dir in (os.getcwd(), root):
+            manifest = os.path.join(cand_dir, ".ngpowers_task.json")
+            if os.path.isfile(manifest):
+                try:
+                    with open(manifest, "r", encoding="utf-8") as mf:
+                        task_id = str(json.load(mf).get("task_id") or "").strip()
+                    if task_id:
+                        break
+                except Exception:
+                    pass
+
+        if not task_id and os.path.exists(os.path.join(root, ".git")):
+            br_cp = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3,
+            )
+            if br_cp.returncode == 0 and br_cp.stdout.strip():
+                task_id = extract_task_id_from_branch(br_cp.stdout.strip()) or ""
+
+        commit_sha = ""
+        if os.path.exists(os.path.join(root, ".git")):
+            sha_cp = subprocess.run(
+                ["git", "rev-parse", "--short", "HEAD"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3,
+            )
+            if sha_cp.returncode == 0:
+                commit_sha = sha_cp.stdout.strip()
+
+        db = StateDB(db_path)
+        try:
+            db.record_test_run(
+                task_id=task_id,
+                test_id=test_id,
+                status=status,
+                tier=tier,
+                duration_ms=int(duration_ms or 0),
+                commit_sha=commit_sha,
+            )
+        finally:
+            db.close()
+        return True
+    except Exception:
+        return False
+
+
 _STATE_CLI_COMMANDS = (
     "init-task",
     "create-item",
@@ -3221,6 +3379,8 @@ _STATE_CLI_COMMANDS = (
     "export-feature-report",
     "stats",
     "export-dashboard",
+    "record-test-run",
+    "flaky-tests",
 )
 
 
@@ -3399,6 +3559,18 @@ def main():
     p_dash = subparsers.add_parser("export-dashboard", parents=[common_parent])
     p_dash.add_argument("--output", default=None, help="Output path for HTML report")
 
+    p_tr = subparsers.add_parser("record-test-run", parents=[common_parent])
+    p_tr.add_argument("--task", default="")
+    p_tr.add_argument("--test-id", required=True)
+    p_tr.add_argument("--status", choices=["passed", "failed", "skipped"], required=True)
+    p_tr.add_argument("--tier", default="unit")
+    p_tr.add_argument("--duration-ms", type=int, default=0)
+    p_tr.add_argument("--commit", default="")
+
+    p_fl = subparsers.add_parser("flaky-tests", parents=[common_parent])
+    p_fl.add_argument("--task", default=None)
+    p_fl.add_argument("--commit", default=None)
+
     args = parser.parse_args()
     db_arg = getattr(args, "db", None)
     proj_root = getattr(args, "project_root", None)
@@ -3536,6 +3708,18 @@ def main():
             res = db.get_analytics_stats()
         elif args.command == "export-dashboard":
             res = db.export_html_dashboard(args.output)
+        elif args.command == "record-test-run":
+            res = db.record_test_run(
+                task_id=args.task,
+                test_id=args.test_id,
+                status=args.status,
+                tier=args.tier,
+                duration_ms=args.duration_ms,
+                commit_sha=args.commit,
+            )
+        elif args.command == "flaky-tests":
+            candidates = db.get_flaky_candidates(task_id=args.task, commit_sha=args.commit)
+            res = {"flaky_candidates": candidates, "count": len(candidates)}
             
         print(json.dumps(res, indent=2, ensure_ascii=False))
     except Exception as e:

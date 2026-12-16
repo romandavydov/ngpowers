@@ -9,6 +9,7 @@ Strips verbose MSBuild progress and returns compact JSON with the top-3 actionab
 import os
 import re
 import sys
+import time
 import json
 import shutil
 import subprocess
@@ -155,7 +156,15 @@ def resolve_execution_plan(
 ) -> Optional[Tuple[List[str], str]]:
     """Determines the optimal C# build/lint/test command for the current host."""
     work_dir = os.path.abspath(cwd or os.getcwd())
-    cleaned = [a for a in extra_args if a != "--"]
+    with_cov = os.environ.get("NGPOWERS_WITH_COVERAGE") == "1"
+    cleaned: List[str] = []
+    for a in extra_args:
+        if a == "--":
+            continue
+        if a == "--with-coverage":
+            with_cov = True
+            continue
+        cleaned.append(a)
 
     if has_dotnet_sdk():
         dotnet = shutil.which("dotnet") or "dotnet"
@@ -167,7 +176,12 @@ def resolve_execution_plan(
                 "dotnet-sdk",
             )
         if mode == "test":
-            return ([dotnet, "test", "-nologo", "--verbosity", "quiet"] + cleaned, "dotnet-sdk")
+            cov_flags: List[str] = []
+            if with_cov:
+                cov_dir = os.path.join(work_dir, ".ngpowers", "cache", "coverage")
+                os.makedirs(cov_dir, exist_ok=True)
+                cov_flags = ["--collect:XPlat Code Coverage", "--results-directory", cov_dir]
+            return ([dotnet, "test", "-nologo", "--verbosity", "quiet"] + cov_flags + cleaned, "dotnet-sdk")
 
     # Fallback 1: Project-native standalone Roslyn script (e.g. build-and-deploy.ps1)
     ps_script = find_project_build_script(work_dir, cleaned)
@@ -335,7 +349,9 @@ def main() -> None:
         sys.exit(1)
 
     cmd, backend = plan
+    t0 = time.monotonic()
     code, out, err = run_command(cmd)
+    dur_ms = int((time.monotonic() - t0) * 1000)
 
     if code == -2:
         print(json.dumps({"status": "tool_not_installed", "command": mode, "message": err}, indent=2))
@@ -343,6 +359,20 @@ def main() -> None:
 
     if mode == "test":
         errors = parse_csharp_test_output(out, err)
+        try:
+            _scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))), "scripts")
+            if _scripts_dir not in sys.path and os.path.isdir(_scripts_dir):
+                sys.path.insert(0, _scripts_dir)
+            from state_db import record_triage_test_outcome
+            record_triage_test_outcome(
+                os.getcwd(),
+                "csharp:test",
+                "passed" if (code == 0 and not errors) else "failed",
+                tier="unit",
+                duration_ms=dur_ms,
+            )
+        except Exception:
+            pass
     else:
         errors = parse_csharp_diagnostics(out, err, include_warnings=(mode == "lint" and code != 0))
 

@@ -87,6 +87,7 @@ func (h *UserHandler) GetUser(w http.ResponseWriter, r *http.Request) {
 ```
 
 ### Testing (Table-Driven Tests & Mocks)
+- See [references/testing-pyramid.md](references/testing-pyramid.md) for the 4-tier Go testing pyramid (`unit`, `httptest`/`bufconn`, `testcontainers`, `fuzz`/`gremlins`).
 - Write deterministic table-driven tests (`*_test.go`) using `t.Run(...)`.
 - When using `testify`, prefer `require` for preconditions (halts immediately, preventing `nil` dereference panics) and `assert` for result field checks.
 - When `mockery` (`with-expecter: true`) is configured, use typed `mock.EXPECT()`. Without a generator, define a compact stub struct directly in `*_test.go` implementing the consumer interface.

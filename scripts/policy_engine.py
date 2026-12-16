@@ -373,6 +373,25 @@ def guardian_check(
                 "message": f"{len(open_defects)} open QA defect(s) in state.db for {task_id}.",
             })
 
+        # Static Test Honesty Gate (diff-first, <0.5s)
+        try:
+            from validate_test_honesty import run_audit as run_honesty_audit
+            honesty_res = run_honesty_audit(root, [], diff_only="auto")
+            if not honesty_res.get("passed", True):
+                rules_summary = ", ".join(
+                    f"{r}={c}" for r, c in sorted((honesty_res.get("by_rule") or {}).items())
+                )
+                findings.append({
+                    "policy_id": "POL-QUAL-001",
+                    "severity": "high",
+                    "message": (
+                        f"Test Honesty Gate found {honesty_res.get('total_violations', 0)} "
+                        f"violation(s) ({rules_summary})."
+                    ),
+                })
+        except Exception:
+            pass
+
         if prof.get("pdlc_depth") == "strict":
             svc_rows = db.run_query(
                 "SELECT service_id, rollback_plan_ref FROM service_catalog WHERE lifecycle_stage != 'decommissioned';",

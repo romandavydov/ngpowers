@@ -46,6 +46,15 @@ class TestMutationRunner(unittest.TestCase):
         self.assertNotIn(11, lines)
         self.assertNotIn(12, lines)
 
+        # Boundary checks for _line_has_disable_marker and non-__name__ == '__main__' guards
+        self.assertTrue(mutation_runner._line_has_disable_marker(["# mutate: disable"], 1))
+        self.assertTrue(mutation_runner._line_has_disable_marker(["a", "# mutate: disable"], 2))
+        self.assertFalse(mutation_runner._line_has_disable_marker(["a", "# mutate: disable"], 1))
+        self.assertFalse(mutation_runner._line_has_disable_marker(["a"], 0))
+        self.assertFalse(mutation_runner._line_has_disable_marker(["a"], 5))
+        non_main = mutation_runner.discover_mutants("if x == '__main__':\n    pass\n", "m.py")
+        self.assertTrue(any(m.kind == "compare_op" for m in non_main))
+
         # Every discovered mutant must produce valid compilable Python
         for m in mutants:
             mutated = mutation_runner.apply_mutant_to_source(source, m)
@@ -670,6 +679,128 @@ class TestMutationRunner(unittest.TestCase):
             self.assertEqual(len(captured_cmds), 1)
             self.assertIn("--package", captured_cmds[0])
             self.assertIn("engine", captured_cmds[0])
+
+    def test_discover_mutants_extra_python_operators(self):
+        source = (
+            "def compute(a, b, items):\n"
+            "    msg = 'val=%s' % a\n"
+            "    msg += 'x'\n"
+            "    rem = a % b\n"
+            "    sq = a ** 2\n"
+            "    acc = 0\n"
+            "    acc += a\n"
+            "    neg = -b\n"
+            "    label = 'pos' if a > 0 else 'neg'\n"
+            "    for it in items:\n"
+            "        if it == 0:\n"
+            "            break\n"
+            "        continue\n"
+            "    return (msg, rem, sq, acc, neg, label)\n"
+        )
+        mutants = mutation_runner.discover_mutants(source, "ops.py")
+        kinds = {m.kind for m in mutants}
+        self.assertIn("bin_op", kinds)
+        self.assertIn("aug_assign", kinds)
+        self.assertIn("unary_usub", kinds)
+        self.assertIn("ternary_swap", kinds)
+        self.assertIn("loop_control", kinds)
+
+        # Printf '%' and string '+=' must NOT be mutated
+        mod_lines = {m.lineno for m in mutants}
+        self.assertNotIn(2, mod_lines)
+        self.assertNotIn(3, mod_lines)
+
+        for m in mutants:
+            compile(mutation_runner.apply_mutant_to_source(source, m), "ops.py", "exec")
+
+    def test_polyglot_mutation_builders_parsers_and_dry_run(self):
+        with tempfile.TemporaryDirectory(prefix="ngp_poly_mut_") as tmp:
+            root = Path(tmp)
+
+            # 1. Go gremlins JSON parser + command builder + dry-run
+            go_dir = root / "go_svc"
+            go_dir.mkdir()
+            (go_dir / "go.mod").write_text("module example.com/demo\n", encoding="utf-8")
+            (go_dir / "calc.go").write_text("package demo\nfunc Add(a, b int) int { return a + b }\n", encoding="utf-8")
+            gremlins_json = root / "gremlins.json"
+            gremlins_json.write_text(
+                json.dumps({
+                    "files": [{
+                        "fileName": "calc.go",
+                        "mutations": [
+                            {"line": 2, "column": 30, "type": "ARITHMETIC_BASE", "status": "KILLED"},
+                            {"line": 2, "column": 31, "type": "CONDITIONALS_BOUNDARY", "status": "LIVED"},
+                            {"line": 3, "column": 1, "type": "INCREMENT_DECREMENT", "status": "TIMED_OUT"},
+                            {"line": 4, "column": 1, "type": "NEGATION", "status": "NOT_VIABLE"},
+                        ],
+                    }]
+                }),
+                encoding="utf-8",
+            )
+            g_sums = mutation_runner.parse_gremlins_output(str(gremlins_json), str(go_dir))
+            self.assertEqual(len(g_sums), 1)
+            self.assertEqual(g_sums[0].killed, 1)
+            self.assertEqual(g_sums[0].survived, 1)
+            self.assertEqual(g_sums[0].timeout, 1)
+            self.assertEqual(g_sums[0].errors, 1)
+            self.assertEqual(g_sums[0].score, 66.67)
+
+            go_cmd = mutation_runner.build_go_gremlins_command(str(go_dir), "out.json", diff_ref="main", raw_targets=["./..."])
+            self.assertEqual(go_cmd[1:4], ["unleash", "--output", "out.json"])
+            self.assertIn("--diff", go_cmd)
+            import contextlib, io
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc_go = mutation_runner.main(["--project-root", str(go_dir), "--target", "calc.go", "--dry-run"])
+            self.assertEqual(rc_go, 0)
+            self.assertIn("Dry-run Engine: go", buf.getvalue())
+
+            # 2. Stryker JSON parser (shared for TS & C#) + command builders + dry-run
+            ts_dir = root / "ts_app"
+            (ts_dir / "src").mkdir(parents=True)
+            (ts_dir / "package.json").write_text('{"name":"demo"}\n', encoding="utf-8")
+            (ts_dir / "src" / "app.ts").write_text("export const f = (x: number) => x > 0;\n", encoding="utf-8")
+            stryker_json = root / "stryker.json"
+            stryker_json.write_text(
+                json.dumps({
+                    "files": {
+                        "src/app.ts": {
+                            "mutants": [
+                                {"id": "1", "mutatorName": "EqualityOperator", "status": "Killed", "location": {"start": {"line": 1, "column": 33}}, "replacement": ">="},
+                                {"id": "2", "mutatorName": "BooleanLiteral", "status": "Survived", "location": {"start": {"line": 1, "column": 35}}, "replacement": "false"},
+                                {"id": "3", "mutatorName": "BlockStatement", "status": "Ignored", "location": {"start": {"line": 1, "column": 1}}, "replacement": "{}"},
+                            ]
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            s_sums = mutation_runner.parse_stryker_mutation_report(str(stryker_json), str(ts_dir))
+            self.assertEqual(len(s_sums), 1)
+            self.assertEqual(s_sums[0].score, 50.0)
+            self.assertEqual(s_sums[0].survived_mutants[0]["kind"], "BooleanLiteral")
+
+            ts_cmd = mutation_runner.build_stryker_js_command(str(ts_dir), "rep.json", mutate_files=["src/app.ts"], since_ref="main")
+            self.assertIn("stryker", ts_cmd)
+            self.assertIn("--since", ts_cmd)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc_ts = mutation_runner.main(["--project-root", str(ts_dir), "--target", "src/app.ts", "--dry-run"])
+            self.assertEqual(rc_ts, 0)
+            self.assertIn("Dry-run Engine: ts", buf.getvalue())
+
+            cs_dir = root / "cs_app"
+            cs_dir.mkdir()
+            (cs_dir / "Demo.csproj").write_text("<Project />\n", encoding="utf-8")
+            (cs_dir / "Calc.cs").write_text("public class Calc {}\n", encoding="utf-8")
+            cs_cmd = mutation_runner.build_stryker_net_command(str(cs_dir), "out", mutate_files=["Calc.cs"], since_ref="main")
+            self.assertEqual(cs_cmd[1:3], ["stryker", "--reporter"])
+            self.assertIn("--since:main", cs_cmd)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc_cs = mutation_runner.main(["--project-root", str(cs_dir), "--target", "Calc.cs", "--dry-run"])
+            self.assertEqual(rc_cs, 0)
+            self.assertIn("Dry-run Engine: csharp", buf.getvalue())
 
 
 if __name__ == "__main__":

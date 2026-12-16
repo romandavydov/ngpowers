@@ -26,7 +26,7 @@ if sys.platform == "win32":  # mutate: disable  # equivalent: platform stdio rec
         pass
 
 try:
-    from load_config import AGENT_ENV_DIRS, get_project_root, get_components
+    from load_config import AGENT_ENV_DIRS, get_project_root, get_components, resolve_testing_tiers
 except ImportError:
     AGENT_ENV_DIRS = frozenset({
         ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
@@ -35,6 +35,8 @@ except ImportError:
     def get_project_root():
         return os.getcwd()
     def get_components(project_root=None):
+        return {}
+    def resolve_testing_tiers(project_root=None):
         return {}
 
 
@@ -265,6 +267,9 @@ class ImpactAnalyzer:
         if not recommended_tests and files:
             recommended_tests.append("python -m unittest discover tests/")
 
+        affected_specs_list = sorted(list(affected_specs))
+        tiered_plan = self._build_tiered_test_plan(all_affected_services, affected_specs_list, recommended_tests)
+
         return {
             "status": "success",
             "diff_target": diff_target,
@@ -276,8 +281,78 @@ class ImpactAnalyzer:
             "all_affected_services": all_affected_services,
             "shared_modified": shared_modified,
             "contracts_modified": contracts_modified,
-            "affected_specs": sorted(list(affected_specs)),
-            "recommended_tests": recommended_tests
+            "affected_specs": affected_specs_list,
+            "recommended_tests": recommended_tests,
+            **tiered_plan,
+        }
+
+    def _extract_spec_ids(self, spec_files: List[str]) -> List[str]:
+        """Extract frontmatter id or spec stem IDs from affected specification paths."""
+        spec_ids: Set[str] = set()
+        id_re = re.compile(r"^id:\s*['\"]?([A-Z0-9_\-]+)['\"]?\s*$", re.IGNORECASE)
+        for rel_spec in spec_files:
+            abs_spec = rel_spec if os.path.isabs(rel_spec) else os.path.join(self.project_root, rel_spec)
+            found_id = None
+            if os.path.isfile(abs_spec):
+                try:
+                    with open(abs_spec, "r", encoding="utf-8", errors="ignore") as f:
+                        for _ in range(25):
+                            line = f.readline()
+                            if not line:
+                                break
+                            m = id_re.match(line.strip())
+                            if m:
+                                found_id = m.group(1).strip()
+                                break
+                except OSError:
+                    pass
+            if not found_id:
+                base = os.path.basename(rel_spec)
+                if base.endswith(".spec.md") or base.endswith(".delta.md"):
+                    stem = base.rsplit(".", 2)[0]
+                    found_id = re.sub(r"[^A-Z0-9_\-]", "_", stem.upper()).strip("_")
+            if found_id:
+                spec_ids.add(found_id)
+        return sorted(spec_ids)
+
+    def _build_tiered_test_plan(
+        self,
+        all_affected_services: List[str],
+        affected_specs: List[str],
+        unit_cmds: List[str],
+    ) -> Dict[str, Any]:
+        """Build L1 (PR Gate) and L3 (Release Gate) commands with selective E2E tags."""
+        tiers = resolve_testing_tiers(self.project_root) if resolve_testing_tiers else {}
+        default_exec = str((tiers or {}).get("default_execution_tier") or "pr_gate")
+        spec_ids = self._extract_spec_ids(affected_specs)
+        targeted_e2e_tags = (["@smoke"] + [f"@spec:{sid}" for sid in spec_ids]) if (all_affected_services or spec_ids) else []
+
+        pr_cmds = list(unit_cmds)
+        release_cmds = list(unit_cmds)
+        configured_e2e_paths: Dict[str, Dict[str, Any]] = {}
+
+        for tier_key, qa_cmd in (("api_e2e", "api-e2e"), ("ui_e2e", "playwright")):
+            t_cfg = tiers.get(tier_key) if isinstance(tiers, dict) else None
+            if not isinstance(t_cfg, dict) or not t_cfg.get("enabled"):
+                continue
+            configured_e2e_paths[tier_key] = {
+                "path": t_cfg.get("abs_path") or t_cfg.get("raw_path") or "",
+                "is_external": bool(t_cfg.get("is_external", False)),
+                "repo_mode": str(t_cfg.get("repo_mode") or "same_repo"),
+            }
+            if targeted_e2e_tags:
+                grep_expr = "|".join(targeted_e2e_tags)
+                pr_cmds.append(f'ngpowers triage-qa {qa_cmd} --tier pr --grep "{grep_expr}"')
+            else:
+                pr_cmds.append(f"ngpowers triage-qa {qa_cmd} --tier pr")
+            release_cmds.append(f"ngpowers triage-qa {qa_cmd} --tier release")
+
+        return {
+            "execution_tier_default": default_exec,
+            "targeted_e2e_tags": targeted_e2e_tags,
+            "pr_recommended_tests": pr_cmds,
+            "release_recommended_tests": release_cmds,
+            "configured_e2e_paths": configured_e2e_paths,
         }
 
 
@@ -325,6 +400,14 @@ def main():
         if res["recommended_tests"]:
             print("\n 🧪 Recommended Targeted Tests:")
             for cmd in res["recommended_tests"]:
+                print(f"    $ {cmd}")
+        if res.get("pr_recommended_tests") and res["pr_recommended_tests"] != res["recommended_tests"]:
+            print("\n ⚡ PR Gate Tests (L1):")
+            for cmd in res["pr_recommended_tests"]:
+                print(f"    $ {cmd}")
+        if res.get("release_recommended_tests") and res["release_recommended_tests"] != res["recommended_tests"]:
+            print("\n 🚀 Release Gate Tests (L3):")
+            for cmd in res["release_recommended_tests"]:
                 print(f"    $ {cmd}")
         print("=" * 70 + "\n")
 

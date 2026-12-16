@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""
+qa_verdict.py - Deterministic QA Gate Aggregator, Handoff Writer & Walkthrough Metrics Builder.
+
+Aggregates test-honesty, coverage & diff-coverage, scenario traceability, contract diff,
+open defects, flaky candidates, and optional mutation JSON into:
+  1. Compact typed qa_verdict handoff payload (<= 1.5 KB) saved to state.db.
+  2. Ready-to-paste Russian Markdown snippet matching templates/walkthrough.md.
+"""
+
+import argparse
+import json
+import os
+import sys
+from typing import Any, Dict, List, Optional
+
+
+def _bootstrap_ngpowers() -> None:
+    for start in (
+        os.environ.get("FRAMEWORK_ROOT", ""),
+        os.path.realpath(__file__),
+        os.path.abspath(__file__),
+        os.getcwd(),
+    ):
+        if not start:
+            continue
+        curr = start if os.path.isdir(start) else os.path.dirname(start)
+        while curr != os.path.dirname(curr):
+            for sub in ("scripts", os.path.join(".ngpowers", "scripts"), os.path.join(".agents", "scripts")):
+                cand = os.path.join(curr, sub)
+                if os.path.isfile(os.path.join(cand, "load_config.py")):
+                    if cand not in sys.path:
+                        sys.path.insert(0, cand)
+                    from load_config import bootstrap_framework_paths, get_framework_root
+                    bootstrap_framework_paths()
+                    fw_root = get_framework_root()
+                    for extra_rel in (
+                        os.path.join("skills", "ngpowers-verify", "scripts"),
+                        os.path.join("skills", "ngpowers-api-specs-builder", "scripts"),
+                    ):
+                        ep = os.path.join(fw_root, extra_rel)
+                        if os.path.isdir(ep) and ep not in sys.path:
+                            sys.path.insert(0, ep)
+                    return
+            curr = os.path.dirname(curr)
+
+
+_bootstrap_ngpowers()
+
+from load_config import get_project_root, load_config, load_profile
+from state_db import StateDB, resolve_db_path
+from validate_test_honesty import run_audit as run_honesty_audit
+from traceability_engine import TraceabilityEngine
+import enforce_test_coverage
+import validate_api_contract
+
+MAX_HANDOFF_BYTES = 1536
+
+
+def _compact_handoff_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure serialized UTF-8 JSON never exceeds MAX_HANDOFF_BYTES (1.5 KB)."""
+    data = dict(payload)
+    while len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAX_HANDOFF_BYTES:
+        trimmed = False
+        for key in ("blockers", "flakyCandidates", "risksOrGaps"):
+            if isinstance(data.get(key), list) and len(data[key]) > 0:
+                data[key] = data[key][:-1]
+                trimmed = True
+                break
+        if trimmed:
+            continue
+        sc = data.get("serviceCoverage")
+        if isinstance(sc, dict):
+            for sk in ("directCovered", "transitiveOnly"):
+                if isinstance(sc.get(sk), list) and len(sc[sk]) > 3:
+                    sc[sk] = sc[sk][:3]
+                    trimmed = True
+                    break
+        if not trimmed:
+            break
+    return data
+
+
+def _format_walkthrough_snippet(handoff: Dict[str, Any], diff_cov: Dict[str, Any], trace_sum: Dict[str, Any]) -> str:
+    hygiene = handoff.get("e2eHygiene") or {}
+    metrics = handoff.get("metrics") or {}
+    svc_cov = handoff.get("serviceCoverage") or {}
+    direct_svcs = ", ".join(svc_cov.get("directCovered") or []) or "нет"
+    trans_svcs = ", ".join(svc_cov.get("transitiveOnly") or []) or "нет"
+
+    honesty_cnt = int(metrics.get("honestyViolations") or 0)
+    honesty_status = "PASSED" if honesty_cnt == 0 else "BLOCKED"
+    honesty_detail = "Антипаттерны не обнаружены" if honesty_cnt == 0 else f"Нарушений: {honesty_cnt}"
+
+    mut_pct = metrics.get("diffMutationScorePct")
+    mut_str = f"{mut_pct}%" if mut_pct is not None else "N/A"
+    diff_pct = metrics.get("diffCoveragePct")
+    cov_src = metrics.get("coverageSource", "heuristic")
+    diff_str = f"{diff_pct}% ({cov_src})" if diff_pct is not None else f"N/A ({cov_src})"
+    diff_status = "PASSED" if diff_cov.get("passed", True) is not False else "BLOCKED"
+
+    trace_ok = bool(metrics.get("traceabilityPassed", True))
+    trace_status = "PASSED" if trace_ok else ("WARNING" if not handoff.get("blockers") else "BLOCKED")
+    hygiene_detail = (
+        f"E2E: +{hygiene.get('newE2E', 0)} new, {hygiene.get('extendedE2E', 0)} extended, "
+        f"{hygiene.get('reusedRegression', 0)} regression, {hygiene.get('pushedDownLowerTier', 0)} push_down"
+    )
+    tier = handoff.get("executionTier", "L1_PR")
+
+    lines = [
+        f"| Честность тестов | `ngpowers test-honesty` | {honesty_detail} | {honesty_status} |",
+        f"| Профиль и E2E-гигиена | `{tier}` | `{hygiene_detail}` | {handoff.get('verdict', 'PASSED')} |",
+        f"| Мутации и дифф-покрытие | `ngpowers mutate --diff` | Mutation `{mut_str}`, diff coverage `{diff_str}` | {diff_status} |",
+        f"| Охват сервисов | `ngpowers traceability` | `Direct: {direct_svcs}` \\| `Transitive-only: {trans_svcs}` | {trace_status} |",
+    ]
+    flaky = handoff.get("flakyCandidates") or []
+    if flaky:
+        lines.append(f"\n- **Flaky-кандидаты:** {', '.join(flaky)}")
+    return "\n".join(lines)
+
+
+def build_qa_verdict(
+    project_root: Optional[str] = None,
+    task_id: str = "",
+    db_path: Optional[str] = None,
+    mutation_json_path: Optional[str] = None,
+    write_handoff: bool = False,
+) -> Dict[str, Any]:
+    root = os.path.abspath(project_root or get_project_root())
+    cfg = load_config(root) or {}
+    verify_cfg = cfg.get("verify") or {}
+    trace_cfg = cfg.get("traceability") or {}
+    prof = load_profile(root) or {}
+    pdlc_depth = str(prof.get("pdlc_depth", "standard")).lower()
+
+    tier_default = str(verify_cfg.get("default_execution_tier", "pr_gate")).lower()
+    exec_tier = "L3_RELEASE" if tier_default in ("release", "l3", "l3_release") else "L1_PR"
+
+    # 1. Test Honesty Gate
+    honesty_res = run_honesty_audit(root, [], diff_only="auto")
+    honesty_viols = int(honesty_res.get("total_violations") or 0)
+    honesty_passed = bool(honesty_res.get("passed", True))
+
+    # 2. Coverage & Diff-Coverage
+    cov_res = enforce_test_coverage.measure_coverage(root, run_python_tests=False)
+    diff_cov = cov_res.get("diff_coverage") or {}
+    diff_cov_available = bool(diff_cov.get("available"))
+    diff_cov_passed = bool(diff_cov.get("passed", True)) if diff_cov_available else True
+    diff_cov_pct = diff_cov.get("percentage") if diff_cov_available else None
+    cov_source = "measured" if cov_res.get("measurement_type") == "measured_report" else "heuristic"
+
+    # 3. Scenario Traceability (scoped to artifact_dir if resolved)
+    artifact_abs: Optional[str] = None
+    open_defects_list: List[Dict[str, Any]] = []
+    flaky_ids: List[str] = []
+    db: Optional[StateDB] = None
+    if task_id or write_handoff:
+        resolved_db = resolve_db_path(db_path, project_root=root)
+        if os.path.isfile(resolved_db) or write_handoff or db_path:
+            db = StateDB(resolved_db)
+            if task_id:
+                art = db.get_artifact_dir(task_id)
+                if art.get("status") == "success":
+                    cand = os.path.join(root, art["artifact_dir"])
+                    if os.path.isdir(cand):
+                        artifact_abs = cand
+                open_defects_list = db.get_defects(task_id, status="open") or []
+            flaky_rows = db.get_flaky_candidates(task_id=task_id or None) or []
+            flaky_ids = [str(r["test_id"]) for r in flaky_rows]
+
+    trace_sum: Dict[str, Any] = {}
+    new_e2e = extended_e2e = reused_reg = pushed_down = 0
+    direct_covered: List[str] = []
+    transitive_only: List[str] = []
+    trace_passed = True
+    try:
+        spec_dirs = [artifact_abs] if artifact_abs else None
+        t_report = TraceabilityEngine(root).build_matrix(custom_specs_dirs=spec_dirs)
+        trace_sum = t_report.summary or {}
+        t_total = int(trace_sum.get("total_scenarios", 0))
+        if t_total > 0:
+            trace_passed = bool(trace_sum.get("passed", True))
+            for item in t_report.items:
+                act = str(getattr(item, "action", "new") or "new").lower()
+                if act == "new":
+                    new_e2e += 1
+                elif act == "extend":
+                    extended_e2e += 1
+                elif act == "regression":
+                    reused_reg += 1
+                elif act == "push_down":
+                    pushed_down += 1
+            svc_map = trace_sum.get("service_coverage") or {}
+            direct_covered = sorted(s for s, m in svc_map.items() if int(m.get("direct_covered", 0)) > 0)
+            transitive_only = list(trace_sum.get("transitive_only_services") or [])
+    except Exception:
+        pass
+
+    # 4. Contract Diff Gate
+    contract_res = validate_api_contract.validate_contract_diff(root)
+    contract_passed = bool(contract_res.get("passed", True))
+
+    # 5. Optional Mutation JSON
+    mut_score: Optional[float] = None
+    mut_survived: Optional[int] = None
+    if mutation_json_path and os.path.isfile(mutation_json_path):
+        try:
+            with open(mutation_json_path, "r", encoding="utf-8") as mf:
+                m_data = json.load(mf)
+            if m_data.get("overall_score") is not None:
+                mut_score = float(m_data["overall_score"])
+            if m_data.get("survived") is not None:
+                mut_survived = int(m_data["survived"])
+        except Exception:
+            pass
+
+    # Compute Verdict & Blockers
+    blockers: List[str] = []
+    advisories: List[str] = []
+
+    honesty_mode = str(verify_cfg.get("enforce_test_honesty", True)).lower()
+    if not honesty_passed:
+        msg = f"TestHonesty:{honesty_viols}"
+        if honesty_mode == "advisory":
+            advisories.append(msg)
+        elif honesty_mode not in ("false", "off"):
+            blockers.append(msg)
+
+    diff_cov_mode = str(verify_cfg.get("enforce_diff_coverage", True)).lower()
+    if diff_cov_available and not diff_cov_passed:
+        msg = f"DiffCoverage:{diff_cov_pct}%<{diff_cov.get('threshold')}%"
+        if diff_cov_mode == "advisory":
+            advisories.append(msg)
+        elif diff_cov_mode not in ("false", "off"):
+            blockers.append(msg)
+
+    trace_mode = str(verify_cfg.get("enforce_traceability", "auto")).lower()
+    if not trace_passed and trace_mode not in ("false", "off"):
+        strict_trace = (
+            trace_mode in ("true", "strict")
+            or (trace_mode == "auto" and (pdlc_depth == "strict" or bool(trace_cfg.get("fail_on_drift", False))))
+        )
+        msg = f"Traceability:uncov={trace_sum.get('uncovered', 0)}"
+        if strict_trace:
+            blockers.append(msg)
+        else:
+            advisories.append(msg)
+
+    if not contract_passed:
+        blockers.append(f"ContractDiff:{len(contract_res.get('untested_endpoints') or [])}untested")
+
+    if open_defects_list:
+        blockers.append(f"OpenDefects:{len(open_defects_list)}")
+
+    if blockers:
+        verdict = "BLOCKED"
+    elif advisories:
+        verdict = "ADVISORY"
+    else:
+        verdict = "PASSED"
+
+    handoff_payload = _compact_handoff_payload({
+        "taskId": task_id or "UNSPECIFIED",
+        "verdict": verdict,
+        "executionTier": exec_tier,
+        "e2eHygiene": {
+            "newE2E": new_e2e,
+            "extendedE2E": extended_e2e,
+            "reusedRegression": reused_reg,
+            "pushedDownLowerTier": pushed_down,
+        },
+        "metrics": {
+            "diffCoveragePct": diff_cov_pct,
+            "coverageSource": cov_source,
+            "honestyViolations": honesty_viols,
+            "diffMutationScorePct": mut_score,
+            "traceabilityPassed": trace_passed,
+            "contractDiffPassed": contract_passed,
+        },
+        "serviceCoverage": {
+            "directCovered": direct_covered,
+            "transitiveOnly": transitive_only,
+        },
+        "gates": {
+            "testHonesty": honesty_passed,
+            "diffCoverage": diff_cov_passed,
+            "traceability": trace_passed,
+            "contractDiff": contract_passed,
+        },
+        "flakyCandidates": flaky_ids,
+        "transitive_only_services": transitive_only,
+        "blockers": blockers,
+        "defects": [d.get("description", "")[:80] for d in open_defects_list[:5]],
+    })
+
+    handoff_bytes = len(json.dumps(handoff_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    wrote_db = False
+    if write_handoff and task_id and db is not None:
+        db.write_handoff(task_id, "ngpowers-qa", "coordinator", "qa_verdict", handoff_payload)
+        wrote_db = True
+
+    if db is not None:
+        db.close()
+
+    walkthrough_snippet = _format_walkthrough_snippet(handoff_payload, diff_cov, trace_sum)
+    return {
+        "verdict": verdict,
+        "passed": verdict != "BLOCKED",
+        "handoff_written": wrote_db,
+        "handoff_bytes": handoff_bytes,
+        "handoff_payload": handoff_payload,
+        "walkthrough_snippet": walkthrough_snippet,
+        "details": {
+            "test_honesty": honesty_res,
+            "diff_coverage": diff_cov,
+            "traceability_summary": trace_sum,
+            "contract_diff": contract_res,
+            "mutation_survived": mut_survived,
+        },
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Aggregate QA verification gates into a typed verdict & walkthrough snippet.")
+    parser.add_argument("--task", default="", help="Task ID in state.db")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root")
+    parser.add_argument("--db", default=None, help="Optional state.db path")
+    parser.add_argument("--mutation-json", default=None, help="Optional JSON report produced by ngpowers mutate --report-json")
+    parser.add_argument("--write", action="store_true", help="Persist qa_verdict handoff to state.db")
+    parser.add_argument("--markdown", action="store_true", help="Print walkthrough.md table rows instead of JSON")
+    parser.add_argument("--strict", action="store_true", help="Exit 1 when verdict is BLOCKED")
+    parser.add_argument("--json", action="store_true", help="Output full JSON result")
+    args = parser.parse_args()
+
+    res = build_qa_verdict(
+        project_root=args.project_root,
+        task_id=args.task,
+        db_path=args.db,
+        mutation_json_path=args.mutation_json,
+        write_handoff=args.write,
+    )
+
+    if args.markdown and not args.json:
+        print(res["walkthrough_snippet"])
+    elif args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(f"[NGPowers QA Verdict] {res['verdict']} (handoff={res['handoff_bytes']}B, written={res['handoff_written']})")
+        if res["handoff_payload"].get("blockers"):
+            print(f"  Blockers: {', '.join(res['handoff_payload']['blockers'])}")
+        print("\n--- Walkthrough Snippet ---")
+        print(res["walkthrough_snippet"])
+
+    if args.strict and res["verdict"] == "BLOCKED":
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

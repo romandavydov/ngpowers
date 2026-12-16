@@ -1089,15 +1089,33 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
     target_branch = ask("  Target Git Branch (main / master / develop)", detected.get("default_branch") or "main")
 
     detected_testing = detected.get("detected_testing") or {}
+    detected_testing_paths = detected.get("detected_testing_paths") or {}
     print("\nStep 6 - Testing Contours (auto-detected; confirm or adjust, do NOT invent missing contours):")
     has_api_e2e = ask(
         "  Enable API E2E testing gate? (y/n)",
         "y" if detected_testing.get("api_e2e") else "n",
     ).lower().startswith("y")
+    api_e2e_path = ""
+    api_e2e_cmd = ""
+    if has_api_e2e:
+        api_e2e_path = ask(
+            "    API E2E directory/repo path (relative like ../qa-api or absolute)",
+            detected_testing_paths.get("api_e2e", ""),
+        )
+        api_e2e_cmd = ask("    API E2E command (optional, Enter for default)", "")
+
     has_ui_e2e = ask(
         "  Enable UI/Playwright E2E testing gate? (y/n)",
         "y" if detected_testing.get("ui_e2e") else "n",
     ).lower().startswith("y")
+    ui_e2e_path = ""
+    ui_e2e_cmd = ""
+    if has_ui_e2e:
+        ui_e2e_path = ask(
+            "    UI/Playwright E2E directory/repo path (relative like ../qa-ui or absolute)",
+            detected_testing_paths.get("ui_e2e", ""),
+        )
+        ui_e2e_cmd = ask("    UI E2E command (optional, Enter for Playwright default)", "")
 
     obs_setup: Optional[Dict[str, Any]] = None
     init_product_ctx = False
@@ -1156,8 +1174,22 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
         "target_branch": target_branch,
         "testing_tiers": {
             "unit": {"enabled": True, "min_coverage": 80.0},
-            "api_e2e": {"enabled": has_api_e2e, "path": "", "command": ""},
-            "ui_e2e": {"enabled": has_ui_e2e, "path": "", "command": ""},
+            "api_e2e": {
+                "enabled": has_api_e2e,
+                "path": api_e2e_path,
+                "repo_mode": "auto",
+                "command": api_e2e_cmd,
+                "pr_command": "",
+                "release_command": "",
+            },
+            "ui_e2e": {
+                "enabled": has_ui_e2e,
+                "path": ui_e2e_path,
+                "repo_mode": "auto",
+                "command": ui_e2e_cmd,
+                "pr_command": "",
+                "release_command": "",
+            },
         },
     }
 
@@ -1187,6 +1219,7 @@ def _sync_managed_gitignore(target_dir: str, selected_envs: List[str]) -> None:
 
     entries = [
         ".ngpowers/workspaces/",
+        ".ngpowers/cache/",
         ".ngpowers/*.db",
         ".ngpowers/*.db-*",
         ".ngpowers/telemetry.jsonl",
@@ -1669,21 +1702,27 @@ def install_ngpowers(
 
     # Populate verify.testing_tiers from wizard or non-destructive repo auto-detection
     verify_cfg = cfg_data.setdefault("verify", {})
+    verify_cfg.setdefault("default_execution_tier", "pr_gate")
     explicit_tiers = (profile or {}).get("testing_tiers")
     if isinstance(explicit_tiers, dict):
         verify_cfg["testing_tiers"] = explicit_tiers
     else:
         det_test = detected.get("detected_testing") or {}
+        det_paths = detected.get("detected_testing_paths") or {}
         tiers = verify_cfg.setdefault("testing_tiers", {})
         tiers.setdefault("unit", {"enabled": True, "min_coverage": 80.0})
         for tier_key in ("api_e2e", "ui_e2e"):
             raw_tier = existing_raw_tiers.get(tier_key)
             curr_tier = tiers.get(tier_key) if isinstance(tiers.get(tier_key), dict) else {}
+            det_path = str(det_paths.get(tier_key, "") or "")
             if isinstance(raw_tier, dict):
                 merged_tier = {
                     "enabled": bool(raw_tier["enabled"]) if "enabled" in raw_tier else bool(det_test.get(tier_key, False)),
-                    "path": str(raw_tier.get("path", curr_tier.get("path", "")) or ""),
+                    "path": str(raw_tier["path"] or "") if "path" in raw_tier else (str(curr_tier.get("path", "") or "") or det_path),
+                    "repo_mode": str(raw_tier.get("repo_mode", curr_tier.get("repo_mode", "auto")) or "auto"),
                     "command": str(raw_tier.get("command", curr_tier.get("command", "")) or ""),
+                    "pr_command": str(raw_tier.get("pr_command", curr_tier.get("pr_command", "")) or ""),
+                    "release_command": str(raw_tier.get("release_command", curr_tier.get("release_command", "")) or ""),
                 }
                 for extra_k, extra_v in raw_tier.items():
                     if extra_k not in merged_tier:
@@ -1692,8 +1731,11 @@ def install_ngpowers(
             else:
                 tiers[tier_key] = {
                     "enabled": bool(det_test.get(tier_key, False)),
-                    "path": str(curr_tier.get("path", "") or ""),
+                    "path": str(curr_tier.get("path", "") or "") or det_path,
+                    "repo_mode": str(curr_tier.get("repo_mode", "auto") or "auto"),
                     "command": str(curr_tier.get("command", "") or ""),
+                    "pr_command": str(curr_tier.get("pr_command", "") or ""),
+                    "release_command": str(curr_tier.get("release_command", "") or ""),
                 }
 
     # Sync configurable PSLC ORR enforcement & runtime metadata non-destructively

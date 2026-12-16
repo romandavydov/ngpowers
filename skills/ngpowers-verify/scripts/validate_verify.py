@@ -128,14 +128,20 @@ def validate_verify(task_id, project_root, resolved_db):
     except Exception as e:
         print(f"Warning: Spec drift check error: {e}", file=sys.stderr)
 
-    # Load verification and git configuration once
+    # Load verification, profile, and git configuration once
+    config = {}
+    verify_cfg = {}
+    pdlc_depth = "standard"
     target_branch = "main"
     strict_spec_drift = False
     try:
-        from load_config import get_target_branch, load_config
-        config = load_config(project_root)
+        from load_config import get_target_branch, load_config, load_profile
+        config = load_config(project_root) or {}
+        verify_cfg = config.get("verify") or {}
+        prof = load_profile(project_root) or {}
+        pdlc_depth = str(prof.get("pdlc_depth", "standard")).lower()
         target_branch = get_target_branch(project_root) or "main"
-        strict_spec_drift = bool(config.get("verify", {}).get("strict_spec_drift", False))
+        strict_spec_drift = bool(verify_cfg.get("strict_spec_drift", False))
     except Exception:
         pass
 
@@ -166,6 +172,173 @@ def validate_verify(task_id, project_root, resolved_db):
         all_warnings.append(drift_info)
     all_warnings.extend(slop_warnings)
 
+    gate_meta: dict = {}
+
+    # 1. Test Honesty Gate (Go / Python / TS / E2E / Rust / C#)
+    honesty_mode = verify_cfg.get("enforce_test_honesty", True)
+    if honesty_mode is not False and str(honesty_mode).lower() not in ("false", "off"):
+        try:
+            from validate_test_honesty import run_audit as run_honesty_audit
+            honesty_res = run_honesty_audit(project_root, [], diff_only="auto")
+            gate_meta["test_honesty"] = {
+                "passed": bool(honesty_res.get("passed", True)),
+                "scan_mode": honesty_res.get("scan_mode"),
+                "total_violations": honesty_res.get("total_violations", 0),
+                "by_rule": honesty_res.get("by_rule", {}),
+            }
+            if not honesty_res.get("passed", True):
+                rules_str = ", ".join(
+                    f"{r}={c}" for r, c in sorted((honesty_res.get("by_rule") or {}).items())
+                )
+                msg = (
+                    f"Test Honesty Gate blocked: {honesty_res.get('total_violations', 0)} "
+                    f"violation(s) ({rules_str})"
+                )
+                if str(honesty_mode).lower() == "advisory":
+                    all_warnings.append(msg)
+                else:
+                    issues.append(msg)
+        except Exception as exc:
+            print(f"Warning: Test honesty check error: {exc}", file=sys.stderr)
+
+    # 2. Traceability Gate ([SCN-*] scenarios in task artifact_dir)
+    trace_mode = verify_cfg.get("enforce_traceability", "auto")
+    trace_cfg = config.get("traceability") or {}
+    if (
+        trace_mode is not False
+        and str(trace_mode).lower() not in ("false", "off")
+        and trace_cfg.get("enabled", True) is not False
+    ):
+        try:
+            from traceability_engine import TraceabilityEngine
+            t_report = TraceabilityEngine(project_root).build_matrix(custom_specs_dirs=[artifact_dir])
+            t_sum = t_report.summary or {}
+            t_total = int(t_sum.get("total_scenarios", 0))
+            if t_total > 0:
+                t_cov = int(t_sum.get("covered", 0))
+                t_uncov = int(t_sum.get("uncovered", 0))
+                t_drift = int(t_sum.get("drift_warning", 0))
+                t_taut = int(t_sum.get("tautology_warning", 0))
+                t_pct = float(t_sum.get("coverage_percentage", 100.0))
+                t_trans = list(t_sum.get("transitive_only_services") or [])
+                gate_meta["traceability"] = {
+                    "total_scenarios": t_total,
+                    "covered": t_cov,
+                    "uncovered": t_uncov,
+                    "drift_warnings": t_drift,
+                    "tautology_warnings": t_taut,
+                    "coverage_pct": t_pct,
+                    "transitive_only_services": t_trans,
+                }
+                if t_uncov > 0 or t_taut > 0 or t_drift > 0:
+                    msg = (
+                        f"Traceability Gate: uncovered={t_uncov}, "
+                        f"tautology={t_taut}, drift={t_drift} "
+                        f"({t_pct}%)"
+                    )
+                    is_strict_trace = (
+                        trace_mode is True
+                        or str(trace_mode).lower() == "strict"
+                        or (
+                            str(trace_mode).lower() == "auto"
+                            and (pdlc_depth == "strict" or bool(trace_cfg.get("fail_on_drift", False)))
+                        )
+                    )
+                    if is_strict_trace:
+                        issues.append(msg)
+                    else:
+                        all_warnings.append(msg)
+        except Exception as exc:
+            print(f"Warning: Traceability check error: {exc}", file=sys.stderr)
+
+    # 3. Diff-Coverage Gate (reads existing coverage reports without re-running tests)
+    diff_cov_mode = verify_cfg.get("enforce_diff_coverage", True)
+    if diff_cov_mode is not False and str(diff_cov_mode).lower() not in ("false", "off"):
+        try:
+            verify_scripts_dir = os.path.dirname(os.path.abspath(__file__))
+            if verify_scripts_dir not in sys.path:
+                sys.path.insert(0, verify_scripts_dir)
+            import enforce_test_coverage
+            cov_res = enforce_test_coverage.measure_coverage(project_root, run_python_tests=False)
+            diff_cov = cov_res.get("diff_coverage") or {}
+            if diff_cov.get("available"):
+                gate_meta["diff_coverage"] = diff_cov
+                if not diff_cov.get("passed"):
+                    msg = (
+                        f"Diff Coverage Gate blocked: {diff_cov.get('percentage')}% < "
+                        f"{diff_cov.get('threshold')}% on changed lines."
+                    )
+                    if str(diff_cov_mode).lower() == "advisory":
+                        all_warnings.append(msg)
+                    else:
+                        issues.append(msg)
+            elif (
+                bool(verify_cfg.get("require_coverage_report", False))
+                and cov_res.get("measurement_type") != "measured_report"
+            ):
+                issues.append(
+                    "Coverage report required (verify.require_coverage_report=true) but none found."
+                )
+        except Exception as exc:
+            print(f"Warning: Diff-coverage check error: {exc}", file=sys.stderr)
+
+    # 4. QA Verdict Handoff Gate (state.db handoffs)
+    try:
+        handoffs = db.get_handoffs(task_id) or []
+        latest_qa_payload = None
+        for h in reversed(handoffs):
+            action = str(h.get("action") or "").lower()
+            sender = str(h.get("sender") or "").lower()
+            payload = h.get("payload") if isinstance(h.get("payload"), dict) else {}
+            if action == "qa_verdict" or ("verdict" in payload and sender in ("ngpowers-qa", "qa")):
+                latest_qa_payload = payload
+                break
+        if latest_qa_payload is not None:
+            qa_verdict = str(latest_qa_payload.get("verdict") or "").strip().upper()
+            if qa_verdict:
+                gate_meta["qa_verdict"] = qa_verdict
+                if qa_verdict == "BLOCKED":
+                    issues.append("QA Verdict Handoff blocked: latest QA verdict is BLOCKED.")
+    except Exception as exc:
+        print(f"Warning: QA handoff check error: {exc}", file=sys.stderr)
+
+    # 5. Contract Diff Gate (0 ms no-op unless OpenAPI / Proto / GraphQL contracts changed)
+    cd_mode = verify_cfg.get("enforce_contract_diff", "auto")
+    if cd_mode is not False and str(cd_mode).lower() not in ("false", "off"):
+        try:
+            from load_config import get_framework_root
+            api_scripts_dir = os.path.join(get_framework_root(), "skills", "ngpowers-api-specs-builder", "scripts")
+            if os.path.isdir(api_scripts_dir) and api_scripts_dir not in sys.path:
+                sys.path.insert(0, api_scripts_dir)
+            import validate_api_contract
+            cd_res = validate_api_contract.validate_contract_diff(project_root)
+            if cd_res.get("status") != "skipped":
+                untested_cnt = len(cd_res.get("untested_endpoints") or [])
+                breaking_cnt = len(cd_res.get("breaking_changes") or [])
+                gate_meta["contract_diff"] = {
+                    "passed": bool(cd_res.get("passed", True)),
+                    "changed_contracts": list(cd_res.get("changed_contracts") or []),
+                    "untested_count": untested_cnt,
+                    "breaking_count": breaking_cnt,
+                }
+                if not cd_res.get("passed", True):
+                    msg = (
+                        f"Contract Diff Gate: untested_endpoints={untested_cnt}, "
+                        f"breaking_changes={breaking_cnt}"
+                    )
+                    is_strict_cd = (
+                        cd_mode is True
+                        or str(cd_mode).lower() == "strict"
+                        or breaking_cnt > 0
+                        or (str(cd_mode).lower() == "auto" and pdlc_depth == "strict")
+                    )
+                    if is_strict_cd:
+                        issues.append(msg)
+                    else:
+                        all_warnings.append(msg)
+        except Exception as exc:
+            print(f"Warning: Contract diff check error: {exc}", file=sys.stderr)
+
     if issues:
         payload = {
             "status": "blocked",
@@ -173,6 +346,7 @@ def validate_verify(task_id, project_root, resolved_db):
             "message": f"Verification Gate failed for task {task_id}",
             "issues": issues,
             **slop_meta,
+            **gate_meta,
         }
         if all_warnings:
             payload["warnings"] = all_warnings
@@ -187,6 +361,7 @@ def validate_verify(task_id, project_root, resolved_db):
         "target_branch": target_branch,
         "next_steps": f"Task verified. Merge branch into '{target_branch}' and run 'ngpowers worktree prune'.",
         **slop_meta,
+        **gate_meta,
     }
     if drift_info:
         res_payload["drift_warning"] = drift_info

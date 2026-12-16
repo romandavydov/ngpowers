@@ -39,7 +39,7 @@ MUST NOT run full-repo mutation testing on every commit. Apply:
 - **Pre-exclude noise:** Generated code, migrations, logging, telemetry, plain DTOs/configs.
 
 ### Step 2. Execute Run and Classify Outcomes
-Run the built-in Python runner (or stack-native engine):
+Run the built-in Python runner (or stack-native engine via `--engine auto|python|rust|go|ts|csharp` and `--dry-run`):
 ```bash
 # Fast local diff run
 ngpowers mutate --diff --min-score 75

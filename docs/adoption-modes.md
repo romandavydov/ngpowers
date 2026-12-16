@@ -31,7 +31,7 @@ flowchart TD
 
 ## 2. Матрица всех 10 пресетов
 
-| Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 53) | Профиль MCP | Ссылка на кейс |
+| Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 54) | Профиль MCP | Ссылка на кейс |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `pdlc` (compact `11` / full `53`) | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 | **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `pdlc` (compact `11` / full `53`) | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
@@ -44,7 +44,7 @@ flowchart TD
 | **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **31** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
 | **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **32** | `e2e` (compact `12` / full `70`; `+events`: `13` / `76`) | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 
-> Остальные навыки до `53` — admin/meta пакет (`+5` навыков при `include_admin_skills: true`, по умолчанию `false` для экономии Turn-0 контекста), языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональный аддон `events` (`ngpowers-events-setup`, `ngpowers-events-ops`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
+> Остальные навыки до `54` — admin/meta пакет (`+5` навыков при `include_admin_skills: true`, по умолчанию `false` для экономии Turn-0 контекста), языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональный аддон `events` (`ngpowers-events-setup`, `ngpowers-events-ops`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
 
 ---
 

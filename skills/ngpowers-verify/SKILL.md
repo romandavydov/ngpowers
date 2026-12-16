@@ -42,10 +42,15 @@ Execute all 6 steps sequentially without skipping:
 > - **`ngpowers-security`:** OWASP/secrets (`ngpowers owasp-scan`), STRIDE, dependency audit.
 > In `org_mode: solo`, without subagents, or when `agent_roster: lean` omits a specialist profile, execute any unmounted roles sequentially inline with explicit lens switching.
 
-1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test`, `ngpowers triage-rust lint` / `ngpowers triage-rust test`, `ngpowers triage-csharp test`, `npm test`, etc.).
-2. **Coverage, Honesty & Diff Mutation (`ngpowers-qa`):** Run `ngpowers enforce-coverage`, `ngpowers test-honesty` (diff-first by default; pass `--full` for whole-repo check), and `ngpowers mutate --diff --min-score 75`.
-3. **Independent Code Review (`ngpowers-code-reviewer`):** Run `ngpowers code-review` and inspect diff for swallowed errors, dead code, `prd.md` scope violations, and architectural drift (`ngpowers detect-spec-drift`, diff-first by default; pass `--full` for whole-component scan).
-4. **OWASP & CISO Audit (`ngpowers-security`):** Run `ngpowers owasp-scan --diff-only` / `ngpowers security-surface --diff` (Risk-Adaptive CISO selects `maximum` on auth/crypto/iam/sql/k8s/trading diffs and `balanced`/`minimal` on routine UI/docs diffs) and STRIDE check (Rust: `ngpowers triage-security cargo-audit`; C#/.NET: `ngpowers triage-security dotnet-vuln`).
+1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test --with-coverage`, `ngpowers triage-rust lint` / `ngpowers triage-rust test --with-coverage`, `ngpowers triage-csharp test --with-coverage`, `npm test`, etc.).
+2. **Automatic Execution Cadence (`L0–L3`, zero extra user prompts):**
+   - `L0 (Inner Loop, Phase 3)`: `fast-lint` + unit/component tests for the edited package only (`<15s`).
+   - `L1 (PR Gate, Phase 4 default)`: run `ngpowers impact --json` to execute affected unit/component suites, `enforce-coverage`, `test-honesty`, `validate-api --diff`, `mutate --diff --min-score 75`, targeted E2E (`ngpowers triage-qa api-e2e --tier pr` / `ngpowers triage-qa playwright --tier pr --grep "<tags>"` when enabled), and `ngpowers qa-verdict --task <feature_id> --write`.
+   - `L2 (Integration / Nightly)`: full API E2E, contract checks, `@cuj`, `mutate --check-baseline`, and schema fuzzing.
+   - `L3 (Release Gate)`: full regression (`--tier release`) triggered automatically before production deploy (`ngpowers-pslc-change-risk` *(when enabled by profile)*) or when `--tier release` is requested.
+3. **Coverage, Honesty & Diff Mutation (`ngpowers-qa`):** Run `ngpowers enforce-coverage`, `ngpowers test-honesty` (diff-first by default; pass `--full` for whole-repo check), `ngpowers validate-api --diff`, `ngpowers mutate --diff --min-score 75`, and aggregate into a compact handoff via `ngpowers qa-verdict --task <feature_id> --write`.
+4. **Independent Code Review (`ngpowers-code-reviewer`):** Run `ngpowers code-review` and inspect diff for swallowed errors, dead code, `prd.md` scope violations, and architectural drift (`ngpowers detect-spec-drift`, diff-first by default; pass `--full` for whole-component scan).
+5. **OWASP & CISO Audit (`ngpowers-security`):** Run `ngpowers owasp-scan --diff-only` / `ngpowers security-surface --diff` (Risk-Adaptive CISO selects `maximum` on auth/crypto/iam/sql/k8s/trading diffs and `balanced`/`minimal` on routine UI/docs diffs) and STRIDE check (Rust: `ngpowers triage-security cargo-audit`; C#/.NET: `ngpowers triage-security dotnet-vuln`).
 
 ---
 
@@ -115,3 +120,4 @@ Confirm verdict: `SUCCESS: Verification Quality Gate PASSED`.
 - `ngpowers learn-context --task <feature_id>` — extract learning signals from `state.db` for `/ngpowers-learn`.
 - `ngpowers archive --task <feature_id>` — move artifacts to `docs/archive/YYYY/QX/`.
 - `ngpowers-changelog-generator` *(when enabled by profile)* — generate release changelog prior to commit.
+- [references/test-design-playbook.md](references/test-design-playbook.md) — Test Placement (`regression | extend | new | push_down`), pre-code corner-case techniques, and UI state matrix.

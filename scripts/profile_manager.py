@@ -270,6 +270,7 @@ def _scan_tree_for_profile(
     visited_dirs: set,
     skip_dirs: set,
     detect_child_git: bool = False,
+    detected_testing_paths: Optional[Dict[str, str]] = None,
 ) -> tuple:
     """Scans a directory tree (up to depth 3) for stacks, tests, specs, and child git repos."""
     found_git = False
@@ -291,6 +292,8 @@ def _scan_tree_for_profile(
         low_rel_dir = effective_rel.lower()
         if any(seg in low_rel_dir.split("/") for seg in ("e2e", "api-e2e", "integration")):
             detected_testing["api_e2e"] = True
+            if detected_testing_paths is not None and not detected_testing_paths.get("api_e2e"):
+                detected_testing_paths["api_e2e"] = effective_rel
         for fn in filenames:
             low = fn.lower()
             if (
@@ -306,6 +309,8 @@ def _scan_tree_for_profile(
                 detected_testing["unit"] = True
             if low.startswith("playwright.config.") or (low.endswith(".spec.ts") and "e2e" in low_rel_dir):
                 detected_testing["ui_e2e"] = True
+                if detected_testing_paths is not None and not detected_testing_paths.get("ui_e2e"):
+                    detected_testing_paths["ui_e2e"] = effective_rel
             if low in ("go.mod", "go.work"):
                 stacks.add("go")
             elif low == "cargo.toml":
@@ -320,6 +325,8 @@ def _scan_tree_for_profile(
                     if "playwright" in pkg_txt.lower():
                         stacks.add("playwright-e2e")
                         detected_testing["ui_e2e"] = True
+                        if detected_testing_paths is not None and not detected_testing_paths.get("ui_e2e"):
+                            detected_testing_paths["ui_e2e"] = effective_rel
                 except Exception:
                     pass
             elif low in ("pyproject.toml", "requirements.txt"):
@@ -566,6 +573,10 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
         "api_e2e": False,
         "ui_e2e": False,
     }
+    detected_testing_paths = {
+        "api_e2e": "",
+        "ui_e2e": "",
+    }
 
     skip_dirs = _REPO_SCAN_SKIP_DIRS
     visited_dirs = set()
@@ -578,6 +589,7 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
         visited_dirs,
         skip_dirs,
         detect_child_git=True,
+        detected_testing_paths=detected_testing_paths,
     )
     has_git = has_git or root_git
     has_specs = has_specs or root_specs
@@ -610,10 +622,13 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
                 visited_dirs,
                 skip_dirs,
                 detect_child_git=False,
+                detected_testing_paths=detected_testing_paths,
             )
             has_specs = has_specs or comp_specs
         elif any(seg in comp_key.lower().split("/") for seg in ("e2e", "api-e2e", "integration")):
             detected_testing["api_e2e"] = True
+            if not detected_testing_paths.get("api_e2e"):
+                detected_testing_paths["api_e2e"] = comp_key
 
     for ide_key, rel_dir in IDE_DIR_MAP.items():
         if os.path.exists(os.path.join(root, rel_dir)):
@@ -631,6 +646,7 @@ def detect_repo_profile(project_root: Optional[str] = None) -> Dict[str, Any]:
         "default_branch": default_branch,
         "repo_branches": repo_branches,
         "detected_testing": detected_testing,
+        "detected_testing_paths": detected_testing_paths,
         "detected_runtime": detected_runtime,
     }
 

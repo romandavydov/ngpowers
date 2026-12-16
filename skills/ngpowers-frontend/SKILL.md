@@ -66,6 +66,7 @@ Engineering standard for TypeScript web applications on **pure React (Vite / Web
 
 ## 4. Build & Quality Verification
 
+For unit, component, contract, and E2E layer placement, see [references/testing-pyramid.md](references/testing-pyramid.md).
 Run checks through NGPowers triage wrappers to avoid raw build/lint log noise:
 - **Build:** `ngpowers triage-frontend build` (or MCP `ngpowers_triage(action="frontend", params={"command": "build"})`).
 - **TypeScript typecheck:** `ngpowers triage-frontend typecheck`.

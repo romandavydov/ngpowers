@@ -24,9 +24,18 @@ Prefer locators in strict priority order:
 - MUST NOT select bare tags (`page.locator('button')`) outside an isolated container.
 - During incremental refactors, use hybrid locators: `this.page.getByTestId('submit-button').or(this.page.getByRole('button', { name: 'Save' }))`.
 
-## 2. Scaffolding, Data Seeding, and Fast Auth
+## 2. Test Placement & Agentic Workflow (Seed -> Verify -> Heal)
 
-- **Spec-to-E2E scaffolding:** Generate Playwright templates from `### [SCN-*]` spec scenarios:
+- **Extend-Before-Add:** Inspect existing specs inside `verify.testing_tiers.ui_e2e.path` (internal or external repository) before creating new tests:
+  - `Action: regression`: run targeted existing journeys (`ngpowers triage-qa playwright --tier pr --grep "@spec:..."`), add zero new E2E tests.
+  - `Action: extend`: add steps and assertions into the existing journey `*.spec.ts` instead of creating a duplicate `test(...)`.
+  - `Action: new`: run `ngpowers e2e-gen --spec <delta.md>` only for new Critical User Journeys, cross-service seams, or `[SCN-SEC-*]` UI flows.
+- **Seed & Accessibility-Tree Verification:** Keep deterministic auth/environment preconditions in `tests/seed.spec.ts` or fixtures; verify ARIA/test-id locators against the Accessibility Tree of the running app rather than dumping raw DOM HTML.
+- **Honest Healing:** When fixing a failing test, repair only drifted locators or waits; NEVER weaken or rewrite a failing business assertion (log a defect via `ngpowers state add-defect`, or mark `test.fixme` only with a defect ID and `// @allow-skip`).
+
+## 3. Scaffolding, Data Seeding, and Fast Auth
+
+- **Spec-to-E2E scaffolding:** Generate Playwright templates from `### [SCN-*]` spec scenarios (`Action: new`):
   ```bash
   ngpowers e2e-gen --spec <delta.md>
   ```
@@ -35,7 +44,7 @@ Prefer locators in strict priority order:
 - **Fast Auth (session injection):** Inject auth tokens/cookies directly into the browser context via fixtures to jump straight to protected screens.
 - **Entity isolation:** Prefix emails, titles, and IDs with `TEST_WORKER_INDEX` and a unique `UUID`; scope all assertions to the current test's entities.
 
-## 3. Page Object Model (POM) and Waits
+## 4. Page Object Model (POM) and Waits
 
 - Place pages under `pages/`, extend `BasePage`, declare locators as `readonly`.
 - MUST NOT place assertions (`expect(...)`) inside Page Objects — keep assertions strictly in `*.spec.ts`.
@@ -49,7 +58,7 @@ Prefer locators in strict priority order:
 For POM/fixture templates, mobile/PWA checks, and Trace Viewer / CPU Throttling debugging, see [references/advanced-patterns.md](references/advanced-patterns.md).
 For AppSec E2E/API scenarios, test data/CI artifact protection, and AI Security Evals, follow [QA security invariants](../../templates/security/qa.md).
 
-## 4. Test Honesty Invariants (Zero Fake / Zero Business Mocks)
+## 5. Test Honesty Invariants (Zero Fake / Zero Business Mocks)
 
 Enforce test quality locally via `ngpowers test-honesty` and run suites via `ngpowers triage-qa playwright`:
 

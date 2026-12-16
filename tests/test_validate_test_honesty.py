@@ -36,8 +36,9 @@ class TestValidateTestHonesty(unittest.TestCase):
         code = (
             "func f() {\n"
             "  // line comment with } brace\n"
-            "  /* block comment with } and * / inside */\n"
-            '  s := "escaped \\"} quote"\n'
+            "  /* block comment with / and * and } before * / inside */\n"
+            '  /*x*//*}*/\n'
+            '  s := "plain } still in string \\"}"\n'
             "  raw := `raw \\` + \"}\"\n"
             "  if ok { a := 1 / 2 }\n"
             "} trailing"
@@ -104,6 +105,239 @@ class TestValidateTestHonesty(unittest.TestCase):
         rules = {v["rule"] for v in viols}
         self.assertIn("GO_RECOVER_SWALLOW", rules)
         self.assertIn("GO_ZERO_ASSERT", rules)
+
+    def test_new_honesty_rules_waits_conditional_visible_and_go_sleep(self):
+        # Go test with time.Sleep vs commented time.Sleep
+        pkg = self.root / "pkg"
+        pkg.mkdir()
+        go_src = (
+            "package demo\n"
+            'import ("testing"; "time")\n'
+            "func TestWithSleep(t *testing.T) {\n"
+            "    // time.Sleep(10 * time.Millisecond)\n"
+            "    time.Sleep(10 * time.Millisecond)\n"
+            "    if 1 != 1 { t.Fatal(\"fail\") }\n"
+            "}\n"
+        )
+        (pkg / "sleep_test.go").write_text(go_src, encoding="utf-8")
+        go_viols = vth.scan_go_package("pkg", ["pkg/sleep_test.go"], str(self.root))
+        sleep_viols = [v for v in go_viols if v["rule"] == "GO_HARDCODED_SLEEP"]
+        self.assertEqual(len(sleep_viols), 1)
+        self.assertEqual(sleep_viols[0]["line"], 5)
+
+        # Playwright spec with waitForTimeout, conditional isVisible without else, and valid if/else
+        e2e_dir = self.root / "tests"
+        e2e_dir.mkdir()
+        spec_src = (
+            "import { test, expect } from '@playwright/test';\n"
+            "test('flaky patterns', async ({ page }) => {\n"
+            "  // await page.waitForTimeout(100);\n"
+            "  await page.waitForTimeout(500);\n"
+            "  if (await page.getByRole('button').isVisible()) {\n"
+            "    await expect(page.getByRole('button')).toBeEnabled();\n"
+            "  }\n"
+            "  if (await page.getByText('ok').isVisible()) {\n"
+            "    await expect(page.getByText('ok')).toBeVisible();\n"
+            "  } else {\n"
+            "    await expect(page.getByText('empty')).toBeVisible();\n"
+            "  }\n"
+            "});\n"
+        )
+        spec_path = e2e_dir / "ui.spec.ts"
+        spec_path.write_text(spec_src, encoding="utf-8")
+        e2e_viols = vth.scan_e2e_spec("tests/ui.spec.ts", str(self.root))
+        e2e_rules = [v["rule"] for v in e2e_viols]
+        self.assertEqual(e2e_rules.count("E2E_HARDCODED_WAIT"), 1)
+        self.assertEqual(e2e_rules.count("E2E_CONDITIONAL_VISIBLE_SKIP"), 1)
+
+    def test_external_e2e_root_scanned_in_full_and_diff_modes(self):
+        import subprocess
+
+        app_dir = self.root / "app"
+        ext_e2e = self.root / "qa-e2e"
+        (app_dir / ".ngpowers").mkdir(parents=True)
+        (ext_e2e / "specs").mkdir(parents=True)
+
+        (app_dir / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            "verify:\n"
+            "  testing_tiers:\n"
+            "    ui_e2e:\n"
+            "      enabled: true\n"
+            '      path: "../qa-e2e"\n',
+            encoding="utf-8",
+        )
+
+        bad_spec = ext_e2e / "specs" / "checkout.spec.ts"
+        bad_spec.write_text(
+            "test('bad', async ({ page }) => {\n"
+            "  await page.waitForTimeout(200);\n"
+            "});\n",
+            encoding="utf-8",
+        )
+
+        # Full audit scans external directory
+        full_res = vth.run_audit(str(app_dir), [], diff_only=False)
+        self.assertFalse(full_res["passed"])
+        self.assertEqual(full_res["scanned_e2e_spec_files"], 1)
+        self.assertEqual(full_res["violations"][0]["rule"], "E2E_HARDCODED_WAIT")
+
+        # Separate git repo in external E2E: committed clean file vs untracked dirty file in diff mode
+        subprocess.run(["git", "init", "-b", "main"], cwd=str(ext_e2e), check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(ext_e2e), check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=str(ext_e2e), check=True, capture_output=True)
+
+        clean_spec = ext_e2e / "specs" / "legacy.spec.ts"
+        clean_spec.write_text("test('legacy', async ({ page }) => { await page.waitForTimeout(50); });\n", encoding="utf-8")
+        subprocess.run(["git", "add", "specs/legacy.spec.ts"], cwd=str(ext_e2e), check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=str(ext_e2e), check=True, capture_output=True)
+
+        # Now only checkout.spec.ts is untracked/changed in external repo
+        diff_res = vth.run_audit(str(app_dir), [], diff_only=True)
+        self.assertEqual(diff_res["scan_mode"], "diff")
+        self.assertEqual(diff_res["scanned_e2e_spec_files"], 1)
+        self.assertIn("checkout.spec.ts", diff_res["violations"][0]["file"])
+
+    def test_python_test_honesty_ast_rules_helpers_and_opt_outs(self):
+        tdir = self.root / "tests"
+        tdir.mkdir()
+        (tdir / "test_py_rules.py").write_text(
+            "import asyncio, time, unittest\n"
+            "\n"
+            "def verify_ok(a, b):\n"
+            "    assert a == b\n"
+            "\n"
+            "def transitive_helper(x):\n"
+            "    verify_ok(x, 1)\n"
+            "\n"
+            "class Suite(unittest.TestCase):\n"
+            "    def test_valid_via_helper_and_fixture_strings(self):\n"
+            "        fake_fixture = '''def test_zero(): pass\ntime.sleep(99)'''\n"
+            "        transitive_helper(1)\n"
+            "        self.assertIn('test_zero', fake_fixture)\n"
+            "\n"
+            "    @unittest.skipIf(False, 'conditional is fine')\n"
+            "    def test_conditional_skip_ok(self):\n"
+            "        self.assertEqual(len([1, 2]), 2)\n"
+            "\n"
+            "    # @allow-zero-assert\n"
+            "    def test_smoke_opt_out(self):\n"
+            "        _ = 42\n"
+            "\n"
+            "    def test_zero_assert(self):\n"
+            "        _ = 1 + 2\n"
+            "\n"
+            "    def test_swallowed_and_tautology_and_sleep(self):\n"
+            "        try:\n"
+            "            assert 1 == 2\n"
+            "        except AssertionError:\n"
+            "            pass\n"
+            "        assert True\n"
+            "        self.assertEqual(5, 5)\n"
+            "        time.sleep(0.01)\n"
+            "\n"
+            "    @unittest.skip('no reason')\n"
+            "    def test_unconditional_skip(self):\n"
+            "        self.assertTrue(False)\n"
+            "\n"
+            "    # @allow-skip\n"
+            "    @unittest.skip('allowed')\n"
+            "    def test_allowed_skip(self):\n"
+            "        self.assertFalse(True)\n",
+            encoding="utf-8",
+        )
+        res = vth.run_audit(str(self.root), [], diff_only=False)
+        self.assertFalse(res["passed"])
+        self.assertEqual(res["scanned_python_test_files"], 1)
+        by_rule = res["by_rule"]
+        self.assertEqual(by_rule.get("PY_ZERO_ASSERT"), 1)
+        self.assertEqual(by_rule.get("PY_SWALLOWED_ASSERT"), 1)
+        self.assertEqual(by_rule.get("PY_TAUTOLOGY_ASSERT"), 2)
+        self.assertEqual(by_rule.get("PY_HARDCODED_SLEEP"), 1)
+        self.assertEqual(by_rule.get("PY_SKIPPED_TEST"), 1)
+
+    def test_polyglot_ts_rust_and_csharp_honesty_rules(self):
+        # 1. TS/JS unit test
+        ts_dir = self.root / "web"
+        ts_dir.mkdir()
+        (ts_dir / "math.test.ts").write_text(
+            "function checkRes(v: number) { expect(v).toBeGreaterThan(0); }\n"
+            "test('uses helper', () => { checkRes(5); });\n"
+            "test('empty test', () => { const x = 1; });\n"
+            "it.skip('skipped', () => { expect(1).toBe(1); });\n"
+            "test('tautology and swallow and sleep', async () => {\n"
+            "  try { expect(1).toBe(2); } catch (e) {}\n"
+            "  expect(true).toBe(true);\n"
+            "  await new Promise((r) => setTimeout(r, 10));\n"
+            "});\n",
+            encoding="utf-8",
+        )
+
+        # 2. Rust unit/integration test
+        rs_dir = self.root / "crates" / "core" / "tests"
+        rs_dir.mkdir(parents=True)
+        (rs_dir / "engine_test.rs").write_text(
+            "fn assert_positive(x: i32) { assert!(x > 0); }\n"
+            "#[test]\n"
+            "fn test_ok_helper() { assert_positive(2); }\n"
+            "#[test]\n"
+            "#[should_panic]\n"
+            "fn test_panic_ok() { panic!(\"boom\"); }\n"
+            "#[test]\n"
+            "fn test_zero() { let _x = 1; }\n"
+            "#[test]\n"
+            "#[ignore]\n"
+            "fn test_bad_sleep_and_tautology() {\n"
+            "    assert!(true);\n"
+            "    std::thread::sleep(std::time::Duration::from_millis(5));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        # 3. C# xUnit/NUnit test
+        cs_dir = self.root / "dotnet" / "Tests"
+        cs_dir.mkdir(parents=True)
+        (cs_dir / "BillingTests.cs").write_text(
+            "public class BillingTests {\n"
+            "  private void VerifyTotal(int x) { Assert.True(x > 0); }\n"
+            "  [Fact]\n"
+            "  public void Good_Helper_Test() { VerifyTotal(10); }\n"
+            "  [Fact]\n"
+            "  public void Zero_Assert_Test() { var x = 1; }\n"
+            "  [Fact(Skip = \"wip\")]\n"
+            "  public void Skipped_Test() { Assert.True(true); }\n"
+            "  [Fact]\n"
+            "  public void Swallow_And_Sleep_Test() {\n"
+            "    try { Assert.Equal(1, 2); } catch (Exception) {}\n"
+            "    Thread.Sleep(50);\n"
+            "  }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        res = vth.run_audit(str(self.root), [], diff_only=False)
+        self.assertFalse(res["passed"])
+        self.assertEqual(res["scanned_ts_unit_test_files"], 1)
+        self.assertEqual(res["scanned_rust_test_files"], 1)
+        self.assertEqual(res["scanned_csharp_test_files"], 1)
+        rules = res["by_rule"]
+        for expected in (
+            "TS_UNIT_ZERO_ASSERT",
+            "TS_UNIT_SKIPPED_TEST",
+            "TS_UNIT_SWALLOWED_EXPECT",
+            "TS_UNIT_TAUTOLOGY_ASSERT",
+            "TS_UNIT_HARDCODED_SLEEP",
+            "RUST_ZERO_ASSERT",
+            "RUST_IGNORED_TEST",
+            "RUST_TAUTOLOGY_ASSERT",
+            "RUST_HARDCODED_SLEEP",
+            "CS_ZERO_ASSERT",
+            "CS_SKIPPED_TEST",
+            "CS_TAUTOLOGY_ASSERT",
+            "CS_SWALLOWED_ASSERT",
+            "CS_HARDCODED_SLEEP",
+        ):
+            self.assertGreaterEqual(rules.get(expected, 0), 1, f"Missing rule {expected}: {rules}")
 
 
 if __name__ == "__main__":

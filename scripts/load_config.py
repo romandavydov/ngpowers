@@ -396,11 +396,32 @@ def get_default_config():
         },
         "verify": {
             "min_test_coverage": 80.0,
+            "min_diff_coverage": 80.0,
             "strict_spec_drift": False,
+            "enforce_test_honesty": True,
+            "enforce_traceability": "auto",
+            "enforce_diff_coverage": True,
+            "enforce_contract_diff": "auto",
+            "require_coverage_report": False,
+            "default_execution_tier": "pr_gate",
             "testing_tiers": {
                 "unit": {"enabled": True, "min_coverage": 80.0},
-                "api_e2e": {"enabled": False, "path": "", "command": ""},
-                "ui_e2e": {"enabled": False, "path": "", "command": ""},
+                "api_e2e": {
+                    "enabled": False,
+                    "path": "",
+                    "repo_mode": "auto",
+                    "command": "",
+                    "pr_command": "",
+                    "release_command": "",
+                },
+                "ui_e2e": {
+                    "enabled": False,
+                    "path": "",
+                    "repo_mode": "auto",
+                    "command": "",
+                    "pr_command": "",
+                    "release_command": "",
+                },
             },
         },
         "test_honesty": {
@@ -408,6 +429,7 @@ def get_default_config():
             "forbidden_db_clean_hooks": [],
             "duplicate_e2e_prefixes": [],
             "business_api_tokens": ["/api/"],
+            "custom_assert_helpers": [],
         },
         "pslc": {
             "orr_enforcement": "strict_only",  # strict_only | always | advisory | off
@@ -1356,6 +1378,105 @@ def resolve_component_paths(project_root=None):
             "spec": str(comp_meta.get("spec") or "").strip(),
         })
     return resolved
+
+
+def resolve_testing_tiers(project_root=None):
+    """Resolves verify.testing_tiers paths, execution commands, and git repo boundaries."""
+    root_abs = os.path.abspath(project_root or get_project_root())
+    cfg = load_config(root_abs) if os.path.isfile(resolve_config_path(root_abs)) else {}
+    verify_cfg = cfg.get("verify") if isinstance(cfg.get("verify"), dict) else {}
+    tiers_cfg = verify_cfg.get("testing_tiers") if isinstance(verify_cfg.get("testing_tiers"), dict) else {}
+
+    default_tier = str(verify_cfg.get("default_execution_tier") or "pr_gate").strip() or "pr_gate"
+    unit_raw = tiers_cfg.get("unit") if isinstance(tiers_cfg.get("unit"), dict) else {}
+    try:
+        min_cov = float(unit_raw.get("min_coverage", verify_cfg.get("min_test_coverage", 80.0)))
+    except (TypeError, ValueError):
+        min_cov = 80.0
+
+    root_git = find_git_root(root_abs)
+    norm_root_git = os.path.normcase(os.path.abspath(root_git)) if root_git else None
+
+    result = {
+        "default_execution_tier": default_tier,
+        "unit": {
+            "enabled": bool(unit_raw.get("enabled", True)),
+            "min_coverage": min_cov,
+        },
+    }
+
+    for tier_key in ("api_e2e", "ui_e2e"):
+        raw_tier = tiers_cfg.get(tier_key) if isinstance(tiers_cfg.get(tier_key), dict) else {}
+        enabled = bool(raw_tier.get("enabled", False))
+        raw_path = str(raw_tier.get("path") or "").strip().replace("\\", "/")
+        abs_path = ""
+        exists = False
+        is_external = False
+        git_root = None
+
+        if raw_path:
+            expanded = os.path.expanduser(raw_path)
+            candidate = expanded if os.path.isabs(expanded) else os.path.join(root_abs, expanded)
+            abs_path = os.path.abspath(candidate)
+            exists = os.path.exists(abs_path)
+            try:
+                common = os.path.commonpath([root_abs, abs_path])
+                is_external = os.path.normcase(common) != os.path.normcase(root_abs)
+            except ValueError:
+                is_external = True
+            if exists:
+                git_root = find_git_root(abs_path) if is_external else find_git_root(abs_path, boundary_root=root_abs)
+
+        raw_repo_mode = str(raw_tier.get("repo_mode") or "auto").strip().lower()
+        if raw_repo_mode in ("same_repo", "separate_repo"):
+            repo_mode = raw_repo_mode
+        else:
+            if git_root and norm_root_git:
+                repo_mode = "separate_repo" if os.path.normcase(os.path.abspath(git_root)) != norm_root_git else "same_repo"
+            elif git_root and is_external:
+                repo_mode = "separate_repo"
+            else:
+                repo_mode = "same_repo"
+
+        base_cmd = str(raw_tier.get("command") or "").strip()
+        pr_cmd = str(raw_tier.get("pr_command") or "").strip() or base_cmd
+        release_cmd = str(raw_tier.get("release_command") or "").strip() or base_cmd
+
+        result[tier_key] = {
+            "tier": tier_key,
+            "enabled": enabled,
+            "raw_path": raw_path,
+            "abs_path": abs_path,
+            "exists": exists,
+            "is_external": is_external,
+            "repo_mode": repo_mode,
+            "git_root": git_root,
+            "command": base_cmd,
+            "pr_command": pr_cmd,
+            "release_command": release_cmd,
+        }
+
+    return result
+
+
+def get_external_test_roots(project_root=None):
+    """Returns deduplicated resolved testing tier entries for enabled, existing test roots."""
+    tiers = resolve_testing_tiers(project_root)
+    roots = []
+    seen = set()
+    for tier_key in ("api_e2e", "ui_e2e"):
+        entry = tiers.get(tier_key)
+        if not isinstance(entry, dict):
+            continue
+        abs_path = entry.get("abs_path") or ""
+        if not entry.get("enabled") or not entry.get("exists") or not abs_path:
+            continue
+        norm_key = os.path.normcase(os.path.abspath(abs_path))
+        if norm_key in seen:
+            continue
+        seen.add(norm_key)
+        roots.append(entry)
+    return roots
 
 
 def find_git_root(start_dir, boundary_root=None):

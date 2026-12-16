@@ -1,0 +1,33 @@
+{
+  "taskId": "TASK-101",
+  "verdict": "PASS",
+  "executionTier": "L1_PR",
+  "e2eHygiene": {
+    "newE2E": 0,
+    "extendedE2E": 1,
+    "reusedRegression": 4,
+    "pushedDownLowerTier": 3
+  },
+  "metrics": {
+    "diffCoveragePct": 91.5,
+    "coverageSource": "measured",
+    "honestyViolations": 0,
+    "diffMutationScorePct": 82.0,
+    "traceabilityPassed": true
+  },
+  "serviceCoverage": {
+    "directCovered": ["orders", "web"],
+    "transitiveOnly": ["billing"]
+  },
+  "securityQaChecked": [
+    "QA-SEC-01:PASS",
+    "QA-SEC-03:N/A"
+  ],
+  "strengths": [
+    "Boundary and FSM transitions covered via table-driven unit tests."
+  ],
+  "risksOrGaps": [
+    "Full UI regression deferred to L3 Release Gate."
+  ],
+  "defects": []
+}

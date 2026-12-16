@@ -35,8 +35,8 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
         - Present auto-detected `target_branch` (or per-repo branches) and the output of `ngpowers detect-tracker --json`.
         - Confirm the detected tracker topology (`external_single`, `polyrepo_per_component`, `monorepo_multi_tracker`, `hybrid`, or `local_ephemeral`) and per-component `tracker_prefix` overrides (if multi-repo or monorepo with multiple trackers).
         - If no external tracker was detected (`local_ephemeral`), ask the user to confirm: (a) default prefix **`NGP` (Recommended)** vs project abbreviation (`<ABBR>`) vs custom prefix, and (b) `tracker.commit_id_policy` (`optional` vs `required` vs `none` — whether `NGP-N` appears in Git commits/branches or stays internal to NGPowers).
-        - If API E2E or Playwright UI E2E suites were detected, confirm and record real paths/commands in `.ngpowers/config.yml`.
-        - If E2E suites were NOT found, explicitly ask if they exist (e.g., sibling repo) and should be enabled. **If absent, set `enabled: false` in `verify.testing_tiers` and MUST NOT fabricate non-existent E2E tests or commands.**
+        - If API E2E or Playwright UI E2E suites were detected, confirm and record real paths/commands in `.ngpowers/config.yml` (`verify.testing_tiers.<tier>` supports in-repo paths, relative sibling paths like `../qa-e2e`, or absolute paths, plus optional `command` / `pr_command` / `release_command` so downstream phases run seamlessly without re-asking).
+        - If E2E suites were NOT found, explicitly ask if they exist in an external directory or sibling repo and record `path`/`command` if enabled. **If absent, set `enabled: false` in `verify.testing_tiers` and MUST NOT fabricate non-existent E2E tests or commands.**
      5. **Task docs path (`docs/` vs `.ngpowers/docs/`) & Git mode (`local` vs `separate_repo`).**
      6. **AI-PSLC Runtime & Readiness (if `lifecycle_scope` is `pslc` or `e2e`):**
         - Confirm auto-detected `pslc.runtime.mode`, target (`namespace` / `stack` / `compose_file`), and `governance.org_mode` (`solo` vs `small_team` vs `enterprise`).

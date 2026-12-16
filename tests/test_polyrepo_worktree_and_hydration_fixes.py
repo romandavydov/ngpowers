@@ -364,7 +364,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         (wt_gw / "src" / "main.rs").write_text("fn main() { println!(\"54\"); }\n", encoding="utf-8")
         (wt_gw / "README.md").write_text("# gw updated readme\n", encoding="utf-8")
         (wt_gw / "server_tests").mkdir(parents=True, exist_ok=True)
-        (wt_gw / "server_tests" / "rbac.rs").write_text("#[test] fn rbac_ok() {}\n", encoding="utf-8")
+        (wt_gw / "server_tests" / "rbac.rs").write_text("#[test] fn rbac_ok() { let ok = 1 + 1; assert_eq!(ok, 2); }\n", encoding="utf-8")
         (wt_gw / "service_spec.md").write_text("# gw updated\n", encoding="utf-8")
         self.assertEqual(_git(wt_gw, "add", "src/main.rs", "README.md", "server_tests/rbac.rs", "service_spec.md").returncode, 0)
         self.assertEqual(_git(wt_gw, "commit", "--no-verify", "-m", "TASK-54: wave 2 gateway").returncode, 0)

@@ -27,11 +27,11 @@ policies:
     owner: "qa"
     level: "product"
     pep_points: ["pre_commit", "merge"]
-    mode: "detect"
+    mode: "enforce"
     environments: ["local", "stage", "prod"]
     tracks: ["standard", "strict", "hotfix"]
-    version: "1.0"
-    guidance: "No fake test anti-patterns, empty catch blocks, or forced merges bypassing failing checks."
+    version: "2.0"
+    guidance: "Enforce honest tests (ngpowers test-honesty across Go/Python/TS/Rust/C#), diff-coverage floor (>= 80%), scenario traceability, and diff mutation verification; block fake assertions, swallowed errors, or open QA defects."
 
   - policy_id: "POL-GOV-001"
     title: "Accountable Human Ownership & Spec Approval"

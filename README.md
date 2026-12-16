@@ -28,7 +28,7 @@
 | **`stacks/*` & `org`** | Чистые языковые паки (`go`, `rust`, `csharp`, `frontend`, `python`, `sql`, `playwright-e2e`), opt-in аддоны, `ONTOLOGY.yml`, DORA/Bus-Factor & `Portfolio Radar` | `triage_*.py`, `metrics_exporter.py`, `semantic_context.py`, `portfolio_radar.py` |
 | **`addons: events`** | Ортогональный событийный аддон (`--events on\|off`): Tier 2 Pull-First демон без автозапуска ОС, `builtin_analyzer`, дашборд бэклога (`P4`), дедупликация, `Event Doctor` и `NO SYNTHETIC IN PROD` | `event_config.py`, `event_store.py`, `event_dedup.py`, `event_doctor.py`, `event_connectors.py`, `event_daemon.py`, `event_analyzer.py`, `event_dashboard.py`, `event_cli.py`, 2 навыка `ngpowers-events-*` |
 
-### 10 готовых пресетов (`53` навыка, `7–13` compact / до `76` full MCP-инструментов)
+### 10 готовых пресетов (`54` навыка, `7–13` compact / до `76` full MCP-инструментов)
 
 | Пресет | Контур | Глубина / Уровень ACP | Навыков | Профиль MCP (compact / full) | Когда выбирать |
 | :--- | :---: | :---: | :---: | :---: | :--- |

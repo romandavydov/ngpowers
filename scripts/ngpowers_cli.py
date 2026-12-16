@@ -9,6 +9,7 @@ import io
 import os
 import sys
 import json
+import shutil
 import tokenize
 from typing import Dict, Optional, Tuple
 
@@ -111,6 +112,7 @@ COMMAND_ALIASES: Dict[str, str] = {
     "validate-delta": "validate_delta_compliance.py",
     "validate-delta-compliance": "validate_delta_compliance.py",
     "validate-verify": "validate_verify.py",
+    "qa-verdict": "qa_verdict.py",
     "validate-api": "validate_api_contract.py",
     "api-contract": "validate_api_contract.py",
     "archive-task": "archive_task.py",
@@ -272,7 +274,12 @@ def _is_junction_or_symlink(path: str) -> bool:
     return False
 
 
-def run_doctor(target_dir: Optional[str] = None, as_json: bool = False, fix: bool = False) -> int:
+def run_doctor(
+    target_dir: Optional[str] = None,
+    as_json: bool = False,
+    fix: bool = False,
+    qa_only: bool = False,
+) -> int:
     """Verifies NGPowers framework linkage, config schema drift, security scanners, PO/PSLC readiness, and isolation."""
     framework_root = get_framework_root()
     project_root = get_project_root(target_dir)
@@ -479,17 +486,77 @@ def run_doctor(target_dir: Optional[str] = None, as_json: bool = False, fix: boo
     except Exception:
         pass
 
+    # 9. QA Readiness Check (E2E tier paths, mutation engines, hooks, coverage cache)
+    qa_summary = None
+    try:
+        from load_config import resolve_testing_tiers
+        tiers_info = resolve_testing_tiers(project_root)
+        tier_statuses = {}
+        missing_tier_paths = []
+        for tier_key in ("api_e2e", "ui_e2e"):
+            t_info = tiers_info.get(tier_key) or {}
+            enabled = bool(t_info.get("enabled"))
+            exists = bool(t_info.get("exists"))
+            tier_statuses[tier_key] = {
+                "enabled": enabled,
+                "path": t_info.get("raw_path") or "",
+                "abs_path": t_info.get("abs_path") or "",
+                "exists": exists,
+            }
+            if enabled and t_info.get("raw_path") and not exists:
+                missing_tier_paths.append(f"{tier_key}: {t_info.get('raw_path')}")
+
+        mutation_engines = {
+            "python_builtin": True,
+            "cargo_mutants": bool(shutil.which("cargo-mutants")),
+            "gremlins": bool(shutil.which("gremlins")),
+            "stryker_js": bool(shutil.which("npx") or shutil.which("stryker")),
+            "stryker_net": bool(shutil.which("dotnet")),
+        }
+        pre_commit_ok = os.path.isfile(os.path.join(project_root, ".git", "hooks", "pre-commit"))
+        cov_cache_ready = os.path.isdir(os.path.join(project_root, ".ngpowers", "cache", "coverage"))
+        qa_summary = {
+            "check": "qa_readiness",
+            "status": "warning" if missing_tier_paths else "ok",
+            "tiers": tier_statuses,
+            "missing_tier_paths": missing_tier_paths,
+            "mutation_engines": mutation_engines,
+            "pre_commit_hook_installed": pre_commit_ok,
+            "coverage_cache_exists": cov_cache_ready,
+        }
+        checks.append(qa_summary)
+        if missing_tier_paths:
+            agent_actions_required.append(
+                f"Enabled QA E2E tier path(s) missing on disk: {', '.join(missing_tier_paths)}. "
+                "Update verify.testing_tiers in .ngpowers/config.yml."
+            )
+    except Exception:
+        pass
+
     all_ok = all(c["status"] != "error" for c in checks)
     report = {
         "status": "healthy" if all_ok else "unhealthy",
         "framework_root": framework_root,
         "project_root": project_root,
-        "checks": checks,
+        "checks": [qa_summary] if (qa_only and qa_summary is not None) else checks,
         "agent_actions_required": agent_actions_required,
     }
 
     if as_json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
+    elif qa_only:
+        print("=" * 65)
+        print(" NGPowers QA Environment Readiness")
+        print("=" * 65)
+        if qa_summary:
+            for tk, tv in (qa_summary.get("tiers") or {}).items():
+                st = "MISSING" if (tv["enabled"] and tv["path"] and not tv["exists"]) else ("OK" if tv["enabled"] else "off")
+                print(f"  Tier {tk:8s}: {st} (path={tv['path'] or '-'})")
+            avail_eng = [k for k, v in (qa_summary.get("mutation_engines") or {}).items() if v]
+            print(f"  Mutation Engines : {', '.join(avail_eng)}")
+            print(f"  Pre-commit Hook  : {'installed' if qa_summary.get('pre_commit_hook_installed') else 'not installed'}")
+            print(f"  Coverage Cache   : {'present' if qa_summary.get('coverage_cache_exists') else 'not created yet'}")
+        print("=" * 65)
     else:
         print("=" * 65)
         print(" NGPowers Environment Doctor")
@@ -874,11 +941,12 @@ def main() -> None:
             sys.exit(0)
         as_json = "--json" in rest
         do_fix = "--fix" in rest or "--migrate-config" in rest
+        qa_only = "--qa" in rest
         target_dir = None
         for i, arg in enumerate(rest):
             if arg in ("--target", "--dir") and i + 1 < len(rest):
                 target_dir = rest[i + 1]
-        rc = run_doctor(target_dir=target_dir, as_json=as_json, fix=do_fix)
+        rc = run_doctor(target_dir=target_dir, as_json=as_json, fix=do_fix, qa_only=qa_only)
         sys.exit(rc)
 
     if cmd == "list":

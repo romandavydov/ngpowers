@@ -119,6 +119,52 @@ class TestImpactAnalyzer(unittest.TestCase):
         with mock.patch("impact_analyzer.subprocess.run", side_effect=[fake_empty, fake_fail]):
             self.assertEqual(self.analyzer.get_diff_files(diff_target="origin/main"), [])
 
+    def test_tiered_pr_and_release_e2e_plans_with_external_paths(self):
+        # 1. Disabled tiers produce no triage-qa commands
+        res_disabled = self.analyzer.analyze_impact(modified_files=["services/auth-service/handler.go"])
+        self.assertEqual(res_disabled["execution_tier_default"], "pr_gate")
+        self.assertEqual(res_disabled["configured_e2e_paths"], {})
+        self.assertFalse(any("triage-qa" in c for c in res_disabled["pr_recommended_tests"]))
+        self.assertFalse(any("triage-qa" in c for c in res_disabled["release_recommended_tests"]))
+
+        # 2. Add frontmatter id to auth.spec.md and configure external api_e2e + ui_e2e
+        with open(os.path.join(self.temp_dir, "services", "auth-service", "specs", "auth.spec.md"), "w", encoding="utf-8") as f:
+            f.write("---\nid: SPEC-AUTH-001\n---\n# Auth Spec\n")
+
+        parent_dir = os.path.dirname(self.temp_dir)
+        ext_api = os.path.join(parent_dir, "ngp_imp_ext_api")
+        ext_ui = os.path.join(parent_dir, "ngp_imp_ext_ui")
+        os.makedirs(ext_api, exist_ok=True)
+        os.makedirs(ext_ui, exist_ok=True)
+        self.addCleanup(lambda: shutil.rmtree(ext_api, ignore_errors=True))
+        self.addCleanup(lambda: shutil.rmtree(ext_ui, ignore_errors=True))
+
+        os.makedirs(os.path.join(self.temp_dir, ".ngpowers"), exist_ok=True)
+        with open(os.path.join(self.temp_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                '  default_execution_tier: "pr_gate"\n'
+                "  testing_tiers:\n"
+                '    api_e2e: { enabled: true, path: "../ngp_imp_ext_api", command: "pytest" }\n'
+                '    ui_e2e: { enabled: true, path: "../ngp_imp_ext_ui", command: "npx playwright test" }\n'
+            )
+
+        res = self.analyzer.analyze_impact(modified_files=["services/auth-service/handler.go"])
+        self.assertEqual(res["targeted_e2e_tags"], ["@smoke", "@spec:SPEC-AUTH-001"])
+        self.assertTrue(res["configured_e2e_paths"]["api_e2e"]["is_external"])
+        self.assertTrue(res["configured_e2e_paths"]["ui_e2e"]["is_external"])
+        self.assertIn(
+            'ngpowers triage-qa api-e2e --tier pr --grep "@smoke|@spec:SPEC-AUTH-001"',
+            res["pr_recommended_tests"],
+        )
+        self.assertIn(
+            'ngpowers triage-qa playwright --tier pr --grep "@smoke|@spec:SPEC-AUTH-001"',
+            res["pr_recommended_tests"],
+        )
+        self.assertIn("ngpowers triage-qa api-e2e --tier release", res["release_recommended_tests"])
+        self.assertIn("ngpowers triage-qa playwright --tier release", res["release_recommended_tests"])
+
 
 if __name__ == "__main__":
     unittest.main()

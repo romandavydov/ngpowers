@@ -57,5 +57,11 @@ flowchart LR
 * **Конфиденциальные данные:** Безопасное хранение паролей, токенов, PII (шифрование/хэширование).
 
 ## 7. Инварианты тестирования (QA)
-Список ключевых проверок и бизнес-правил, которые должны проверяться в автотестах:
-* Например, "Права доступа проверяются на каждом шаге, дублирующие транзакции отклоняются".
+> *Приоритет выбора тестов: `regression` (запуск существующего регресса) -> `extend` (дополнение существующего сценария) -> `push_down` (Unit/Component/API) -> `new` (новый E2E только для нового CUJ / межсервисного стыка / `[SCN-SEC-*]`). Держите таблицу компактной (<= 15 строк).*
+
+| SCN-ID | Слой | Действие | Цель / Существующий тест | Техника | Охват сервиса |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `SCN-001` | `UI-E2E` | `extend` | `tests/e2e/checkout.spec.ts` | Happy Path + `422` | `DIRECT: web`, `TRANSITIVE: orders` |
+| `SCN-002` | `Unit` | `new` | `internal/domain/rules_test.go` | BVA + Decision Table | `DIRECT: orders` |
+| `SCN-SEC-01` | `API` | `new` | `tests/api/authz.spec.ts` | BOLA (`QA-SEC-01`) | `DIRECT: orders` |
+| `SCN-003` | `UI-E2E` | `regression` | `@spec:SPEC-CHECKOUT` | Existing CJ | `TRANSITIVE: orders` |

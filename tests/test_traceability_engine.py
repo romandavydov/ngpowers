@@ -440,6 +440,222 @@ test('SCN-REM-002: Stale test', { tag: ['@scenario:SCN-REM-002', '@rev:2.0.0'] }
         self.assertTrue(report.summary["passed"])
         self.assertEqual(report.summary["deprecated_covered"], 1)
 
+    def test_parses_prd_subtask_bullets_unspecified_type_and_external_test_root(self):
+        app_dir = os.path.join(self.test_dir, "svc-app")
+        ext_e2e = os.path.join(self.test_dir, "external-e2e")
+        os.makedirs(os.path.join(app_dir, ".ngpowers"), exist_ok=True)
+        os.makedirs(os.path.join(app_dir, "docs", "active", "TASK-9"), exist_ok=True)
+        os.makedirs(os.path.join(app_dir, "docs", "epics", "EPIC-1", "tasks"), exist_ok=True)
+        os.makedirs(os.path.join(ext_e2e, "specs"), exist_ok=True)
+
+        with open(os.path.join(app_dir, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                "    ui_e2e:\n"
+                "      enabled: true\n"
+                '      path: "../external-e2e"\n'
+            )
+
+        prd_path = os.path.join(app_dir, "docs", "active", "TASK-9", "prd.md")
+        with open(prd_path, "w", encoding="utf-8") as f:
+            f.write(
+                "# PRD\n\n"
+                "### [SCN-PRD-001] Checkout without explicit type\n"
+                "- **Given:** cart has item\n"
+                "- **When:** user submits order\n"
+                "- **Then:** order created\n"
+            )
+
+        subtask_path = os.path.join(app_dir, "docs", "epics", "EPIC-1", "tasks", "TASK-10_orders.md")
+        with open(subtask_path, "w", encoding="utf-8") as f:
+            f.write(
+                "# Subtask\n\n"
+                "* **[SCN-SUB-01] Успешный сценарий:**\n"
+                "  - **Given:** auth ok\n"
+                "  - **When:** POST /orders\n"
+                "  - **Then:** 201 Created\n"
+            )
+
+        ext_test = os.path.join(ext_e2e, "specs", "orders.spec.ts")
+        with open(ext_test, "w", encoding="utf-8") as f:
+            f.write(
+                "import { test, expect } from '@playwright/test';\n"
+                "test('checkout', { tag: ['@scenario:SCN-PRD-001'] }, async ({ page }) => {\n"
+                "  await expect(page).toHaveURL('/done');\n"
+                "});\n"
+                "test('subtask', { tag: ['@scenario:SCN-SUB-01'] }, async ({ request }) => {\n"
+                "  expect(201).toBe(201);\n"
+                "});\n"
+            )
+
+        engine = TraceabilityEngine(project_root=app_dir)
+        report = engine.build_matrix()
+        by_id = {item.scenario_id: item for item in report.items}
+
+        self.assertIn("SCN-PRD-001", by_id)
+        self.assertIn("SCN-SUB-01", by_id)
+        self.assertEqual(by_id["SCN-PRD-001"].test_type, "UNSPECIFIED")
+        self.assertEqual(by_id["SCN-PRD-001"].status, "COVERED")
+        self.assertEqual(by_id["SCN-SUB-01"].status, "COVERED")
+        self.assertEqual(len(SpecParser.parse_spec_file(subtask_path, app_dir)[0].steps), 3)
+        self.assertTrue(report.summary["passed"])
+
+    def test_section_level_delta_ops_and_inline_bullet_status(self):
+        # Non-.delta.md file with frontmatter type: delta_spec + section-level [ADD]/[MOD]/[REM]/[DEP] headers
+        spec_path = os.path.join(self.specs_dir, "section_ops.spec.md")
+        with open(spec_path, "w", encoding="utf-8") as f:
+            f.write(
+                "---\n"
+                "id: SPEC-SEC-01\n"
+                "type: delta_spec\n"
+                "---\n\n"
+                "## [ADDED] Added Section\n"
+                "### [SCN-S-01] Via ADDED\n\n"
+                "## [ADD] Add Short\n"
+                "### [SCN-S-02] Via ADD\n\n"
+                "## [MODIFIED] Mod Section\n"
+                "### [SCN-S-03] Via MODIFIED\n\n"
+                "## [MOD] Mod Short\n"
+                "### [SCN-S-04] Via MOD\n\n"
+                "## [REMOVED] Rem Section\n"
+                "### [SCN-S-05] Via REMOVED\n\n"
+                "## [REM] Rem Short\n"
+                "### [SCN-S-06] Via REM\n\n"
+                "## [DELETED] Del Section\n"
+                "### [SCN-S-07] Via DELETED\n\n"
+                "## [DEL] Del Short\n"
+                "### [SCN-S-08] Via DEL\n\n"
+                "## [DEPRECATED] Dep Section\n"
+                "### [SCN-S-09] Via DEPRECATED\n\n"
+                "## [DEP] Dep Short\n"
+                "### [SCN-S-10] Via DEP\n\n"
+                "## Regular Section\n"
+                "* **[SCN-S-11] Inline bold status [ADDED]:**\n"
+                "* **[SCN-S-12] Trailing bold status** [MODIFIED]\n"
+            )
+
+        parsed = {s.scenario_id: s for s in SpecParser.parse_spec_file(spec_path, self.test_dir)}
+        self.assertEqual(parsed["SCN-S-01"].status, "ADDED")
+        self.assertEqual(parsed["SCN-S-02"].status, "ADDED")
+        self.assertEqual(parsed["SCN-S-03"].status, "MODIFIED")
+        self.assertEqual(parsed["SCN-S-04"].status, "MODIFIED")
+        self.assertEqual(parsed["SCN-S-05"].status, "REMOVED")
+        self.assertEqual(parsed["SCN-S-06"].status, "REMOVED")
+        self.assertEqual(parsed["SCN-S-07"].status, "REMOVED")
+        self.assertEqual(parsed["SCN-S-08"].status, "REMOVED")
+        self.assertEqual(parsed["SCN-S-09"].status, "DEPRECATED")
+        self.assertEqual(parsed["SCN-S-10"].status, "DEPRECATED")
+        self.assertEqual(parsed["SCN-S-11"].status, "ADDED")
+        self.assertEqual(parsed["SCN-S-11"].title, "Inline bold status")
+        self.assertEqual(parsed["SCN-S-12"].status, "MODIFIED")
+        self.assertEqual(parsed["SCN-S-12"].title, "Trailing bold status")
+
+    def test_parses_action_target_and_placement_table_fallbacks(self):
+        prd_path = os.path.join(self.specs_dir, "prd.md")
+        with open(prd_path, "w", encoding="utf-8") as f:
+            f.write(
+                "# PRD\n\n"
+                "## 7. Инварианты тестирования (QA)\n"
+                "| SCN-ID | Слой | Действие | Цель / Существующий тест | Техника |\n"
+                "| :--- | :--- | :--- | :--- | :--- |\n"
+                "| `SCN-PL-01` | `UI-E2E` | `extend` | `tests/e2e/checkout.spec.ts` | Happy + 422 |\n"
+                "| `SCN-PL-02` | `Unit` | `push_down` | `internal/rules_test.go` | BVA |\n\n"
+                "### [SCN-PL-01] Extend from table\n"
+                "- **Given:** cart\n\n"
+                "### [SCN-PL-02] Push down from table\n"
+                "- **Given:** rule\n\n"
+                "### [SCN-PL-03] Explicit action and target\n"
+                "- **Type:** E2E\n"
+                "- **Action:** regression\n"
+                "- **Target:** tests/e2e/smoke.spec.ts\n"
+                "- **Given:** smoke\n"
+            )
+
+        parsed = {s.scenario_id: s for s in SpecParser.parse_spec_file(prd_path, self.test_dir)}
+        self.assertEqual(parsed["SCN-PL-01"].test_type, "UI-E2E")
+        self.assertEqual(parsed["SCN-PL-01"].action, "extend")
+        self.assertEqual(parsed["SCN-PL-01"].target_test, "tests/e2e/checkout.spec.ts")
+
+        self.assertEqual(parsed["SCN-PL-02"].test_type, "Unit")
+        self.assertEqual(parsed["SCN-PL-02"].action, "push_down")
+        self.assertEqual(parsed["SCN-PL-02"].target_test, "internal/rules_test.go")
+
+        self.assertEqual(parsed["SCN-PL-03"].test_type, "E2E")
+        self.assertEqual(parsed["SCN-PL-03"].action, "regression")
+        self.assertEqual(parsed["SCN-PL-03"].target_test, "tests/e2e/smoke.spec.ts")
+
+    def test_multi_scenario_per_test_and_direct_vs_transitive_coverage(self):
+        prd_path = os.path.join(self.specs_dir, "prd.md")
+        with open(prd_path, "w", encoding="utf-8") as f:
+            f.write(
+                "---\nid: SPEC-CJ-01\nversion: 1.0.0\n---\n"
+                "## 7. Инварианты тестирования (QA)\n"
+                "| SCN-ID | Слой | Действие | Цель / Существующий тест | Техника | Охват сервиса |\n"
+                "| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                "| `SCN-M-01` | `UI-E2E` | `extend` | `tests/e2e/cj.spec.ts` | CJ | `DIRECT: web`, `TRANSITIVE: orders, billing` |\n"
+                "| `SCN-M-02` | `UI-E2E` | `extend` | `tests/e2e/cj.spec.ts` | CJ | `TRANSITIVE: billing` |\n"
+                "| `SCN-P-01` | `Unit` | `new` | `tests/test_orders.py` | BVA | `DIRECT: orders` |\n\n"
+                "### [SCN-M-01] Checkout UI Step\n"
+                "- **Given:** cart\n\n"
+                "### [SCN-M-02] Billing Banner on Checkout\n"
+                "- **Given:** billing active\n\n"
+                "### [SCN-P-01] Order Total Math\n"
+                "- **Given:** items\n\n"
+                "### [SCN-P-02] Order Currency Guard\n"
+                "- **Type:** Unit\n"
+                "- **Scope:** DIRECT: orders\n"
+                "- **Given:** currency\n"
+            )
+
+        with open(os.path.join(self.tests_dir, "cj.spec.ts"), "w", encoding="utf-8") as f:
+            f.write(
+                "import { test, expect } from '@playwright/test';\n"
+                "test('checkout journey', { tag: ['@scenario:SCN-M-01', '@scenario:SCN-M-02'] }, async ({ page }) => {\n"
+                "  await expect(page).toHaveURL('/ok');\n"
+                "});\n"
+            )
+
+        with open(os.path.join(self.tests_dir, "test_orders.py"), "w", encoding="utf-8") as f:
+            f.write(
+                "import pytest\n"
+                "@pytest.mark.scenario('SCN-P-01')\n"
+                "# @scenario: SCN-P-02\n"
+                "def test_orders_math_and_currency():\n"
+                "    assert 10 == 10\n"
+            )
+
+        engine = TraceabilityEngine(project_root=self.test_dir)
+        report = engine.build_matrix(custom_specs_dirs=[self.specs_dir], custom_tests_dirs=[self.tests_dir])
+        by_id = {item.scenario_id: item for item in report.items}
+
+        self.assertTrue(report.summary["passed"])
+        self.assertEqual(by_id["SCN-M-01"].status, "COVERED")
+        self.assertEqual(by_id["SCN-M-02"].status, "COVERED")
+        self.assertEqual(by_id["SCN-P-01"].status, "COVERED")
+        self.assertEqual(by_id["SCN-P-02"].status, "COVERED")
+
+        self.assertEqual(by_id["SCN-M-01"].coverage_kind, "MIXED")
+        self.assertEqual(by_id["SCN-M-02"].coverage_kind, "TRANSITIVE")
+        self.assertEqual(by_id["SCN-P-01"].coverage_kind, "DIRECT")
+
+        svc_cov = report.summary["service_coverage"]
+        self.assertEqual(svc_cov["web"]["direct_covered"], 1)
+        self.assertFalse(svc_cov["web"]["transitive_only"])
+        self.assertEqual(svc_cov["orders"]["direct_covered"], 2)
+        self.assertEqual(svc_cov["orders"]["transitive_covered"], 1)
+        self.assertFalse(svc_cov["orders"]["transitive_only"])
+        self.assertEqual(svc_cov["billing"]["direct_covered"], 0)
+        self.assertEqual(svc_cov["billing"]["transitive_covered"], 2)
+        self.assertTrue(svc_cov["billing"]["transitive_only"])
+        self.assertEqual(report.summary["transitive_only_services"], ["billing"])
+
+        md = generate_markdown_report(report)
+        self.assertIn("## Service Coverage (Direct vs Transitive)", md)
+        self.assertIn("`TRANSITIVE_ONLY`", md)
+        self.assertIn("`DIRECT_OK`", md)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
+import time
 import subprocess
 import json
 import re
@@ -137,12 +138,34 @@ def parse_go_test(stdout, stderr):
         
     return errors
 
+def build_go_test_command(extra_args, with_coverage=False, project_root=None):
+    cleaned = []
+    use_cov = bool(with_coverage) or os.environ.get("NGPOWERS_WITH_COVERAGE") == "1"
+    for arg in extra_args:
+        if arg == "--with-coverage":
+            use_cov = True
+        else:
+            cleaned.append(arg)
+
+    has_coverprofile = any(a.startswith("-coverprofile") for a in cleaned)
+    cov_args = []
+    if use_cov and not has_coverprofile:
+        root_dir = os.path.abspath(project_root or os.getcwd())
+        cov_dir = os.path.join(root_dir, ".ngpowers", "cache", "coverage")
+        os.makedirs(cov_dir, exist_ok=True)
+        cov_file = os.path.join(cov_dir, "coverage.out").replace("\\", "/")
+        cov_args = [f"-coverprofile={cov_file}"]
+
+    target_args = cleaned if cleaned else ["./..."]
+    return ["go", "test", "-cover"] + cov_args + target_args if use_cov or not cleaned else ["go", "test"] + cov_args + target_args
+
+
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] in ("-h", "--help"):
-        print("Usage: ngpowers triage-go [build|lint|test] [-- extra_args...]")
+        print("Usage: ngpowers triage-go [build|lint|test] [--with-coverage] [-- extra_args...]")
         sys.exit(0)
     if len(sys.argv) < 2:
-        print("Usage: ngpowers triage-go [build|lint|test] [-- extra_args...]")
+        print("Usage: ngpowers triage-go [build|lint|test] [--with-coverage] [-- extra_args...]")
         sys.exit(1)
         
     mode = sys.argv[1].lower()
@@ -157,9 +180,22 @@ def main():
         code, out, err = run_command(cmd)
         errors = parse_go_lint(out, err)
     elif mode == "test":
-        cmd = ["go", "test"] + extra_args if extra_args else ["go", "test", "-cover", "./..."]
+        cmd = build_go_test_command(extra_args)
+        t0 = time.monotonic()
         code, out, err = run_command(cmd)
+        dur_ms = int((time.monotonic() - t0) * 1000)
         errors = parse_go_test(out, err)
+        try:
+            from state_db import record_triage_test_outcome
+            ok = (code == 0 and not errors)
+            record_triage_test_outcome(os.getcwd(), "go:test", "passed" if ok else "failed", tier="unit", duration_ms=dur_ms)
+            if not ok:
+                for e_item in errors[:10]:
+                    m_tn = re.match(r"Test\s+(\w+)\s+failed:", str(e_item.get("message") or ""))
+                    if m_tn:
+                        record_triage_test_outcome(os.getcwd(), f"go:{m_tn.group(1)}", "failed", tier="unit", duration_ms=dur_ms)
+        except Exception:
+            pass
     else:
         print(f"Unknown mode: {mode}")
         sys.exit(1)

@@ -396,7 +396,58 @@ def main():
             else:
                 print(f"[{gate_label}] Warning: Security scan failed: {e}", file=sys.stderr)
 
-    if not task_ok or not walkthrough_ok or not traceability_ok or not code_review_ok or not security_ok:
+    # 5c. Static Test Honesty Check (on staged test files in git_repo_root)
+    honesty_ok = True
+    staged_test_files = set()
+    for raw_sf in staged_files:
+        norm_sf = raw_sf.replace("\\", "/")
+        low_bn = os.path.basename(norm_sf).lower()
+        if (
+            norm_sf.endswith("_test.go")
+            or norm_sf.endswith((".spec.ts", ".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.js", ".spec.tsx"))
+            or (norm_sf.endswith(".py") and (low_bn.startswith("test_") or low_bn.endswith("_test.py")))
+            or norm_sf.endswith("_test.rs")
+            or ("test" in low_bn and norm_sf.endswith(".cs"))
+            or "/tests/" in f"/{norm_sf.lower()}"
+        ):
+            staged_test_files.add(norm_sf)
+        elif norm_sf.endswith(".rs"):
+            abs_rs = os.path.join(git_repo_root, raw_sf)
+            if os.path.isfile(abs_rs):
+                try:
+                    with open(abs_rs, "r", encoding="utf-8", errors="ignore") as rf:
+                        rs_txt = rf.read()
+                    if any(tok in rs_txt for tok in ("#[test]", "#[tokio::test]", "#[async_std::test]")):
+                        staged_test_files.add(norm_sf)
+                except OSError:
+                    pass
+    if staged_test_files:
+        try:
+            from load_config import load_config
+            honesty_cfg = (load_config(project_root) or {}).get("verify", {}).get("enforce_test_honesty", True)
+            if honesty_cfg is not False and str(honesty_cfg).lower() not in ("false", "off"):
+                from validate_test_honesty import run_audit as run_honesty_audit
+                h_res = run_honesty_audit(git_repo_root, [], diff_only=True)
+                staged_viols = [
+                    v for v in (h_res.get("violations") or [])
+                    if str(v.get("file") or "").replace("\\", "/") in staged_test_files
+                ]
+                if staged_viols:
+                    if str(honesty_cfg).lower() == "advisory":
+                        print(f"\n[{gate_label}] Warning: Test Honesty Gate found {len(staged_viols)} issue(s) on staged test files:", file=sys.stderr)
+                    else:
+                        honesty_ok = False
+                        print(f"\n[{gate_label}] ERROR: Test Honesty Gate failed on staged test files:", file=sys.stderr)
+                    for v in staged_viols[:15]:
+                        print(f"  - {v['file']}:{v['line']} [{v['rule']}] {v['detail']}", file=sys.stderr)
+        except Exception as e:
+            if _get_fail_mode(project_root) == "closed":
+                honesty_ok = False
+                print(f"[{gate_label}] ERROR (fail-closed): Test honesty gate failed: {e}", file=sys.stderr)
+            else:
+                print(f"[{gate_label}] Warning: Test honesty check failed: {e}", file=sys.stderr)
+
+    if not task_ok or not walkthrough_ok or not traceability_ok or not code_review_ok or not security_ok or not honesty_ok:
         print(f"\n[{gate_label}] COMMIT BLOCKED. Please resolve high-severity issues, complete staged tasks, and verify spec drift.", file=sys.stderr)
         if _get_fail_mode(project_root) != "closed":
             print(f"[{gate_label}] (To bypass in local dev mode, run: git commit --no-verify)\n", file=sys.stderr)

@@ -219,6 +219,12 @@ skills:
     min_depth: lite
     stack: csharp
     addon: null
+  ngpowers-python:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: python
+    addon: null
   ngpowers-frontend:
     pack: stacks
     subscope: delivery

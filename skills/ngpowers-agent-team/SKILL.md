@@ -53,7 +53,7 @@ Restrict each subagent to a focused skill set to reduce tool confusion and token
   - *Skills:* `ngpowers-design`, `ngpowers-architecture-resilience-audit`.
 - **Backend & Systems Dev (`ngpowers-backend-dev`)** — `agents/ngpowers-backend-dev.md`:
   - *Scope:* Server/systems logic (Go, Rust, C#/.NET, Python), DB, SDK strictly inside Git Worktree.
-  - *Skills:* `ngpowers-go`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-sql`, `ngpowers-go-optimization`.
+  - *Skills:* `ngpowers-go`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-sql`, `ngpowers-go-optimization`.
 - **Frontend Dev (`ngpowers-frontend-dev`)** — `agents/ngpowers-frontend-dev.md`:
   - *Scope:* React / Next.js / TS UI, 4 UI states (`Loading / Empty / Error / Success`), state, API integration.
   - *Skills:* `ngpowers-frontend`, `ngpowers-bundle-optimizer`, `ngpowers-ui-ux-brandbook-testing`.
@@ -78,6 +78,7 @@ Restrict each subagent to a focused skill set to reduce tool confusion and token
 ### 1.3. Token & Context Efficiency Rules
 - **Minimal Context:** MUST NOT pass full task history or archives to subagents; pass only target files and the live `service_spec.md`.
 - **Compact Handoff:** Subagents MUST return summaries <= 200 words. Orchestrator inspects code via `git diff`.
+- **Typed QA Handoff:** `ngpowers-qa` *(when enabled by profile)* emits structured JSON matching `templates/handoffs/qa_verdict_handoff.json` (`<= 1.5 KB`) via `state.db` rather than raw logs.
 - **Range-Based Reading:** For files > 300 LOC, subagents MUST locate line numbers first and read targeted ranges (<= 100–150 lines per call).
 
 ### 1.4. Dynamic Tool Pruning (Least-Privilege Matrix, profile-scoped)

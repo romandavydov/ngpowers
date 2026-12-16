@@ -8,6 +8,7 @@ and returns compact JSON with the top-3 actionable errors (file -> line -> code 
 import os
 import re
 import sys
+import time
 import json
 import shutil
 import subprocess
@@ -369,9 +370,15 @@ def build_env_overrides(mode: str) -> Optional[Dict[str, str]]:
     return None
 
 
-def build_cargo_command(mode: str, extra_args: List[str]) -> List[str]:
+def build_cargo_command(mode: str, extra_args: List[str], cwd: Optional[str] = None) -> List[str]:
     cargo = _resolve_cargo()
-    cleaned = list(extra_args)
+    with_cov = os.environ.get("NGPOWERS_WITH_COVERAGE") == "1"
+    cleaned: List[str] = []
+    for a in extra_args:
+        if a == "--with-coverage":
+            with_cov = True
+            continue
+        cleaned.append(a)
     if cleaned and cleaned[0] == "--":
         cleaned = cleaned[1:]
 
@@ -398,6 +405,15 @@ def build_cargo_command(mode: str, extra_args: List[str]) -> List[str]:
         return base + cleaned + ["--", "-D", "warnings"]
 
     if mode == "test":
+        if with_cov and shutil.which("cargo-llvm-cov"):
+            work_dir = os.path.abspath(cwd or os.getcwd())
+            cov_dir = os.path.join(work_dir, ".ngpowers", "cache", "coverage")
+            os.makedirs(cov_dir, exist_ok=True)
+            lcov_out = os.path.join(cov_dir, "lcov.info")
+            base = [cargo, "llvm-cov", "--lcov", "--output-path", lcov_out]
+            if not scoped:
+                base.append("--workspace")
+            return base + cleaned
         use_nextest = (
             os.environ.get("NGPOWERS_RUST_NO_NEXTEST") != "1"
             and "--doc" not in cleaned
@@ -418,7 +434,7 @@ def build_cargo_command(mode: str, extra_args: List[str]) -> List[str]:
 
 def main() -> None:
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print("Usage: python triage_rust.py [check|build|lint|test] [extra_args...]")
+        print("Usage: python triage_rust.py [check|build|lint|test] [--with-coverage] [extra_args...]")
         sys.exit(0 if len(sys.argv) >= 2 else 1)
 
     mode = sys.argv[1].lower()
@@ -428,9 +444,12 @@ def main() -> None:
         print(json.dumps({"status": "error", "message": f"Unknown mode '{mode}'. Expected check|build|lint|test."}))
         sys.exit(1)
 
+    with_cov = ("--with-coverage" in extra_args) or (os.environ.get("NGPOWERS_WITH_COVERAGE") == "1")
     cmd = build_cargo_command(mode, extra_args)
     env_overrides = build_env_overrides(mode)
+    t0 = time.monotonic()
     code, out, err = run_command(cmd, env_overrides=env_overrides)
+    dur_ms = int((time.monotonic() - t0) * 1000)
 
     if code == -2:
         print(json.dumps({"status": "tool_not_installed", "command": mode, "message": err}, indent=2))
@@ -438,11 +457,28 @@ def main() -> None:
 
     if mode == "test":
         errors = parse_cargo_test_output(out, err)
+        try:
+            _scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))), "scripts")
+            if _scripts_dir not in sys.path and os.path.isdir(_scripts_dir):
+                sys.path.insert(0, _scripts_dir)
+            from state_db import record_triage_test_outcome
+            record_triage_test_outcome(
+                os.getcwd(),
+                "rust:test",
+                "passed" if (code == 0 and not errors) else "failed",
+                tier="unit",
+                duration_ms=dur_ms,
+            )
+        except Exception:
+            pass
     else:
         errors = parse_cargo_json_diagnostics(out, err)
 
     if code == 0 and not errors:
-        print(json.dumps({"status": "success", "mode": mode}, indent=2))
+        payload = {"status": "success", "mode": mode}
+        if mode == "test" and with_cov and not shutil.which("cargo-llvm-cov"):
+            payload["coverage_hint"] = "Install cargo-llvm-cov for Rust LCOV capture into .ngpowers/cache/coverage/lcov.info."
+        print(json.dumps(payload, indent=2))
         sys.exit(0)
 
     if not errors and code != 0:

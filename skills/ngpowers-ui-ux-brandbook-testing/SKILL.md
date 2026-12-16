@@ -62,10 +62,9 @@ test.describe("Responsive Layout & Design Token Compliance", () => {
     expect(hasHorizontalOverflow).toBe(false);
 
     const primaryBtn = page.getByRole("button").first();
-    if (await primaryBtn.isVisible()) {
-      const box = await primaryBtn.boundingBox();
-      expect(box?.height).toBeGreaterThanOrEqual(40);
-    }
+    await expect(primaryBtn).toBeVisible();
+    const box = await primaryBtn.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
   });
 });
 ```
@@ -78,11 +77,10 @@ test("theme toggle updates root computed background and foreground tokens", asyn
   const initialBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const themeToggle = page.getByTestId("theme-toggle");
 
-  if (await themeToggle.isVisible()) {
-    await themeToggle.click();
-    await expect
-      .poll(async () => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
-      .not.toBe(initialBg);
-  }
+  await expect(themeToggle).toBeVisible();
+  await themeToggle.click();
+  await expect
+    .poll(async () => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+    .not.toBe(initialBg);
 });
 ```

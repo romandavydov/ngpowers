@@ -32,10 +32,16 @@ _bootstrap_ngpowers()
 
 try:
     from traceability_engine import SpecParser, Scenario
-    from load_config import get_project_root
+    from load_config import get_project_root, resolve_testing_tiers
 except ImportError:
-    print("[Error] Required NGPowers core scripts not found in path.", file=sys.stderr)
-    sys.exit(1)
+    try:
+        from traceability_engine import SpecParser, Scenario
+        from load_config import get_project_root
+        def resolve_testing_tiers(project_root=None):
+            return {}
+    except ImportError:
+        print("[Error] Required NGPowers core scripts not found in path.", file=sys.stderr)
+        sys.exit(1)
 
 
 # ----------------------------------------------------------------------
@@ -110,14 +116,25 @@ class E2EGenerator:
             gwt_comments=gwt_comments
         )
 
-    def resolve_target_file(self, spec_id: str, custom_output: Optional[str] = None) -> str:
-        """Determines destination test file path."""
+    def resolve_target_file(self, spec_id: str, custom_output: Optional[str] = None, test_type: str = "E2E") -> str:
+        """Determines destination test file path, honoring verify.testing_tiers paths."""
         if custom_output:
             if os.path.isabs(custom_output):
                 return custom_output
             return os.path.join(self.project_root, custom_output)
 
         clean_id = re.sub(r"[^a-zA-Z0-9_\-]", "_", spec_id.lower()).strip("_")
+        tiers = resolve_testing_tiers(self.project_root) if resolve_testing_tiers else {}
+        t_low = (test_type or "E2E").strip().lower()
+        if t_low in ("api", "api-e2e", "api_e2e", "integration"):
+            api_tier = tiers.get("api_e2e") if isinstance(tiers, dict) else None
+            if isinstance(api_tier, dict) and api_tier.get("enabled") and api_tier.get("abs_path"):
+                return os.path.join(api_tier["abs_path"], f"{clean_id}.spec.ts")
+        else:
+            ui_tier = tiers.get("ui_e2e") if isinstance(tiers, dict) else None
+            if isinstance(ui_tier, dict) and ui_tier.get("enabled") and ui_tier.get("abs_path"):
+                return os.path.join(ui_tier["abs_path"], f"{clean_id}.spec.ts")
+
         return os.path.join(self.project_root, "tests", "e2e", f"{clean_id}.spec.ts")
 
     def generate_for_spec(
@@ -154,74 +171,100 @@ class E2EGenerator:
                 }
 
         spec_id = scenarios[0].spec_id
-        target_file_path = self.resolve_target_file(spec_id, output_file)
-        os.makedirs(os.path.dirname(target_file_path), exist_ok=True)
+
+        generated_scenarios: List[str] = []
+        skipped_scenarios: List[str] = []
+        extend_scenarios: List[Dict[str, str]] = []
+        regression_scenarios: List[str] = []
+        pushed_down_scenarios: List[str] = []
+        eligible_new: List[Scenario] = []
+
+        for scn in scenarios:
+            if scn.status in ("DEPRECATED", "REMOVED"):
+                skipped_scenarios.append(scn.scenario_id)
+                continue
+            scn_type_low = (scn.test_type or "").strip().lower()
+            scn_action = (getattr(scn, "action", "new") or "new").strip().lower()
+            if scn_type_low in ("unit", "component") or scn_action == "push_down":
+                pushed_down_scenarios.append(scn.scenario_id)
+                continue
+            if scn_action == "regression":
+                regression_scenarios.append(scn.scenario_id)
+                continue
+            if scn_action == "extend":
+                extend_scenarios.append({
+                    "scenario_id": scn.scenario_id,
+                    "target": getattr(scn, "target_test", None) or "",
+                })
+                continue
+            eligible_new.append(scn)
+
+        primary_type = eligible_new[0].test_type if eligible_new else scenarios[0].test_type
+        target_file_path = self.resolve_target_file(spec_id, output_file, test_type=primary_type)
+        try:
+            rel_out = os.path.relpath(target_file_path, self.project_root).replace("\\", "/")
+        except ValueError:
+            rel_out = os.path.abspath(target_file_path).replace("\\", "/")
+
+        for item in extend_scenarios:
+            if not item["target"]:
+                item["target"] = rel_out
 
         existing_content = ""
         if os.path.exists(target_file_path):
             with open(target_file_path, "r", encoding="utf-8") as f:
                 existing_content = f.read()
 
-        generated_scenarios = []
-        skipped_scenarios = []
+        if eligible_new:
+            if not existing_content or force:
+                content_parts = [
+                    FILE_HEADER_TEMPLATE.format(spec_id=spec_id, spec_title=scenarios[0].title or spec_id)
+                ]
+                for scn in eligible_new:
+                    content_parts.append(self.generate_test_stub(scn))
+                    generated_scenarios.append(scn.scenario_id)
 
-        if not existing_content or force:
-            # Generate brand new test file
-            content_parts = [
-                FILE_HEADER_TEMPLATE.format(spec_id=spec_id, spec_title=scenarios[0].title or spec_id)
-            ]
-            for scn in scenarios:
-                if scn.status in ("DEPRECATED", "REMOVED"):
-                    skipped_scenarios.append(scn.scenario_id)
-                    continue
-                content_parts.append(self.generate_test_stub(scn))
-                generated_scenarios.append(scn.scenario_id)
+                content_parts.append(FILE_FOOTER_TEMPLATE)
+                final_content = "\n".join(content_parts)
 
-            content_parts.append(FILE_FOOTER_TEMPLATE)
-            final_content = "\n".join(content_parts)
-
-            with open(target_file_path, "w", encoding="utf-8") as f:
-                f.write(final_content)
-        else:
-            # File exists: non-destructively append new test cases before the final closing brace
-            new_stubs = []
-            for scn in scenarios:
-                if scn.status in ("DEPRECATED", "REMOVED"):
-                    skipped_scenarios.append(scn.scenario_id)
-                    continue
-
-                # Check if scenario ID already exists in test file
-                if f"@scenario:{scn.scenario_id}" in existing_content or f"'{scn.scenario_id}:" in existing_content:
-                    skipped_scenarios.append(scn.scenario_id)
-                    continue
-
-                new_stubs.append(self.generate_test_stub(scn))
-                generated_scenarios.append(scn.scenario_id)
-
-            if new_stubs:
-                # Find last closing bracket or append to end
-                last_brace_idx = existing_content.rfind("});")
-                if last_brace_idx != -1:
-                    updated_content = (
-                        existing_content[:last_brace_idx] +
-                        "\n" + "\n".join(new_stubs) + "\n" +
-                        existing_content[last_brace_idx:]
-                    )
-                else:
-                    updated_content = existing_content + "\n" + "\n".join(new_stubs)
-
+                os.makedirs(os.path.dirname(target_file_path), exist_ok=True)
                 with open(target_file_path, "w", encoding="utf-8") as f:
-                    f.write(updated_content)
+                    f.write(final_content)
+            else:
+                new_stubs = []
+                for scn in eligible_new:
+                    if f"@scenario:{scn.scenario_id}" in existing_content or f"'{scn.scenario_id}:" in existing_content:
+                        skipped_scenarios.append(scn.scenario_id)
+                        continue
+                    new_stubs.append(self.generate_test_stub(scn))
+                    generated_scenarios.append(scn.scenario_id)
 
-        rel_out = os.path.relpath(target_file_path, self.project_root).replace("\\", "/")
+                if new_stubs:
+                    last_brace_idx = existing_content.rfind("});")
+                    if last_brace_idx != -1:
+                        updated_content = (
+                            existing_content[:last_brace_idx] +
+                            "\n" + "\n".join(new_stubs) + "\n" +
+                            existing_content[last_brace_idx:]
+                        )
+                    else:
+                        updated_content = existing_content + "\n" + "\n".join(new_stubs)
+
+                    os.makedirs(os.path.dirname(target_file_path), exist_ok=True)
+                    with open(target_file_path, "w", encoding="utf-8") as f:
+                        f.write(updated_content)
+
         return {
             "status": "success",
             "spec_id": spec_id,
-            "target_file": rel_out,
+            "target_file": rel_out if (generated_scenarios or os.path.exists(target_file_path)) else None,
             "generated_count": len(generated_scenarios),
             "generated_scenarios": generated_scenarios,
             "skipped_count": len(skipped_scenarios),
-            "skipped_scenarios": skipped_scenarios
+            "skipped_scenarios": skipped_scenarios,
+            "extend_scenarios": extend_scenarios,
+            "regression_scenarios": regression_scenarios,
+            "pushed_down_scenarios": pushed_down_scenarios,
         }
 
 
@@ -266,6 +309,10 @@ def main():
         print(f" Target File  : {res['target_file']}")
         print(f" Generated    : {res['generated_count']} scenarios ({', '.join(res['generated_scenarios']) or 'None'})")
         print(f" Skipped      : {res['skipped_count']} scenarios ({', '.join(res['skipped_scenarios']) or 'None'})")
+        ext_list = [f"{e['scenario_id']} -> {e['target']}" for e in res.get("extend_scenarios", [])]
+        print(f" Extended     : {len(ext_list)} scenarios ({', '.join(ext_list) or 'None'})")
+        print(f" Regression   : {len(res.get('regression_scenarios', []))} scenarios ({', '.join(res.get('regression_scenarios', [])) or 'None'})")
+        print(f" Pushed Down  : {len(res.get('pushed_down_scenarios', []))} scenarios ({', '.join(res.get('pushed_down_scenarios', [])) or 'None'})")
         print("=" * 70 + "\n")
 
 

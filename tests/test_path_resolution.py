@@ -301,6 +301,113 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
 
         uninstall_ngpowers(nested_proj)
 
+    def test_resolve_testing_tiers_internal_external_missing_and_triage_plan(self):
+        from load_config import resolve_testing_tiers, get_external_test_roots
+        from profile_manager import detect_repo_profile
+        import importlib.util
+
+        triage_path = os.path.join(
+            os.path.dirname(__file__), "..", "skills", "ngpowers-webapp-testing", "scripts", "triage_qa.py"
+        )
+        spec = importlib.util.spec_from_file_location("triage_qa", triage_path)
+        triage_qa = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(triage_qa)
+
+        app_dir = os.path.join(self.temp_root, "app-repo")
+        sibling_ui = os.path.join(self.temp_root, "qa-ui-e2e")
+        abs_api = os.path.join(self.temp_root, "qa-api-e2e")
+        os.makedirs(os.path.join(app_dir, ".ngpowers"), exist_ok=True)
+        os.makedirs(os.path.join(app_dir, ".git"), exist_ok=True)
+        os.makedirs(os.path.join(sibling_ui, ".git"), exist_ok=True)
+        os.makedirs(abs_api, exist_ok=True)
+
+        # Config with sibling relative UI E2E (separate git repo) and absolute API E2E
+        cfg_file = os.path.join(app_dir, ".ngpowers", "config.yml")
+        with open(cfg_file, "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                '  default_execution_tier: "pr_gate"\n'
+                "  testing_tiers:\n"
+                "    unit: { enabled: true, min_coverage: 85 }\n"
+                "    api_e2e:\n"
+                "      enabled: true\n"
+                f'      path: "{abs_api.replace(os.sep, "/")}"\n'
+                '      repo_mode: "same_repo"\n'
+                '      command: "pytest -q"\n'
+                "    ui_e2e:\n"
+                "      enabled: true\n"
+                '      path: "../qa-ui-e2e"\n'
+                '      repo_mode: "auto"\n'
+                '      pr_command: "npx playwright test --grep \'{tags}\'"\n'
+                '      release_command: "npx playwright test"\n'
+            )
+
+        tiers = resolve_testing_tiers(app_dir)
+        self.assertEqual(tiers["default_execution_tier"], "pr_gate")
+        self.assertEqual(tiers["unit"]["min_coverage"], 85.0)
+
+        ui = tiers["ui_e2e"]
+        self.assertTrue(ui["enabled"])
+        self.assertTrue(ui["exists"])
+        self.assertTrue(ui["is_external"])
+        self.assertEqual(ui["repo_mode"], "separate_repo")
+        self.assertEqual(os.path.normcase(ui["abs_path"]), os.path.normcase(os.path.abspath(sibling_ui)))
+        self.assertEqual(os.path.normcase(ui["git_root"]), os.path.normcase(os.path.abspath(sibling_ui)))
+
+        api = tiers["api_e2e"]
+        self.assertTrue(api["enabled"])
+        self.assertTrue(api["exists"])
+        self.assertTrue(api["is_external"])
+        self.assertEqual(api["repo_mode"], "same_repo")
+        self.assertEqual(api["pr_command"], "pytest -q")
+        self.assertEqual(api["release_command"], "pytest -q")
+
+        ext_roots = get_external_test_roots(app_dir)
+        self.assertEqual(len(ext_roots), 2)
+
+        # triage_qa plans for PR with grep, PR without grep, and Release
+        pr_plan = triage_qa.build_triage_plan("playwright", project_root=app_dir, grep="@smoke")
+        self.assertEqual(pr_plan["status"], "ready")
+        self.assertEqual(pr_plan["tier"], "pr")
+        self.assertEqual(os.path.normcase(pr_plan["cwd"]), os.path.normcase(os.path.abspath(sibling_ui)))
+        self.assertEqual(pr_plan["cmd"], ["npx", "playwright", "test", "--grep", "@smoke"])
+
+        pr_empty = triage_qa.build_triage_plan("playwright", project_root=app_dir, grep="")
+        self.assertEqual(pr_empty["cmd"], ["npx", "playwright", "test"])
+
+        rel_plan = triage_qa.build_triage_plan("playwright", project_root=app_dir, tier="release")
+        self.assertEqual(rel_plan["tier"], "release")
+        self.assertEqual(rel_plan["cmd"], ["npx", "playwright", "test"])
+
+        api_plan = triage_qa.build_triage_plan("api-e2e", project_root=app_dir)
+        self.assertEqual(api_plan["status"], "ready")
+        self.assertEqual(api_plan["cmd"], ["pytest", "-q"])
+
+        # Missing configured path must block instead of silently falling back
+        with open(cfg_file, "w", encoding="utf-8") as f:
+            f.write(
+                'version: "2.0"\n'
+                "verify:\n"
+                "  testing_tiers:\n"
+                '    ui_e2e: { enabled: true, path: "../does-not-exist", command: "" }\n'
+            )
+        missing_tiers = resolve_testing_tiers(app_dir)
+        self.assertFalse(missing_tiers["ui_e2e"]["exists"])
+        self.assertTrue(missing_tiers["ui_e2e"]["is_external"])
+        blocked_plan = triage_qa.build_triage_plan("playwright", project_root=app_dir)
+        self.assertEqual(blocked_plan["status"], "blocked")
+
+        # profile_manager detects testing paths while keeping booleans in detected_testing
+        in_repo_e2e = os.path.join(app_dir, "tests", "e2e")
+        os.makedirs(in_repo_e2e, exist_ok=True)
+        with open(os.path.join(in_repo_e2e, "checkout.spec.ts"), "w", encoding="utf-8") as f:
+            f.write("test('ok', () => {});\n")
+        prof = detect_repo_profile(app_dir)
+        self.assertIsInstance(prof["detected_testing"]["ui_e2e"], bool)
+        self.assertTrue(prof["detected_testing"]["ui_e2e"])
+        self.assertEqual(prof["detected_testing_paths"]["ui_e2e"], "tests/e2e")
+
 
 if __name__ == "__main__":
     unittest.main()

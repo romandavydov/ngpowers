@@ -2,16 +2,13 @@
 """
 validate_test_honesty.py - Fast (<0.5s) static AST/pattern gate against dishonest & useless tests.
 
-Detects fake-test anti-patterns across Go (*_test.go) and Playwright/TS E2E (*.spec.ts):
-  1. GO_RECOVER_SWALLOW: 'defer func() { recover() }()' used to swallow nil-pointer panics for fake coverage.
-  2. GO_UNMET_SQLMOCK / GO_ZERO_ASSERT: sqlmock.New() without ExpectationsWereMet(), or Test*(t *testing.T) with 0 checks.
-  3. E2E_SWALLOWED_EXPECT: 'try { ... expect(...) ... } catch {}' that silently swallows assertion failures.
-  4. E2E_SELF_FULFILLING_SQL / E2E_PARALLEL_TRUNCATE_RACE: Configurable via config.yml -> test_honesty section.
-  5. E2E_BUSINESS_API_MOCK_200: 'page.route' + 'route.fulfill' faking 200/201 JSON on business routes without '// @fault-injection'.
-  6. E2E_SKIPPED_TEST / E2E_TAUTOLOGY_ASSERT: Skipped Playwright tests without '// @allow-skip' and trivial constant assertions like expect(true).toBe(true).
+Detects fake-test anti-patterns across Go (*_test.go), Playwright/TS E2E (*.spec.ts),
+Python (test_*.py / *_test.py), TS/JS unit (*.test.* / *.spec.js|tsx), Rust (*_test.rs / #[test]),
+and C# (*Test*.cs / [Fact]|[Theory]|[Test]|[TestMethod]).
 """
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -76,6 +73,7 @@ DEFAULT_TEST_HONESTY_CONFIG: Dict[str, List[str]] = {
     "duplicate_e2e_prefixes": [],
     "business_api_tokens": ["/api/"],
     "swallowed_try_markers": ["expect"],
+    "custom_assert_helpers": [],
 }
 
 
@@ -139,6 +137,23 @@ def extract_brace_block(text: str, open_brace_idx: int) -> Tuple[str, int]:
     return text[open_brace_idx:], n
 
 
+def _display_path(abs_fp: str, root: str) -> str:
+    """Return posix path relative to root when inside root, otherwise normalized posix abs path."""
+    abs_norm = os.path.abspath(abs_fp)
+    root_abs = os.path.abspath(root)
+    try:
+        common = os.path.commonpath([root_abs, abs_norm])
+        if os.path.normcase(common) == os.path.normcase(root_abs):
+            return os.path.relpath(abs_norm, root_abs).replace("\\", "/")
+    except ValueError:
+        pass
+    return abs_norm.replace("\\", "/")
+
+
+def _resolve_file_path(path_or_rel: str, root: str) -> str:
+    return path_or_rel if os.path.isabs(path_or_rel) else os.path.join(root, path_or_rel)
+
+
 def line_number_at(text: str, pos: int) -> int:
     return text.count("\n", 0, pos) + 1
 
@@ -159,11 +174,16 @@ def scan_go_helper_assert_funcs(pkg_files: List[Tuple[str, str]]) -> Set[str]:
     return helpers
 
 
-def scan_go_package(pkg_dir: str, rel_files: List[str], root: str) -> List[Dict]:
+def scan_go_package(
+    pkg_dir: str,
+    rel_files: List[str],
+    root: str,
+    extra_helpers: Optional[Set[str]] = None,
+) -> List[Dict]:
     violations: List[Dict] = []
     pkg_files: List[Tuple[str, str]] = []
     for rel in rel_files:
-        abs_p = os.path.join(root, rel)
+        abs_p = _resolve_file_path(rel, root)
         try:
             with open(abs_p, "r", encoding="utf-8", errors="replace") as f:
                 pkg_files.append((rel, f.read()))
@@ -171,6 +191,8 @@ def scan_go_package(pkg_dir: str, rel_files: List[str], root: str) -> List[Dict]
             continue
 
     helpers = scan_go_helper_assert_funcs(pkg_files)
+    if extra_helpers:
+        helpers.update(extra_helpers)
     pkg_has_sqlmock_helper_cleanup = any(
         "t.Cleanup" in content and "ExpectationsWereMet" in content
         for _, content in pkg_files
@@ -223,6 +245,20 @@ def scan_go_package(pkg_dir: str, rel_files: List[str], root: str) -> List[Dict]
                     "detail": f"{fn_name} contains 0 assertions or error checks.",
                 })
 
+            # 4. Hardcoded time.Sleep inside Go test function
+            body_start_line = line_number_at(content, brace_idx)
+            for offset, raw_line in enumerate(body.splitlines()):
+                stripped = raw_line.strip()
+                if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+                    continue
+                if "time.Sleep(" in stripped:
+                    violations.append({
+                        "rule": "GO_HARDCODED_SLEEP",
+                        "file": norm_rel,
+                        "line": body_start_line + offset,
+                        "detail": f"{fn_name} uses hardcoded time.Sleep(...); use deterministic synchronization.",
+                    })
+
     return violations
 
 
@@ -234,13 +270,13 @@ def scan_e2e_spec(
     re_hook_clean: Optional[re.Pattern] = None,
 ) -> List[Dict]:
     violations: List[Dict] = []
-    abs_p = os.path.join(root, rel)
+    abs_p = _resolve_file_path(rel, root)
     try:
         with open(abs_p, "r", encoding="utf-8", errors="replace") as f:
             content = f.read()
     except OSError:
         return violations
-
+        return violations
     cfg = config or DEFAULT_TEST_HONESTY_CONFIG
     norm_rel = rel.replace("\\", "/")
 
@@ -363,11 +399,688 @@ def scan_e2e_spec(
             "detail": f"Tautological constant assertion '{m.group(0).strip()}' always passes without testing real behavior.",
         })
 
+    # 7. Hardcoded waits (page.waitForTimeout)
+    re_wait_timeout = re.compile(r"\b(?:page|this\.page)\s*\.\s*waitForTimeout\s*\(")
+    for idx, raw_line in enumerate(content.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+            continue
+        if re_wait_timeout.search(stripped):
+            violations.append({
+                "rule": "E2E_HARDCODED_WAIT",
+                "file": norm_rel,
+                "line": idx,
+                "detail": "Hardcoded page.waitForTimeout(...) causes flakiness; use Web-First assertions.",
+            })
+
+    # 8. Conditional isVisible() guard without else branch (silently skips assertions)
+    re_cond_visible = re.compile(r"\bif\s*\(\s*await\s+[^\n;{}]+?\.isVisible\s*\([^)]*\)\s*\)\s*\{")
+    for m in re_cond_visible.finditer(content):
+        line_start = content.rfind("\n", 0, m.start()) + 1
+        line_prefix = content[line_start : m.start()].strip()
+        if line_prefix.startswith("//") or line_prefix.startswith("/*") or line_prefix.startswith("*"):
+            continue
+        if_brace = m.end() - 1
+        _, after_if = extract_brace_block(content, if_brace)
+        if not re.match(r"^\s*else\b", content[after_if:]):
+            violations.append({
+                "rule": "E2E_CONDITIONAL_VISIBLE_SKIP",
+                "file": norm_rel,
+                "line": line_number_at(content, m.start()),
+                "detail": "Conditional 'if (await ...isVisible())' without 'else' silently skips assertions when element is missing.",
+            })
+
+    return violations
+
+
+def _read_text_safe(abs_p: str) -> Optional[str]:
+    try:
+        with open(abs_p, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _has_marker_near_line(lines: List[str], line_no: int, marker: str, check_prev: bool = True) -> bool:
+    idx = line_no - 1
+    if 0 <= idx < len(lines) and marker in lines[idx]:
+        return True
+    if check_prev and 0 <= idx - 1 < len(lines) and marker in lines[idx - 1]:
+        return True
+    return False
+
+
+def _line_is_comment(text: str, pos: int) -> bool:
+    line_start = text.rfind("\n", 0, pos) + 1
+    prefix = text[line_start:pos].strip()
+    return prefix.startswith("//") or prefix.startswith("/*") or prefix.startswith("*")
+
+
+def _scan_try_catch_swallow(
+    content: str,
+    norm_rel: str,
+    markers: Tuple[str, ...],
+    rethrow_tokens: Tuple[str, ...],
+    rule_name: str,
+    detail: str,
+) -> List[Dict]:
+    violations: List[Dict] = []
+    for m in re.finditer(r"\btry\s*\{", content):
+        if _line_is_comment(content, m.start()):
+            continue
+        try_brace = m.end() - 1
+        try_body, after_try = extract_brace_block(content, try_brace)
+        if not any(tok in try_body for tok in markers):
+            continue
+        rem = content[after_try:]
+        cm = re.match(r"\s*catch(?:\s*\([^)]*\))?(?:\s*when\s*\([^)]*\))?\s*\{", rem)
+        if not cm:
+            continue
+        catch_brace = after_try + cm.end() - 1
+        catch_body, _ = extract_brace_block(content, catch_brace)
+        if not any(tok in catch_body for tok in rethrow_tokens):
+            violations.append({
+                "rule": rule_name,
+                "file": norm_rel,
+                "line": line_number_at(content, m.start()),
+                "detail": detail,
+            })
+    return violations
+
+
+# ---------------------------------------------------------------------------
+# Python Test Honesty Scanner (AST-based)
+# ---------------------------------------------------------------------------
+
+RE_PY_ASSERT_FUNC_PREFIX = re.compile(r"^(?:assert|verify|check|expect|must)_", re.IGNORECASE)
+PY_ASSERT_METHOD_NAMES = frozenset({"fail", "raises", "warns", "approx", "xfail"})
+
+
+def _py_call_name(func_node: ast.AST) -> str:
+    if isinstance(func_node, ast.Name):
+        return func_node.id
+    if isinstance(func_node, ast.Attribute):
+        return func_node.attr
+    return ""
+
+
+def _py_full_dotted_name(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parent = _py_full_dotted_name(node.value)
+        return f"{parent}.{node.attr}" if parent else node.attr
+    if isinstance(node, ast.Call):
+        return _py_full_dotted_name(node.func)
+    return ""
+
+
+def _py_node_has_assertion(node: ast.AST, helper_names: Set[str]) -> bool:
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Assert):
+            return True
+        if isinstance(sub, ast.Call):
+            cname = _py_call_name(sub.func)
+            low = cname.lower()
+            if (
+                low.startswith("assert")
+                or low in PY_ASSERT_METHOD_NAMES
+                or RE_PY_ASSERT_FUNC_PREFIX.match(cname)
+                or cname in helper_names
+            ):
+                return True
+    return False
+
+
+def _py_stmts_have_assertion(stmts: List[ast.stmt], helper_names: Set[str]) -> bool:
+    return any(_py_node_has_assertion(s, helper_names) for s in stmts)
+
+
+def _scan_python_helper_assert_funcs(tree: ast.AST) -> Set[str]:
+    helpers: Set[str] = set()
+    candidates: List[Tuple[str, ast.AST]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("test_"):
+            candidates.append((node.name, node))
+
+    changed = True
+    while changed:
+        changed = False
+        for name, node in candidates:
+            if name not in helpers and _py_node_has_assertion(node, helpers):
+                helpers.add(name)
+                changed = True
+    return helpers
+
+
+def _py_is_unconditional_skip_decorator(dec: ast.AST) -> Optional[str]:
+    dotted = _py_full_dotted_name(dec)
+    if dotted in ("unittest.skip", "pytest.mark.skip", "mark.skip"):
+        return dotted
+    return None
+
+
+def scan_python_test(
+    rel: str,
+    root: str,
+    extra_helpers: Optional[Set[str]] = None,
+) -> List[Dict]:
+    abs_p = _resolve_file_path(rel, root)
+    content = _read_text_safe(abs_p)
+    if content is None:
+        return []
+
+    try:
+        tree = ast.parse(content, filename=rel)
+    except SyntaxError:
+        return []
+
+    norm_rel = rel.replace("\\", "/")
+    lines = content.splitlines()
+    helpers = _scan_python_helper_assert_funcs(tree)
+    if extra_helpers:
+        helpers.update(extra_helpers)
+    violations: List[Dict] = []
+
+    def _visit_stmt_list(stmts: List[ast.stmt]) -> None:
+        for node in stmts:
+            if isinstance(node, ast.ClassDef):
+                for dec in node.decorator_list:
+                    dec_name = _py_is_unconditional_skip_decorator(dec)
+                    if dec_name and not _has_marker_near_line(lines, dec.lineno, "@allow-skip"):
+                        violations.append({
+                            "rule": "PY_SKIPPED_TEST",
+                            "file": norm_rel,
+                            "line": dec.lineno,
+                            "detail": f"Unconditional @{dec_name} skips test class '{node.name}' without '# @allow-skip'.",
+                        })
+                _visit_stmt_list(node.body)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for dec in node.decorator_list:
+                    dec_name = _py_is_unconditional_skip_decorator(dec)
+                    if dec_name and not _has_marker_near_line(lines, dec.lineno, "@allow-skip"):
+                        violations.append({
+                            "rule": "PY_SKIPPED_TEST",
+                            "file": norm_rel,
+                            "line": dec.lineno,
+                            "detail": f"Unconditional @{dec_name} skips test '{node.name}' without '# @allow-skip'.",
+                        })
+
+                if node.name.startswith("test_"):
+                    start_ln = min([node.lineno] + [d.lineno for d in node.decorator_list])
+                    allow_zero = any(
+                        "@allow-zero-assert" in lines[ln - 1]
+                        for ln in range(max(1, start_ln - 1), node.lineno + 1)
+                        if 1 <= ln <= len(lines)
+                    )
+                    if not allow_zero and not _py_stmts_have_assertion(node.body, helpers):
+                        violations.append({
+                            "rule": "PY_ZERO_ASSERT",
+                            "file": norm_rel,
+                            "line": node.lineno,
+                            "detail": f"{node.name}() contains 0 assertions or verification checks.",
+                        })
+
+                    # Inspect body of test_* function for swallows, tautologies, skips, and sleeps
+                    for sub in ast.walk(node):
+                        if isinstance(sub, ast.Try):
+                            if _py_stmts_have_assertion(sub.body, helpers):
+                                for h in sub.handlers:
+                                    has_raise = any(isinstance(x, ast.Raise) for x in ast.walk(h))
+                                    if not has_raise and not _py_stmts_have_assertion(h.body, helpers):
+                                        violations.append({
+                                            "rule": "PY_SWALLOWED_ASSERT",
+                                            "file": norm_rel,
+                                            "line": sub.lineno,
+                                            "detail": "try/except block swallows assertion failure without raise or assertion in handler.",
+                                        })
+                                        break
+                        elif isinstance(sub, ast.Assert):
+                            is_taut = False
+                            if isinstance(sub.test, ast.Constant) and bool(sub.test.value) is True:
+                                is_taut = True
+                            elif (
+                                isinstance(sub.test, ast.Compare)
+                                and len(sub.test.ops) == 1
+                                and len(sub.test.comparators) == 1
+                                and isinstance(sub.test.ops[0], (ast.Eq, ast.Is))
+                                and isinstance(sub.test.left, ast.Constant)
+                                and isinstance(sub.test.comparators[0], ast.Constant)
+                                and type(sub.test.left.value) is type(sub.test.comparators[0].value)
+                                and sub.test.left.value == sub.test.comparators[0].value
+                            ):
+                                is_taut = True
+                            if is_taut:
+                                violations.append({
+                                    "rule": "PY_TAUTOLOGY_ASSERT",
+                                    "file": norm_rel,
+                                    "line": sub.lineno,
+                                    "detail": "Tautological constant assert always evaluates to True.",
+                                })
+                        elif isinstance(sub, ast.Call):
+                            dotted = _py_full_dotted_name(sub.func)
+                            cname = _py_call_name(sub.func)
+                            if (
+                                dotted in ("self.skipTest", "pytest.skip")
+                                and not _has_marker_near_line(lines, sub.lineno, "@allow-skip")
+                            ):
+                                violations.append({
+                                    "rule": "PY_SKIPPED_TEST",
+                                    "file": norm_rel,
+                                    "line": sub.lineno,
+                                    "detail": f"Unconditional {dotted}(...) skips test without '# @allow-skip'.",
+                                })
+                            elif (
+                                dotted in ("time.sleep", "asyncio.sleep")
+                                and not _has_marker_near_line(lines, sub.lineno, "@allow-sleep", check_prev=False)
+                            ):
+                                violations.append({
+                                    "rule": "PY_HARDCODED_SLEEP",
+                                    "file": norm_rel,
+                                    "line": sub.lineno,
+                                    "detail": f"{dotted}(...) inside {node.name} causes flakiness/slowness.",
+                                })
+                            elif cname == "assertTrue" and len(sub.args) == 1:
+                                a0 = sub.args[0]
+                                if isinstance(a0, ast.Constant) and bool(a0.value) is True:
+                                    violations.append({
+                                        "rule": "PY_TAUTOLOGY_ASSERT",
+                                        "file": norm_rel,
+                                        "line": sub.lineno,
+                                        "detail": "assertTrue(<truthy constant>) is a tautology.",
+                                    })
+                            elif cname == "assertFalse" and len(sub.args) == 1:
+                                a0 = sub.args[0]
+                                if isinstance(a0, ast.Constant) and isinstance(a0.value, bool) and a0.value is False:
+                                    violations.append({
+                                        "rule": "PY_TAUTOLOGY_ASSERT",
+                                        "file": norm_rel,
+                                        "line": sub.lineno,
+                                        "detail": "assertFalse(False) is a tautology.",
+                                    })
+                            elif cname in ("assertEqual", "assertIs") and len(sub.args) >= 2:
+                                a0, a1 = sub.args[0], sub.args[1]
+                                if (
+                                    isinstance(a0, ast.Constant)
+                                    and isinstance(a1, ast.Constant)
+                                    and type(a0.value) is type(a1.value)
+                                    and a0.value == a1.value
+                                ):
+                                    violations.append({
+                                        "rule": "PY_TAUTOLOGY_ASSERT",
+                                        "file": norm_rel,
+                                        "line": sub.lineno,
+                                        "detail": f"{cname} compares identical constant literals.",
+                                    })
+
+    _visit_stmt_list(tree.body)
+    return violations
+
+
+# ---------------------------------------------------------------------------
+# TS/JS Unit Test Honesty Scanner
+# ---------------------------------------------------------------------------
+
+RE_TS_UNIT_ASSERT_SIGNAL = re.compile(
+    r"\bexpect\s*\(|\bassert(?:\.\w+|\s*\()|\.toThrow\b|\.rejects\b|\.resolves\b",
+)
+
+
+def _scan_ts_unit_helpers(content: str, include_class_methods: bool = False) -> Set[str]:
+    helpers: Set[str] = set()
+    fn_re = re.compile(
+        r"(?:function\s+(\w+)\s*\([^)]*\)\s*(?::[^{]+)?\{|\bconst\s+(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^{=]+)?=>\s*\{)"
+    )
+    for m in fn_re.finditer(content):
+        name = m.group(1) or m.group(2)
+        if not name:
+            continue
+        body, _ = extract_brace_block(content, m.end() - 1)
+        if RE_TS_UNIT_ASSERT_SIGNAL.search(body):
+            helpers.add(name)
+    if include_class_methods:
+        ignored_kw = {"if", "else", "for", "while", "switch", "catch", "constructor", "test", "it", "describe", "function"}
+        method_re = re.compile(r"^\s*(?:public\s+|private\s+|protected\s+)?(?:async\s+)?(\w+)\s*\([^)]*\)\s*(?::[^{=]+)?\{", re.MULTILINE)
+        for m in method_re.finditer(content):
+            name = m.group(1)
+            if not name or name in ignored_kw:
+                continue
+            body, _ = extract_brace_block(content, m.end() - 1)
+            if RE_TS_UNIT_ASSERT_SIGNAL.search(body):
+                helpers.add(name)
+    return helpers
+
+
+def scan_ts_unit_test(
+    rel: str,
+    root: str,
+    extra_helpers: Optional[Set[str]] = None,
+) -> List[Dict]:
+    abs_p = _resolve_file_path(rel, root)
+    content = _read_text_safe(abs_p)
+    if content is None:
+        return []
+
+    norm_rel = rel.replace("\\", "/")
+    lines = content.splitlines()
+    helpers = _scan_ts_unit_helpers(content)
+    if extra_helpers:
+        helpers.update(extra_helpers)
+    violations: List[Dict] = []
+
+    violations.extend(
+        _scan_try_catch_swallow(
+            content,
+            norm_rel,
+            markers=("expect", "assert"),
+            rethrow_tokens=("throw ", "expect(", "fail("),
+            rule_name="TS_UNIT_SWALLOWED_EXPECT",
+            detail="try/catch block swallows assertion failure without rethrowing.",
+        )
+    )
+
+    re_skip = re.compile(r"\b(?:test|it|describe)\.(skip|todo)\s*\(|\b(xit|xdescribe|xtest)\s*\(")
+    for m in re_skip.finditer(content):
+        if _line_is_comment(content, m.start()):
+            continue
+        ln = line_number_at(content, m.start())
+        if not _has_marker_near_line(lines, ln, "@allow-skip"):
+            violations.append({
+                "rule": "TS_UNIT_SKIPPED_TEST",
+                "file": norm_rel,
+                "line": ln,
+                "detail": f"Skipped unit test '{m.group(0).strip()}' hides unverified behavior without '// @allow-skip'.",
+            })
+
+    re_tautology = re.compile(
+        r"expect\s*\(\s*(true|false|\d+|['\"][^'\"]*['\"])\s*\)\s*\.\s*(?:toBe|toEqual|toStrictEqual)\s*\(\s*\1\s*\)"
+        r"|expect\s*\(\s*true\s*\)\s*\.\s*toBeTruthy\s*\(\s*\)"
+    )
+    for m in re_tautology.finditer(content):
+        if not _line_is_comment(content, m.start()):
+            violations.append({
+                "rule": "TS_UNIT_TAUTOLOGY_ASSERT",
+                "file": norm_rel,
+                "line": line_number_at(content, m.start()),
+                "detail": f"Tautological constant assertion '{m.group(0).strip()}' always passes.",
+            })
+
+    re_test_block = re.compile(
+        r"\b(?:test|it)\s*\(\s*[^,\n]+,\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_]\w*)\s*=>\s*\{"
+        r"|\b(?:test|it)\s*\(\s*[^,\n]+,\s*(?:async\s*)?function(?:\s+\w+)?\s*\([^)]*\)\s*\{"
+    )
+    for m in re_test_block.finditer(content):
+        if _line_is_comment(content, m.start()):
+            continue
+        ln = line_number_at(content, m.start())
+        if _has_marker_near_line(lines, ln, "@allow-zero-assert"):
+            continue
+        body, _ = extract_brace_block(content, m.end() - 1)
+        has_assert = bool(RE_TS_UNIT_ASSERT_SIGNAL.search(body))
+        if not has_assert and helpers:
+            has_assert = any(re.search(rf"\b{re.escape(h)}\s*\(", body) for h in helpers)
+        if not has_assert:
+            violations.append({
+                "rule": "TS_UNIT_ZERO_ASSERT",
+                "file": norm_rel,
+                "line": ln,
+                "detail": "Unit test block contains 0 assertions.",
+            })
+
+    re_sleep = re.compile(r"\bnew\s+Promise\b[^\n;]*\bsetTimeout\s*\(")
+    for idx, raw_line in enumerate(lines, start=1):
+        stripped = raw_line.strip()
+        if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*") or "@allow-sleep" in stripped:
+            continue
+        if re_sleep.search(stripped):
+            violations.append({
+                "rule": "TS_UNIT_HARDCODED_SLEEP",
+                "file": norm_rel,
+                "line": idx,
+                "detail": "Hardcoded setTimeout Promise sleep causes slow/flaky unit tests.",
+            })
+
+    return violations
+
+
+# ---------------------------------------------------------------------------
+# Rust Test Honesty Scanner
+# ---------------------------------------------------------------------------
+
+RE_RUST_ASSERT_SIGNAL = re.compile(
+    r"\b(?:assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne|"
+    r"prop_assert|prop_assert_eq|panic|insta::assert|assert_matches)\w*\s*!"
+)
+
+
+def _scan_rust_helper_assert_funcs(content: str) -> Set[str]:
+    helpers: Set[str] = set()
+    re_fn = re.compile(r"\b(?:pub\s+)?(?:async\s+)?fn\s+(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)(?:\s*->[^{]+)?\s*\{")
+    for m in re_fn.finditer(content):
+        name = m.group(1)
+        pre_window = content[max(0, m.start() - 120) : m.start()]
+        if re.search(r"#\[(?:\w+::)*test\b", pre_window):
+            continue
+        body, _ = extract_brace_block(content, m.end() - 1)
+        if RE_RUST_ASSERT_SIGNAL.search(body):
+            helpers.add(name)
+    return helpers
+
+
+def scan_rust_test(
+    rel: str,
+    root: str,
+    extra_helpers: Optional[Set[str]] = None,
+) -> List[Dict]:
+    abs_p = _resolve_file_path(rel, root)
+    content = _read_text_safe(abs_p)
+    if content is None:
+        return []
+
+    norm_rel = rel.replace("\\", "/")
+    lines = content.splitlines()
+    helpers = _scan_rust_helper_assert_funcs(content)
+    if extra_helpers:
+        helpers.update(extra_helpers)
+    violations: List[Dict] = []
+
+    re_ignore = re.compile(r"#\[ignore(?:\s*=\s*[^\]]+)?\]")
+    for m in re_ignore.finditer(content):
+        if _line_is_comment(content, m.start()):
+            continue
+        ln = line_number_at(content, m.start())
+        if not _has_marker_near_line(lines, ln, "@allow-skip"):
+            violations.append({
+                "rule": "RUST_IGNORED_TEST",
+                "file": norm_rel,
+                "line": ln,
+                "detail": "Ignored Rust test '#[ignore]' skips verification without '// @allow-skip'.",
+            })
+
+    re_tautology = re.compile(
+        r"\bassert!\s*\(\s*true\s*\)"
+        r"|\bassert_eq!\s*\(\s*(true|false|\d+|\"[^\"]*\")\s*,\s*\1\s*\)"
+    )
+    for m in re_tautology.finditer(content):
+        if not _line_is_comment(content, m.start()):
+            violations.append({
+                "rule": "RUST_TAUTOLOGY_ASSERT",
+                "file": norm_rel,
+                "line": line_number_at(content, m.start()),
+                "detail": f"Tautological assertion '{m.group(0).strip()}' always passes.",
+            })
+
+    re_test_fn = re.compile(
+        r"((?:#\[[^\]]+\]\s*)+)(?:pub\s+)?(?:async\s+)?fn\s+(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)(?:\s*->[^{]+)?\s*\{"
+    )
+    for m in re_test_fn.finditer(content):
+        attrs = m.group(1)
+        fn_name = m.group(2)
+        if not re.search(r"#\[(?:tokio::|async_std::)?test\b", attrs):
+            continue
+        brace_idx = m.end() - 1
+        body, _ = extract_brace_block(content, brace_idx)
+        fn_line = line_number_at(content, m.start())
+        attr_end_line = line_number_at(content, brace_idx)
+        allow_zero = any(
+            "@allow-zero-assert" in lines[ln - 1]
+            for ln in range(fn_line, attr_end_line + 1)
+            if 1 <= ln <= len(lines)
+        )
+        if not allow_zero and "#[should_panic" not in attrs:
+            has_assert = bool(RE_RUST_ASSERT_SIGNAL.search(body))
+            if not has_assert and helpers:
+                has_assert = any(re.search(rf"\b{re.escape(h)}\s*\(", body) for h in helpers)
+            if not has_assert:
+                violations.append({
+                    "rule": "RUST_ZERO_ASSERT",
+                    "file": norm_rel,
+                    "line": attr_end_line,
+                    "detail": f"Rust test '{fn_name}' contains 0 assertions.",
+                })
+
+        body_start_line = attr_end_line
+        for offset, raw_line in enumerate(body.splitlines()):
+            stripped = raw_line.strip()
+            if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*") or "@allow-sleep" in stripped:
+                continue
+            if "thread::sleep(" in stripped or "tokio::time::sleep(" in stripped:
+                violations.append({
+                    "rule": "RUST_HARDCODED_SLEEP",
+                    "file": norm_rel,
+                    "line": body_start_line + offset,
+                    "detail": f"Rust test '{fn_name}' uses hardcoded sleep(...); use deterministic synchronization.",
+                })
+
+    return violations
+
+
+# ---------------------------------------------------------------------------
+# C# Test Honesty Scanner
+# ---------------------------------------------------------------------------
+
+RE_CS_ASSERT_SIGNAL = re.compile(
+    r"\bAssert\.\w+|\.Should\w*\s*\(|\b\w+\.Verify(?:All)?\s*\(|\bThrows\w*\s*[<(]|\bExpect\s*\("
+)
+
+
+def _scan_csharp_helper_assert_funcs(content: str) -> Set[str]:
+    helpers: Set[str] = set()
+    re_method = re.compile(
+        r"\b(?:private|protected|internal|public)\s+(?:static\s+)?(?:async\s+)?[\w<>\[\]?]+\s+(\w+)\s*\([^)]*\)\s*\{"
+    )
+    for m in re_method.finditer(content):
+        name = m.group(1)
+        pre_window = content[max(0, m.start() - 120) : m.start()]
+        if re.search(r"\[(?:Fact|Theory|Test|TestMethod)\b", pre_window):
+            continue
+        body, _ = extract_brace_block(content, m.end() - 1)
+        if RE_CS_ASSERT_SIGNAL.search(body):
+            helpers.add(name)
+    return helpers
+
+
+def scan_csharp_test(
+    rel: str,
+    root: str,
+    extra_helpers: Optional[Set[str]] = None,
+) -> List[Dict]:
+    abs_p = _resolve_file_path(rel, root)
+    content = _read_text_safe(abs_p)
+    if content is None:
+        return []
+
+    norm_rel = rel.replace("\\", "/")
+    lines = content.splitlines()
+    helpers = _scan_csharp_helper_assert_funcs(content)
+    if extra_helpers:
+        helpers.update(extra_helpers)
+    violations: List[Dict] = []
+
+    violations.extend(
+        _scan_try_catch_swallow(
+            content,
+            norm_rel,
+            markers=("Assert.", ".Should"),
+            rethrow_tokens=("throw", "Assert.Fail"),
+            rule_name="CS_SWALLOWED_ASSERT",
+            detail="try/catch block swallows C# assertion failure without rethrowing.",
+        )
+    )
+
+    re_skip = re.compile(r"\[(?:Fact|Theory)\s*\([^]]*\bSkip\s*=|\[Ignore(?:\s*\([^)]*\))?\]")
+    for m in re_skip.finditer(content):
+        if _line_is_comment(content, m.start()):
+            continue
+        ln = line_number_at(content, m.start())
+        if not _has_marker_near_line(lines, ln, "@allow-skip"):
+            violations.append({
+                "rule": "CS_SKIPPED_TEST",
+                "file": norm_rel,
+                "line": ln,
+                "detail": "Skipped C# test hides unverified behavior without '// @allow-skip'.",
+            })
+
+    re_tautology = re.compile(
+        r"\bAssert\.True\s*\(\s*true\s*\)"
+        r"|\bAssert\.(?:False|IsFalse)\s*\(\s*false\s*\)"
+        r"|\bAssert\.(?:Equal|AreEqual)\s*\(\s*(true|false|\d+|\"[^\"]*\")\s*,\s*\1\s*\)"
+    )
+    for m in re_tautology.finditer(content):
+        if not _line_is_comment(content, m.start()):
+            violations.append({
+                "rule": "CS_TAUTOLOGY_ASSERT",
+                "file": norm_rel,
+                "line": line_number_at(content, m.start()),
+                "detail": f"Tautological assertion '{m.group(0).strip()}' always passes.",
+            })
+
+    re_test_method = re.compile(
+        r"((?:\[[^\]]+\]\s*)+)(?:public|internal|private|protected)\s+(?:async\s+)?[\w<>\[\]?]+\s+(\w+)\s*\([^)]*\)\s*\{"
+    )
+    for m in re_test_method.finditer(content):
+        attrs = m.group(1)
+        fn_name = m.group(2)
+        if not re.search(r"\[(?:Fact|Theory|Test|TestMethod)\b", attrs):
+            continue
+        brace_idx = m.end() - 1
+        body, _ = extract_brace_block(content, brace_idx)
+        attr_line = line_number_at(content, m.start())
+        method_line = line_number_at(content, brace_idx)
+        allow_zero = any(
+            "@allow-zero-assert" in lines[ln - 1]
+            for ln in range(attr_line, method_line + 1)
+            if 1 <= ln <= len(lines)
+        )
+        if not allow_zero and "[ExpectedException" not in attrs:
+            has_assert = bool(RE_CS_ASSERT_SIGNAL.search(body))
+            if not has_assert and helpers:
+                has_assert = any(re.search(rf"\b{re.escape(h)}\s*\(", body) for h in helpers)
+            if not has_assert:
+                violations.append({
+                    "rule": "CS_ZERO_ASSERT",
+                    "file": norm_rel,
+                    "line": method_line,
+                    "detail": f"C# test method '{fn_name}' contains 0 assertions.",
+                })
+
+        for offset, raw_line in enumerate(body.splitlines()):
+            stripped = raw_line.strip()
+            if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*") or "@allow-sleep" in stripped:
+                continue
+            if "Thread.Sleep(" in stripped or "Task.Delay(" in stripped:
+                violations.append({
+                    "rule": "CS_HARDCODED_SLEEP",
+                    "file": norm_rel,
+                    "line": method_line + offset,
+                    "detail": f"C# test '{fn_name}' uses hardcoded sleep/delay; use deterministic synchronization.",
+                })
+
     return violations
 
 
 def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[str]]:
-    """Collect posix paths (relative to `root`) modified in git diff/working tree/untracked files."""
+    """Collect posix paths (root-relative inside root, or normalized abs outside) modified in git."""
     root_abs = os.path.abspath(root)
     repo_paths: List[str] = []
     seen_repos: Set[str] = set()
@@ -375,13 +1088,21 @@ def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[st
         seen_repos.add(os.path.normcase(root_abs))
         repo_paths.append(root_abs)
     try:
-        from load_config import discover_git_repos, resolve_repo_target_branch
+        from load_config import discover_git_repos, get_external_test_roots, resolve_repo_target_branch
         for entry in discover_git_repos(root_abs):
             r_abs = os.path.abspath(entry["path"])
             r_norm = os.path.normcase(r_abs)
             if r_norm not in seen_repos:
                 seen_repos.add(r_norm)
                 repo_paths.append(r_abs)
+        for ext_entry in get_external_test_roots(root_abs):
+            g_root = ext_entry.get("git_root")
+            if g_root:
+                g_abs = os.path.abspath(g_root)
+                g_norm = os.path.normcase(g_abs)
+                if g_norm not in seen_repos:
+                    seen_repos.add(g_norm)
+                    repo_paths.append(g_abs)
     except Exception:
         resolve_repo_target_branch = None
 
@@ -419,20 +1140,82 @@ def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[st
                         rel_git = raw_ln.strip()
                         if not rel_git:
                             continue
+                        rel_git_norm = rel_git.replace("\\", "/")
+                        git_parts = [p for p in rel_git_norm.split("/") if p]
+                        if any(p in EXCLUDED_DIRS for p in git_parts):
+                            continue
                         abs_fp = os.path.abspath(os.path.join(r_abs, rel_git))
-                        try:
-                            rel_to_root = os.path.relpath(abs_fp, root_abs).replace("\\", "/")
-                        except ValueError:
-                            continue
-                        rel_to_root_norm = rel_to_root.replace("\\", "/")
-                        parts = [p for p in rel_to_root_norm.split("/") if p]
-                        if any(p in EXCLUDED_DIRS for p in parts):
-                            continue
-                        if not rel_to_root_norm.startswith("../") and rel_to_root_norm != "..":
-                            changed.add(rel_to_root_norm)
+                        changed.add(_display_path(abs_fp, root_abs))
             except Exception:
                 continue
     return changed
+
+
+def _collect_cross_file_helpers(scan_roots: List[str], root: str) -> Dict[str, Set[str]]:
+    """Collect assertion helper names from shared conftest/fixtures/PageObject/TestBase/common helper files."""
+    buckets: Dict[str, Set[str]] = {
+        "python": set(),
+        "ts": set(),
+        "rust": set(),
+        "csharp": set(),
+        "go": set(),
+    }
+    seen: Set[str] = set()
+    for scan_root in scan_roots:
+        for dirpath, dirnames, filenames in os.walk(scan_root):
+            dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS and d not in ("target", "obj", "__pycache__")]
+            for fn in sorted(filenames):
+                abs_fp = os.path.abspath(os.path.join(dirpath, fn))
+                abs_norm = os.path.normcase(abs_fp)
+                if abs_norm in seen:
+                    continue
+                seen.add(abs_norm)
+                disp_low = _display_path(abs_fp, root).lower()
+                low_fn = fn.lower()
+
+                if low_fn == "conftest.py":
+                    txt = _read_text_safe(abs_fp)
+                    if txt:
+                        try:
+                            buckets["python"].update(_scan_python_helper_assert_funcs(ast.parse(txt, filename=fn)))
+                        except SyntaxError:
+                            pass
+                elif low_fn.endswith((".ts", ".tsx", ".js", ".jsx")) and not low_fn.endswith(
+                    (".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.js", ".spec.tsx")
+                ):
+                    if (
+                        low_fn.startswith("fixtures")
+                        or "/fixtures/" in f"/{disp_low}"
+                        or "page" in low_fn
+                    ):
+                        txt = _read_text_safe(abs_fp)
+                        if txt:
+                            buckets["ts"].update(_scan_ts_unit_helpers(txt, include_class_methods=True))
+                elif low_fn.endswith(".cs") and (
+                    low_fn.endswith("testbase.cs") or "asserthelper" in low_fn
+                ):
+                    txt = _read_text_safe(abs_fp)
+                    if txt:
+                        buckets["csharp"].update(_scan_csharp_helper_assert_funcs(txt))
+                elif low_fn.endswith(".rs") and (
+                    disp_low.endswith("common/mod.rs") or "test_helpers" in low_fn
+                ):
+                    txt = _read_text_safe(abs_fp)
+                    if txt:
+                        buckets["rust"].update(_scan_rust_helper_assert_funcs(txt))
+    return buckets
+
+
+def _normalize_custom_helpers(raw_list: List[str]) -> Set[str]:
+    out: Set[str] = set()
+    for raw in raw_list:
+        tok = str(raw or "").strip()
+        if not tok:
+            continue
+        out.add(tok)
+        if "." in tok:
+            out.add(tok.split(".")[-1])
+    return out
 
 
 def run_audit(
@@ -445,6 +1228,7 @@ def run_audit(
     cfg = load_test_honesty_config(root)
 
     changed_filter: Optional[Set[str]] = None
+    changed_abs_filter: Optional[Set[str]] = None
     scan_mode = "full"
     if diff_only is True:
         changed = _collect_git_changed_files(root, base_ref=base_ref)
@@ -457,6 +1241,12 @@ def run_audit(
             changed_filter = changed
             scan_mode = "diff"
 
+    if changed_filter is not None:
+        changed_abs_filter = {
+            os.path.normcase(os.path.abspath(_resolve_file_path(p, root)))
+            for p in changed_filter
+        }
+
     tbls = [re.escape(t) for t in cfg.get("forbidden_sql_tables", []) if t]
     hooks = [re.escape(h) for h in cfg.get("forbidden_db_clean_hooks", []) if h]
     re_fake_insert = re.compile(rf"INSERT\s+INTO\s+(?:public\.)?\"?({'|'.join(tbls)})\"?", re.IGNORECASE) if tbls else None
@@ -464,38 +1254,101 @@ def run_audit(
 
     go_pkgs: Dict[str, List[str]] = {}
     e2e_specs: List[str] = []
+    py_tests: List[str] = []
+    ts_unit_tests: List[str] = []
+    rust_tests: List[str] = []
+    cs_tests: List[str] = []
+    seen_files: Set[str] = set()
 
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
-        for fn in sorted(filenames):
-            abs_fp = os.path.join(dirpath, fn)
-            rel_fp = os.path.relpath(abs_fp, root).replace("\\", "/")
-            if any(pat in rel_fp for pat in exclude_patterns):
-                continue
-            if fn.endswith("_test.go"):
-                pkg_rel = os.path.dirname(rel_fp)
-                go_pkgs.setdefault(pkg_rel, []).append(rel_fp)
-            elif fn.endswith(".spec.ts"):
-                if changed_filter is None or rel_fp in changed_filter:
-                    e2e_specs.append(rel_fp)
+    ts_unit_exts = (".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.js", ".spec.tsx")
+
+    scan_roots: List[str] = [os.path.abspath(root)]
+    try:
+        from load_config import get_external_test_roots
+        for ext_entry in get_external_test_roots(root):
+            if ext_entry.get("is_external") and ext_entry.get("abs_path"):
+                scan_roots.append(ext_entry["abs_path"])
+    except Exception:
+        pass
+
+    for scan_root in scan_roots:
+        for dirpath, dirnames, filenames in os.walk(scan_root):
+            dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS and d not in ("target", "obj", "__pycache__")]
+            for fn in sorted(filenames):
+                abs_fp = os.path.abspath(os.path.join(dirpath, fn))
+                abs_norm = os.path.normcase(abs_fp)
+                if abs_norm in seen_files:
+                    continue
+                seen_files.add(abs_norm)
+
+                disp_fp = _display_path(abs_fp, root)
+                if any(pat in disp_fp for pat in exclude_patterns):
+                    continue
+                in_scope = changed_abs_filter is None or abs_norm in changed_abs_filter
+                if fn.endswith("_test.go"):
+                    pkg_key = os.path.dirname(disp_fp)
+                    go_pkgs.setdefault(pkg_key, []).append(disp_fp)
+                elif fn.endswith(".spec.ts"):
+                    if in_scope:
+                        e2e_specs.append(disp_fp)
+                elif fn.endswith(ts_unit_exts):
+                    if in_scope:
+                        ts_unit_tests.append(disp_fp)
+                elif fn.endswith(".py") and (fn.startswith("test_") or fn.endswith("_test.py")):
+                    if in_scope:
+                        py_tests.append(disp_fp)
+                elif fn.endswith(".rs") and in_scope:
+                    if fn.endswith("_test.rs"):
+                        rust_tests.append(disp_fp)
+                    else:
+                        txt = _read_text_safe(abs_fp) or ""
+                        if any(tok in txt for tok in ("#[test]", "#[tokio::test]", "#[async_std::test]")):
+                            rust_tests.append(disp_fp)
+                elif fn.endswith(".cs") and in_scope:
+                    low_fn = fn.lower()
+                    if "test" in low_fn or "spec" in low_fn or "/tests/" in f"/{disp_fp.lower()}":
+                        txt = _read_text_safe(abs_fp) or ""
+                        if any(tok in txt for tok in ("[Fact", "[Theory", "[Test]", "[TestMethod]")):
+                            cs_tests.append(disp_fp)
+
+    custom_helpers = _normalize_custom_helpers(cfg.get("custom_assert_helpers", []))
+    cross_helpers = _collect_cross_file_helpers(scan_roots, root)
 
     violations: List[Dict] = []
     scanned_go_files = 0
+    go_extra = cross_helpers["go"] | custom_helpers
+    py_extra = cross_helpers["python"] | custom_helpers
+    ts_extra = cross_helpers["ts"] | custom_helpers
+    rs_extra = cross_helpers["rust"] | custom_helpers
+    cs_extra = cross_helpers["csharp"] | custom_helpers
+
     for pkg_rel, files in sorted(go_pkgs.items()):
-        if changed_filter is not None:
-            pkg_changed = [f for f in files if f in changed_filter]
+        if changed_abs_filter is not None:
+            pkg_changed = [
+                f for f in files
+                if os.path.normcase(os.path.abspath(_resolve_file_path(f, root))) in changed_abs_filter
+            ]
             if not pkg_changed:
                 continue
             scanned_go_files += len(pkg_changed)
+            pkg_changed_set = set(pkg_changed)
             # Scan whole package so helper assertions in sibling test files are recognized,
             # then keep violations strictly on changed test files.
-            pkg_viols = scan_go_package(pkg_rel, files, root)
-            violations.extend(v for v in pkg_viols if v.get("file") in changed_filter)
+            pkg_viols = scan_go_package(pkg_rel, files, root, extra_helpers=go_extra)
+            violations.extend(v for v in pkg_viols if v.get("file") in pkg_changed_set)
         else:
             scanned_go_files += len(files)
-            violations.extend(scan_go_package(pkg_rel, files, root))
+            violations.extend(scan_go_package(pkg_rel, files, root, extra_helpers=go_extra))
     for spec_rel in sorted(e2e_specs):
         violations.extend(scan_e2e_spec(spec_rel, root, cfg, re_fake_insert, re_hook_clean))
+    for py_rel in sorted(py_tests):
+        violations.extend(scan_python_test(py_rel, root, extra_helpers=py_extra))
+    for ts_rel in sorted(ts_unit_tests):
+        violations.extend(scan_ts_unit_test(ts_rel, root, extra_helpers=ts_extra))
+    for rs_rel in sorted(rust_tests):
+        violations.extend(scan_rust_test(rs_rel, root, extra_helpers=rs_extra))
+    for cs_rel in sorted(cs_tests):
+        violations.extend(scan_csharp_test(cs_rel, root, extra_helpers=cs_extra))
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
     by_rule: Dict[str, int] = {}
@@ -508,6 +1361,10 @@ def run_audit(
         "elapsed_ms": elapsed_ms,
         "scanned_go_test_files": scanned_go_files,
         "scanned_e2e_spec_files": len(e2e_specs),
+        "scanned_python_test_files": len(py_tests),
+        "scanned_ts_unit_test_files": len(ts_unit_tests),
+        "scanned_rust_test_files": len(rust_tests),
+        "scanned_csharp_test_files": len(cs_tests),
         "total_violations": len(violations),
         "by_rule": by_rule,
         "violations": violations,
@@ -542,9 +1399,20 @@ def main() -> None:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:
         status = "PASSED" if result["passed"] else "BLOCKED"
+        extra_counts = []
+        for label, key in (
+            ("Py", "scanned_python_test_files"),
+            ("TS", "scanned_ts_unit_test_files"),
+            ("Rust", "scanned_rust_test_files"),
+            ("C#", "scanned_csharp_test_files"),
+        ):
+            val = int(result.get(key, 0) or 0)
+            if val > 0:
+                extra_counts.append(f"{label}: {val}")
+        extra_str = (", " + ", ".join(extra_counts)) if extra_counts else ""
         print(
             f"[TestHonestyGate] {status} (mode={result['scan_mode']}) in {result['elapsed_ms']} ms | "
-            f"Go files: {result['scanned_go_test_files']}, E2E specs: {result['scanned_e2e_spec_files']} | "
+            f"Go files: {result['scanned_go_test_files']}, E2E specs: {result['scanned_e2e_spec_files']}{extra_str} | "
             f"Violations: {result['total_violations']}"
         )
         for rule, cnt in sorted(result["by_rule"].items()):

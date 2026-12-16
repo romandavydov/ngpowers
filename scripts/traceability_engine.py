@@ -12,7 +12,7 @@ import json
 import yaml
 import hashlib
 import argparse
-from typing import Dict, List, Optional, Set, Any
+from typing import Dict, List, Optional, Set, Tuple, Any
 from dataclasses import dataclass, field, asdict
 
 # Windows console encoding safety
@@ -29,7 +29,7 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 try:
-    from load_config import AGENT_ENV_DIRS, get_project_root, load_config
+    from load_config import AGENT_ENV_DIRS, get_external_test_roots, get_project_root, load_config
 except ImportError:
     AGENT_ENV_DIRS = frozenset({
         ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
@@ -46,6 +46,16 @@ except ImportError:
     def load_config(root=None):
         return {}
 
+    def get_external_test_roots(project_root=None):
+        return []
+
+
+def _safe_rel_path(file_path: str, project_root: str) -> str:
+    try:
+        return os.path.relpath(file_path, project_root).replace("\\", "/")
+    except ValueError:
+        return os.path.abspath(file_path).replace("\\", "/")
+
 
 # ----------------------------------------------------------------------
 # Domain Data Classes
@@ -57,13 +67,17 @@ class Scenario:
     spec_id: str
     title: str
     spec_file: str
-    test_type: str = "E2E"  # E2E | Integration | Unit
+    test_type: str = "UNSPECIFIED"  # E2E | Integration | Unit | API | Component | UNSPECIFIED
     status: str = "ACTIVE"  # ADDED | MODIFIED | REMOVED | DEPRECATED | ACTIVE
     revision: str = "1.0.0"
     steps: List[str] = field(default_factory=list)
     content_hash: str = ""
     service: Optional[str] = None
     capability: Optional[str] = None
+    action: str = "new"  # new | extend | regression | push_down
+    target_test: Optional[str] = None
+    direct_services: List[str] = field(default_factory=list)
+    transitive_services: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -98,7 +112,12 @@ class MatrixItem:
     reasons: List[str] = field(default_factory=list)
     service: Optional[str] = None
     capability: Optional[str] = None
+    action: str = "new"  # new | extend | regression | push_down
+    target_test: Optional[str] = None
     assertions_count: int = 0
+    direct_services: List[str] = field(default_factory=list)
+    transitive_services: List[str] = field(default_factory=list)
+    coverage_kind: str = "DIRECT"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -112,7 +131,12 @@ class MatrixItem:
             "spec_revision": self.spec_revision,
             "service": self.service,
             "capability": self.capability,
+            "action": self.action,
+            "target_test": self.target_test,
             "assertions_count": self.assertions_count,
+            "direct_services": self.direct_services,
+            "transitive_services": self.transitive_services,
+            "coverage_kind": self.coverage_kind,
             "tests": [t.to_dict() for t in self.tests],
             "reasons": self.reasons,
         }
@@ -144,18 +168,49 @@ class SpecParser:
         re.MULTILINE
     )
 
+    SCENARIO_BULLET_RE = re.compile(
+        r"^\s*[-*]\s*\*\*\[(?P<id>[A-Z0-9_\-]+)\]\s*(?P<title>[^*\n]+?)\*\*:?\s*(?:\[(?P<status>ADDED|MODIFIED|REMOVED|DELETED|DEPRECATED|ACTIVE|ADD|MOD|REM|DEL|DEP)\])?\s*$",
+        re.MULTILINE
+    )
+
     DIFF_LINE_RE = re.compile(
         r"^-\s*\*{0,2}\[(?P<action>ADD|MOD|REM|DEL|DEP|ADDED|MODIFIED|REMOVED|DELETED|DEPRECATED)\]\*{0,2}\s*`?(?P<id>[A-Z0-9_\-]+)`?:\s*(?P<desc>.*)$",
         re.MULTILINE
     )
 
     GWT_STEP_RE = re.compile(
-        r"^-\s*\*\*(?P<keyword>Given|When|Then|And)\*\*\s*(?P<text>.*)$",
+        r"^\s*[-*]\s*\*\*(?P<keyword>Given|When|Then|And):?\*\*:?\s*(?P<text>.*)$",
         re.IGNORECASE
     )
 
-    TYPE_RE = re.compile(r"^-\s*\*\*Type:\*\*\s*(?P<type>.*)$", re.IGNORECASE)
-    REV_RE = re.compile(r"^-\s*\*\*Revision:\*\*\s*(?P<rev>.*)$", re.IGNORECASE)
+    TYPE_RE = re.compile(r"^\s*[-*]\s*\*\*Type:?\*\*:?\s*(?P<type>.*)$", re.IGNORECASE)
+    REV_RE = re.compile(r"^\s*[-*]\s*\*\*Revision:?\*\*:?\s*(?P<rev>.*)$", re.IGNORECASE)
+    ACTION_RE = re.compile(r"^\s*[-*]\s*\*\*Action:?\*\*:?\s*(?P<action>.*)$", re.IGNORECASE)
+    TARGET_RE = re.compile(r"^\s*[-*]\s*\*\*Target:?\*\*:?\s*(?P<target>.*)$", re.IGNORECASE)
+    SCOPE_RE = re.compile(r"^\s*[-*]\s*\*\*Scope:?\*\*:?\s*(?P<scope>.*)$", re.IGNORECASE)
+    PLACEMENT_ROW_RE = re.compile(
+        r"^\|\s*`?(?P<id>SCN-[A-Z0-9_\-]+)`?\s*\|\s*`?(?P<layer>[^|`]+)`?\s*\|\s*`?(?P<action>[^|`]+)`?\s*\|\s*`?(?P<target>[^|`]+)`?\s*\|(?P<rest>.*)$",
+        re.MULTILINE | re.IGNORECASE,
+    )
+    VALID_ACTIONS = frozenset({"new", "extend", "regression", "push_down"})
+
+    @staticmethod
+    def _parse_service_scope(text: str) -> Tuple[List[str], List[str]]:
+        direct: List[str] = []
+        transitive: List[str] = []
+        clean = (text or "").replace("`", "")
+        for m in re.finditer(
+            r"\b(DIRECT|TRANSITIVE)\s*:\s*(.*?)(?=\b(?:DIRECT|TRANSITIVE)\s*:|$)",
+            clean,
+            re.IGNORECASE,
+        ):
+            kind = m.group(1).upper()
+            tokens = [tok.strip(" ,;|") for tok in m.group(2).split(",") if tok.strip(" ,;|")]
+            target_list = direct if kind == "DIRECT" else transitive
+            for tok in tokens:
+                if tok and tok not in target_list:
+                    target_list.append(tok)
+        return direct, transitive
 
     @staticmethod
     def parse_frontmatter(content: str) -> tuple[Dict[str, Any], str]:
@@ -174,7 +229,7 @@ class SpecParser:
 
     @classmethod
     def parse_spec_file(cls, file_path: str, project_root: str) -> List[Scenario]:
-        rel_path = os.path.relpath(file_path, project_root).replace("\\", "/")
+        rel_path = _safe_rel_path(file_path, project_root)
         try:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
@@ -226,14 +281,40 @@ class SpecParser:
                     break
             return found
 
-        # 3. Parse scenarios
+        # 2b. Parse Test Placement table rows if present (SCN-ID | Layer | Action | Target | ...)
+        placement_map: Dict[str, Tuple[str, str, Optional[str], List[str], List[str]]] = {}
+        for pm in cls.PLACEMENT_ROW_RE.finditer(body):
+            p_id = pm.group("id").strip()
+            p_layer = pm.group("layer").strip()
+            p_act = pm.group("action").strip().lower().replace("-", "_")
+            p_tgt = pm.group("target").strip().strip("`")
+            p_direct, p_trans = cls._parse_service_scope(pm.group("rest") or "")
+            placement_map[p_id] = (
+                p_layer,
+                p_act if p_act in cls.VALID_ACTIONS else "new",
+                p_tgt if p_tgt and p_tgt not in ("—", "-") else None,
+                p_direct,
+                p_trans,
+            )
+
+        # 3. Parse scenarios (heading ### [SCN-...] and bullet * **[SCN-...]...**)
         scenarios: List[Scenario] = []
-        matches = list(cls.SCENARIO_HEADER_RE.finditer(body))
+        raw_matches = list(cls.SCENARIO_HEADER_RE.finditer(body)) + list(cls.SCENARIO_BULLET_RE.finditer(body))
+        matches = sorted(raw_matches, key=lambda m: m.start())
 
         for i, match in enumerate(matches):
             scn_id = match.group("id").strip()
-            title = match.group("title").strip()
+            title = match.group("title").rstrip(":").strip()
             status_tag = (match.group("status") or "").upper()
+            if not status_tag:
+                inline_status = re.search(
+                    r"\[(ADDED|MODIFIED|REMOVED|DELETED|DEPRECATED|ACTIVE|ADD|MOD|REM|DEL|DEP)\]\s*$",
+                    title,
+                    re.IGNORECASE,
+                )
+                if inline_status:
+                    status_tag = inline_status.group(1).upper()
+                    title = title[: inline_status.start()].rstrip(":").strip()
 
             # Determine scenario status (explicit tag > diff table > enclosing ## section > delta default)
             if status_tag in ("ADD", "ADDED"):
@@ -262,8 +343,12 @@ class SpecParser:
             end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(body)
             block = body[start_pos:end_pos]
 
-            test_type = "E2E"
+            test_type = "UNSPECIFIED"
             revision = global_rev
+            action = ""
+            target_test: Optional[str] = None
+            direct_svcs: List[str] = []
+            transitive_svcs: List[str] = []
             steps: List[str] = []
 
             for line in block.splitlines():
@@ -278,11 +363,53 @@ class SpecParser:
                     revision = r_match.group("rev").strip()
                     continue
 
+                a_match = cls.ACTION_RE.match(trimmed)
+                if a_match:
+                    raw_act = a_match.group("action").strip().lower().replace("-", "_")
+                    if raw_act in cls.VALID_ACTIONS:
+                        action = raw_act
+                    continue
+
+                tgt_match = cls.TARGET_RE.match(trimmed)
+                if tgt_match:
+                    raw_tgt = tgt_match.group("target").strip().strip("`")
+                    if raw_tgt:
+                        target_test = raw_tgt
+                    continue
+
+                sc_match = cls.SCOPE_RE.match(trimmed)
+                if sc_match:
+                    d_svcs, t_svcs = cls._parse_service_scope(sc_match.group("scope"))
+                    for s_item in d_svcs:
+                        if s_item not in direct_svcs:
+                            direct_svcs.append(s_item)
+                    for s_item in t_svcs:
+                        if s_item not in transitive_svcs:
+                            transitive_svcs.append(s_item)
+                    continue
+
                 g_match = cls.GWT_STEP_RE.match(trimmed)
                 if g_match:
                     kw = g_match.group("keyword").capitalize()
                     txt = g_match.group("text").strip()
                     steps.append(f"{kw} {txt}")
+
+            if scn_id in placement_map:
+                p_layer, p_act, p_tgt, p_direct, p_trans = placement_map[scn_id]
+                if test_type == "UNSPECIFIED" and p_layer:
+                    test_type = p_layer
+                if not action:
+                    action = p_act
+                if target_test is None and p_tgt is not None:
+                    target_test = p_tgt
+                if not direct_svcs and p_direct:
+                    direct_svcs = list(p_direct)
+                if not transitive_svcs and p_trans:
+                    transitive_svcs = list(p_trans)
+            if not action:
+                action = "new"
+            if not direct_svcs and not transitive_svcs and service:
+                direct_svcs = [str(service)]
 
             # Compute content hash
             normalized_text = "\n".join(steps).strip().encode("utf-8")
@@ -300,6 +427,10 @@ class SpecParser:
                 content_hash=content_hash,
                 service=service,
                 capability=capability,
+                action=action,
+                target_test=target_test,
+                direct_services=direct_svcs,
+                transitive_services=transitive_svcs,
             ))
 
         return scenarios
@@ -409,25 +540,64 @@ class TestScanner:
         return assertions
 
     @classmethod
-    def _extract_tags_from_text(cls, text: str) -> Dict[str, str]:
-        tags = {}
-        scn_m = cls.TAG_SCENARIO_RE.search(text)
-        if scn_m:
-            tags["scenario_id"] = scn_m.group("id")
+    def _extract_tags_from_text(cls, text: str) -> Dict[str, Any]:
+        tags: Dict[str, Any] = {}
+        scn_ids: List[str] = []
+        seen_ids: Set[str] = set()
+        for m in cls.TAG_SCENARIO_RE.finditer(text):
+            sid = m.group("id").upper()
+            if sid not in seen_ids:
+                seen_ids.add(sid)
+                scn_ids.append(sid)
+        for py_m in cls.PYTEST_MARK_RE.finditer(text):
+            sid = py_m.group("id").upper()
+            if sid not in seen_ids:
+                seen_ids.add(sid)
+                scn_ids.append(sid)
+        if scn_ids:
+            tags["scenario_ids"] = scn_ids
+            tags["scenario_id"] = scn_ids[0]
         spec_m = cls.TAG_SPEC_RE.search(text)
         if spec_m:
             tags["spec_id"] = spec_m.group("id")
         rev_m = cls.TAG_REV_RE.search(text)
         if rev_m:
             tags["revision"] = rev_m.group("rev")
-        py_m = cls.PYTEST_MARK_RE.search(text)
-        if py_m:
-            tags["scenario_id"] = py_m.group("id")
         return tags
+
+    @staticmethod
+    def _resolve_scn_ids(tags: Dict[str, Any], fallback_id: Optional[str]) -> List[str]:
+        ids = list(tags.get("scenario_ids") or [])
+        if not ids and fallback_id:
+            ids.append(fallback_id)
+        return ids
+
+    @staticmethod
+    def _append_refs(
+        refs: List[TestReference],
+        scn_ids: List[str],
+        tags: Dict[str, Any],
+        rel_path: str,
+        test_name: str,
+        line_number: int,
+        framework: str,
+        assertions_count: int,
+    ) -> None:
+        for scn_id in scn_ids:
+            refs.append(TestReference(
+                scenario_id=scn_id,
+                spec_id=tags.get("spec_id"),
+                revision=tags.get("revision"),
+                file_path=rel_path,
+                test_name=test_name,
+                line_number=line_number,
+                framework=framework,
+                assertions_count=assertions_count,
+            ))
 
     @classmethod
     def scan_file(cls, file_path: str, project_root: str) -> List[TestReference]:
-        rel_path = os.path.relpath(file_path, project_root).replace("\\", "/")
+        rel_path = _safe_rel_path(file_path, project_root)
         ext = os.path.splitext(file_path)[1].lower()
 
         framework = "generic"
@@ -482,19 +652,10 @@ class TestScanner:
                         if is_single_line:
                             combined = "\n".join(preceding_comments + js_header_lines)
                             tags = cls._extract_tags_from_text(combined)
-                            scn_id = tags.get("scenario_id") or js_title_scn_id
-                            if scn_id:
+                            scn_ids = cls._resolve_scn_ids(tags, js_title_scn_id)
+                            if scn_ids:
                                 asserts = cls._count_assertions_in_block(lines, js_test_start_line - 1, framework)
-                                refs.append(TestReference(
-                                    scenario_id=scn_id,
-                                    spec_id=tags.get("spec_id"),
-                                    revision=tags.get("revision"),
-                                    file_path=rel_path,
-                                    test_name=js_test_name,
-                                    line_number=js_test_start_line,
-                                    framework=framework,
-                                    assertions_count=asserts
-                                ))
+                                cls._append_refs(refs, scn_ids, tags, rel_path, js_test_name, js_test_start_line, framework, asserts)
                             in_js_test_header = False
                             js_header_lines = []
                             preceding_comments = []
@@ -512,19 +673,10 @@ class TestScanner:
                     if "=>" in trimmed or "function" in trimmed or ("{" in trimmed and not trimmed.startswith("{")):
                         combined = "\n".join(preceding_comments + js_header_lines)
                         tags = cls._extract_tags_from_text(combined)
-                        scn_id = tags.get("scenario_id") or js_title_scn_id
-                        if scn_id:
+                        scn_ids = cls._resolve_scn_ids(tags, js_title_scn_id)
+                        if scn_ids:
                             asserts = cls._count_assertions_in_block(lines, js_test_start_line - 1, framework)
-                            refs.append(TestReference(
-                                scenario_id=scn_id,
-                                spec_id=tags.get("spec_id"),
-                                revision=tags.get("revision"),
-                                file_path=rel_path,
-                                test_name=js_test_name,
-                                line_number=js_test_start_line,
-                                framework=framework,
-                                assertions_count=asserts
-                            ))
+                            cls._append_refs(refs, scn_ids, tags, rel_path, js_test_name, js_test_start_line, framework, asserts)
                         in_js_test_header = False
                         js_header_lines = []
                         preceding_comments = []
@@ -538,23 +690,15 @@ class TestScanner:
                     test_func_name = trimmed[4:].split("(")[0].strip()
                     combined = "\n".join(preceding_comments + [trimmed])
                     tags = cls._extract_tags_from_text(combined)
-                    scn_id = tags.get("scenario_id")
-                    if not scn_id:
+                    fallback = None
+                    if not tags.get("scenario_ids"):
                         scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", test_func_name, re.IGNORECASE)
                         if scn_m:
-                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
-                    if scn_id:
+                            fallback = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    scn_ids = cls._resolve_scn_ids(tags, fallback)
+                    if scn_ids:
                         asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
-                        refs.append(TestReference(
-                            scenario_id=scn_id,
-                            spec_id=tags.get("spec_id"),
-                            revision=tags.get("revision"),
-                            file_path=rel_path,
-                            test_name=test_func_name,
-                            line_number=idx,
-                            framework=framework,
-                            assertions_count=asserts
-                        ))
+                        cls._append_refs(refs, scn_ids, tags, rel_path, test_func_name, idx, framework, asserts)
                     preceding_comments = []
                 else:
                     if trimmed.startswith("#") or trimmed.startswith("@"):
@@ -573,23 +717,15 @@ class TestScanner:
                     go_func_name = trimmed[5:].split("(")[0].strip()
                     combined = "\n".join(preceding_comments + [trimmed])
                     tags = cls._extract_tags_from_text(combined)
-                    scn_id = tags.get("scenario_id")
-                    if not scn_id:
+                    fallback = None
+                    if not tags.get("scenario_ids"):
                         scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", go_func_name, re.IGNORECASE)
                         if scn_m:
-                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
-                    if scn_id:
+                            fallback = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    scn_ids = cls._resolve_scn_ids(tags, fallback)
+                    if scn_ids:
                         asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
-                        refs.append(TestReference(
-                            scenario_id=scn_id,
-                            spec_id=tags.get("spec_id"),
-                            revision=tags.get("revision"),
-                            file_path=rel_path,
-                            test_name=go_func_name,
-                            line_number=idx,
-                            framework=framework,
-                            assertions_count=asserts
-                        ))
+                        cls._append_refs(refs, scn_ids, tags, rel_path, go_func_name, idx, framework, asserts)
                     preceding_comments = []
                 else:
                     if trimmed.startswith("//"):
@@ -611,23 +747,15 @@ class TestScanner:
                     rs_func_name = fn_m.group(1)
                     combined = "\n".join(preceding_comments + [trimmed])
                     tags = cls._extract_tags_from_text(combined)
-                    scn_id = tags.get("scenario_id")
-                    if not scn_id:
+                    fallback = None
+                    if not tags.get("scenario_ids"):
                         scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", rs_func_name, re.IGNORECASE)
                         if scn_m:
-                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
-                    if scn_id:
+                            fallback = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    scn_ids = cls._resolve_scn_ids(tags, fallback)
+                    if scn_ids:
                         asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
-                        refs.append(TestReference(
-                            scenario_id=scn_id,
-                            spec_id=tags.get("spec_id"),
-                            revision=tags.get("revision"),
-                            file_path=rel_path,
-                            test_name=rs_func_name,
-                            line_number=idx,
-                            framework=framework,
-                            assertions_count=asserts
-                        ))
+                        cls._append_refs(refs, scn_ids, tags, rel_path, rs_func_name, idx, framework, asserts)
                     preceding_comments = []
                 else:
                     if trimmed.startswith("//") or trimmed.startswith("#["):
@@ -655,23 +783,15 @@ class TestScanner:
                     cs_func_name = cs_m.group(1)
                     combined = "\n".join(preceding_comments + [trimmed])
                     tags = cls._extract_tags_from_text(combined)
-                    scn_id = tags.get("scenario_id")
-                    if not scn_id:
+                    fallback = None
+                    if not tags.get("scenario_ids"):
                         scn_m = re.search(r"SCN[_\-]([A-Z0-9_\-]+)", cs_func_name, re.IGNORECASE)
                         if scn_m:
-                            scn_id = "SCN-" + scn_m.group(1).replace("_", "-").upper()
-                    if scn_id:
+                            fallback = "SCN-" + scn_m.group(1).replace("_", "-").upper()
+                    scn_ids = cls._resolve_scn_ids(tags, fallback)
+                    if scn_ids:
                         asserts = cls._count_assertions_in_block(lines, idx - 1, framework)
-                        refs.append(TestReference(
-                            scenario_id=scn_id,
-                            spec_id=tags.get("spec_id"),
-                            revision=tags.get("revision"),
-                            file_path=rel_path,
-                            test_name=cs_func_name,
-                            line_number=idx,
-                            framework=framework,
-                            assertions_count=asserts
-                        ))
+                        cls._append_refs(refs, scn_ids, tags, rel_path, cs_func_name, idx, framework, asserts)
                     preceding_comments = []
                 else:
                     if trimmed.startswith("//") or (trimmed.startswith("[") and trimmed.endswith("]")):
@@ -729,6 +849,7 @@ class TraceabilityEngine:
         target_dirs = custom_dirs or self.config.get("traceability", {}).get("specs_dirs") or [
             os.path.join(self.project_root, ".ngpowers", "specs"),
             os.path.join(self.project_root, "docs", "active"),
+            os.path.join(self.project_root, "docs", "epics"),
             os.path.join(self.project_root, "docs", "specs"),
             os.path.join(self.project_root, "services"),
             os.path.join(self.project_root, "crates"),
@@ -756,10 +877,18 @@ class TraceabilityEngine:
 
             for root, dirs, files in os.walk(t_dir):
                 dirs[:] = [d for d in dirs if d not in TestScanner.IGNORED_DIRS]
+                norm_root = root.replace("\\", "/") + "/"
+                in_tasks_dir = "/tasks/" in norm_root
                 for f in files:
                     if f in TestScanner.IGNORED_FILES:
                         continue
-                    if f.endswith(".delta.md") or f.endswith(".spec.md") or f in ("service_spec.md", "spec.md"):
+                    is_spec_doc = (
+                        f.endswith(".delta.md")
+                        or f.endswith(".spec.md")
+                        or f in ("service_spec.md", "spec.md", "prd.md", "purpose.md")
+                        or (in_tasks_dir and f.endswith(".md") and f.lower() != "readme.md")
+                    )
+                    if is_spec_doc:
                         full = os.path.join(root, f)
                         if full not in seen:
                             spec_files.append(full)
@@ -767,23 +896,43 @@ class TraceabilityEngine:
         return spec_files
 
     def find_all_tests(self, custom_dirs: Optional[List[str]] = None) -> List[TestReference]:
-        target_dirs = custom_dirs or self.config.get("traceability", {}).get("test_dirs") or [
-            os.path.join(self.project_root, "tests", "e2e"),
-            os.path.join(self.project_root, "tests", "integration"),
-            os.path.join(self.project_root, "services"),
-            os.path.join(self.project_root, "crates"),
-            os.path.join(self.project_root, "src"),
-            os.path.join(self.project_root, "web"),
-            os.path.join(self.project_root, "tests"),
-        ]
+        if custom_dirs is not None:
+            target_dirs = list(custom_dirs)
+        else:
+            target_dirs = list(self.config.get("traceability", {}).get("test_dirs") or [
+                os.path.join(self.project_root, "tests", "e2e"),
+                os.path.join(self.project_root, "tests", "integration"),
+                os.path.join(self.project_root, "services"),
+                os.path.join(self.project_root, "crates"),
+                os.path.join(self.project_root, "src"),
+                os.path.join(self.project_root, "web"),
+                os.path.join(self.project_root, "tests"),
+            ])
+            for ext_entry in get_external_test_roots(self.project_root):
+                ext_path = ext_entry.get("abs_path")
+                if ext_path:
+                    target_dirs.append(ext_path)
+
         all_refs: List[TestReference] = []
+        seen_dirs: Set[str] = set()
+        seen_refs: Set[Tuple[str, str, int]] = set()
         for d in target_dirs:
             if not os.path.exists(d):
                 continue
-            if os.path.isfile(d):
-                all_refs.extend(TestScanner.scan_file(d, self.project_root))
-            else:
-                all_refs.extend(TestScanner.scan_directory(d, self.project_root))
+            norm_d = os.path.normcase(os.path.abspath(d))
+            if norm_d in seen_dirs:
+                continue
+            seen_dirs.add(norm_d)
+            found = (
+                TestScanner.scan_file(d, self.project_root)
+                if os.path.isfile(d)
+                else TestScanner.scan_directory(d, self.project_root)
+            )
+            for ref in found:
+                key = (ref.scenario_id, ref.file_path, ref.line_number)
+                if key not in seen_refs:
+                    seen_refs.add(key)
+                    all_refs.append(ref)
         return all_refs
 
     def build_matrix(
@@ -883,6 +1032,13 @@ class TraceabilityEngine:
                         covered_count += 1
                         reasons = []
 
+            if scn.direct_services and scn.transitive_services:
+                cov_kind = "MIXED"
+            elif scn.transitive_services and not scn.direct_services:
+                cov_kind = "TRANSITIVE"
+            else:
+                cov_kind = "DIRECT"
+
             items.append(MatrixItem(
                 scenario_id=scn.scenario_id,
                 spec_id=scn.spec_id,
@@ -896,10 +1052,40 @@ class TraceabilityEngine:
                 reasons=reasons,
                 service=scn.service,
                 capability=scn.capability,
+                action=scn.action,
+                target_test=scn.target_test,
                 assertions_count=total_assertions,
+                direct_services=list(scn.direct_services),
+                transitive_services=list(scn.transitive_services),
+                coverage_kind=cov_kind,
             ))
 
-        # 4. Find orphan tests (tests targeting non-existent scenarios)
+        # 4. Aggregate honest DIRECT vs TRANSITIVE service coverage
+        service_coverage: Dict[str, Dict[str, Any]] = {}
+        for item in items:
+            if item.spec_status in ("DEPRECATED", "REMOVED"):
+                continue
+            for svc in item.direct_services:
+                bucket = service_coverage.setdefault(
+                    svc,
+                    {"direct_total": 0, "direct_covered": 0, "transitive_total": 0, "transitive_covered": 0, "transitive_only": False},
+                )
+                bucket["direct_total"] += 1
+                if item.status == "COVERED":
+                    bucket["direct_covered"] += 1
+            for svc in item.transitive_services:
+                bucket = service_coverage.setdefault(
+                    svc,
+                    {"direct_total": 0, "direct_covered": 0, "transitive_total": 0, "transitive_covered": 0, "transitive_only": False},
+                )
+                bucket["transitive_total"] += 1
+                if item.status == "COVERED":
+                    bucket["transitive_covered"] += 1
+
+        for svc, metrics in service_coverage.items():
+            metrics["transitive_only"] = (metrics["direct_covered"] == 0 and metrics["transitive_covered"] > 0)
+
+        # 5. Find orphan tests (tests targeting non-existent scenarios)
         orphan_tests: List[TestReference] = []
         for ref in test_refs:
             if ref.scenario_id not in scenario_map:
@@ -918,6 +1104,8 @@ class TraceabilityEngine:
             "orphan_tests": len(orphan_tests),
             "coverage_percentage": coverage_pct,
             "passed": (uncovered_count == 0 and drift_count == 0 and tautology_count == 0),
+            "service_coverage": service_coverage,
+            "transitive_only_services": sorted(svc for svc, m in service_coverage.items() if m["transitive_only"]),
         }
 
         return MatrixReport(summary=summary, items=items, orphan_tests=orphan_tests)
@@ -1003,6 +1191,27 @@ def generate_markdown_report(report: MatrixReport) -> str:
         for o in report.orphan_tests:
             lines.append(
                 f"| `{o.scenario_id}` | `{o.test_name}` | [`{o.file_path}`](file:///{o.file_path}) | {o.line_number} | `{o.framework}` |"
+            )
+
+    if s.get("service_coverage"):
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## Service Coverage (Direct vs Transitive)",
+            "",
+            "| Service | Direct Covered | Transitive Covered | Status |",
+            "| :--- | :---: | :---: | :---: |",
+        ])
+        for svc, m in sorted(s["service_coverage"].items()):
+            if m["direct_covered"] > 0:
+                svc_stat = "`DIRECT_OK`"
+            elif m["transitive_only"]:
+                svc_stat = "`TRANSITIVE_ONLY`"
+            else:
+                svc_stat = "`UNCOVERED`"
+            lines.append(
+                f"| `{svc}` | `{m['direct_covered']}/{m['direct_total']}` | `{m['transitive_covered']}/{m['transitive_total']}` | {svc_stat} |"
             )
 
     lines.append("")
