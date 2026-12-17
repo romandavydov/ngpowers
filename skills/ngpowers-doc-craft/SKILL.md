@@ -8,7 +8,7 @@ metadata:
 
 # NGPowers Doc Craft (`ngpowers-doc-craft`)
 
-Audit and refine RU/EN project documentation and engineering artifacts (`purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md`, `epic_decomposition.md`, `subtask_spec.md`, `postmortem.md`, `micro_adr.md`, `README.md`, `SKILL.md`) to remove AI slop, calques, канцелярит, and vague claims while preserving Ground Truth facts.
+Audit and refine RU/EN project documentation and engineering artifacts (`purpose.md`, `prd.md`, `task.md`, `walkthrough.md`, `service_spec.md`, `epic_decomposition.md`, `subtask_spec.md`, `postmortem.md`, `micro_adr.md`, `README.md`, `README.ru.md`, `SKILL.md`) to remove AI slop, calques, канцелярит, and vague claims while preserving Ground Truth facts and 1-to-1 bilingual EN/RU parity.
 
 ## Modes
 
@@ -19,14 +19,15 @@ Audit and refine RU/EN project documentation and engineering artifacts (`purpose
 
 ## Deterministic Procedure
 
-1. Run the deterministic linter:
+1. Run the deterministic linter (and bilingual EN/RU parity check when editing `README*` or `docs/`):
    ```bash
    ngpowers check-doc-slop --file <path>
+   ngpowers check-doc-slop --parity --json
    ```
 2. Load matching references on demand:
    - RU or mixed RU/EN artifacts -> [references/slop-patterns-ru.md](./references/slop-patterns-ru.md)
-   - EN docs (`SKILL.md`, `README.md`, `postmortem.md`) -> [references/slop-patterns-en.md](./references/slop-patterns-en.md)
-   - Artifact section contracts -> [references/artifact-profiles.md](./references/artifact-profiles.md)
+   - EN docs (`SKILL.md`, `README.md`, `docs/*.md`, `postmortem.md`) -> [references/slop-patterns-en.md](./references/slop-patterns-en.md)
+   - Artifact section & bilingual parity contracts -> [references/artifact-profiles.md](./references/artifact-profiles.md)
 3. Score the draft on the 5-axis rubric in [references/scoring-rubric.md](./references/scoring-rubric.md) (max `50`).
 4. If rubric score `< 35/50` or `slop_score > 25`, apply a surgical rewrite (Pass 1 -> Pass 2) and re-run `ngpowers check-doc-slop --file <path>` until clean (`<= 15` target, `<= 25` max).
 
