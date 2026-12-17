@@ -15,14 +15,12 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-
-import detect_spec_drift
-import install_agent_env
-import load_config
-import profile_manager
-import validate_spec
+sys.path.insert(0, str(ROOT))
+from ngpowers.specs import detect_spec_drift
+import ngpowers.cli.installer as install_agent_env
+import ngpowers.core.config as load_config
+from ngpowers.cli import profile_manager
+from ngpowers.specs import validate_spec
 
 
 def _git(repo_dir: Path, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -47,7 +45,7 @@ def _init_git_repo(repo_dir: Path, branch: str = "master") -> None:
 def _run_cli(cwd: Path, *args: str, ng_home: str = "") -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["FRAMEWORK_ROOT"] = str(ROOT)
-    env["PYTHONPATH"] = str(ROOT / "scripts")
+    env["PYTHONPATH"] = str(ROOT)
     env["PROJECT_ROOT"] = str(cwd)
     if ng_home:
         env["NGPOWERS_HOME"] = ng_home

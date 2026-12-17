@@ -20,18 +20,18 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-for rel_p in ("scripts", "skills/ngpowers-verify/scripts"):
+for rel_p in ("",):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import archive_task
-import context_audit
-import hygiene
-import manage_worktree
-import repo_skeletonizer
-import skill_audit
-import state_db
+from ngpowers.sdlc import archive_task
+from ngpowers.sdlc import context_audit
+from ngpowers.sdlc import hygiene
+import ngpowers.sdlc.worktree as manage_worktree
+from ngpowers.sdlc import repo_skeletonizer
+from ngpowers.security import skill_audit
+from ngpowers.core import state_db
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:

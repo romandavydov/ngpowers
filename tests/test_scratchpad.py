@@ -9,11 +9,8 @@ import unittest
 import tempfile
 import shutil
 
-_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from scratchpad_manager import ScratchpadManager
+_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+from ngpowers.sdlc.scratchpad_manager import ScratchpadManager
 
 
 class TestScratchpadManager(unittest.TestCase):

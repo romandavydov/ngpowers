@@ -7,12 +7,9 @@ import unittest
 import yaml
 
 _test_dir = os.path.dirname(os.path.abspath(__file__))
-_scripts_dir = os.path.abspath(os.path.join(_test_dir, "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from load_config import get_component_scope, get_component_spec
-from repo_skeletonizer import RepoSkeletonizer
+_scripts_dir = os.path.abspath(os.path.join(_test_dir, ".."))
+from ngpowers.core.config import get_component_scope, get_component_spec
+from ngpowers.sdlc.repo_skeletonizer import RepoSkeletonizer
 
 
 class TestServiceScopedContext(unittest.TestCase):

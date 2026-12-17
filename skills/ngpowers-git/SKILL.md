@@ -53,7 +53,7 @@ Make exactly one commit per passed phase gate for clean history and rollback:
      ```
 
 ### Pre-Commit Hook Validation
-`git commit` triggers `.ngpowers/scripts/pre_commit_gate.py`, which inspects staged files and blocks the commit if corresponding phase checkboxes in `task.md` are not marked `[x]`.
+`git commit` triggers `ngpowers pre-commit-gate`, which inspects staged files and blocks the commit if corresponding phase checkboxes in `task.md` are not marked `[x]`.
 
 ---
 

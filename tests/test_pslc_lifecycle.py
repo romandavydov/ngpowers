@@ -6,21 +6,21 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import acp_gate
-import change_risk
-import flow_engine
-import incident_manager
-import knowledge_mesh
-import mcp_server
-import metrics_exporter
-import ops_triage
-import policy_engine
-import pslc_bridge
-import runbook_engine
-import service_lifecycle
-import state_db
+from ngpowers.core import acp_gate
+from ngpowers.ops import change_risk
+from ngpowers.sdlc import flow_engine
+from ngpowers.ops import incident_manager
+from ngpowers.ops import knowledge_mesh
+import ngpowers.mcp.server as mcp_server
+from ngpowers.ops import metrics_exporter
+from ngpowers.ops import ops_triage
+from ngpowers.core import policy_engine
+from ngpowers.ops import pslc_bridge
+from ngpowers.ops import runbook_engine
+from ngpowers.ops import service_lifecycle
+from ngpowers.core import state_db
 
 
 class TestPSLCv2FullServiceLifecycle(unittest.TestCase):

@@ -10,10 +10,10 @@ import tempfile
 import shutil
 
 # Ensure scripts and skills directories are in sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "skills", "ngpowers-playwright-e2e", "scripts")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from e2e_generator import E2EGenerator
+from ngpowers.quality.e2e_generator import E2EGenerator
 
 
 class TestE2EGenerator(unittest.TestCase):

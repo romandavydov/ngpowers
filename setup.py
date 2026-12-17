@@ -5,7 +5,7 @@ from pathlib import Path
 from setuptools import setup
 
 ROOT = Path(__file__).resolve().parent
-ASSET_ROOTS = ("scripts", "skills", "rules", "templates", "agents", ".githooks")
+ASSET_ROOTS = ("skills", "rules", "templates", "agents", ".githooks")
 ROOT_MANIFESTS = ("plugin.json", "VERSION")
 SKIP_DIRS = frozenset({"__pycache__", ".git", ".pytest_cache", ".ngpowers"})
 

@@ -26,83 +26,11 @@ audit = [
 ]
 
 [project.scripts]
-ngpowers = "ngpowers_cli:main"
-ngp = "ngpowers_cli:main"
+ngpowers = "ngpowers.cli.main:main"
+ngp = "ngpowers.cli.main:main"
 
-[tool.setuptools]
-package-dir = {"" = "scripts"}
-py-modules = [
-    "ngpowers",
-    "ngpowers_cli",
-    "cli_catalog",
-    "load_config",
-    "state_db",
-    "state_db_schema",
-    "state_db_events",
-    "state_db_reports",
-    "manage_worktree",
-    "install_agent_env",
-    "archive_task",
-    "diagnose_sdlc",
-    "fast_lint",
-    "pre_commit_gate",
-    "mcp_server",
-    "setup_hooks",
-    "traceability_engine",
-    "agent_telemetry",
-    "impact_analyzer",
-    "repo_skeletonizer",
-    "run_code_review",
-    "scratchpad_manager",
-    "self_heal_runner",
-    "sync_delta_spec",
-    "task_lifecycle",
-    "validate_test_honesty",
-    "run_tests",
-    "profile_manager",
-    "validate_spec",
-    "spec_diff",
-    "spec_store",
-    "flow_engine",
-    "handoff_dispatcher",
-    "policy_engine",
-    "acp_gate",
-    "execution_backend",
-    "runbook_engine",
-    "ops_triage",
-    "pslc_bridge",
-    "drill_tracker",
-    "knowledge_mesh",
-    "service_lifecycle",
-    "change_risk",
-    "incident_manager",
-    "learn_context",
-    "metrics_exporter",
-    "semantic_context",
-    "portfolio_radar",
-    "event_config",
-    "event_store",
-    "event_dedup",
-    "event_doctor",
-    "event_connectors",
-    "event_daemon",
-    "event_analyzer",
-    "event_dashboard",
-    "event_cli",
-    "agy_hooks",
-    "backlog_engine",
-    "codebase_audit",
-    "context_audit",
-    "harness_eval",
-    "hygiene",
-    "observability_connectors",
-    "pslc_onboard",
-    "run_compact",
-    "security_surface_mapper",
-    "skill_audit",
-    "tracker_detector",
-    "validate_security_audit",
-]
+[tool.setuptools.packages.find]
+include = ["ngpowers*"]
 
 [tool.setuptools.dynamic]
 version = { file = ["VERSION"] }

@@ -22,10 +22,8 @@ else
     exit 1
 fi
 
-if [ -f ".ngpowers/scripts/pre_commit_gate.py" ]; then
-    "$PYTHON_EXEC" ".ngpowers/scripts/pre_commit_gate.py" "$@"
-elif [ -f ".agents/scripts/pre_commit_gate.py" ]; then
-    "$PYTHON_EXEC" ".agents/scripts/pre_commit_gate.py" "$@"
-elif [ -f "scripts/pre_commit_gate.py" ]; then
-    "$PYTHON_EXEC" "scripts/pre_commit_gate.py" "$@"
+if [ -d "ngpowers" ]; then
+    "$PYTHON_EXEC" -m ngpowers pre-commit-gate "$@"
+elif "$PYTHON_EXEC" -c "import ngpowers" >/dev/null 2>&1; then
+    "$PYTHON_EXEC" -m ngpowers pre-commit-gate "$@"
 fi

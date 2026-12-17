@@ -10,24 +10,21 @@ import sys
 import tempfile
 import unittest
 
-_tests_dir = os.path.dirname(os.path.realpath(__file__))
-_fw_root = os.path.abspath(os.path.join(_tests_dir, ".."))
-_scripts_dir = os.path.join(_fw_root, "scripts")
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from load_config import bootstrap_framework_paths
+_fw_root = os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+if _fw_root not in sys.path:
+    sys.path.insert(0, _fw_root)
+from ngpowers.core.config import bootstrap_framework_paths
 
 bootstrap_framework_paths()
 
-from activate_subtask import activate_subtask_spec, find_epic_subtask_specs
-from load_config import find_epic_subtask_spec_by_task_id
-import preflight_run
-from state_db import StateDB, resolve_db_path
-from validate_coder import validate_coder
-from validate_delta_compliance import parse_declared_files_from_prd, validate_delta_compliance
-from validate_plan import validate_plan
-from validate_verify import validate_verify
+from ngpowers.sdlc.activate_subtask import activate_subtask_spec, find_epic_subtask_specs
+from ngpowers.core.config import find_epic_subtask_spec_by_task_id
+from ngpowers.sdlc import preflight_run
+from ngpowers.core.state_db import StateDB, resolve_db_path
+from ngpowers.specs.validate_coder import validate_coder
+from ngpowers.specs.validate_delta_compliance import parse_declared_files_from_prd, validate_delta_compliance
+from ngpowers.specs.validate_plan import validate_plan
+from ngpowers.specs.validate_verify import validate_verify
 
 
 SAMPLE_SUBTASK_W0 = """# 🎯 Спецификация подзадачи: TASK-500 — Foundation: DB Schema & API Contracts

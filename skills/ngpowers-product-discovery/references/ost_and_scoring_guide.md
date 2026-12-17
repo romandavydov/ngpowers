@@ -10,7 +10,7 @@
    - *Feasibility:* Does `As-Is` architecture support it within Appetite without SLO regressions?
    - *Viability:* Does it fit business goals, infrastructure cost, and security/compliance policies?
 
-## 2. Deterministic Scoring Formulas (`backlog_engine.py`)
+## 2. Deterministic Scoring Formulas (`ngpowers backlog`)
 - **RICE:** `rice = (reach * impact * confidence) / max(effort, 0.25)`
   - `impact`: `0.25` (minimal), `0.5` (low), `1.0` (medium), `2.0` (high), `3.0` (massive)
   - `confidence`: `0.1..1.0` (automatically capped at `<= 0.5` when `unvalidated_hypothesis = 1`)

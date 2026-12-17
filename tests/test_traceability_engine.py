@@ -11,9 +11,9 @@ import shutil
 import json
 
 # Ensure scripts directory is in sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from traceability_engine import (
+from ngpowers.specs.traceability_engine import (
     SpecParser,
     TestScanner,
     TraceabilityEngine,

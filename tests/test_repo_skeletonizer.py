@@ -10,10 +10,10 @@ import tempfile
 import shutil
 
 # Ensure scripts directory is in sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-import repo_skeletonizer
-from repo_skeletonizer import RepoSkeletonizer, PythonSkeletonizer, GoSkeletonizer, TypeScriptSkeletonizer
+from ngpowers.sdlc import repo_skeletonizer
+from ngpowers.sdlc.repo_skeletonizer import RepoSkeletonizer, PythonSkeletonizer, GoSkeletonizer, TypeScriptSkeletonizer
 
 
 class TestRepoSkeletonizer(unittest.TestCase):

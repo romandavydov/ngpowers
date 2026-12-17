@@ -35,7 +35,7 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
    - Use [templates/prd.md](../../templates/prd.md).
    - **MUST NOT** duplicate raw source code, DDL, or Protobuf definitions inside `prd.md`.
    - MUST include **Ground Truth Markdown links** using `file:///<abs-path-to-file>` pointing to real codebase files.
-   - In `Delta Specs` (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`), follow **strictly one file path per bullet line** (so `validate_delta_compliance.py` and PR reviews stay unambiguous).
+   - In `Delta Specs` (`[ADDED]`, `[MODIFIED]`, `[REMOVED]`), follow **strictly one file path per bullet line** (so `ngpowers validate-delta` and PR reviews stay unambiguous).
    - Include a valid **Mermaid C4 Container Diagram**:
      ```mermaid
      graph TD

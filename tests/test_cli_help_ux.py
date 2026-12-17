@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def _run_cli(cwd: Path, *args: str, ng_home: Path) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["FRAMEWORK_ROOT"] = str(ROOT)
-    env["PYTHONPATH"] = str(ROOT / "scripts")
+    env["PYTHONPATH"] = str(ROOT)
     env["PROJECT_ROOT"] = str(cwd)
     env["NGPOWERS_HOME"] = str(ng_home)
     return subprocess.run(
@@ -161,7 +161,7 @@ class TestCliHelpUx(unittest.TestCase):
 
         cp_list_filter = _run_cli(self.cfg_dir, "list", "--search", "doctor", ng_home=self.ng_home)
         self.assertEqual(cp_list_filter.returncode, 0, cp_list_filter.stderr)
-        self.assertIn("event_doctor.py", cp_list_filter.stdout)
+        self.assertIn("ngpowers.events.doctor", cp_list_filter.stdout)
 
     def test_typo_suggestions_on_unknown_command_and_help_target(self):
         cp_cmd = _run_cli(self.cfg_dir, "doctro", ng_home=self.ng_home)

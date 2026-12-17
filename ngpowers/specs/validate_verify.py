@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+import os
+import sys
+import json
+import argparse
+
+from ngpowers.core.config import bootstrap_framework_paths, resolve_project_root_from_db, resolve_task_source_spec
+from ngpowers.core.state_db import StateDB, resolve_db_path
+
+def check_task_all_phases_completed(task_file):
+    if not os.path.exists(task_file):
+        return False, ["task.md file not found"]
+
+    uncompleted = []
+    with open(task_file, "r", encoding="utf-8") as f:
+        for line_num, line in enumerate(f, 1):
+            line_strip = line.strip()
+
+            # Skip header indicator lines like "- [/] Фаза 0"
+            if line_strip.startswith("- [/] Фаза") or line_strip.startswith("- `[/]` Фаза") or line_strip.startswith("- [/] Phase") or line_strip.startswith("- `[/]` Phase"):
+                continue
+
+            if "- [ ]" in line_strip or "- [/]" in line_strip or "- `[ ]`" in line_strip or "- `[/]`" in line_strip:
+                task_desc = line_strip.replace("-", "").replace("`", "").replace("[ ]", "").replace("[/]", "").strip()
+                uncompleted.append(f"Line {line_num}: {task_desc}")
+
+    return len(uncompleted) == 0, uncompleted
+
+def validate_verify(
+    task_id,
+    project_root,
+    resolved_db,
+    inline_override: bool = False,
+    override_reason: str = "",
+):
+    db = StateDB(resolved_db)
+    res = db.get_artifact_dir(task_id)
+
+    if res.get("status") != "success":
+        return {
+            "status": "error",
+            "passed": False,
+            "message": f"Artifact directory not registered in state.db for task {task_id}"
+        }
+
+    artifact_rel = res["artifact_dir"]
+    artifact_dir = os.path.join(project_root, artifact_rel)
+
+    purpose_file = os.path.join(artifact_dir, "purpose.md")
+    prd_file = os.path.join(artifact_dir, "prd.md")
+    task_file = os.path.join(artifact_dir, "task.md")
+    walkthrough_file = os.path.join(artifact_dir, "walkthrough.md")
+
+    prereq_issues = []
+    task_track = "feature"
+    try:
+        task_track = db.get_task_track(task_id) or "feature"
+    except Exception:
+        task_track = "feature"
+
+    is_light_track = task_track.lower() in ("lite", "epic_slice", "fast_track", "hotfix")
+    if task_track.lower() == "epic_slice":
+        source_spec = resolve_task_source_spec(artifact_dir, project_root=project_root, task_id=task_id, db=db)
+        if not source_spec:
+            prereq_issues.append("epic_slice task missing 'source_spec' reference")
+        else:
+            source_spec_abs = source_spec if os.path.isabs(source_spec) else os.path.join(project_root, source_spec)
+            if not os.path.isfile(source_spec_abs):
+                prereq_issues.append(f"source_spec not found on disk: {source_spec}")
+    elif not is_light_track:
+        if not os.path.exists(purpose_file):
+            prereq_issues.append("purpose.md (Phase 0) missing")
+        if not os.path.exists(prd_file):
+            prereq_issues.append("prd.md (Phase 1) missing")
+    if not os.path.exists(task_file):
+        prereq_issues.append("task.md (Phase 2) missing")
+    if not os.path.exists(walkthrough_file):
+        prereq_issues.append("walkthrough.md (Phase 4 verification report) missing")
+
+    if prereq_issues:
+        return {
+            "status": "blocked",
+            "passed": False,
+            "message": f"Prerequisites missing in {artifact_dir}",
+            "issues": prereq_issues
+        }
+
+    # Verify task.md all phases checklist completion
+    completed, uncompleted_items = check_task_all_phases_completed(task_file)
+
+    # Check open defects & vulnerabilities in state.db
+    open_defects = db.get_defects(task_id, status="open")
+    open_vulns = db.get_vulnerabilities(task_id, status="open")
+
+    issues = []
+    if not completed:
+        issues.append(f"Uncompleted tasks in task.md ({len(uncompleted_items)} items): {', '.join(uncompleted_items[:3])}")
+    if open_defects:
+        issues.append(f"QA Defects Gate blocked: {len(open_defects)} open defects remain in state.db for task {task_id}")
+    if open_vulns:
+        issues.append(f"CISO Security Gate blocked: {len(open_vulns)} open vulnerabilities remain in state.db for task {task_id}")
+
+    # Check Architectural Spec Drift (scoped to current task components when resolvable)
+    drift_info = None
+    try:
+        from ngpowers.specs.detect_spec_drift import detect_all_spec_drift
+        from ngpowers.core.config import resolve_task_components_and_repos
+        task_scope = resolve_task_components_and_repos(
+            project_root=project_root,
+            task_id=task_id,
+            artifact_dir=artifact_rel,
+            db_path=resolved_db,
+        )
+        scoped_components = task_scope.get("components") or None
+        drift_res = detect_all_spec_drift(project_root, components=scoped_components, diff_only="auto")
+        if drift_res.get("has_drift"):
+            drift_info = f"Spec Drift Warning: {drift_res.get('drifting_components_count')} component(s) have code modified after service_spec.md."
+    except Exception as e:
+        print(f"Warning: Spec drift check error: {e}", file=sys.stderr)
+
+    # Load verification, profile, and git configuration once
+    config = {}
+    verify_cfg = {}
+    prof = {}
+    pdlc_depth = "standard"
+    org_mode = "small_team"
+    target_branch = "main"
+    strict_spec_drift = False
+    try:
+        from ngpowers.core.config import get_target_branch, load_config, load_profile
+        config = load_config(project_root) or {}
+        verify_cfg = config.get("verify") or {}
+        prof = load_profile(project_root) or {}
+        pdlc_depth = str(prof.get("pdlc_depth", "standard")).lower()
+        org_mode = str(prof.get("org_mode", "small_team")).lower()
+        target_branch = get_target_branch(project_root) or "main"
+        strict_spec_drift = bool(verify_cfg.get("strict_spec_drift", False))
+    except Exception:
+        pass
+
+    if drift_info and strict_spec_drift:
+        issues.append(drift_info)
+
+    slop_meta, slop_warnings, slop_issues = {}, [], []
+    try:
+        from ngpowers.specs.check_doc_slop import evaluate_doc_size_budget, evaluate_doc_slop
+        s_meta, s_warn, s_iss = evaluate_doc_slop(
+            walkthrough_file, profile="walkthrough", project_root=project_root
+        )
+        b_meta, b_warn, b_iss = evaluate_doc_size_budget(
+            walkthrough_file, profile="walkthrough", project_root=project_root
+        )
+        slop_meta.update(s_meta)
+        slop_meta.update(b_meta)
+        slop_warnings.extend(s_warn)
+        slop_warnings.extend(b_warn)
+        slop_issues.extend(s_iss)
+        slop_issues.extend(b_iss)
+    except Exception:
+        pass
+    issues.extend(slop_issues)
+
+    all_warnings: list = []
+    if drift_info and not strict_spec_drift:
+        all_warnings.append(drift_info)
+    all_warnings.extend(slop_warnings)
+
+    gate_meta: dict = {}
+
+    # 1. Test Honesty Gate (Go / Python / TS / E2E / Rust / C#)
+    honesty_mode = verify_cfg.get("enforce_test_honesty", True)
+    if honesty_mode is not False and str(honesty_mode).lower() not in ("false", "off"):
+        try:
+            from ngpowers.quality.validate_test_honesty import run_audit as run_honesty_audit
+            honesty_res = run_honesty_audit(project_root, [], diff_only="auto")
+            gate_meta["test_honesty"] = {
+                "passed": bool(honesty_res.get("passed", True)),
+                "scan_mode": honesty_res.get("scan_mode"),
+                "total_violations": honesty_res.get("total_violations", 0),
+                "by_rule": honesty_res.get("by_rule", {}),
+            }
+            if not honesty_res.get("passed", True):
+                rules_str = ", ".join(
+                    f"{r}={c}" for r, c in sorted((honesty_res.get("by_rule") or {}).items())
+                )
+                msg = (
+                    f"Test Honesty Gate blocked: {honesty_res.get('total_violations', 0)} "
+                    f"violation(s) ({rules_str})"
+                )
+                if str(honesty_mode).lower() == "advisory":
+                    all_warnings.append(msg)
+                else:
+                    issues.append(msg)
+        except Exception as exc:
+            print(f"Warning: Test honesty check error: {exc}", file=sys.stderr)
+
+    # 2. Traceability Gate ([SCN-*] scenarios in task artifact_dir)
+    trace_mode = verify_cfg.get("enforce_traceability", "auto")
+    trace_cfg = config.get("traceability") or {}
+    if (
+        trace_mode is not False
+        and str(trace_mode).lower() not in ("false", "off")
+        and trace_cfg.get("enabled", True) is not False
+    ):
+        try:
+            from ngpowers.specs.traceability_engine import TraceabilityEngine
+            worktree_overrides = []
+            try:
+                for wt in db.get_task_worktrees(task_id, active_only=True) or []:
+                    wt_path = str(wt.get("worktree_path") or "").strip()
+                    repo_dir = str(wt.get("repo_dir") or "").strip()
+                    comp_name = str(wt.get("component") or "").strip()
+                    if wt_path and os.path.isdir(wt_path):
+                        worktree_overrides.append({
+                            "worktree_path": os.path.abspath(wt_path),
+                            "repo_dir": os.path.abspath(repo_dir) if repo_dir else "",
+                            "component": comp_name,
+                        })
+            except Exception:
+                worktree_overrides = []
+
+            engine = TraceabilityEngine(project_root)
+            build_kwargs = {"custom_specs_dirs": [artifact_dir]}
+            if worktree_overrides:
+                build_kwargs["worktree_overrides"] = worktree_overrides
+            t_report = engine.build_matrix(**build_kwargs)
+            t_sum = t_report.summary or {}
+            t_tier_warnings = list(t_sum.get("tier_warnings") or [])
+            for tw in t_tier_warnings:
+                all_warnings.append(f"Testing Tier Warning: {tw}")
+            t_total = int(t_sum.get("total_scenarios", 0))
+            if t_total > 0:
+                t_cov = int(t_sum.get("covered", 0))
+                t_uncov = int(t_sum.get("uncovered", 0))
+                t_drift = int(t_sum.get("drift_warning", 0))
+                t_taut = int(t_sum.get("tautology_warning", 0))
+                t_pct = float(t_sum.get("coverage_percentage", 100.0))
+                t_trans = list(t_sum.get("transitive_only_services") or [])
+                gate_meta["traceability"] = {
+                    "total_scenarios": t_total,
+                    "covered": t_cov,
+                    "uncovered": t_uncov,
+                    "drift_warnings": t_drift,
+                    "tautology_warnings": t_taut,
+                    "coverage_pct": t_pct,
+                    "transitive_only_services": t_trans,
+                    "test_roots": t_sum.get("test_roots") or {},
+                    "tier_warnings": t_tier_warnings,
+                }
+                if t_uncov > 0 or t_taut > 0 or t_drift > 0:
+                    msg = (
+                        f"Traceability Gate: uncovered={t_uncov}, "
+                        f"tautology={t_taut}, drift={t_drift} "
+                        f"({t_pct}%)"
+                    )
+                    is_strict_trace = (
+                        trace_mode is True
+                        or str(trace_mode).lower() == "strict"
+                        or (
+                            str(trace_mode).lower() == "auto"
+                            and (pdlc_depth == "strict" or bool(trace_cfg.get("fail_on_drift", False)))
+                        )
+                    )
+                    if is_strict_trace:
+                        issues.append(msg)
+                    else:
+                        all_warnings.append(msg)
+        except Exception as exc:
+            print(f"Warning: Traceability check error: {exc}", file=sys.stderr)
+
+    # 3. Diff-Coverage Gate (reads existing coverage reports without re-running tests)
+    diff_cov_mode = verify_cfg.get("enforce_diff_coverage", True)
+    if diff_cov_mode is not False and str(diff_cov_mode).lower() not in ("false", "off"):
+        try:
+            from ngpowers.quality import enforce_test_coverage
+            cov_res = enforce_test_coverage.measure_coverage(project_root, run_python_tests=False)
+            diff_cov = cov_res.get("diff_coverage") or {}
+            if diff_cov.get("available"):
+                gate_meta["diff_coverage"] = diff_cov
+                if not diff_cov.get("passed"):
+                    msg = (
+                        f"Diff Coverage Gate blocked: {diff_cov.get('percentage')}% < "
+                        f"{diff_cov.get('threshold')}% on changed lines."
+                    )
+                    if str(diff_cov_mode).lower() == "advisory":
+                        all_warnings.append(msg)
+                    else:
+                        issues.append(msg)
+            elif (
+                bool(verify_cfg.get("require_coverage_report", False))
+                and cov_res.get("measurement_type") != "measured_report"
+            ):
+                issues.append(
+                    "Coverage report required (verify.require_coverage_report=true) but none found."
+                )
+        except Exception as exc:
+            print(f"Warning: Diff-coverage check error: {exc}", file=sys.stderr)
+
+    # 4. QA Verdict Handoff Gate (state.db handoffs)
+    try:
+        handoffs = db.get_handoffs(task_id) or []
+        latest_qa_payload = None
+        for h in reversed(handoffs):
+            action = str(h.get("action") or "").lower()
+            sender = str(h.get("sender") or "").lower()
+            payload = h.get("payload") if isinstance(h.get("payload"), dict) else {}
+            if action == "qa_verdict" or ("verdict" in payload and sender in ("ngpowers-qa", "qa")):
+                latest_qa_payload = payload
+                break
+        if latest_qa_payload is not None:
+            qa_verdict = str(latest_qa_payload.get("verdict") or "").strip().upper()
+            if qa_verdict:
+                gate_meta["qa_verdict"] = qa_verdict
+                if qa_verdict == "BLOCKED":
+                    issues.append("QA Verdict Handoff blocked: latest QA verdict is BLOCKED.")
+    except Exception as exc:
+        print(f"Warning: QA handoff check error: {exc}", file=sys.stderr)
+
+    # 5. Contract Diff Gate (0 ms no-op unless OpenAPI / Proto / GraphQL contracts changed)
+    cd_mode = verify_cfg.get("enforce_contract_diff", "auto")
+    if cd_mode is not False and str(cd_mode).lower() not in ("false", "off"):
+        try:
+            from ngpowers.specs import validate_api_contract
+            cd_res = validate_api_contract.validate_contract_diff(project_root)
+            if cd_res.get("status") != "skipped":
+                untested_cnt = len(cd_res.get("untested_endpoints") or [])
+                breaking_cnt = len(cd_res.get("breaking_changes") or [])
+                gate_meta["contract_diff"] = {
+                    "passed": bool(cd_res.get("passed", True)),
+                    "changed_contracts": list(cd_res.get("changed_contracts") or []),
+                    "untested_count": untested_cnt,
+                    "breaking_count": breaking_cnt,
+                }
+                if not cd_res.get("passed", True):
+                    msg = (
+                        f"Contract Diff Gate: untested_endpoints={untested_cnt}, "
+                        f"breaking_changes={breaking_cnt}"
+                    )
+                    is_strict_cd = (
+                        cd_mode is True
+                        or str(cd_mode).lower() == "strict"
+                        or breaking_cnt > 0
+                        or (str(cd_mode).lower() == "auto" and pdlc_depth == "strict")
+                    )
+                    if is_strict_cd:
+                        issues.append(msg)
+                    else:
+                        all_warnings.append(msg)
+        except Exception as exc:
+            print(f"Warning: Contract diff check error: {exc}", file=sys.stderr)
+
+    # 6. Independent Verification Handoffs Gate (QA, Code Reviewer, Security)
+    vh_mode_raw = verify_cfg.get("require_verify_handoffs", None)
+    vh_mode_low = str(vh_mode_raw).strip().lower() if vh_mode_raw is not None else ""
+    skip_vh = (
+        vh_mode_low in ("false", "off")
+        or org_mode == "solo"
+        or task_track.lower() == "fast_track"
+        or (pdlc_depth == "lite" and vh_mode_low not in ("true", "blocking", "strict"))
+    )
+    if not skip_vh:
+        if inline_override:
+            clean_reason = str(override_reason or "").strip()
+            if not clean_reason:
+                issues.append("Verification Handoffs Gate: --inline-override requires a non-empty --reason.")
+            else:
+                try:
+                    from ngpowers.core.policy_engine import append_audit_event
+                    append_audit_event(
+                        "VERIFY_INLINE_OVERRIDE",
+                        {"task_id": task_id, "reason": clean_reason},
+                        project_root=project_root,
+                    )
+                except Exception:
+                    pass
+                gate_meta["verify_handoffs"] = {"status": "inline_override", "reason": clean_reason}
+        else:
+            try:
+                role_aliases = {
+                    "qa": "ngpowers-qa",
+                    "ngpowers-qa": "ngpowers-qa",
+                    "code-reviewer": "ngpowers-code-reviewer",
+                    "reviewer": "ngpowers-code-reviewer",
+                    "ngpowers-code-reviewer": "ngpowers-code-reviewer",
+                    "security": "ngpowers-security",
+                    "ciso": "ngpowers-security",
+                    "ngpowers-security": "ngpowers-security",
+                }
+                dispatch_items = db.get_dispatch_handoffs(task_id) if hasattr(db, "get_dispatch_handoffs") else []
+                flow_row = db.run_query(
+                    "SELECT 1 FROM flow_runs WHERE task_id = ? LIMIT 1;",
+                    (task_id,),
+                    fetch_all=False,
+                )
+                latest_by_role = {}
+                has_global_override = False
+                for item in dispatch_items:
+                    if item["status"] == "inline_override" and item["role"] in ("orchestrator", ""):
+                        has_global_override = True
+                    canon = role_aliases.get(str(item.get("role") or "").strip().lower())
+                    if canon:
+                        latest_by_role[canon] = item
+
+                required_roles = ("ngpowers-qa", "ngpowers-code-reviewer", "ngpowers-security")
+                missing_or_incomplete = []
+                failed_roles = []
+                if not has_global_override:
+                    for req_role in required_roles:
+                        rec = latest_by_role.get(req_role)
+                        if not rec:
+                            if req_role == "ngpowers-qa" and gate_meta.get("qa_verdict") in ("PASS", "PASSED", "APPROVED"):
+                                continue
+                            missing_or_incomplete.append(req_role)
+                        elif rec["status"] in ("fail", "blocked", "needs_contract_change"):
+                            failed_roles.append(f"{req_role}:{rec['status']}")
+                        elif rec["status"] not in ("pass", "done", "inline_override"):
+                            missing_or_incomplete.append(f"{req_role}({rec['status']})")
+
+                gate_meta["verify_handoffs"] = {
+                    "checked_roles": list(required_roles),
+                    "missing_or_incomplete": missing_or_incomplete,
+                    "failed": failed_roles,
+                }
+                if failed_roles:
+                    issues.append(
+                        f"Verification Handoffs Gate blocked: failed verify verdict(s) {', '.join(failed_roles)}."
+                    )
+                elif missing_or_incomplete:
+                    explicit_blocking = (vh_mode_raw is True) or (vh_mode_low in ("true", "blocking", "strict"))
+                    explicit_local_vh = False
+                    try:
+                        import yaml
+                        from ngpowers.core.config import resolve_config_path
+                        raw_cfg_p = resolve_config_path(project_root)
+                        if os.path.isfile(raw_cfg_p):
+                            with open(raw_cfg_p, "r", encoding="utf-8") as cf:
+                                raw_cfg = yaml.safe_load(cf) or {}
+                            if isinstance(raw_cfg, dict) and isinstance(raw_cfg.get("verify"), dict):
+                                explicit_local_vh = "require_verify_handoffs" in raw_cfg["verify"]
+                    except Exception:
+                        explicit_local_vh = False
+                    auto_blocking = (
+                        ((explicit_local_vh and vh_mode_low == "auto") or bool(flow_row) or bool(dispatch_items) or pdlc_depth == "strict")
+                        and pdlc_depth in ("standard", "strict")
+                    )
+                    msg = (
+                        f"Verification Handoffs Gate: missing/incomplete independent verify handoffs for "
+                        f"{', '.join(missing_or_incomplete)}. Run 'ngpowers dispatch prepare --task {task_id} "
+                        f"--role <role> --stream verify' or pass --inline-override --reason \"...\"."
+                    )
+                    if explicit_blocking or auto_blocking:
+                        issues.append(msg)
+                    else:
+                        all_warnings.append(msg)
+            except Exception as exc:
+                print(f"Warning: Verify handoffs gate error: {exc}", file=sys.stderr)
+
+    if issues:
+        payload = {
+            "status": "blocked",
+            "passed": False,
+            "message": f"Verification Gate failed for task {task_id}",
+            "issues": issues,
+            **slop_meta,
+            **gate_meta,
+        }
+        if all_warnings:
+            payload["warnings"] = all_warnings
+        return payload
+
+    res_payload = {
+        "status": "success",
+        "passed": True,
+        "task_id": task_id,
+        "track": task_track,
+        "message": f"Phase 4 Verification Gate PASSED for task {task_id}",
+        "target_branch": target_branch,
+        "next_steps": f"Task verified. Merge branch into '{target_branch}' and run 'ngpowers worktree prune'.",
+        **slop_meta,
+        **gate_meta,
+    }
+    if drift_info:
+        res_payload["drift_warning"] = drift_info
+    if all_warnings:
+        res_payload["warnings"] = all_warnings
+    return res_payload
+
+def main():
+    parser = argparse.ArgumentParser(description="Phase 4 Verification & Quality Gate Validator")
+    parser.add_argument("pos_task", nargs="?", default=None, help="Task ID to validate Phase 4 (positional)")
+    parser.add_argument("--task", default=None, help="Task ID to validate Phase 4")
+    parser.add_argument("--db", default=None, help="Path to SQLite database file")
+    parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--inline-override", action="store_true", help="Explicitly override independent verify handoff gate (audited)")
+    parser.add_argument("--reason", default="", help="Required justification when --inline-override is used")
+    parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
+
+    args = parser.parse_args()
+    task_id = args.task or args.pos_task
+    if not task_id:
+        print(json.dumps({"status": "error", "passed": False, "message": "Task ID is required (pass positional or --task)."}, indent=2, ensure_ascii=False))
+        sys.exit(1)
+
+    resolved_db = resolve_db_path(args.db, project_root=args.project_root)
+    project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
+
+    res = validate_verify(
+        task_id,
+        project_root,
+        resolved_db,
+        inline_override=args.inline_override,
+        override_reason=args.reason,
+    )
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    if not res.get("passed"):
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()
+

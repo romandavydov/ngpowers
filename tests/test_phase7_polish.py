@@ -11,19 +11,17 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 for rel_p in (
-    "scripts",
-    "skills/ngpowers-verify/scripts",
-    "skills/ngpowers-api-specs-builder/scripts",
+    ""
 ):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import enforce_test_coverage as etc
-import install_agent_env
-import state_db
-import validate_api_contract
-import validate_verify
+import ngpowers.quality.enforce_test_coverage as etc
+import ngpowers.cli.installer as install_agent_env
+from ngpowers.core import state_db
+from ngpowers.specs import validate_api_contract
+from ngpowers.specs import validate_verify
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -203,7 +201,7 @@ class TestPhase7Polish(unittest.TestCase):
         )
         _git(repo, "add", "src/lib.rs")
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "pre_commit_gate.py")],
+            [sys.executable, "-m", "ngpowers.quality.pre_commit_gate"],
             cwd=str(repo),
             capture_output=True,
             text=True,

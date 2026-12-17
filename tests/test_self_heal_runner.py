@@ -10,9 +10,9 @@ import tempfile
 import shutil
 
 # Ensure scripts directory is in sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from self_heal_runner import SelfHealRunner
+from ngpowers.quality.self_heal_runner import SelfHealRunner
 
 
 class TestSelfHealRunner(unittest.TestCase):
@@ -97,7 +97,7 @@ class SampleTest(unittest.TestCase):
         with open(test_file, "w", encoding="utf-8") as f:
             f.write("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n")
 
-        script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts", "self_heal_runner.py"))
+        script_path = os.path.abspath(os.path.join(os.path.join(os.path.dirname(__file__), ".."), "ngpowers", "quality", "self_heal_runner.py"))
         res = subprocess.run(
             [sys.executable, script_path, test_file, "--max-lines", "15", "--json"],
             capture_output=True,

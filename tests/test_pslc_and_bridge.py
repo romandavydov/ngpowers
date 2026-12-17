@@ -5,15 +5,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import acp_gate
-import drill_tracker
-import ops_triage
-import pslc_bridge
-import runbook_engine
-import state_db
-import validate_spec
+from ngpowers.core import acp_gate
+from ngpowers.ops import drill_tracker
+from ngpowers.ops import ops_triage
+from ngpowers.ops import pslc_bridge
+from ngpowers.ops import runbook_engine
+from ngpowers.core import state_db
+from ngpowers.specs import validate_spec
 
 
 class TestWave3PSLCAndBridge(unittest.TestCase):

@@ -15,20 +15,17 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-worktrees" / "scripts"))
-
-import detect_spec_drift
-import diagnose_sdlc
-import install_agent_env
-import metrics_exporter
-import portfolio_radar
-import profile_manager
-import spec_diff
-import state_db
-import validate_spec
-import worktree_dashboard
+sys.path.insert(0, str(ROOT))
+from ngpowers.specs import detect_spec_drift
+from ngpowers.sdlc import diagnose_sdlc
+import ngpowers.cli.installer as install_agent_env
+from ngpowers.ops import metrics_exporter
+from ngpowers.ops import portfolio_radar
+from ngpowers.cli import profile_manager
+from ngpowers.specs import spec_diff
+from ngpowers.core import state_db
+from ngpowers.specs import validate_spec
+from ngpowers.sdlc import worktree_dashboard
 
 
 def _git(repo_dir: Path, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -438,7 +435,7 @@ class TestPolyrepo7Bugs(unittest.TestCase):
             "memory_bank",
             "reports",
             "rules",
-            "scripts",
+            ""
             "skills",
             "templates",
             "workspaces",

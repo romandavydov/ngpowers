@@ -76,7 +76,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 ## 5. Cross-Platform Compatibility (Windows, Linux, macOS)
 
 1. **OS-Agnostic Scripts:** Prefer cross-platform Python scripts or provide both Windows (PowerShell/cmd) and POSIX (bash/sh) variants.
-2. **Dependency Linking & Isolation in Worktrees:** Use Directory Junctions (`mklink /j`) on Windows and symbolic links (`ln -s`) on Unix/macOS for sibling `depends_on` links and plain CJS `node_modules`; for ESM/Vite/Vitest/Jest/Next.js packages (`worktrees.node_modules_mode: auto`), `manage_worktree.py` isolates `node_modules` with a worktree-local `realpath` (CoW on macOS/Linux, hardlinks on Windows/ext4).
+2. **Dependency Linking & Isolation in Worktrees:** Use Directory Junctions (`mklink /j`) on Windows and symbolic links (`ln -s`) on Unix/macOS for sibling `depends_on` links and plain CJS `node_modules`; for ESM/Vite/Vitest/Jest/Next.js packages (`worktrees.node_modules_mode: auto`), `ngpowers worktree spawn` isolates `node_modules` with a worktree-local `realpath` (CoW on macOS/Linux, hardlinks on Windows/ext4).
 3. **Forward Slashes:** Always use `/` in specs, configs, and code paths.
 4. **Environment Variables:** Resolve dynamically (`$HOME` on Unix, `%USERPROFILE%` on Windows).
 5. **POSIX Executability:** Always set `chmod +x` on newly created shell scripts on Unix.
@@ -94,7 +94,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 
 1. **Brownfield Import:** On undocumented legacy projects, run `ngpowers reverse-spec --dir <path> --type <service|frontend>` (MCP: `ngpowers_spec(action="reverse_spec")`).
 2. **Refactor Impact Analysis:** Before changing existing types, interfaces, or functions, run `ngpowers check-refactor-impact --symbol <SymbolName>` (MCP: `ngpowers_review(action="refactor_impact")`) and list all affected call sites under `[MODIFIED]` in `prd.md`.
-3. **Scope Creep Guard:** Phase 3 (`validate_coder.py`) runs `validate_delta_compliance.py`. Editing files undeclared in `prd.md` is **FORBIDDEN**.
+3. **Scope Creep Guard:** Phase 3 (`ngpowers validate-coder`) enforces delta compliance (`ngpowers validate-delta`). Editing files undeclared in `prd.md` is **FORBIDDEN**.
 
 ---
 
@@ -104,7 +104,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 2. **AST Summarization & Code Maps:** For files >300 lines, inspect via `ngpowers repo-skeletonizer <path>` (MCP: `ngpowers_context(action="skeleton" | "compact")`) and keep `.ngpowers/code_map/` fresh via `ngpowers code-map --component <name>`.
 3. **Budget & Output Hygiene:** Heavy CLI commands (`triage-*`, `mutate`, `enforce-coverage`, `owasp-scan`) auto-compact output `> 4 KB` into `.ngpowers/logs/` (override with `--no-compact` / `--json`); wrap any other noisy command via `ngpowers run-compact -- <cmd>`. Rotate/prune stale logs and empty worktrees via `ngpowers hygiene`, and verify Turn-0 and artifact budgets (`documentation.size_budgets`: `purpose <= 8 KB`, `prd <= 18 KB`, `task <= 8 KB`, `walkthrough <= 8 KB`) via `ngpowers context-audit` and `ngpowers harness-selftest`.
 4. **Zero-Duplication Tracks:** Use `track=epic_slice` (`ngpowers activate-subtask --task <ID>` / `/ngpowers-run <ID>`) for decomposed epic subtasks (never rewrite `purpose.md`/`prd.md`) and `track=lite` for small `XS`/`S` tasks.
-5. **Circuit Breaker:** `track_token_budget.py` logs phase attempts in `state.db`. After 5 consecutive unresolved errors on a phase, halt automatically and escalate to the human.
+5. **Circuit Breaker:** `ngpowers token-budget` logs phase attempts in `state.db`. After 5 consecutive unresolved errors on a phase, halt automatically and escalate to the human.
 
 ---
 
@@ -166,7 +166,7 @@ Every service, library, SDK, and frontend passes configured quality tiers (`veri
    - Mandatory only when an API E2E suite/repo exists and is enabled in `.ngpowers/config.yml` (discovered or confirmed during `/ngpowers-bootstrap` / `ngpowers init`). **NEVER fabricate nonexistent E2E repos or block on disabled tiers (`enabled: false`).**
 3. **Tier 3 — Playwright UI & Full-Stack E2E (`verify.testing_tiers.ui_e2e.enabled: true`):**
    - Mandatory for frontends with UI E2E enabled (`tests/e2e/ui/`, `<frontend>/e2e/`, `playwright.config.ts`, or configured external `verify.testing_tiers.ui_e2e.path`). Verifies core UI states and live backend integration. Skip if `enabled: false`.
-4. **Anti-Flake & Test Honesty Gate (`validate_test_honesty.py`):**
+4. **Anti-Flake & Test Honesty Gate (`ngpowers test-honesty`):**
    - **FORBIDDEN:** `sleep` / `page.waitForTimeout`, `if (await ...isVisible())` without `else`, mocking business APIs with fake `200 OK` (`page.route` + `fulfill` allowed ONLY with `// @fault-injection` for 4xx/5xx Error UI), swallowing `expect` in empty `try/catch`, `defer func() { recover() }()` in Go, or assertionless tests.
 5. **Test Placement & E2E Anti-Bloat (`regression -> extend -> push_down -> new`):**
    - Inspect existing suites in `verify.testing_tiers.<tier>.path` (internal or external) first: use `regression` for refactors/internal fixes, `extend` existing journeys for incremental UI/API behavior, add `new` UI E2E only for new Critical User Journeys, cross-service seams, `[SCN-SEC-*]` UI flows, or `SCN-OPS-*` incidents, and push combinatorics/UI state matrices down to Unit/Component/API. Isolate edits to external `separate_repo` test directories in their own branch/worktree.

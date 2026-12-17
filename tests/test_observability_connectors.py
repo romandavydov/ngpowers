@@ -9,11 +9,11 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import observability_connectors as oc
-from pslc_bridge import emit_ops_feedback
-from state_db import StateDB
+import ngpowers.ops.observability_connectors as oc
+from ngpowers.ops.pslc_bridge import emit_ops_feedback
+from ngpowers.core.state_db import StateDB
 
 
 class _MockObsHandler(http.server.BaseHTTPRequestHandler):

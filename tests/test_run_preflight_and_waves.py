@@ -14,13 +14,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-run" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-coder" / "scripts"))
-
-import preflight_run
-import state_db
-import validate_delta_compliance
+sys.path.insert(0, str(ROOT))
+from ngpowers.sdlc import preflight_run
+from ngpowers.core import state_db
+from ngpowers.specs import validate_delta_compliance
 
 
 def _git(cwd: Path, *args: str, env_extra: dict | None = None) -> None:
@@ -379,7 +376,7 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         proc = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "ngpowers_cli.py"),
+                "-m", "ngpowers.cli.main",
                 "run-preflight",
                 "--epic",
                 "EP-10",

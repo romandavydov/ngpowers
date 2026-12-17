@@ -9,11 +9,11 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import install_agent_env
-import mcp_server
-import profile_manager
+import ngpowers.cli.installer as install_agent_env
+import ngpowers.mcp.server as mcp_server
+from ngpowers.cli import profile_manager
 
 
 class TestCompactMcpAndRoster(unittest.TestCase):

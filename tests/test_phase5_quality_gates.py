@@ -8,15 +8,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-for rel_p in ("scripts", "skills/ngpowers-verify/scripts"):
+for rel_p in ("",):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import enforce_test_coverage as etc
-import policy_engine
-import state_db
-import validate_verify
+import ngpowers.quality.enforce_test_coverage as etc
+from ngpowers.core import policy_engine
+from ngpowers.core import state_db
+from ngpowers.specs import validate_verify
 
 
 def _git(cwd: Path, *args: str) -> None:

@@ -7,14 +7,12 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-purpose" / "scripts"))
-
-import backlog_engine as be
-import metrics_exporter
-import pslc_bridge
-import validate_purpose
-from state_db import StateDB
+sys.path.insert(0, str(ROOT))
+import ngpowers.sdlc.backlog_engine as be
+from ngpowers.ops import metrics_exporter
+from ngpowers.ops import pslc_bridge
+from ngpowers.specs import validate_purpose
+from ngpowers.core.state_db import StateDB
 
 
 class TestProductOwnerBacklog(unittest.TestCase):

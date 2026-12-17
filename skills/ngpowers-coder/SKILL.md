@@ -71,7 +71,7 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
      > Each stream subagent works strictly within its `IN-SCOPE` files, obeys the 5-edit circuit breaker, escalates impossible contracts via `--status needs_contract_change`, commits its stream branch, and returns via `ngpowers dispatch complete --handoff-id <ID> --status done --summary "<=200w>"`.
      > **Task Refinery:** When 2+ streams complete, integrate them cleanly into `feat/<feature_id>` via `ngpowers worktree merge-streams --task <feature_id> --json` and verify Red-TDD + unit tests pass on the merged worktree.
      > Only `org_mode: solo`, `fast-track` micro edits, or explicit `--inline-override` may run inline.
-   - Edit strictly within the allowed `prd.md` file scope (`validate_delta_compliance.py`).
+   - Edit strictly within the allowed `prd.md` file scope (`ngpowers validate-delta`).
    - **Circuit Breaker:** MUST NOT exceed 5 file edits without running compile/lint.
    - **Defect Logging:** Log compile/test errors to `state.db`:
      ```bash

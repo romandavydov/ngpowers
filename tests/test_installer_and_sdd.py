@@ -8,18 +8,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-
-import install_agent_env
-import mcp_server
-import profile_manager
-import spec_diff
-import spec_store
-import state_db
-import validate_spec
-from archive_task import archive_task, get_current_year_quarter
-from load_config import get_docs_path, load_config
+sys.path.insert(0, str(ROOT))
+import ngpowers.cli.installer as install_agent_env
+import ngpowers.mcp.server as mcp_server
+from ngpowers.cli import profile_manager
+from ngpowers.specs import spec_diff
+from ngpowers.specs import spec_store
+from ngpowers.core import state_db
+from ngpowers.specs import validate_spec
+from ngpowers.sdlc.archive_task import archive_task, get_current_year_quarter
+from ngpowers.core.config import get_docs_path, load_config
 
 
 class TestWave1InstallerAndSDD(unittest.TestCase):
@@ -696,7 +694,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         proc_install = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "install_agent_env.py"),
+                "-m", "ngpowers.cli.installer",
                 "install",
                 "--dir",
                 proj,
@@ -733,7 +731,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         proc_reconf = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "install_agent_env.py"),
+                "-m", "ngpowers.cli.installer",
                 "reconfigure",
                 "--dir",
                 proj,
@@ -772,7 +770,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         proc_def = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "install_agent_env.py"),
+                "-m", "ngpowers.cli.installer",
                 "install",
                 "--dir",
                 proj_def,
@@ -794,6 +792,47 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertEqual(prof_def["org_mode"], "solo")
         self.assertEqual(prof_def["agent_roster"], "lean")
         self.assertIs(prof_def["include_admin_skills"], False)
+
+    def test_update_cleans_legacy_dangling_scripts_links_and_preserves_custom_dirs(self):
+        proj = os.path.join(self.tmp.name, "legacy_scripts_cleanup_proj")
+        os.makedirs(os.path.join(proj, ".ngpowers"), exist_ok=True)
+        os.makedirs(os.path.join(proj, ".cursor"), exist_ok=True)
+        os.makedirs(os.path.join(proj, ".agents", "scripts"), exist_ok=True)
+        (Path(proj) / ".agents" / "scripts" / "custom.py").write_text("# user script\n", encoding="utf-8")
+
+        custom_external = os.path.join(self.tmp.name, "external_user_scripts")
+        os.makedirs(custom_external, exist_ok=True)
+        (Path(custom_external) / "keep.py").write_text("# external\n", encoding="utf-8")
+
+        # Point legacy junctions at <ROOT>/scripts (which no longer exists in Variant 4B)
+        legacy_target = os.path.join(str(ROOT), "scripts")
+        ngp_legacy_scripts = os.path.join(proj, ".ngpowers", "scripts")
+        cursor_legacy_scripts = os.path.join(proj, ".cursor", "scripts")
+        opencode_custom_link = os.path.join(proj, ".opencode", "scripts")
+        os.makedirs(os.path.join(proj, ".opencode"), exist_ok=True)
+
+        install_agent_env.create_symlink(legacy_target, ngp_legacy_scripts, is_dir=True)
+        install_agent_env.create_symlink(legacy_target, cursor_legacy_scripts, is_dir=True)
+        install_agent_env.create_symlink(custom_external, opencode_custom_link, is_dir=True)
+
+        self.assertTrue(install_agent_env.is_junction_or_symlink(ngp_legacy_scripts))
+        self.assertTrue(install_agent_env.is_junction_or_symlink(cursor_legacy_scripts))
+
+        install_agent_env.update_ngpowers(
+            proj,
+            selected_envs=["cursor", "antigravity", "opencode"],
+            install_cli=False,
+            preset="pdlc-lite",
+            quiet=True,
+        )
+
+        # Legacy junctions pointing to removed <ROOT>/scripts are cleaned up
+        self.assertFalse(os.path.lexists(ngp_legacy_scripts))
+        self.assertFalse(os.path.lexists(cursor_legacy_scripts))
+        # User real dir and external symlink/junction are preserved intact
+        self.assertTrue((Path(proj) / ".agents" / "scripts" / "custom.py").is_file())
+        self.assertTrue(install_agent_env.is_junction_or_symlink(opencode_custom_link))
+        self.assertTrue((Path(opencode_custom_link) / "keep.py").is_file())
 
 
 if __name__ == "__main__":

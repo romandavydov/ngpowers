@@ -27,7 +27,7 @@ NGPowers enforces **Thin Orchestrator + Fresh Isolated Workers** with a mandator
    - **Parallel Fan-Out (`2–5 workers`):** Cross-stack `M/L/XL` tasks, multi-stream tasks (`backend` + `frontend` + `tests` Red-TDD), Continuous DAG `ready_queue` slices, and Phase 4 Verify (`QA + Code Reviewer + Security`) run **in parallel** (up to `circuit_breaker.max_parallel_dev_subagents`, default `5`).
    - **Micro exception:** Only `fast-track` 1-line/trivial edits (`<= 50` LOC) may execute inline or via a single `flash` worker.
 3. **`regulated_review` (`pdlc_depth: strict` / critical changes / R2+ in `prod`):**
-   - Strict separation between implementation authors and independent read-only verifiers (`ngpowers-code-reviewer`, `ngpowers-qa`, `ngpowers-security` *(when mounted; otherwise via `define_subagent`)*) plus strict `PreToolUse` delegation hooks (`agy_hooks.py`) requiring an active `dispatched` handoff before worktree edits.
+   - Strict separation between implementation authors and independent read-only verifiers (`ngpowers-code-reviewer`, `ngpowers-qa`, `ngpowers-security` *(when mounted; otherwise via `define_subagent`)*) plus strict `PreToolUse` delegation hooks (`ngpowers agy-hooks`) requiring an active `dispatched` handoff before worktree edits.
 
 ---
 

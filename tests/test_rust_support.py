@@ -19,23 +19,16 @@ import unittest
 from unittest import mock
 
 _repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-_scripts_dir = os.path.join(_repo_root, "scripts")
-_rust_skill_scripts = os.path.join(_repo_root, "skills", "ngpowers-rust", "scripts")
-_verify_scripts = os.path.join(_repo_root, "skills", "ngpowers-verify", "scripts")
-_reverse_scripts = os.path.join(_repo_root, "skills", "ngpowers-artifact-reverse-generator", "scripts")
+_scripts_dir = _repo_root
 
-for p in (_scripts_dir, _rust_skill_scripts, _verify_scripts, _reverse_scripts):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
-from fast_lint import FastLinter
-from repo_skeletonizer import RepoSkeletonizer, RustSkeletonizer
-from run_code_review import CodeReviewer
-from traceability_engine import TestScanner
-from ngpowers_cli import resolve_script_target
-import triage_rust
-import enforce_test_coverage
-import reverse_spec_gen
+from ngpowers.quality.fast_lint import FastLinter
+from ngpowers.sdlc.repo_skeletonizer import RepoSkeletonizer, RustSkeletonizer
+from ngpowers.quality.run_code_review import CodeReviewer
+from ngpowers.specs.traceability_engine import TestScanner
+from ngpowers.cli.main import resolve_module_target
+from ngpowers.quality import triage_rust
+from ngpowers.quality import enforce_test_coverage
+from ngpowers.specs import reverse_spec_gen
 
 
 class TestRustSupport(unittest.TestCase):
@@ -64,9 +57,8 @@ class TestRustSupport(unittest.TestCase):
             ref_path = os.path.join(skill_dir, "references", ref_name)
             self.assertTrue(os.path.isfile(ref_path), f"Missing reference file: {ref_name}")
 
-        resolved_triage = resolve_script_target("triage-rust", framework_root=_repo_root)
-        self.assertIsNotNone(resolved_triage)
-        self.assertTrue(resolved_triage.endswith("triage_rust.py"))
+        resolved_triage = resolve_module_target("triage-rust", framework_root=_repo_root)
+        self.assertEqual(resolved_triage, "ngpowers.quality.triage_rust")
 
     def test_rust_skeletonizer_strips_bodies_and_cfg_test(self):
         rust_code = '''//! Core telemetry primitives.

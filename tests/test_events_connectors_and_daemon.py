@@ -8,13 +8,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import acp_gate
-import event_connectors
-import event_daemon
-import event_store
-import load_config
+from ngpowers.core import acp_gate
+import ngpowers.events.connectors as event_connectors
+import ngpowers.events.daemon as event_daemon
+import ngpowers.events.store as event_store
+import ngpowers.core.config as load_config
 
 
 class _FakeImap:

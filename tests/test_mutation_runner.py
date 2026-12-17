@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -7,10 +8,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-mutation-testing" / "scripts"))
-
-import mutation_runner
+sys.path.insert(0, str(ROOT))
+from ngpowers.quality import mutation_runner
 
 
 class TestMutationRunner(unittest.TestCase):
@@ -801,6 +800,132 @@ class TestMutationRunner(unittest.TestCase):
                 rc_cs = mutation_runner.main(["--project-root", str(cs_dir), "--target", "Calc.cs", "--dry-run"])
             self.assertEqual(rc_cs, 0)
             self.assertIn("Dry-run Engine: csharp", buf.getvalue())
+
+    def test_discover_tests_handles_dotted_package_imports_and_patch_strings(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pkg = root / "mypkg"
+            pkg.mkdir()
+            (pkg / "__init__.py").write_text("", encoding="utf-8")
+            (pkg / "helper_mod.py").write_text("def calc(x): return x + 1\n", encoding="utf-8")
+            tdir = root / "tests"
+            tdir.mkdir()
+            (tdir / "test_suite.py").write_text(
+                "import unittest\n"
+                "from unittest import mock\n"
+                "from mypkg import helper_mod\n\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_hit_patch(self):\n"
+                "        with mock.patch('mypkg.helper_mod.calc', return_value=2):\n"
+                "            helper_mod.calc(1)\n"
+                "    def test_unrelated(self):\n"
+                "        self.assertEqual(1, 1)\n",
+                encoding="utf-8",
+            )
+            found = mutation_runner.discover_tests_for_target(str(root), "mypkg/helper_mod.py")
+            self.assertEqual(found, ["tests.test_suite.T.test_hit_patch"])
+
+    def test_discover_tests_resolves_sibling_facade_tests(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pkg = root / "ngpowers" / "sdlc"
+            pkg.mkdir(parents=True)
+            (pkg / "__init__.py").write_text("", encoding="utf-8")
+            (pkg / "worktree_sub.py").write_text("def helper(): return 1\n", encoding="utf-8")
+            (pkg / "worktree.py").write_text(
+                "from ngpowers.sdlc.worktree_sub import helper\n"
+                "def facade_fn(): return helper()\n",
+                encoding="utf-8",
+            )
+            tdir = root / "tests"
+            tdir.mkdir()
+            (tdir / "test_worktree_facade.py").write_text(
+                "import unittest\n"
+                "from ngpowers.sdlc import worktree\n\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_facade(self):\n"
+                "        self.assertEqual(worktree.facade_fn(), 1)\n",
+                encoding="utf-8",
+            )
+            found = mutation_runner.discover_tests_for_target(str(root), "ngpowers/sdlc/worktree_sub.py")
+            self.assertEqual(found, ["tests/test_worktree_facade.py"])
+
+    def test_get_untracked_python_files_for_diff_mode(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            subprocess.run(["git", "init"], cwd=str(root), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(root), check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=str(root), check=True)
+            tracked = root / "tracked.py"
+            tracked.write_text("x = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "tracked.py"], cwd=str(root), check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(root), check=True, capture_output=True)
+
+            pkg = root / "ngpowers"
+            pkg.mkdir()
+            new_mod = pkg / "new_mod.py"
+            new_mod.write_text("def f(a):\n    return a + 1\n", encoding="utf-8")
+
+            changed_diff = mutation_runner.get_git_changed_lines(str(root), "diff")
+            self.assertEqual(changed_diff.get("ngpowers/new_mod.py"), {1, 2})
+            changed_staged = mutation_runner.get_git_changed_lines(str(root), "staged")
+            self.assertNotIn("ngpowers/new_mod.py", changed_staged)
+
+    def test_budget_exhausted_after_baseline_raises_time_budget_and_prints_na(self):
+        import contextlib
+        import io
+        import time as _time
+
+        with tempfile.TemporaryDirectory(prefix="ngp_budget_na_") as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            target = root / "calc.py"
+            original = "def add(x, y):\n    return x + y\n"
+            target.write_text(original, encoding="utf-8")
+            (root / "tests" / "test_calc.py").write_text(
+                "import sys, time, unittest\n"
+                "from pathlib import Path\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent.parent))\n"
+                "import calc\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_add(self):\n"
+                "        time.sleep(0.05)\n"
+                "        self.assertEqual(calc.add(2, 3), 5)\n",
+                encoding="utf-8",
+            )
+
+            # 1. Direct call where deadline expires before running any mutant after baseline
+            with mock.patch(
+                "ngpowers.quality.mutation_runner._run_test_suite",
+                return_value=("PASS", 2.0, ""),
+            ):
+                with self.assertRaises(mutation_runner.TimeBudgetExceeded):
+                    mutation_runner.run_mutations_for_file(
+                        project_root=str(root),
+                        target_rel="calc.py",
+                        test_files=["tests/test_calc.py"],
+                        min_timeout=1.0,
+                        deadline=_time.monotonic() + 0.5,
+                    )
+            self.assertEqual(target.read_text(encoding="utf-8"), original)
+
+            # 2. main() prints N/A instead of 100.00% and sets overall_score=None in JSON
+            rep_json = root / "budget_report.json"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = mutation_runner.main(
+                    [
+                        "--project-root", str(root),
+                        "--target", "calc.py",
+                        "--max-duration", "0.01",
+                        "--report-json", str(rep_json),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("Overall Score: N/A", buf.getvalue())
+            data = json.loads(rep_json.read_text(encoding="utf-8"))
+            self.assertIsNone(data["overall_score"])
+            self.assertTrue(data["time_budget_exhausted"])
 
 
 if __name__ == "__main__":

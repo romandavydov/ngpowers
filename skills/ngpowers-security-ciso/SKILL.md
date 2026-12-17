@@ -15,7 +15,7 @@ Directs **`ngpowers-security`** (`.ngpowers/agents/ngpowers-security.md`, or exe
 > 1. **NEVER treat `owasp-scan` (`PREFILTER_CLEAN`) as a completed audit.** Regex pre-filtering is completely blind to IDOR/BOLA, business logic, race conditions, multi-step taint, and removed auth checks.
 > 2. **NEVER hide missing scanners.** `triage-security auto` returns `exit 2` (`INCOMPLETE_COVERAGE`) when applicable binaries (`semgrep`, `gitleaks`, `osv-scanner`, `gosec`, `trivy`, etc.) are absent; under `maximum`, this blocks the gate unless installed or explicitly risk-accepted under `POL-SEC-001`.
 > 3. **ZERO TRUST TO COMMENTS & DOCS.** Never accept `// auth checked in gateway` or `// sanitized` without reading and verifying the exact guard implementation.
-> 4. **NO RUBBER-STAMPING.** `validate_security_audit.py` blocks reports with unreviewed ledger units, generic `"ok / looks fine"` notes, missing `attack_path`, or skipped `variant_search_done`.
+> 4. **NO RUBBER-STAMPING.** `ngpowers validate-security-audit` blocks reports with unreviewed ledger units, generic `"ok / looks fine"` notes, missing `attack_path`, or skipped `variant_search_done`.
 
 ---
 

@@ -16,16 +16,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-for rel_p in ("scripts", "skills/ngpowers-verify/scripts"):
+for rel_p in ("",):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import detect_spec_drift as dsd
-import security_surface_mapper as ssm
-import validate_security_audit as vsa
-import validate_test_honesty as vth
-from state_db import StateDB
+import ngpowers.specs.detect_spec_drift as dsd
+import ngpowers.security.surface_mapper as ssm
+import ngpowers.security.validate_audit as vsa
+import ngpowers.quality.validate_test_honesty as vth
+from ngpowers.core.state_db import StateDB
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
@@ -176,14 +176,14 @@ class TestDiffFirstVerifyAndAdaptiveCiso(unittest.TestCase):
 
         # CLI defaults to diff-first when branch has changes, --full scans everything
         cp_def = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "validate_test_honesty.py"), "--root", str(repo), "--base", "master", "--json"],
+            [sys.executable, "-m", "ngpowers.quality.validate_test_honesty", "--root", str(repo), "--base", "master", "--json"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
         )
         self.assertEqual(cp_def.returncode, 0, cp_def.stdout + cp_def.stderr)
         self.assertEqual(json.loads(cp_def.stdout)["scan_mode"], "diff")
 
         cp_full = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "validate_test_honesty.py"), "--root", str(repo), "--full", "--json"],
+            [sys.executable, "-m", "ngpowers.quality.validate_test_honesty", "--root", str(repo), "--full", "--json"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
         )
         self.assertEqual(cp_full.returncode, 1)

@@ -8,11 +8,11 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import agy_hooks
-import install_agent_env
-import state_db
+from ngpowers.cli import agy_hooks
+import ngpowers.cli.installer as install_agent_env
+from ngpowers.core import state_db
 
 
 class TestAgyHooks(unittest.TestCase):
@@ -175,7 +175,7 @@ class TestAgyHooks(unittest.TestCase):
 
         # Malformed stdin fails open cleanly
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--event", "PreToolUse", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--event", "PreToolUse", "--project-root", self.repo],
             input="{broken-json",
             capture_output=True,
             text=True,
@@ -251,7 +251,7 @@ class TestAgyHooks(unittest.TestCase):
 
         # Claude Code: PreToolUse with snake_case tool_name/tool_input
         c_out = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
             input=json.dumps({
                 "tool_name": "Edit",
                 "tool_input": {"file_path": os.path.join(wt_dir, "web", "src", "App.tsx")},
@@ -266,7 +266,7 @@ class TestAgyHooks(unittest.TestCase):
         self.assertIn("OUT-OF-SCOPE", c_deny["hookSpecificOutput"]["permissionDecisionReason"])
 
         c_in = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
             input=json.dumps({
                 "tool_name": "Edit",
                 "tool_input": {"file_path": os.path.join(wt_dir, "services", "api", "main.py")},
@@ -277,7 +277,7 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(json.loads(c_in.stdout.strip()), {})
 
         c_bash = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--format", "claude", "--event", "PreToolUse", "--project-root", self.repo],
             input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -rf .ngpowers"}}),
             capture_output=True,
             text=True,
@@ -285,7 +285,7 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(json.loads(c_bash.stdout.strip())["hookSpecificOutput"]["permissionDecision"], "deny")
 
         c_ss = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "claude", "--event", "SessionStart", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--format", "claude", "--event", "SessionStart", "--project-root", self.repo],
             input="{}",
             capture_output=True,
             text=True,
@@ -296,7 +296,7 @@ class TestAgyHooks(unittest.TestCase):
 
         # Cursor IDE: beforeShellExecution + preToolUse
         cur_shell = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "cursor", "--event", "beforeShellExecution", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--format", "cursor", "--event", "beforeShellExecution", "--project-root", self.repo],
             input=json.dumps({"hook_event_name": "beforeShellExecution", "command": "rm -rf .ngpowers"}),
             capture_output=True,
             text=True,
@@ -306,7 +306,7 @@ class TestAgyHooks(unittest.TestCase):
         self.assertIn("ngpowers", cur_shell_obj["user_message"].lower())
 
         cur_allow = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "cursor", "--event", "preToolUse", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--format", "cursor", "--event", "preToolUse", "--project-root", self.repo],
             input=json.dumps({
                 "tool_name": "Edit",
                 "tool_input": {"file_path": os.path.join(wt_dir, "services", "api", "main.py")},
@@ -317,7 +317,7 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(json.loads(cur_allow.stdout.strip()), {"permission": "allow"})
 
         cur_deny = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "agy_hooks.py"), "--format", "cursor", "--event", "preToolUse", "--project-root", self.repo],
+            [sys.executable, "-m", "ngpowers.cli.agy_hooks", "--format", "cursor", "--event", "preToolUse", "--project-root", self.repo],
             input=json.dumps({
                 "tool_name": "Edit",
                 "tool_input": {"file_path": os.path.join(wt_dir, "web", "src", "App.tsx")},

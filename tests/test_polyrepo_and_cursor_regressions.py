@@ -20,16 +20,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-
-import detect_spec_drift
-import diagnose_sdlc
-import install_agent_env
-import pre_commit_gate
-import profile_manager
-import state_db
-import validate_spec
+sys.path.insert(0, str(ROOT))
+from ngpowers.specs import detect_spec_drift
+from ngpowers.sdlc import diagnose_sdlc
+import ngpowers.cli.installer as install_agent_env
+from ngpowers.quality import pre_commit_gate
+from ngpowers.cli import profile_manager
+from ngpowers.core import state_db
+from ngpowers.specs import validate_spec
 
 
 def _git(repo_dir: Path, *args: str) -> subprocess.CompletedProcess:
@@ -166,8 +164,8 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
         env["FRAMEWORK_ROOT"] = str(ROOT)
         env["PYTHONUTF8"] = "1"
         for cmd in (
-            [sys.executable, str(ROOT / "scripts" / "change_risk.py"), "--help"],
-            [sys.executable, str(ROOT / "scripts" / "ngpowers.py"), "change", "--help"],
+            [sys.executable, "-m", "ngpowers.ops.change_risk", "--help"],
+            [sys.executable, "-m", "ngpowers", "change", "--help"],
         ):
             proc = subprocess.run(cmd, cwd=self.tmp_dir, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(proc.returncode, 0, f"Help command failed: {cmd}\n{proc.stderr}")
@@ -323,7 +321,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
         clean_env["FRAMEWORK_ROOT"] = str(ROOT)
         clean_env["PYTHONUTF8"] = "1"
         proc_mono = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "pre_commit_gate.py")],
+            [sys.executable, "-m", "ngpowers.quality.pre_commit_gate"],
             cwd=mono,
             env=clean_env,
             capture_output=True,
@@ -355,7 +353,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
         (edge / "src" / "lib.rs").write_text("pub fn ok() -> i32 { 2 }\n", encoding="utf-8")
         _git(edge, "add", "src/lib.rs")
         proc_poly_defect = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "pre_commit_gate.py")],
+            [sys.executable, "-m", "ngpowers.quality.pre_commit_gate"],
             cwd=edge,
             env=clean_env,
             capture_output=True,
@@ -373,7 +371,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
         (edge / "src" / "lib.rs").write_text('pub const AWS_KEY: &str = "AKIA1234567890ABCDEF";\n', encoding="utf-8")
         _git(edge, "add", "src/lib.rs")
         proc_poly_sec = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "pre_commit_gate.py")],
+            [sys.executable, "-m", "ngpowers.quality.pre_commit_gate"],
             cwd=edge,
             env=clean_env,
             capture_output=True,

@@ -14,24 +14,24 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import acp_gate
-import agent_telemetry
-import agy_hooks
-import context_audit
-import flow_engine
-import handoff_dispatcher
-import install_agent_env
-import load_config
-import manage_worktree
-import mcp_server
-import metrics_exporter
-import ngpowers_cli
-import profile_manager
-import run_tests
-import state_db
-import state_db_schema
+from ngpowers.core import acp_gate
+import ngpowers.core.telemetry as agent_telemetry
+from ngpowers.cli import agy_hooks
+from ngpowers.sdlc import context_audit
+from ngpowers.sdlc import flow_engine
+from ngpowers.sdlc import handoff_dispatcher
+import ngpowers.cli.installer as install_agent_env
+import ngpowers.core.config as load_config
+import ngpowers.sdlc.worktree as manage_worktree
+import ngpowers.mcp.server as mcp_server
+from ngpowers.ops import metrics_exporter
+import ngpowers.cli.main as ngpowers_cli
+from ngpowers.cli import profile_manager
+from ngpowers.cli import run_tests
+from ngpowers.core import state_db
+from ngpowers.core import state_db_schema
 
 
 def _init_git_repo(repo_dir: Path, files: dict[str, str]) -> None:
@@ -94,7 +94,7 @@ class TestCliFirstAndEvents(unittest.TestCase):
         db.close()
 
         acp_gate.revoke_kill_switch(scope="all", reason="security incident", project_root=str(proj))
-        env = {**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": str(proj), "PYTHONPATH": str(ROOT / "scripts")}
+        env = {**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": str(proj), "PYTHONPATH": str(ROOT)}
 
         blocked = subprocess.run(
             [sys.executable, "-m", "ngpowers", "flow", "start", "--flow", "lite", "--task", "TASK-701"],
@@ -351,11 +351,11 @@ class TestCliFirstAndEvents(unittest.TestCase):
         self.assertIn("tests.test_cli_help_ux", classified["integration"])
         self.assertIn("tests.test_registry_consistency", classified["fast"])
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), "test", "--list", "--json"],
+            [sys.executable, "-m", "ngpowers.cli.main", "test", "--list", "--json"],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
-            env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": str(ROOT), "PYTHONPATH": str(ROOT / "scripts")},
+            env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": str(ROOT), "PYTHONPATH": str(ROOT)},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         data = json.loads(proc.stdout)
@@ -364,10 +364,10 @@ class TestCliFirstAndEvents(unittest.TestCase):
 
 
     def test_cli_decoupled_from_mcp_server_and_uses_acp_gate(self):
-        cli_src = (ROOT / "scripts" / "ngpowers_cli.py").read_text(encoding="utf-8")
+        cli_src = (ROOT / "ngpowers" / "cli" / "main.py").read_text(encoding="utf-8")
         self.assertNotIn("from mcp_server import", cli_src)
-        self.assertTrue(acp_gate.is_mutating_script_call("scripts/flow_engine.py", ["start"]))
-        self.assertFalse(acp_gate.is_mutating_script_call("scripts/flow_engine.py", ["status"]))
+        self.assertTrue(acp_gate.is_mutating_script_call("ngpowers/sdlc/flow_engine.py", ["start"]))
+        self.assertFalse(acp_gate.is_mutating_script_call("ngpowers/sdlc/flow_engine.py", ["status"]))
         self.assertIs(mcp_server.is_mutating_script_call, acp_gate.is_mutating_script_call)
 
     def test_statedb_context_manager_event_cursors_and_delegation_metrics_export(self):
@@ -493,7 +493,7 @@ class TestCliFirstAndEvents(unittest.TestCase):
         proc = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "ngpowers_cli.py"),
+                "-m", "ngpowers.cli.main",
                 "db",
                 "consume-events",
                 "--db",
@@ -507,7 +507,7 @@ class TestCliFirstAndEvents(unittest.TestCase):
             cwd=str(ROOT),
             capture_output=True,
             text=True,
-            env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": str(proj), "PYTHONPATH": str(ROOT / "scripts")},
+            env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": str(proj), "PYTHONPATH": str(ROOT)},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         out = json.loads(proc.stdout)
@@ -670,7 +670,7 @@ class TestCliFirstAndEvents(unittest.TestCase):
         ng_dir = proj / ".ngpowers"
         ng_dir.mkdir(parents=True, exist_ok=True)
         tel_path = ng_dir / "telemetry.jsonl"
-        target_script = str(ROOT / "scripts" / "state_db.py")
+        target_script = str(ROOT / "ngpowers" / "core" / "state_db.py")
 
         orig_env = {
             k: os.environ.get(k)
@@ -683,21 +683,21 @@ class TestCliFirstAndEvents(unittest.TestCase):
             # 1. --help calls must NOT record spans into telemetry.jsonl
             os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
             with self.assertRaises(SystemExit):
-                ngpowers_cli.execute_script(target_script, ["--help"], display_cmd="db")
+                ngpowers_cli.execute_module("ngpowers.core.state_db", ["--help"], display_cmd="db")
             self.assertFalse(tel_path.exists())
 
             # 2. NGPOWERS_DISABLE_TELEMETRY=1 must suppress telemetry even for real invocations
             os.environ["NGPOWERS_DISABLE_TELEMETRY"] = "1"
-            ngpowers_cli.execute_script(target_script, ["stats"], display_cmd="db")
+            ngpowers_cli.execute_module("ngpowers.core.state_db", ["stats"], display_cmd="db")
             self.assertFalse(tel_path.exists())
 
             # 3. Normal non-help invocation with telemetry enabled records a CLI span
             os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
-            ngpowers_cli.execute_script(target_script, ["stats"], display_cmd="db")
+            ngpowers_cli.execute_module("ngpowers.core.state_db", ["stats"], display_cmd="db")
             self.assertTrue(tel_path.is_file())
             lines = [json.loads(ln) for ln in tel_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
             self.assertEqual(len(lines), 1)
-            self.assertEqual(lines[0]["name"], "cli.state_db.py")
+            self.assertEqual(lines[0]["name"], "cli.state_db")
             self.assertEqual(lines[0]["status"]["code"], "OK")
         finally:
             for k, v in orig_env.items():

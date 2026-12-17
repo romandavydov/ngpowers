@@ -55,7 +55,7 @@ def test_discount_exact_and_boundaries():
 
 ### Correct
 - Exclude noise in config: logs, metrics, generated code, migrations, test fixtures.
-- Restrict mutation to critical modules (`domain/`, `core/`, `validators/`, `security/`, `policy_engine.py`).
+- Restrict mutation to critical modules (`domain/`, `core/`, `validators/`, `security/`, `ngpowers/core/policy_engine.py`).
 - Run diff-only (`--diff` / `--since main`) locally before push and on PRs.
 
 ### Best

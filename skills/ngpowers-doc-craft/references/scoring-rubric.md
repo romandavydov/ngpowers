@@ -1,6 +1,6 @@
 # Scoring Rubric & Deterministic Slop Score
 
-Combine the automated `check_doc_slop.py` score with the 5-axis editorial rubric (adapted from `hardikpandya/stop-slop` and `artgas1/infostyle-skill`).
+Combine the automated `ngpowers check-doc-slop` score with the 5-axis editorial rubric (adapted from `hardikpandya/stop-slop` and `artgas1/infostyle-skill`).
 
 ## 1. 5-Axis Editorial Rubric (1–10 per axis, Total `/50`)
 
@@ -16,7 +16,7 @@ Combine the automated `check_doc_slop.py` score with the 5-axis editorial rubric
 
 ## 2. Deterministic `Slop Score` (`0–100`, lower is better)
 
-Computed by `scripts/check_doc_slop.py` across masked prose (code blocks, links, frontmatter, and Mermaid excluded):
+Computed by `ngpowers check-doc-slop` across masked prose (code blocks, links, frontmatter, and Mermaid excluded):
 
 | Range | Grade | Action |
 | :--- | :--- | :--- |

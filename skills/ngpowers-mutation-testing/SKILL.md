@@ -26,7 +26,7 @@ MUST NOT run full-repo mutation testing on every commit. Apply:
 | Task | Command / Action | Reference |
 | :--- | :--- | :--- |
 | Check current local diff before commit/push | `ngpowers mutate --diff` or `ngpowers mutate --staged` | [local-and-ci-workflows.md](references/local-and-ci-workflows.md) |
-| Audit a specific critical Python module | `ngpowers mutate --target scripts/policy_engine.py` | [local-and-ci-workflows.md](references/local-and-ci-workflows.md) |
+| Audit a specific critical Python module | `ngpowers mutate --target ngpowers/core/policy_engine.py` | [local-and-ci-workflows.md](references/local-and-ci-workflows.md) |
 | Save baseline and enable ratchet | `ngpowers mutate --config .ngpowers/mutation.yml --save-baseline` | [local-and-ci-workflows.md](references/local-and-ci-workflows.md) |
 | Triage `SURVIVED` mutants (strengthen test vs ignore) | Classify: assertion gap / equivalent mutant / noise | [patterns-and-antipatterns.md](references/patterns-and-antipatterns.md) |
 | Pick engine for TS/Go/Rust/C#/Java or verify contracts | StrykerJS / gremlins / cargo-mutants / Stryker.NET / PITest | [polyglot-engines-and-contracts.md](references/polyglot-engines-and-contracts.md) |
@@ -48,7 +48,7 @@ ngpowers mutate --diff --min-score 75
 ngpowers mutate --config .ngpowers/mutation.yml --check-baseline
 
 # Single-file audit with Markdown report
-ngpowers mutate --target scripts/flow_engine.py --report-md scratch/mutation_report.md
+ngpowers mutate --target ngpowers/sdlc/flow_engine.py --report-md scratch/mutation_report.md
 ```
 
 Classify every result strictly into 4 categories:

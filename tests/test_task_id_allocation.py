@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import diagnose_sdlc
-import state_db
+from ngpowers.sdlc import diagnose_sdlc
+from ngpowers.core import state_db
 
 
 class TaskIdAllocationTests(unittest.TestCase):
@@ -142,7 +142,7 @@ class TaskIdAllocationTests(unittest.TestCase):
         proc_claim = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "state_db.py"),
+                "-m", "ngpowers.core.state_db",
                 "--db",
                 str(root / ".ngpowers" / "state.db"),
                 "get-next-task-id",
@@ -163,7 +163,7 @@ class TaskIdAllocationTests(unittest.TestCase):
         proc_clean = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "state_db.py"),
+                "-m", "ngpowers.core.state_db",
                 "--db",
                 str(root / ".ngpowers" / "state.db"),
                 "check-id-collisions",
@@ -186,7 +186,7 @@ class TaskIdAllocationTests(unittest.TestCase):
         proc_col = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "state_db.py"),
+                "-m", "ngpowers.core.state_db",
                 "--db",
                 str(root / ".ngpowers" / "state.db"),
                 "check-id-collisions",
@@ -272,14 +272,13 @@ class TaskIdAllocationTests(unittest.TestCase):
         self.assertEqual(stats["planned_items"], 30)
         self.assertEqual(stats["epics_count"], 10)
 
-        import agy_hooks
+        from ngpowers.cli import agy_hooks
         hook_res = agy_hooks._handle_session_start(str(root))
         sys_msg = hook_res["injectSteps"][0]["systemMessage"]["systemMessage"]
         self.assertIn("Active tasks: none", sys_msg)
 
         # Preflight must treat planned child items as pending (not completed, not active)
-        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-run" / "scripts"))
-        import preflight_run
+        from ngpowers.sdlc import preflight_run
         statuses, _ = preflight_run.resolve_task_statuses([all_child_ids[0]], str(root), db_path=db_path)
         self.assertEqual(statuses[all_child_ids[0]]["state"], "pending")
 

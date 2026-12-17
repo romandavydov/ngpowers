@@ -6,11 +6,7 @@ import tempfile
 import unittest
 
 _test_dir = os.path.dirname(os.path.abspath(__file__))
-_verify_scripts = os.path.abspath(os.path.join(_test_dir, "..", "skills", "ngpowers-verify", "scripts"))
-if _verify_scripts not in sys.path:
-    sys.path.insert(0, _verify_scripts)
-
-from detect_spec_drift import check_spec_drift_for_component
+from ngpowers.specs.detect_spec_drift import check_spec_drift_for_component
 
 
 class TestGroundTruthLinks(unittest.TestCase):

@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import validate_test_honesty as vth
+import ngpowers.quality.validate_test_honesty as vth
 
 
 class TestValidateTestHonesty(unittest.TestCase):

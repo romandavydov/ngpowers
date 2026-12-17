@@ -9,15 +9,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-
-import flow_engine
-import handoff_dispatcher
-import manage_worktree
-import policy_engine
-import state_db
-import validate_verify
+sys.path.insert(0, str(ROOT))
+from ngpowers.sdlc import flow_engine
+from ngpowers.sdlc import handoff_dispatcher
+import ngpowers.sdlc.worktree as manage_worktree
+from ngpowers.core import policy_engine
+from ngpowers.core import state_db
+from ngpowers.specs import validate_verify
 
 
 class TestFlowV3AndDispatch(unittest.TestCase):

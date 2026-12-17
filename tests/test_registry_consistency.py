@@ -9,26 +9,24 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-skill-creator" / "scripts"))
-
-import load_config
-import ngpowers_cli
-import quick_validate
+sys.path.insert(0, str(ROOT))
+import ngpowers.core.config as load_config
+import ngpowers.cli.main as ngpowers_cli
+from ngpowers.skills_tools import quick_validate
 
 
 class TestRegistryConsistency(unittest.TestCase):
-    def test_all_cli_aliases_resolve_to_existing_scripts(self):
-        registry = ngpowers_cli.discover_all_scripts(str(ROOT))
+    def test_all_cli_aliases_resolve_to_existing_modules(self):
+        registry = ngpowers_cli.discover_all_modules(str(ROOT))
         missing = {
-            alias: script_name
-            for alias, script_name in ngpowers_cli.COMMAND_ALIASES.items()
-            if script_name not in registry
+            alias: mod_name
+            for alias, mod_name in ngpowers_cli.COMMAND_ALIASES.items()
+            if mod_name not in registry
         }
         self.assertEqual(missing, {}, f"Broken CLI aliases: {missing}")
 
     def test_all_mcp_tools_are_prefixed_with_ngpowers(self):
-        mcp_path = ROOT / "scripts" / "mcp_server.py"
+        mcp_path = ROOT / "ngpowers" / "mcp" / "server.py"
         tree = ast.parse(mcp_path.read_text(encoding="utf-8"), filename=str(mcp_path))
         non_prefixed = []
         tool_count = 0
@@ -48,8 +46,8 @@ class TestRegistryConsistency(unittest.TestCase):
         self.assertEqual(non_prefixed, [], f"MCP tools missing 'ngpowers_' prefix: {non_prefixed}")
 
     def test_mcp_tool_scopes_match_registered_tools_1_to_1(self):
-        import mcp_server
-        mcp_path = ROOT / "scripts" / "mcp_server.py"
+        import ngpowers.mcp.server as mcp_server
+        mcp_path = ROOT / "ngpowers" / "mcp" / "server.py"
         tree = ast.parse(mcp_path.read_text(encoding="utf-8"), filename=str(mcp_path))
         actual_tools = set()
         for node in ast.walk(tree):
@@ -115,8 +113,8 @@ class TestRegistryConsistency(unittest.TestCase):
 
     def test_declarative_agent_profiles_are_valid_and_packaged(self):
         import yaml
-        import install_agent_env
-        import profile_manager
+        import ngpowers.cli.installer as install_agent_env
+        from ngpowers.cli import profile_manager
 
         agents_dir = ROOT / "agents"
         self.assertTrue(agents_dir.is_dir(), "Missing top-level agents/ directory")
@@ -184,7 +182,7 @@ class TestRegistryConsistency(unittest.TestCase):
             re.IGNORECASE,
         )
         hits = []
-        for folder in ("scripts", "skills", "rules", "templates", "docs"):
+        for folder in ("ngpowers", "skills", "rules", "templates", "docs"):
             base = ROOT / folder
             if not base.exists():
                 continue
@@ -199,7 +197,7 @@ class TestRegistryConsistency(unittest.TestCase):
     def test_compact_mcp_facades_have_literal_action_enums_and_concise_schemas(self):
         import inspect
         from typing import Literal, get_args, get_origin
-        import mcp_server
+        import ngpowers.mcp.server as mcp_server
 
         self.assertEqual(set(mcp_server.COMPACT_TOOL_SCOPES.keys()), set(mcp_server._COMPACT_TOOL_FUNCS.keys()))
         for name, fn in mcp_server._COMPACT_TOOL_FUNCS.items():
@@ -235,7 +233,7 @@ class TestRegistryConsistency(unittest.TestCase):
             self.assertLessEqual(core_bytes, 3500, f"PDLC core MCP schemas exceeded budget: {core_bytes} B")
 
     def test_rules_and_skills_match_compact_mcp_surface(self):
-        import mcp_server
+        import ngpowers.mcp.server as mcp_server
 
         compact_names = set(mcp_server.COMPACT_TOOL_SCOPES.keys())
         tool_re = re.compile(r"\bngpowers_[a-z0-9_]+\b")
@@ -248,17 +246,17 @@ class TestRegistryConsistency(unittest.TestCase):
                 drift[str(p.relative_to(ROOT))] = legacy
         self.assertEqual(drift, {}, f"Legacy non-compact MCP tool references remain in rules/skills: {drift}")
 
-    def test_pyproject_py_modules_match_core_scripts(self):
+    def test_pyproject_packages_include_ngpowers(self):
         with open(ROOT / "pyproject.toml", "rb") as f:
             pyproj = tomllib.load(f)
-        declared = set(pyproj["tool"]["setuptools"]["py-modules"])
-        actual = {p.stem for p in (ROOT / "scripts").glob("*.py") if not p.name.startswith("__")}
-        missing = sorted(actual - declared)
-        extra = sorted(declared - actual)
-        self.assertEqual((missing, extra), ([], []), f"pyproject.toml py-modules drift: missing={missing}, extra={extra}")
+        pkg_find = pyproj["tool"]["setuptools"]["packages"]["find"]
+        self.assertIn("ngpowers*", pkg_find.get("include", []))
+        self.assertEqual(pyproj["project"]["scripts"]["ngpowers"], "ngpowers.cli.main:main")
+        self.assertEqual(pyproj["project"]["scripts"]["ngp"], "ngpowers.cli.main:main")
+        self.assertTrue((ROOT / "ngpowers" / "__main__.py").is_file())
 
     def test_skill_catalog_pack_and_stack_classification(self):
-        import profile_manager
+        from ngpowers.cli import profile_manager
 
         catalog = profile_manager.load_skill_catalog(str(ROOT))
         admin_skills = {name for name, meta in catalog.items() if meta.get("pack") == "admin"}
@@ -318,7 +316,7 @@ class TestRegistryConsistency(unittest.TestCase):
             self.assertIn("ngpowers-audit", enabled, preset_name)
 
     def test_dependency_graph_has_zero_hard_collisions(self):
-        import profile_manager
+        from ngpowers.cli import profile_manager
 
         report = profile_manager.audit_dependency_graph(str(ROOT))
         self.assertEqual(
@@ -329,9 +327,9 @@ class TestRegistryConsistency(unittest.TestCase):
         self.assertEqual(report["status"], "PASS")
 
     def test_cli_catalog_covers_all_aliases_and_has_no_group_collisions(self):
-        import cli_catalog
+        import ngpowers.cli.catalog as cli_catalog
 
-        registry = ngpowers_cli.discover_all_scripts(str(ROOT))
+        registry = ngpowers_cli.discover_all_modules(str(ROOT))
         group_ids = {g.id for g in cli_catalog.GROUPS}
         builtins = {"help", "version", "install", "update", "uninstall", "init", "reconfigure", "doctor", "list", "run"}
 
@@ -346,7 +344,7 @@ class TestRegistryConsistency(unittest.TestCase):
         collisions = group_ids & (set(ngpowers_cli.COMMAND_ALIASES.keys()) | builtins)
         self.assertEqual(collisions, set(), f"Group IDs collide with commands: {collisions}")
 
-        # 3. Validate CommandSpec invariants (valid group, clean summary, unique names/aliases, existing script)
+        # 3. Validate CommandSpec invariants (valid group, clean summary, unique names/aliases, existing module)
         seen_names = set()
         seen_aliases = set()
         for cmd in cli_catalog.COMMANDS:
@@ -359,11 +357,11 @@ class TestRegistryConsistency(unittest.TestCase):
                 self.assertNotIn(alias, seen_aliases, f"Duplicate alias in catalog: {alias}")
                 self.assertNotIn(alias, seen_names, f"Alias collides with canonical command: {alias}")
                 seen_aliases.add(alias)
-            if cmd.script is not None:
-                self.assertIn(cmd.script, registry, f"{cmd.name} points to missing script {cmd.script}")
+            if cmd.module is not None:
+                self.assertIn(cmd.module, registry, f"{cmd.name} points to missing module {cmd.module}")
 
     def test_python_stack_skill_and_qa_verdict_handoff_schema(self):
-        import profile_manager
+        from ngpowers.cli import profile_manager
 
         catalog = profile_manager.load_skill_catalog(str(ROOT))
         self.assertIn("ngpowers-python", catalog)
@@ -413,6 +411,44 @@ class TestRegistryConsistency(unittest.TestCase):
                 if stale_re.search(line):
                     offenders.append(f"{path.relative_to(ROOT)}:{idx}: {line.strip()}")
         self.assertEqual(offenders, [], f"Docs still reference removed MCP full mode: {offenders}")
+
+    def test_zero_scripts_inside_skills_dir(self):
+        leftovers = []
+        for pattern in ("*.py", "*.sh", "*.ps1"):
+            for p in (ROOT / "skills").glob(f"*/scripts/{pattern}"):
+                leftovers.append(str(p.relative_to(ROOT)))
+        self.assertEqual(leftovers, [], f"Executable scripts must live in ngpowers/, not skills/*/scripts/: {leftovers}")
+
+    def test_legacy_root_scripts_dir_removed(self):
+        scripts_dir = ROOT / "scripts"
+        py_files = list(scripts_dir.glob("*.py")) if scripts_dir.is_dir() else []
+        self.assertFalse(scripts_dir.exists() or py_files, f"Legacy root scripts/ directory must not exist: {py_files}")
+
+    def test_all_cli_catalog_modules_exist_and_resolve(self):
+        import importlib
+        import ngpowers.cli.catalog as cli_catalog
+
+        registry = ngpowers_cli.discover_all_modules(str(ROOT))
+        for cmd in cli_catalog.COMMANDS:
+            if cmd.module is None:
+                continue
+            self.assertIn(cmd.module, registry, f"{cmd.name} points to unregistered module {cmd.module}")
+            if cmd.name not in cli_catalog.BUILTIN_ONLY_COMMANDS:
+                resolved = ngpowers_cli.resolve_module_target(cmd.name, str(ROOT))
+                self.assertEqual(resolved, cmd.module, f"{cmd.name} resolved to {resolved} != {cmd.module}")
+            mod = importlib.import_module(cmd.module)
+            self.assertIsNotNone(mod)
+
+    def test_zero_bootstrap_ngpowers_boilerplate(self):
+        offenders = []
+        for p in (ROOT / "ngpowers").rglob("*.py"):
+            if "def _bootstrap_ngpowers" in p.read_text(encoding="utf-8"):
+                offenders.append(str(p.relative_to(ROOT)))
+        self.assertEqual(offenders, [], f"Legacy _bootstrap_ngpowers() remains in: {offenders}")
+
+    def test_command_aliases_derived_from_catalog_ssot(self):
+        import ngpowers.cli.catalog as cli_catalog
+        self.assertEqual(ngpowers_cli.COMMAND_ALIASES, cli_catalog.build_command_aliases())
 
 
 if __name__ == "__main__":

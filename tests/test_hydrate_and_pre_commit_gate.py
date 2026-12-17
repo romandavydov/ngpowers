@@ -11,12 +11,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-bootstrap" / "scripts"))
-
-import hydrate_state
-import pre_commit_gate
-import state_db
+sys.path.insert(0, str(ROOT))
+from ngpowers.sdlc import hydrate_state
+from ngpowers.quality import pre_commit_gate
+from ngpowers.core import state_db
 
 
 def _git(repo_dir: Path, *args: str) -> subprocess.CompletedProcess:
@@ -99,7 +97,7 @@ class TestHydrateAndPreCommitGateRegressions(unittest.TestCase):
         env["FRAMEWORK_ROOT"] = str(ROOT)
         env["PYTHONUTF8"] = "1"
         return subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "pre_commit_gate.py")],
+            [sys.executable, "-m", "ngpowers.quality.pre_commit_gate"],
             cwd=str(repo_dir),
             env=env,
             capture_output=True,

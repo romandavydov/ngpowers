@@ -25,23 +25,20 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 for rel_p in (
-    "scripts",
-    "skills/ngpowers-bootstrap/scripts",
-    "skills/ngpowers-coder/scripts",
-    "skills/ngpowers-verify/scripts",
+    ""
 ):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import archive_task
-import hydrate_state
-import load_config
-import manage_worktree
-import state_db
-import validate_coder
-import validate_delta_compliance
-import validate_verify
+from ngpowers.sdlc import archive_task
+from ngpowers.sdlc import hydrate_state
+import ngpowers.core.config as load_config
+import ngpowers.sdlc.worktree as manage_worktree
+from ngpowers.core import state_db
+from ngpowers.specs import validate_coder
+from ngpowers.specs import validate_delta_compliance
+from ngpowers.specs import validate_verify
 
 
 def _git(repo_dir: Path, *args: str) -> subprocess.CompletedProcess:
@@ -260,10 +257,10 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "PROJECT_ROOT"}
         env["FRAMEWORK_ROOT"] = str(ROOT)
         env["PYTHONUTF8"] = "1"
-        env["PYTHONPATH"] = str(ROOT / "scripts")
+        env["PYTHONPATH"] = str(ROOT)
 
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ngpowers.py"), "hydrate-state"],
+            [sys.executable, "-m", "ngpowers", "hydrate-state"],
             cwd=str(sdk),
             env=env,
             capture_output=True,
@@ -283,7 +280,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         self.assertFalse((sdk / "docs").exists())
 
         proc_cicd = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ngpowers.py"), "hydrate-state"],
+            [sys.executable, "-m", "ngpowers", "hydrate-state"],
             cwd=str(cicd),
             env=env,
             capture_output=True,

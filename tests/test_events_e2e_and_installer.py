@@ -7,12 +7,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import event_cli
-import event_config
-import install_agent_env
-import load_config
+import ngpowers.events.cli as event_cli
+import ngpowers.events.config as event_config
+import ngpowers.cli.installer as install_agent_env
+import ngpowers.core.config as load_config
 
 
 class TestEventsE2EAndInstaller(unittest.TestCase):

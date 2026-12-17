@@ -10,10 +10,10 @@ import tempfile
 import shutil
 
 # Ensure scripts directory is in sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from sync_delta_spec import DeltaSpecSyncer
-import spec_diff
+from ngpowers.specs.sync_delta_spec import DeltaSpecSyncer
+from ngpowers.specs import spec_diff
 
 
 class TestDeltaSpecSyncer(unittest.TestCase):

@@ -44,7 +44,7 @@
 ## 3. Границы изменений и Изоляция ворктри (Delta Specs & Scope Guard)
 
 ### 3.1. IN-SCOPE: Разрешенные к созданию и изменению файлы (`Delta Specs`)
-> *Используется гейтом `validate_delta_compliance.py` для защиты от Scope Creep и merge-конфликтов.*
+> *Используется гейтом `ngpowers validate-delta` для защиты от Scope Creep и merge-конфликтов.*
 - **[ADDED]** `[путь/к/новому_файлу.go](file:///path/to/new_file.go)` — [Назначение создаваемого модуля/компонента]
 - **[MODIFIED]** `[путь/к/существующему_файлу.go](file:///path/to/existing_file.go)` — [Какие конкретно функции/структуры модифицируются]
 

@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import acp_gate
-import state_db
+from ngpowers.core import acp_gate
+from ngpowers.core import state_db
 
 
 class TestACPGate(unittest.TestCase):

@@ -8,7 +8,7 @@ metadata:
 
 # Executable YAML Runbooks & ACP Control Plane (`ngpowers-pslc-runbooks`)
 
-Operational execution protocol for `.ngpowers/runbooks/{base,custom,dynamic}/` and framework templates (`templates/runbooks/`), enforced through **Agent Control Plane (ACP)** (`scripts/acp_gate.py`).
+Operational execution protocol for `.ngpowers/runbooks/{base,custom,dynamic}/` and framework templates (`templates/runbooks/`), enforced through **Agent Control Plane (ACP)** (`ngpowers acp`).
 
 ## 1. Built-In Base Runbook Library
 

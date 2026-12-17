@@ -14,27 +14,21 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = ROOT / "scripts"
-BOOTSTRAP_SCRIPTS_DIR = ROOT / "skills" / "ngpowers-bootstrap" / "scripts"
-VERIFY_SCRIPTS_DIR = ROOT / "skills" / "ngpowers-verify" / "scripts"
 
-for p in (SCRIPTS_DIR, BOOTSTRAP_SCRIPTS_DIR, VERIFY_SCRIPTS_DIR):
-    if str(p) not in sys.path:
-        sys.path.insert(0, str(p))
 
 import yaml
 
-import archive_task
-import change_risk
-import hydrate_state
-import knowledge_mesh
-import metrics_exporter
-import ops_triage
-import profile_manager
-import pslc_bridge
-import pslc_onboard
-import service_lifecycle
-import state_db
+from ngpowers.sdlc import archive_task
+from ngpowers.ops import change_risk
+from ngpowers.sdlc import hydrate_state
+from ngpowers.ops import knowledge_mesh
+from ngpowers.ops import metrics_exporter
+from ngpowers.ops import ops_triage
+from ngpowers.cli import profile_manager
+from ngpowers.ops import pslc_bridge
+from ngpowers.ops import pslc_onboard
+from ngpowers.ops import service_lifecycle
+from ngpowers.core import state_db
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -152,8 +146,9 @@ class TestPslcOnboardingAndHardening(unittest.TestCase):
         )
 
         proc = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "ops_triage.py"), "--service", "api", "--connector", "all", "--json"],
+            [sys.executable, "-m", "ngpowers.ops.ops_triage", "--service", "api", "--connector", "all", "--json"],
             cwd=str(proj),
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
             capture_output=True,
             text=True,
             check=True,
@@ -631,8 +626,9 @@ class TestPslcOnboardingAndHardening(unittest.TestCase):
 
         # diagnose_sdlc.py --json includes pslc_readiness for e2e
         diag_e2e = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "diagnose_sdlc.py"), "--json"],
+            [sys.executable, "-m", "ngpowers.sdlc.diagnose_sdlc", "--json"],
             cwd=str(proj),
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
             capture_output=True,
             text=True,
             check=True,
@@ -645,8 +641,9 @@ class TestPslcOnboardingAndHardening(unittest.TestCase):
         pdlc_prof = profile_manager.apply_preset("pdlc-standard", {"stacks": []})
         profile_manager.save_profile(str(proj), pdlc_prof)
         diag_pdlc = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "diagnose_sdlc.py"), "--json"],
+            [sys.executable, "-m", "ngpowers.sdlc.diagnose_sdlc", "--json"],
             cwd=str(proj),
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
             capture_output=True,
             text=True,
             check=True,

@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""
+run_code_review.py - Canonical Adversarial 'Devil's Advocate' Code Review & SAST Gate.
+Performs independent static analysis on git diffs, identifying security vulnerabilities,
+concurrency leaks, suppressed errors, missing timeouts, and skipped tests.
+Integrates with SQLite state.db and pre-commit quality gates.
+"""
+
+import os
+import sys
+import re
+import json
+import fnmatch
+import argparse
+import subprocess
+from typing import Dict, List, Optional, Any
+
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+try:
+    from ngpowers.core.config import get_project_root, get_security_config, normalize_rel_path
+except ImportError:
+    def get_project_root():
+        return os.getcwd()
+    def get_security_config(project_root=None):
+        return {}
+    def normalize_rel_path(raw_path: str) -> str:
+        norm = str(raw_path or "").strip().strip('"').replace("\\", "/")
+        while norm.startswith("/") or norm.startswith("./"):
+            norm = norm[1:] if norm.startswith("/") else norm[2:]
+        return norm
+
+try:
+    from ngpowers.core.state_db import StateDB, resolve_db_path
+except ImportError:
+    StateDB = None
+    resolve_db_path = None
+
+
+DEVILS_ADVOCATE_RULES = [
+    {
+        "name": "Hardcoded Secrets / Tokens",
+        "pattern": r"(?i)(api[_-]?key|secret|password|bearer|private[_-]?key)\s*[:=]\s*['\"](?!.*(?:env|process|os\.getenv|env::))[a-zA-Z0-9_\-\.\:\/]{8,}['\"]",
+        "severity": "high",
+        "desc": "Hardcoded secret or API token detected in code."
+    },
+    {
+        "name": "TLS Validation Disabled (InsecureSkipVerify)",
+        "pattern": r"(?i)(InsecureSkipVerify\s*:\s*true|rejectUnauthorized\s*:\s*false|verify\s*=\s*False|danger_accept_invalid_certs\s*\(\s*true\s*\)|DangerousAcceptAnyServerCertificateValidator|ServerCertificateCustomValidationCallback\s*=\s*\([^)]*\)\s*=>\s*true)",
+        "severity": "high",
+        "desc": "TLS Certificate validation is disabled (Risk of MITM attack)."
+    },
+    {
+        "name": "Possible SQL / LDAP Injection",
+        "pattern": r"(?i)(fmt\.Sprintf\(.*(?:SELECT|INSERT|UPDATE|DELETE|objectClass).*|\.Query\(.*?\+.*?|\.Execute\(.*?\+.*?)",
+        "severity": "high",
+        "desc": "Possible raw string concatenation in SQL or LDAP query."
+    },
+    {
+        "name": "Command / Shell Injection",
+        "pattern": r"(?i)(exec\.Command\(.*?\+.*?|subprocess\.(?:run|Popen)\(.*shell\s*=\s*True.*?\+.*?|os\.system\(.*?\+.*?)",
+        "severity": "high",
+        "desc": "Dynamic string concatenation in shell command execution."
+    },
+    {
+        "name": "Suppressed Error Handling",
+        "pattern": r"(?:\b_\s*=\s*err\b|\b_\s*=\s*[a-zA-Z0-9_.]*(?:Save|Delete|Update|Close|Exec|Query)\b|catch\s*\([^\)]*\)\s*\{\s*\}|except(?:\s+\w+)?\s*:\s*pass\b)",
+        "severity": "high",
+        "desc": "Explicit error suppression detected (swallowed error without logging/handling)."
+    },
+    {
+        "name": "Skipped Test Marker",
+        "pattern": r"(?i)(t\.Skip|describe\.skip|it\.skip|@unittest\.skip|#\[\s*ignore\b|\[\s*(?:Fact|Theory)\s*\([^\]]*\bSkip\s*=|\[\s*Ignore\s*\()",
+        "severity": "medium",
+        "desc": "Skipped test marker detected in test files."
+    },
+    {
+        "name": "C# Sync-over-Async Deadlock Risk",
+        "pattern": r"(?:Async\s*\([^)]*\)\s*\.(?:Result\b|Wait\s*\()|\.GetAwaiter\s*\(\s*\)\.GetResult\s*\(|\bTask\.(?:WaitAll|WaitAny)\s*\()",
+        "severity": "high",
+        "desc": "Blocking sync-over-async call detected in C# (.Result / .Wait() / .GetResult() risks UI & ThreadPool deadlocks).",
+        "ext": ".cs",
+    },
+    {
+        "name": "C# Unobserved Crash (async void)",
+        "pattern": r"\basync\s+void\s+(?!On[A-Z]\w*\s*\([^)]*EventArgs)",
+        "severity": "high",
+        "desc": "Non-event `async void` method detected in C#; unhandled exceptions crash the entire host process.",
+        "ext": ".cs",
+    },
+    {
+        "name": "Rust Production Panic / Debug Macro",
+        "pattern": r"\b(?:todo!|unimplemented!|dbg!)\s*\(",
+        "severity": "high",
+        "desc": "Unfinished todo!/unimplemented! or dbg! macro left in production Rust code.",
+        "ext": ".rs",
+    },
+    {
+        "name": "Rust Raw Memory Transmute",
+        "pattern": r"\b(?:std::|core::)?mem::transmute\b",
+        "severity": "high",
+        "desc": "Unsafe mem::transmute detected; prefer safe casts, TryFrom, or bytemuck/zerocopy.",
+        "ext": ".rs",
+    },
+    {
+        "name": "Unbounded Context in Network/DB Call",
+        "pattern": r"(?i)(?:http\.(?:Get|Post|NewRequest)|db\.Query|db\.Exec)\(.*context\.Background\(\)",
+        "severity": "medium",
+        "desc": "Direct use of context.Background() in network or database call without explicit timeout."
+    },
+    {
+        "name": "Nil Result and Nil Error (Ambiguous Return)",
+        "pattern": r"return\s+nil\s*,\s*nil\b",
+        "severity": "medium",
+        "desc": "Returning (nil, nil) creates ambiguous state where neither value nor error is returned."
+    }
+]
+
+
+GENERATED_DIR_SEGMENTS = frozenset({
+    "dist",
+    "build",
+    ".next",
+    ".turbo",
+    "node_modules",
+    "vendor",
+    "coverage",
+    ".nyc_output",
+    "htmlcov",
+    "target",
+    "target-linux",
+    "artifacts",
+    "bin",
+    "obj",
+})
+
+GENERATED_BUNDLE_PATHS = (
+    "web/js/dashboard.js",
+    "web/css/dashboard.css",
+    "web/css/app.css",
+)
+
+GENERATED_FILE_SUFFIXES = (
+    ".min.js",
+    ".min.css",
+    ".bundle.js",
+    ".bundle.css",
+    ".chunk.js",
+    ".chunk.css",
+    ".js.map",
+    ".css.map",
+    ".pb.go",
+    ".g.cs",
+    ".designer.cs",
+    ".generated.ts",
+    ".generated.js",
+    ".generated.cs",
+    ".gen.go",
+    ".gen.ts",
+    ".gen.js",
+)
+
+_AUTO_GENERATED_HEADER_RE = re.compile(
+    r"^\s*(?://|/\*+|#|<!--)\s*(?:AUTO-GENERATED\s+FILE|DO NOT EDIT\s+DIRECTLY|Code generated by\b.*DO NOT EDIT)",
+    re.IGNORECASE,
+)
+
+
+class CodeReviewer:
+    """Independent hostile reviewer for git diffs."""
+
+    def __init__(self, project_root: Optional[str] = None, exclude_paths: Optional[List[str]] = None):
+        self.project_root = project_root or get_project_root()
+        cfg_excludes: List[str] = []
+        try:
+            sec_cfg = get_security_config(self.project_root) or {}
+            raw_ex = sec_cfg.get("exclude_paths") or []
+            if isinstance(raw_ex, list):
+                cfg_excludes = [str(p).strip() for p in raw_ex if str(p).strip()]
+        except Exception:
+            cfg_excludes = []
+        extra = [str(p).strip() for p in (exclude_paths or []) if str(p).strip()]
+        self.exclude_paths: List[str] = list(dict.fromkeys(cfg_excludes + extra))
+
+    def get_git_diff(self, target_branch: str = "HEAD", staged: bool = False) -> str:
+        """Retrieves unified git diff text."""
+        cmd = ["git", "diff"]
+        if staged:
+            cmd.append("--cached")
+        elif target_branch and target_branch != "HEAD":
+            cmd.append(target_branch)
+
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=self.project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False
+            )
+            if res.returncode == 0:
+                return res.stdout or ""
+        except Exception:
+            pass
+
+        # Fallback to unstaged diff
+        try:
+            res = subprocess.run(
+                ["git", "diff"],
+                cwd=self.project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False
+            )
+            return res.stdout or ""
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _is_test_or_scanner_file(file_path: str) -> bool:
+        norm = file_path.replace("\\", "/").lower()
+        base = os.path.basename(norm)
+        if base in ("run_code_review.py", "owasp_scan.py", "security_owasp_scan.py") or norm.endswith(".md"):
+            return True
+        if "/tests/" in f"/{norm}" or "/__tests__/" in f"/{norm}" or "/benches/" in f"/{norm}":
+            return True
+        if (
+            base.startswith("test_")
+            or base.endswith(("_test.go", "_test.py", "_test.rs", "_tests.rs", "tests.cs", "test.cs"))
+            or base in ("tests.rs", "verifyharness.cs")
+            or ".spec." in base
+            or ".test." in base
+        ):
+            return True
+        return False
+
+    @staticmethod
+    def _is_comment_or_suppressed(code_line: str) -> bool:
+        stripped = code_line.strip()
+        if not stripped:
+            return True
+        # Skip pure comment lines (preserve Rust #[...] / #![...] attributes)
+        if (
+            stripped.startswith("//")
+            or (stripped.startswith("#") and not stripped.startswith("#[") and not stripped.startswith("#!["))
+            or stripped.startswith("/*")
+            or stripped.startswith("*")
+        ):
+            return True
+        # Check inline suppression directives
+        if re.search(r"(?i)(?://|#)\s*(?:nolint|nosec|ngpowers-ignore)\b", code_line):
+            return True
+        return False
+
+    @staticmethod
+    def _is_excluded_path(rel_path: str, patterns: List[str]) -> bool:
+        """Return True if normalized POSIX rel_path matches any exclude directory prefix or glob."""
+        if not patterns:
+            return False
+        norm = normalize_rel_path(rel_path)
+        parts = [p for p in norm.split("/") if p]
+        for raw_pat in patterns:
+            pat = normalize_rel_path(raw_pat).rstrip("/")
+            if not pat:
+                continue
+            if not any(ch in pat for ch in "*?["):
+                if norm == pat or norm.startswith(f"{pat}/") or f"/{pat}/" in f"/{norm}" or norm.endswith(f"/{pat}"):
+                    return True
+            else:
+                if fnmatch.fnmatch(norm, pat):
+                    return True
+                if pat.endswith("/**"):
+                    base_prefix = pat[:-3].rstrip("/")
+                    if base_prefix and (
+                        norm == base_prefix
+                        or norm.startswith(f"{base_prefix}/")
+                        or f"/{base_prefix}/" in f"/{norm}"
+                    ):
+                        return True
+                if parts and fnmatch.fnmatch(parts[-1], pat):
+                    return True
+        return False
+
+    def _has_auto_generated_header(self, file_path: str, max_lines: int = 5) -> bool:
+        """Check the top lines of an on-disk file for an auto-generated header banner."""
+        if not self.project_root or not file_path or file_path in ("Unknown", "/dev/null"):
+            return False
+        abs_path = file_path if os.path.isabs(file_path) else os.path.join(self.project_root, file_path)
+        if not os.path.isfile(abs_path):
+            return False
+        try:
+            with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
+                for _ in range(max_lines):
+                    header_line = f.readline()
+                    if not header_line:
+                        break
+                    if _AUTO_GENERATED_HEADER_RE.match(header_line.lstrip("\ufeff")):
+                        return True
+        except OSError:
+            return False
+        return False
+
+    def _is_generated_or_excluded_file(self, file_path: str) -> bool:
+        """Return True for compiled bundles, build artifacts, excluded paths, and auto-generated files."""
+        if not file_path or file_path in ("Unknown", "/dev/null"):
+            return True
+        norm = normalize_rel_path(file_path).lower()
+        parts = [p for p in norm.split("/") if p]
+        if any(seg in GENERATED_DIR_SEGMENTS for seg in parts[:-1]):
+            return True
+        if norm in GENERATED_BUNDLE_PATHS or any(norm.endswith(f"/{bundle}") for bundle in GENERATED_BUNDLE_PATHS):
+            return True
+        if norm.endswith(GENERATED_FILE_SUFFIXES):
+            return True
+        if self._is_excluded_path(file_path, self.exclude_paths):
+            return True
+        if self._has_auto_generated_header(file_path):
+            return True
+        return False
+
+    def review_diff(
+        self,
+        diff_text: str,
+        task_id: Optional[str] = None,
+        db_path: Optional[str] = None,
+        include_tests: bool = False
+    ) -> Dict[str, Any]:
+        """Scans added diff lines against Devil's Advocate SAST rules."""
+        findings = []
+        lines = diff_text.splitlines()
+        current_file = "Unknown"
+        line_num = 0
+        in_rust_cfg_test = False
+        skip_current_file = False
+        recent_context_lines: List[str] = []
+
+        for line in lines:
+            if line.startswith("+++ b/"):
+                current_file = line[6:].strip()
+                line_num = 0
+                in_rust_cfg_test = False
+                recent_context_lines.clear()
+                skip_current_file = self._is_generated_or_excluded_file(current_file)
+                continue
+
+            if line.startswith("+++ "):
+                current_file = "/dev/null"
+                line_num = 0
+                in_rust_cfg_test = False
+                recent_context_lines.clear()
+                skip_current_file = True
+                continue
+
+            if line.startswith("@@"):
+                match = re.search(r"\+(\d+)", line)
+                if match:
+                    line_num = int(match.group(1)) - 1
+                recent_context_lines.clear()
+                continue
+
+            if skip_current_file:
+                continue
+
+            if line.startswith(" "):
+                line_num += 1
+                ctx_line = line[1:]
+                if line_num <= 5 and _AUTO_GENERATED_HEADER_RE.match(ctx_line.lstrip("\ufeff")):
+                    skip_current_file = True
+                    continue
+                if current_file.endswith(".rs"):
+                    recent_context_lines.append(ctx_line)
+                    if len(recent_context_lines) > 4:
+                        recent_context_lines.pop(0)
+                    if re.search(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]|\bmod\s+tests\s*\{", ctx_line):
+                        in_rust_cfg_test = True
+                continue
+
+            if line.startswith("+") and not line.startswith("+++"):
+                line_num += 1
+                code_line = line[1:]
+
+                if line_num <= 5 and _AUTO_GENERATED_HEADER_RE.match(code_line.lstrip("\ufeff")):
+                    skip_current_file = True
+                    continue
+
+                if current_file.endswith(".rs") and re.search(
+                    r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]|\bmod\s+tests\s*\{", code_line
+                ):
+                    in_rust_cfg_test = True
+
+                recent_context_lines.append(code_line)
+                if len(recent_context_lines) > 4:
+                    recent_context_lines.pop(0)
+
+                if self._is_comment_or_suppressed(code_line):
+                    continue
+
+                is_test_file = not include_tests and (
+                    self._is_test_or_scanner_file(current_file) or in_rust_cfg_test
+                )
+
+                # Rust-specific check: unsafe block without preceding // SAFETY: justification
+                if (
+                    current_file.endswith(".rs")
+                    and not is_test_file
+                    and re.search(r"\bunsafe\s*\{", code_line)
+                ):
+                    has_safety_doc = any("SAFETY:" in prev for prev in recent_context_lines)
+                    if not has_safety_doc:
+                        findings.append({
+                            "file": current_file,
+                            "line": line_num,
+                            "rule": "Undocumented Unsafe Block",
+                            "severity": "high",
+                            "description": "Rust `unsafe` block is missing a mandatory `// SAFETY:` invariant comment.",
+                            "code_snippet": code_line.strip(),
+                        })
+
+                for rule in DEVILS_ADVOCATE_RULES:
+                    req_ext = rule.get("ext")
+                    if req_ext and not current_file.lower().endswith(req_ext):
+                        continue
+                    if is_test_file and rule["name"] != "Skipped Test Marker":
+                        continue
+                    if is_test_file and os.path.basename(current_file) in (
+                        "test_code_review.py",
+                        "test_rust_support.py",
+                        "test_csharp_support.py",
+                    ):
+                        continue
+                    if re.search(rule["pattern"], code_line):
+                        findings.append({
+                            "file": current_file,
+                            "line": line_num,
+                            "rule": rule["name"],
+                            "severity": rule["severity"],
+                            "description": rule["desc"],
+                            "code_snippet": code_line.strip()
+                        })
+
+        high_count = sum(1 for f in findings if f["severity"] == "high")
+        medium_count = sum(1 for f in findings if f["severity"] == "medium")
+        verdict = "CHANGES_REQUESTED" if high_count > 0 else "APPROVED"
+
+        # Log findings to state.db if available
+        if task_id and StateDB and resolve_db_path:
+            try:
+                resolved = db_path or resolve_db_path(project_root=self.project_root)
+                if resolved and os.path.exists(resolved):
+                    db = StateDB(resolved)
+                    for f in findings:
+                        if f["severity"] == "high":
+                            db.add_vulnerability(
+                                task_id=task_id,
+                                severity="high",
+                                file_path=f["file"],
+                                line_number=f["line"],
+                                description=f"[{f['rule']}] {f['description']}"
+                            )
+                        else:
+                            db.add_defect(
+                                task_id=task_id,
+                                file_path=f["file"],
+                                line_number=f["line"],
+                                description=f"[{f['rule']}] {f['description']}"
+                            )
+            except Exception as e:
+                print(f"Warning: Failed to log code review findings to state.db: {e}", file=sys.stderr)
+
+        return {
+            "status": "success",
+            "verdict": verdict,
+            "high_severity_count": high_count,
+            "medium_severity_count": medium_count,
+            "total_findings": len(findings),
+            "findings": findings
+        }
+
+
+def run_code_review(
+    diff_target: str = "HEAD",
+    task_id: Optional[str] = None,
+    staged: bool = False,
+    project_root: Optional[str] = None
+) -> Dict[str, Any]:
+    """Public helper function for code review execution."""
+    reviewer = CodeReviewer(project_root=project_root)
+    diff_text = reviewer.get_git_diff(target_branch=diff_target, staged=staged)
+    return reviewer.review_diff(diff_text, task_id=task_id)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="NGPowers Canonical Adversarial Code Review & SAST Gate")
+    parser.add_argument("--diff-target", default="HEAD", help="Git diff target (e.g. HEAD, <target_branch>...HEAD)")
+    parser.add_argument("--staged", action="store_true", help="Check staged changes (--cached)")
+    parser.add_argument("--task", default=None, help="Task ID to log findings in state.db")
+    parser.add_argument("--strict", action="store_true", help="Fail also on medium severity warnings")
+    parser.add_argument("--json", action="store_true", help="Output JSON result")
+
+    args = parser.parse_args()
+
+    reviewer = CodeReviewer()
+    diff_text = reviewer.get_git_diff(target_branch=args.diff_target, staged=args.staged)
+    res = reviewer.review_diff(diff_text, task_id=args.task)
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        status_badge = "🟢 " + res["verdict"] if res["verdict"] == "APPROVED" else "🔴 " + res["verdict"]
+        print("\n" + "=" * 70)
+        print(f" [NGPowers Adversarial Code Review] {status_badge}")
+        print(f" High Severity: {res['high_severity_count']} | Medium Severity: {res['medium_severity_count']}")
+        print("=" * 70)
+        if res["findings"]:
+            for f in res["findings"]:
+                sev_icon = "🚨" if f["severity"] == "high" else "⚠️"
+                print(f" {sev_icon} [{f['severity'].upper()}] {f['file']}:{f['line']}")
+                print(f"    Rule: {f['rule']}")
+                print(f"    Desc: {f['description']}")
+                print(f"    Code: {f['code_snippet']}\n")
+        else:
+            print(" 🎉 Zero security vulnerabilities or anti-patterns detected in diff.")
+        print("=" * 70 + "\n")
+
+    if res["verdict"] == "CHANGES_REQUESTED":
+        sys.exit(1)
+    if args.strict and res["medium_severity_count"] > 0:
+        sys.exit(1)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

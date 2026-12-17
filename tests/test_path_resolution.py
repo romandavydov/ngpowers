@@ -9,20 +9,14 @@ import unittest
 import tempfile
 import shutil
 
-# Ensure scripts and skills directories are in sys.path
-_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-_verify_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "skills", "ngpowers-verify", "scripts"))
-if _verify_dir not in sys.path:
-    sys.path.insert(0, _verify_dir)
-
-from state_db import resolve_db_path, StateDB
-from archive_task import archive_task
-from detect_spec_drift import find_component_specs
-from install_agent_env import install_ngpowers, uninstall_ngpowers, is_junction_or_symlink
-from load_config import get_framework_root, get_project_root
+_root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _root_dir not in sys.path:
+    sys.path.insert(0, _root_dir)
+from ngpowers.core.state_db import resolve_db_path, StateDB
+from ngpowers.sdlc.archive_task import archive_task
+from ngpowers.specs.detect_spec_drift import find_component_specs
+from ngpowers.cli.installer import install_ngpowers, uninstall_ngpowers, is_junction_or_symlink
+from ngpowers.core.config import get_framework_root, get_project_root
 import subprocess
 import json
 
@@ -124,13 +118,15 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         self.assertEqual(res.get("status"), "success")
 
         # 1. Verify Directory Junctions / Materialized Antigravity Copies (Windows) & preserve custom skills
-        for sub in ("templates", "scripts"):
+        for sub in ("templates",):
             junction_path = os.path.join(ext_repo, ".agents", sub)
             self.assertTrue(os.path.exists(junction_path), f"Missing linked dir: {junction_path}")
             self.assertTrue(
                 is_junction_or_symlink(junction_path),
                 f"Expected Directory Junction/Symlink at {junction_path}",
             )
+        self.assertFalse(os.path.exists(os.path.join(ext_repo, ".agents", "scripts")))
+        self.assertFalse(os.path.exists(os.path.join(ext_repo, ".ngpowers", "scripts")))
         rules_dir = os.path.join(ext_repo, ".agents", "rules")
         rules_junction = os.path.join(rules_dir, "ngpowers")
         self.assertTrue(os.path.isdir(rules_dir), f"Missing rules dir: {rules_dir}")
@@ -188,13 +184,12 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         proc_cli = subprocess.run(cmd_cli, cwd=ext_repo, capture_output=True, text=True)
         self.assertEqual(proc_cli.returncode, 0, f"CLI failed: {proc_cli.stderr}")
 
-        # 4. Execute skill script directly via linked .agents/skills/... path from external_repo
-        linked_mem_script = os.path.join(
-            ext_repo, ".agents", "skills", "ngpowers-coder", "scripts", "memory_bank.py"
-        )
+        # 4. Execute CLI command `memory-bank` from external_repo
         cmd_skill = [
             sys.executable,
-            linked_mem_script,
+            "-m",
+            "ngpowers",
+            "memory-bank",
             "update",
             "--task",
             "EXT-777",
@@ -203,14 +198,13 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
             "--json",
         ]
         proc_skill = subprocess.run(cmd_skill, cwd=ext_repo, capture_output=True, text=True)
-        self.assertEqual(proc_skill.returncode, 0, f"Linked skill script failed: {proc_skill.stderr}")
+        self.assertEqual(proc_skill.returncode, 0, f"CLI memory-bank failed: {proc_skill.stderr}")
         self.assertTrue(os.path.isfile(os.path.join(ext_repo, ".ngpowers", "memory_bank", "activeContext.md")))
 
-        # 5. Execute core script via linked .ngpowers/scripts/state_db.py from external_repo
-        linked_core_script = os.path.join(ext_repo, ".ngpowers", "scripts", "state_db.py")
-        cmd_core = [sys.executable, linked_core_script, "get-status", "--task", "EXT-777"]
+        # 5. Execute `state-db` via `python -m ngpowers` from external_repo
+        cmd_core = [sys.executable, "-m", "ngpowers", "state-db", "get-status", "--task", "EXT-777"]
         proc_core = subprocess.run(cmd_core, cwd=ext_repo, capture_output=True, text=True)
-        self.assertEqual(proc_core.returncode, 0, f"Linked core script failed: {proc_core.stderr}")
+        self.assertEqual(proc_core.returncode, 0, f"CLI state-db failed: {proc_core.stderr}")
         status_data = json.loads(proc_core.stdout)
         self.assertEqual(status_data.get("task_id"), "EXT-777")
 
@@ -271,7 +265,7 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         self.assertEqual(res.get("status"), "success")
 
         # Verify config.yml recorded both framework_root and project_root
-        from load_config import load_config
+        from ngpowers.core.config import load_config
         cfg = load_config(nested_proj)
         self.assertIn("paths", cfg)
         self.assertEqual(
@@ -283,12 +277,9 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
             os.path.normcase(nested_proj.replace("\\", "/")),
         )
 
-        # Run a skill script while CWD is deep inside services/billing-svc/internal/handlers
-        linked_ctx_script = os.path.join(
-            nested_proj, ".agents", "skills", "ngpowers-coder", "scripts", "memory_bank.py"
-        )
+        # Run memory-bank via `python -m ngpowers` while CWD is deep inside services/billing-svc/internal/handlers
         proc = subprocess.run(
-            [sys.executable, linked_ctx_script, "update", "--task", "NEST-42", "--focus", "deep_cwd_test", "--json"],
+            [sys.executable, "-m", "ngpowers", "memory-bank", "update", "--task", "NEST-42", "--focus", "deep_cwd_test", "--json"],
             cwd=deep_subpkg,
             capture_output=True,
             text=True,
@@ -302,16 +293,9 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         uninstall_ngpowers(nested_proj)
 
     def test_resolve_testing_tiers_internal_external_missing_and_triage_plan(self):
-        from load_config import resolve_testing_tiers, get_external_test_roots
-        from profile_manager import detect_repo_profile
-        import importlib.util
-
-        triage_path = os.path.join(
-            os.path.dirname(__file__), "..", "skills", "ngpowers-webapp-testing", "scripts", "triage_qa.py"
-        )
-        spec = importlib.util.spec_from_file_location("triage_qa", triage_path)
-        triage_qa = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(triage_qa)
+        from ngpowers.core.config import resolve_testing_tiers, get_external_test_roots
+        from ngpowers.cli.profile_manager import detect_repo_profile
+        from ngpowers.quality import triage_qa
 
         app_dir = os.path.join(self.temp_root, "app-repo")
         sibling_ui = os.path.join(self.temp_root, "qa-ui-e2e")
@@ -409,7 +393,7 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         self.assertEqual(prof["detected_testing_paths"]["ui_e2e"], "tests/e2e")
 
     def test_get_component_test_roots_separated_from_e2e_tiers(self):
-        from load_config import get_component_test_roots, get_external_test_roots
+        from ngpowers.core.config import get_component_test_roots, get_external_test_roots
 
         meta_dir = os.path.join(self.temp_root, "meta-repo")
         sibling_svc = os.path.join(self.temp_root, "cardmate", "services", "auth-svc")
@@ -466,8 +450,8 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         self.assertEqual(get_component_test_roots(meta_dir), [])
 
     def test_inspect_testing_tier_path_and_embedded_frontend_detection(self):
-        from load_config import inspect_testing_tier_path
-        from profile_manager import detect_repo_profile
+        from ngpowers.core.config import inspect_testing_tier_path
+        from ngpowers.cli.profile_manager import detect_repo_profile
 
         vitest_fe = os.path.join(self.temp_root, "vitest-fe")
         pw_dir = os.path.join(self.temp_root, "pw-e2e")

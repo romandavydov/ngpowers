@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import harness_eval
-import install_agent_env
-import metrics_exporter
+from ngpowers.quality import harness_eval
+import ngpowers.cli.installer as install_agent_env
+from ngpowers.ops import metrics_exporter
 
 
 class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
@@ -90,7 +90,7 @@ class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
         self.assertIn("Context &amp; Harness Health", html)
 
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), "harness-selftest", "--project-root", proj, "--json"],
+            [sys.executable, "-m", "ngpowers.cli.main", "harness-selftest", "--project-root", proj, "--json"],
             capture_output=True,
             text=True,
             env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": proj},

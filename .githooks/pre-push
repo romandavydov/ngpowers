@@ -42,14 +42,8 @@ if [ "$SKIP_SKILL_AUDIT" != "1" ]; then
         ngpowers skill-audit --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
         AUDIT_RC=$?
     elif [ -n "$PYTHON_EXEC" ]; then
-        if [ -f ".ngpowers/scripts/skill_audit.py" ]; then
-            "$PYTHON_EXEC" ".ngpowers/scripts/skill_audit.py" --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
-            AUDIT_RC=$?
-        elif [ -f ".agents/scripts/skill_audit.py" ]; then
-            "$PYTHON_EXEC" ".agents/scripts/skill_audit.py" --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
-            AUDIT_RC=$?
-        elif [ -f "scripts/skill_audit.py" ]; then
-            "$PYTHON_EXEC" "scripts/skill_audit.py" --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
+        if "$PYTHON_EXEC" -c "import ngpowers" >/dev/null 2>&1; then
+            "$PYTHON_EXEC" -m ngpowers skill-audit --since "$BASE_REF" --scanners "$SKILL_SCANNERS" $SKILL_FAIL_FLAG
             AUDIT_RC=$?
         fi
     fi
@@ -81,13 +75,7 @@ if [ -z "$PYTHON_EXEC" ]; then
     exit 0
 fi
 
-if [ -f ".ngpowers/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
-    "$PYTHON_EXEC" ".ngpowers/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
-    exit $?
-elif [ -f ".agents/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
-    "$PYTHON_EXEC" ".agents/skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
-    exit $?
-elif [ -f "skills/ngpowers-mutation-testing/scripts/mutation_runner.py" ]; then
-    "$PYTHON_EXEC" "skills/ngpowers-mutation-testing/scripts/mutation_runner.py" --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
+if "$PYTHON_EXEC" -c "import ngpowers" >/dev/null 2>&1; then
+    "$PYTHON_EXEC" -m ngpowers mutate --since "$BASE_REF" --max-mutants 30 --max-duration "$MUTATION_MAX_DURATION" $STRICT_FLAGS
     exit $?
 fi

@@ -17,17 +17,11 @@ from unittest import mock
 import yaml
 
 _root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-_scripts_dir = os.path.join(_root_dir, "scripts")
-_ciso_scripts_dir = os.path.join(_root_dir, "skills", "ngpowers-security-ciso", "scripts")
-_go_sec_scripts_dir = os.path.join(_root_dir, "skills", "ngpowers-go-security-scanner", "scripts")
+_scripts_dir = _root_dir
 
-for path_entry in (_scripts_dir, _ciso_scripts_dir, _go_sec_scripts_dir):
-    if path_entry not in sys.path:
-        sys.path.insert(0, path_entry)
-
-from security_owasp_scan import CisoSecurityScanner, scan_owasp_security, _is_valid_luhn, _mask_rust_cfg_test_blocks
-from state_db import StateDB
-import triage_security
+from ngpowers.security.owasp_scan import CisoSecurityScanner, scan_owasp_security, _is_valid_luhn, _mask_rust_cfg_test_blocks
+from ngpowers.core.state_db import StateDB
+from ngpowers.quality import triage_security
 
 
 class TestCisoSecurityScanner(unittest.TestCase):
@@ -804,11 +798,11 @@ pub fn prod_after_types() -> &'static str {
             self.assertEqual({f["file"] for f in res_scoped["findings"]}, {expected_rel_file})
 
         # CLI invocation with --target-dir and --json must also scan the worktree directory
-        script_path = os.path.join(_ciso_scripts_dir, "security_owasp_scan.py")
         proc = subprocess.run(
             [
                 sys.executable,
-                script_path,
+                "-m",
+                "ngpowers.security.owasp_scan",
                 "--dir",
                 self.temp_dir,
                 "--target-dir",

@@ -10,13 +10,11 @@ import unittest
 import sqlite3
 import shutil
 
-# Ensure scripts/ directory is in sys.path
-_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from task_lifecycle import TaskLifecycleFSM
-from state_db import StateDB, resolve_db_path
+_root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _root_dir not in sys.path:
+    sys.path.insert(0, _root_dir)
+from ngpowers.core.task_lifecycle import TaskLifecycleFSM
+from ngpowers.core.state_db import StateDB, resolve_db_path
 
 
 class TestStateBridge(unittest.TestCase):
@@ -120,9 +118,8 @@ class TestStateBridge(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.add_vulnerability("TASK-127", "high", "app.ts", 1, "vuln")
 
-        script_path = os.path.join(_scripts_dir, "state_db.py")
         cli_err = subprocess.run(
-            [sys.executable, script_path, "--db", self.db_path, "update-phase", "--task", "TASK-127", "--phase", "0"],
+            [sys.executable, "-m", "ngpowers.core.state_db", "--db", self.db_path, "update-phase", "--task", "TASK-127", "--phase", "0"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -136,7 +133,8 @@ class TestStateBridge(unittest.TestCase):
         cli_init = subprocess.run(
             [
                 sys.executable,
-                script_path,
+                "-m",
+                "ngpowers.core.state_db",
                 "--db",
                 self.db_path,
                 "init-task",
@@ -153,7 +151,7 @@ class TestStateBridge(unittest.TestCase):
         self.assertEqual(cli_init.returncode, 0, cli_init.stderr)
 
         cli_phase0 = subprocess.run(
-            [sys.executable, script_path, "--db", self.db_path, "update-phase", "--task", "TASK-127", "--phase", "0"],
+            [sys.executable, "-m", "ngpowers.core.state_db", "--db", self.db_path, "update-phase", "--task", "TASK-127", "--phase", "0"],
             capture_output=True,
             text=True,
             encoding="utf-8",

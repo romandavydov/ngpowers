@@ -17,7 +17,7 @@ ngpowers mutate --staged --min-score 75
 ngpowers mutate --since origin/main --min-score 75 --baseline-timeout 30 --max-duration 90
 ```
 
-Typical commits modify 5–40 logic lines (10–50 mutants). For Python suites, `mutation_runner.py` narrows imported tests via AST symbol/call-graph analysis (preferring direct `test_<stem>.py`, prioritizing diff-changed tests, and capping imported suites) and autoloads targets from `.ngpowers/mutation.yml` in `--diff` / `--since` runs, so typical runs complete in **2–15 seconds**. Use `--baseline-timeout` (per baseline run) and `--max-duration` (overall wall-clock budget) to keep local runs bounded with clean source restoration.
+Typical commits modify 5–40 logic lines (10–50 mutants). For Python suites, `ngpowers mutate` narrows imported tests via AST symbol/call-graph analysis (preferring direct `test_<stem>.py`, prioritizing diff-changed tests, and capping imported suites) and autoloads targets from `.ngpowers/mutation.yml` in `--diff` / `--since` runs, so typical runs complete in **2–15 seconds**. Use `--baseline-timeout` (per baseline run) and `--max-duration` (overall wall-clock budget) to keep local runs bounded with clean source restoration.
 
 ## Option 2. Opt-In Local Git Hook (`pre-push`, NOT `pre-commit`)
 
@@ -59,16 +59,16 @@ Prevent score regressions on critical modules over time:
    default_min_score: 70.0
    baseline_file: ".ngpowers/mutation-baseline.json"
    targets:
-     - path: "scripts/policy_engine.py"
+     - path: "ngpowers/core/policy_engine.py"
        tests: ["tests/test_flow_policy_acp.py"]
        min_score: 75.0
-     - path: "scripts/validate_test_honesty.py"
+     - path: "ngpowers/quality/validate_test_honesty.py"
        tests: ["tests/test_audit_regressions.py"]
        min_score: 75.0
    exclude_patterns:
      - "*/__pycache__/*"
      - "tests/*"
-     - "scripts/ngpowers_cli.py"
+     - "ngpowers/cli/main.py"
    ```
 2. Commit the baseline to Git:
    ```bash
@@ -86,7 +86,7 @@ Have the AI agent run diff mutations before closing a task while code context is
 
 ```markdown
 ## Mutation Testing Hygiene (Local)
-- Before finishing any task that modifies core logic (`scripts/`, `internal/domain/`, `src/core/`), run:
+- Before finishing any task that modifies core logic (`ngpowers/`, `internal/domain/`, `src/core/`), run:
   `ngpowers mutate --diff --min-score 75`
 - For every `SURVIVED` mutant in changed lines: either add/strengthen an assertion, remove dead code, or document an equivalent mutant with `# mutate: disable  # equivalent: <reason>`.
 - Never weaken assertions or add meaningless mocks just to inflate mutation score.

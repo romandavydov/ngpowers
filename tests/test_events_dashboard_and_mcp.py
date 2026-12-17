@@ -8,13 +8,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import acp_gate
-import event_cli
-import event_dashboard
-import event_store
-import mcp_server
+from ngpowers.core import acp_gate
+import ngpowers.events.cli as event_cli
+import ngpowers.events.dashboard as event_dashboard
+import ngpowers.events.store as event_store
+import ngpowers.mcp.server as mcp_server
 
 
 class TestEventDashboardSecurityAndCLI(unittest.TestCase):

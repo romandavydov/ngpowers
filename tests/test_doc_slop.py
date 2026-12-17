@@ -6,23 +6,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-doc-craft" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-purpose" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-prd-generator" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-plan" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-skill-creator" / "scripts"))
-
-import check_doc_slop
-import mcp_server
-import ngpowers_cli
-import quick_validate
-import validate_plan
-import validate_prd
-import validate_purpose
-import validate_verify
-from state_db import StateDB
+sys.path.insert(0, str(ROOT))
+from ngpowers.specs import check_doc_slop
+import ngpowers.mcp.server as mcp_server
+import ngpowers.cli.main as ngpowers_cli
+from ngpowers.skills_tools import quick_validate
+from ngpowers.specs import validate_plan
+from ngpowers.specs import validate_prd
+from ngpowers.specs import validate_purpose
+from ngpowers.specs import validate_verify
+from ngpowers.core.state_db import StateDB
 
 
 class TestDocSlopAndCraft(unittest.TestCase):
@@ -270,8 +263,8 @@ class TestDocSlopAndCraft(unittest.TestCase):
         self.assertFalse(r_off.get("warnings"))
 
     def test_mcp_spec_check_slop_action_and_cli_alias(self):
-        self.assertEqual(ngpowers_cli.COMMAND_ALIASES.get("check-doc-slop"), "check_doc_slop.py")
-        self.assertEqual(ngpowers_cli.COMMAND_ALIASES.get("deslop"), "check_doc_slop.py")
+        self.assertEqual(ngpowers_cli.COMMAND_ALIASES.get("check-doc-slop"), "ngpowers.specs.check_doc_slop")
+        self.assertEqual(ngpowers_cli.COMMAND_ALIASES.get("deslop"), "ngpowers.specs.check_doc_slop")
 
         sample = self._write("README.md", "# Clean Readme\n\nRun `ngpowers doctor` to check setup.\n")
         raw_out = mcp_server.ngpowers_spec(action="check_slop", params={"file_path": str(sample)})

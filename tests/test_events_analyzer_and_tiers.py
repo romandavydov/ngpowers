@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import event_analyzer
-import event_store
-import load_config
+import ngpowers.events.analyzer as event_analyzer
+import ngpowers.events.store as event_store
+import ngpowers.core.config as load_config
 
 
 class TestBuiltinAnalyzerAndL1L5Executor(unittest.TestCase):

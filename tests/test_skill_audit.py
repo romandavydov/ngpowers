@@ -6,9 +6,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import skill_audit
+from ngpowers.security import skill_audit
 
 
 def _make_skill(
@@ -422,10 +422,8 @@ class TestSkillAudit(unittest.TestCase):
             self.assertEqual(rep.skills[0].verdict, "PASS")
 
         # Verify with_server.parse_server_command and worktree_dashboard.watch_dashboard
-        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-webapp-testing" / "scripts"))
-        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-worktrees" / "scripts"))
-        import with_server
-        import worktree_dashboard
+        from ngpowers.quality import with_server
+        from ngpowers.sdlc import worktree_dashboard
 
         cwd, argv = with_server.parse_server_command("cd backend && python server.py --port 3000")
         self.assertEqual(cwd, "backend")

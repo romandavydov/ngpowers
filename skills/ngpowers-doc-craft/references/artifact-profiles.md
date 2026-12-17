@@ -6,9 +6,9 @@ Use the matching profile when auditing or writing each NGPowers document. Lead w
 
 | Profile | Files | Primary Focus | Hard Rules & Protect-List |
 | :--- | :--- | :--- | :--- |
-| `purpose` | `purpose.md`, `intent_lite.md` | Business problem, out-of-scope boundaries, measurable KPIs, DoD (`Given/When/Then`) | Zero SQL/API/code details; every KPI/NFR needs a number or `TODO(metric):`; keep sections 1–5 required by `validate_purpose.py` |
+| `purpose` | `purpose.md`, `intent_lite.md` | Business problem, out-of-scope boundaries, measurable KPIs, DoD (`Given/When/Then`) | Zero SQL/API/code details; every KPI/NFR needs a number or `TODO(metric):`; keep sections 1–5 required by `ngpowers validate-purpose` |
 | `prd` | `prd.md` | Delta Specs, C4 Mermaid, API/DB contracts, FSM, STRIDE threats, QA invariants | Keep `1` file per `[ADDED]`/`[MODIFIED]`/`[REMOVED]` line with `file:///` links; zero raw DDL/code dumps; preserve `[SCN-SEC-*]` IDs |
-| `task` | `task.md` | Concrete file+symbol steps, `[Parallel Subagent]` tags, rollback plan, SDLC gates | Keep Phase 0–4 checkboxes (`- [ ]`, `- [x]`) and exact file paths required by `validate_plan.py` |
+| `task` | `task.md` | Concrete file+symbol steps, `[Parallel Subagent]` tags, rollback plan, SDLC gates | Keep Phase 0–4 checkboxes (`- [ ]`, `- [x]`) and exact file paths required by `ngpowers validate-plan` |
 | `walkthrough` | `walkthrough.md` | Actual diff summary, executed commands + exit codes/coverage, CISO verdict, spec sync | Report only observed test results and files; no hollow praise («всё работает идеально»); preserve `file:///` links |
 | `spec` | `service_spec.md`, `frontend_spec.md`, `*.spec.md` | Domain invariants, recursive package/file topology, contracts, BDD baseline | Current state only (no in-spec changelog — Git tracks history); read code before describing; protect YAML frontmatter, `file:///` links, and `—` list descriptions |
 | `epic` | `epic_decomposition.md`, `subtask_spec.md` | As-Is/To-Be gap matrix, wave DAG, self-contained PR slice scope | Preserve `[ADDED]`/`[MODIFIED]`/`[REMOVED]`, Wave/Depends On metadata, and OUT-OF-SCOPE bans |

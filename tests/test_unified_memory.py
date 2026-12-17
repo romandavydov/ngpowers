@@ -5,13 +5,11 @@ import shutil
 import tempfile
 import unittest
 
-_test_dir = os.path.dirname(os.path.abspath(__file__))
-_scripts_dir = os.path.abspath(os.path.join(_test_dir, "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from state_db import StateDB
-from scratchpad_manager import ScratchpadManager
+_root_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+if _root_dir not in sys.path:
+    sys.path.insert(0, _root_dir)
+from ngpowers.core.state_db import StateDB
+from ngpowers.sdlc.scratchpad_manager import ScratchpadManager
 
 
 class TestUnifiedMemory(unittest.TestCase):

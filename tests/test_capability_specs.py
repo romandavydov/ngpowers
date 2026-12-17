@@ -14,15 +14,15 @@ import tempfile
 import shutil
 
 # Ensure scripts directory is in sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from traceability_engine import (
+from ngpowers.specs.traceability_engine import (
     SpecParser,
     TestScanner,
     TraceabilityEngine,
     generate_markdown_report,
 )
-from sync_delta_spec import DeltaSpecSyncer
+from ngpowers.specs.sync_delta_spec import DeltaSpecSyncer
 
 
 class TestCapabilitySpecs(unittest.TestCase):

@@ -16,26 +16,18 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-for _p in (
-    str(ROOT / "scripts"),
-    str(ROOT / "skills" / "ngpowers-decompose" / "scripts"),
-    str(ROOT / "skills" / "ngpowers-artifact-reverse-generator" / "scripts"),
-    str(ROOT / "skills" / "ngpowers-bootstrap" / "scripts"),
-    str(ROOT / "skills" / "ngpowers-verify" / "scripts"),
-):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-import activate_subtask
-import backlog_engine
-import context_audit
-import install_agent_env
-import load_config
-import profile_manager
-import reverse_spec_gen
-import setup_hooks
-import skill_audit
-import validate_spec
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from ngpowers.sdlc import activate_subtask
+from ngpowers.sdlc import backlog_engine
+from ngpowers.sdlc import context_audit
+import ngpowers.cli.installer as install_agent_env
+import ngpowers.core.config as load_config
+from ngpowers.cli import profile_manager
+from ngpowers.specs import reverse_spec_gen
+import ngpowers.cli.hooks as setup_hooks
+from ngpowers.security import skill_audit
+from ngpowers.specs import validate_spec
 
 
 def _init_git_repo(repo_dir: Path) -> None:

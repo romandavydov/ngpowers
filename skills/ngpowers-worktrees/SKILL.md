@@ -10,7 +10,7 @@ metadata:
 
 Isolated multi-agent parallel workspaces under `.ngpowers/workspaces/<branch-name>`, avoiding branch-switching collisions (`git checkout`).
 
-Managed via **`scripts/manage_worktree.py`**, FastMCP server `scripts/mcp_server.py`, and dashboard `skills/ngpowers-worktrees/scripts/worktree_dashboard.py`.
+Managed via the `ngpowers worktree` CLI (`ngpowers worktree spawn`, `ngpowers worktree dashboard`, `ngpowers worktree merge`).
 
 ## Core Lifecycle Commands
 
@@ -50,10 +50,10 @@ ngpowers worktree merge-wave --tasks TASK-104,TASK-105 --local-merge
 ```
 - **MCP:** `ngpowers_worktree(action="merge", params={"branch": "feat/auth"})`
 - **Automated steps:**
-  1. Verifies Phase 4 gate (`validate_verify.py`).
+  1. Verifies Phase 4 gate (`ngpowers validate-verify`).
   2. Reads `target_branch` from `.ngpowers/config.yml` (e.g., `main`, `master`, or `develop`).
   3. Merges the feature branch into `target_branch`.
-  4. Runs `archive_task.py` to archive artifacts into `docs/archive/`.
+  4. Runs `ngpowers archive` to archive artifacts into `docs/archive/`.
   5. Safely removes the worktree and junctions.
 
 ### 5. Manual Removal & Pruning (`remove` / `prune`)
@@ -69,8 +69,8 @@ ngpowers worktree prune
 
 1. **Isolated `node_modules` for ESM / Vite / Vitest / Jest / Next.js:** `worktrees.node_modules_mode` (default `auto`, configurable in `.ngpowers/config.yml` or via `--node-modules-mode`) automatically detects symlink-sensitive tooling (`vite`, `vitest`, `jest`, `next`, `playwright`, `type: module`, `.pnpm`) and materializes a worktree-local `node_modules` tree whose canonical `realpath` stays inside the worktree — using APFS `cp -cR` on macOS, Btrfs/XFS `cp --reflink=always` on Linux, or multithreaded hardlinks (`os.link` with per-file copy fallback) on Windows and Linux ext4. Plain CJS packages without those markers keep fast junctions/symlinks. Supported modes: `auto`, `isolate`, `cow`, `hardlink`, `copy`, `offline_install`, `symlink`, `skip`.
 2. **Nested Frontend Test `cwd` (Vitest / Jest):** Run JS/TS test commands directly from the package directory containing `package.json` and `vitest.config.*` (e.g., `cd <worktree>/app` then `npx vitest run`), not via `npm --prefix <worktree>/app run test` from an outer repo root, because `npm --prefix` preserves the parent `process.cwd()` and prevents Vitest from loading its config.
-3. **Safe Junction / Symlink & Worktree Cleanup:** Polyrepo sibling `depends_on` links use Windows Directory Junctions (or POSIX symlinks); `manage_worktree.py` unlinks internal junctions/symlinks safely without deleting root package contents, removes isolated worktree `node_modules` safely across Windows/macOS/Linux without traversing into external targets, and preserves shared sibling junctions while other worktrees exist in the same parent folder.
+3. **Safe Junction / Symlink & Worktree Cleanup:** Polyrepo sibling `depends_on` links use Windows Directory Junctions (or POSIX symlinks); `ngpowers worktree` unlinks internal junctions/symlinks safely without deleting root package contents, removes isolated worktree `node_modules` safely across Windows/macOS/Linux without traversing into external targets, and preserves shared sibling junctions while other worktrees exist in the same parent folder.
 4. **Multi-Repo Archival:** `ngpowers archive --task <TASK_ID>` validates, merges, and pushes every active `task_worktrees` branch, then automatically removes the merged worktrees, deletes merged local branches, and marks `task_worktrees.status = 'removed'`.
 5. **Git metadata cleanup:** On `already checked out` errors, run `git worktree prune`.
-6. **Cross-platform ports & services:** `ngpowers worktree spawn` automatically applies `.env` port offsets on all OSes; optional helper scripts in `apps.md` (`allocate-ports.sh`, `shutdown-services.sh`) target POSIX environments (`lsof`/`kill`).
+6. **Cross-platform ports & services:** `ngpowers worktree spawn` automatically scans for free TCP ports across Windows, macOS, and Linux and rewrites `.env*` (`PORT`, `SERVER_PORT`, `APP_PORT`, `SERVER_ADDRESS`); use `ngpowers worktree stop <branch>` (or `remove --stop-services`) for cross-platform `docker compose down` and port status verification.
 7. **Cross-Stack Dependency Cache Matrix:** JS/TS `node_modules` uses CoW/hardlinks (or CJS junction); Rust uses shared `cargo_target_dir`; Python uses `.venv`/`venv` junction; Go (`GOMODCACHE`/`GOCACHE`) and NuGet/Gradle/Maven package caches are already global; `.NET` (`obj/`/`bin/`) and Gradle/Maven (`build/`/`target/`) stay isolated per worktree to prevent concurrent build corruption.

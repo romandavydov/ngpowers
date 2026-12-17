@@ -20,10 +20,10 @@ Perform a non-destructive upgrade of a project workspace to current NGPowers sta
 
 ### 2. Stale Worktree Pruning & `state.db` Cleanup
 - Remove orphaned directories in `.ngpowers/workspaces/*` whose branches were merged or deleted via `ngpowers diagnose --fix-all` and `git worktree prune`.
-- Clean stale `.ngpowers/state.db` entries for tasks closed outside `archive_task.py`.
+- Clean stale `.ngpowers/state.db` entries for tasks closed outside `ngpowers archive`.
 
-### 3. Sync Git Hooks & Automation Scripts
-- Update Python scripts in `scripts/` (`manage_worktree.py`, `load_config.py`, `state_db.py`, `pre_commit_gate.py`, `traceability_engine.py`, `task_lifecycle.py`).
+### 3. Sync Git Hooks & Automation Package
+- Refresh the `ngpowers` CLI package and IDE links (`ngpowers update --dir .`) instead of copying standalone scripts.
 - Reinstall pre-commit hooks across workspace repositories and verify health:
   ```bash
   ngpowers setup-hooks
@@ -32,7 +32,7 @@ Perform a non-destructive upgrade of a project workspace to current NGPowers sta
 
 ### 4. `.gitignore` Hygiene & CISO Secret Protection
 - Verify each repository's `.gitignore` excludes internal artifacts (`.ngpowers/workspaces/`, `.ngpowers/state.db`, `.ngpowers/telemetry.jsonl`, `bin/`, `tmp/`).
-- Refresh CISO scanner rules (`security_owasp_scan.py` and `run_code_review.py`) to block API key, JWT, and private token leaks.
+- Refresh CISO scanner rules (`ngpowers security-scan` and `ngpowers code-review`) to block API key, JWT, and private token leaks.
 
 ### 5. Dependency & Runtime Health Audit
 - **Go:** Run `go mod tidy` and validate `go.mod` across detected Go services (`services/*`, `cmd/*`).

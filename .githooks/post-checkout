@@ -20,8 +20,6 @@ else
     exit 0
 fi
 
-if [ -f "skills/ngpowers-bootstrap/scripts/hydrate_state.py" ]; then
-    "$PYTHON_EXEC" "skills/ngpowers-bootstrap/scripts/hydrate_state.py" "$@" >/dev/null 2>&1 &
-elif [ -f ".ngpowers/skills/ngpowers-bootstrap/scripts/hydrate_state.py" ]; then
-    "$PYTHON_EXEC" ".ngpowers/skills/ngpowers-bootstrap/scripts/hydrate_state.py" "$@" >/dev/null 2>&1 &
+if "$PYTHON_EXEC" -c "import ngpowers" >/dev/null 2>&1; then
+    "$PYTHON_EXEC" -m ngpowers hydrate-state "$@" >/dev/null 2>&1 &
 fi

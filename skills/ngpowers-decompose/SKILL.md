@@ -168,7 +168,7 @@ Resolve and atomically reserve all IDs in `state.db` **before** creating epic/su
 
 > [!WARNING]
 > **DECOMPOSITION ENDS IN `<epics_dir>/` BY DEFAULT:**
-> You MUST NOT auto-create folders in `<active_dir>/`, spawn subagents, or register tasks in `state.db` without an explicit user command.
+> You MUST NOT auto-create folders in `<active_dir>/`, spawn subagents, or transition tasks to `status='active'` in `state.db` without an explicit user command (Step 5 only reserves `status='planned'` IDs).
 
 After generating `epic_decomposition.md` and `tasks/<task_id>_<slug>.md`:
 1. Present a concise **Decomposition Summary Report** containing:

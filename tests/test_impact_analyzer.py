@@ -10,11 +10,8 @@ import tempfile
 import shutil
 from unittest import mock
 
-_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from impact_analyzer import ImpactAnalyzer
+_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+from ngpowers.sdlc.impact_analyzer import ImpactAnalyzer
 
 
 class TestImpactAnalyzer(unittest.TestCase):
@@ -89,7 +86,7 @@ class TestImpactAnalyzer(unittest.TestCase):
         fake_empty = mock.Mock(returncode=0, stdout="   \n")
 
         # Non-HEAD diff_target appends target arg
-        with mock.patch("impact_analyzer.subprocess.run", return_value=fake_ok) as m_run:
+        with mock.patch("ngpowers.sdlc.impact_analyzer.subprocess.run", return_value=fake_ok) as m_run:
             files = self.analyzer.get_diff_files(diff_target="origin/main", staged=False)
             self.assertEqual(files, ["services/auth-service/a.go"])
             called_cmd = m_run.call_args[0][0]
@@ -99,24 +96,24 @@ class TestImpactAnalyzer(unittest.TestCase):
             self.assertFalse(m_run.call_args[1]["shell"])
 
         # HEAD diff_target does NOT append "HEAD"
-        with mock.patch("impact_analyzer.subprocess.run", return_value=fake_ok) as m_run:
+        with mock.patch("ngpowers.sdlc.impact_analyzer.subprocess.run", return_value=fake_ok) as m_run:
             files = self.analyzer.get_diff_files(diff_target="HEAD", staged=False)
             self.assertEqual(files, ["services/auth-service/a.go"])
             self.assertEqual(m_run.call_args[0][0], ["git", "diff", "--name-only"])
 
         # Staged uses --cached
-        with mock.patch("impact_analyzer.subprocess.run", return_value=fake_ok) as m_run:
+        with mock.patch("ngpowers.sdlc.impact_analyzer.subprocess.run", return_value=fake_ok) as m_run:
             files = self.analyzer.get_diff_files(staged=True)
             self.assertEqual(files, ["services/auth-service/a.go"])
             self.assertEqual(m_run.call_args[0][0], ["git", "diff", "--name-only", "--cached"])
 
         # Primary failure falls back to unstaged diff; both failing returns []
-        with mock.patch("impact_analyzer.subprocess.run", side_effect=[fake_fail, fake_ok]) as m_run:
+        with mock.patch("ngpowers.sdlc.impact_analyzer.subprocess.run", side_effect=[fake_fail, fake_ok]) as m_run:
             files = self.analyzer.get_diff_files(diff_target="origin/main")
             self.assertEqual(files, ["services/auth-service/a.go"])
             self.assertEqual(m_run.call_count, 2)
 
-        with mock.patch("impact_analyzer.subprocess.run", side_effect=[fake_empty, fake_fail]):
+        with mock.patch("ngpowers.sdlc.impact_analyzer.subprocess.run", side_effect=[fake_empty, fake_fail]):
             self.assertEqual(self.analyzer.get_diff_files(diff_target="origin/main"), [])
 
     def test_tiered_pr_and_release_e2e_plans_with_external_paths(self):

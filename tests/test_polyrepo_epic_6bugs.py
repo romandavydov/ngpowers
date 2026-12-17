@@ -24,24 +24,21 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 for rel_p in (
-    "scripts",
-    "skills/ngpowers-security-ciso/scripts",
-    "skills/ngpowers-plan/scripts",
-    "skills/ngpowers-verify/scripts",
+    ""
 ):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import archive_task
-import detect_spec_drift
-import learn_context
-import manage_worktree
-import mcp_server
-import security_owasp_scan
-import state_db
-import validate_plan
-import validate_verify
+from ngpowers.sdlc import archive_task
+from ngpowers.specs import detect_spec_drift
+from ngpowers.sdlc import learn_context
+import ngpowers.sdlc.worktree as manage_worktree
+import ngpowers.mcp.server as mcp_server
+import ngpowers.security.owasp_scan as security_owasp_scan
+from ngpowers.core import state_db
+from ngpowers.specs import validate_plan
+from ngpowers.specs import validate_verify
 
 
 def _git(repo_dir: Path, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -528,7 +525,7 @@ class TestPolyrepoEpic6Bugs(unittest.TestCase):
         db = state_db.StateDB(db_path)
         db.init_task("TASK-43", "feat/TASK-43")
 
-        script_path = str(ROOT / "scripts" / "state_db.py")
+        script_path = str(ROOT / "ngpowers" / "core" / "state_db.py")
         cp_ok = subprocess.run(
             [
                 sys.executable,

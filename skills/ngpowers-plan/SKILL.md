@@ -55,5 +55,5 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
 
 ## Git Workflow & Commit Enforcement
 
-- `task.md` is enforced by [scripts/pre_commit_gate.py](../../scripts/pre_commit_gate.py), which blocks commits for incomplete phase tasks.
+- `task.md` is enforced by the `ngpowers pre-commit-gate` hook, which blocks commits for incomplete phase tasks.
 - Follow branching rules in [ngpowers-git](../ngpowers-git/SKILL.md).

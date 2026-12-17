@@ -16,27 +16,22 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-security-ciso" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-plan" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-api-specs-builder" / "scripts"))
-
-import acp_gate
-import check_refactor_impact
-import execution_backend
-import install_agent_env
-import load_config
-import mcp_server
-import policy_engine
-import runbook_engine
-import security_owasp_scan
-import semantic_context
-import spec_store
-import state_db
-import validate_api_contract
-import validate_test_honesty
-import validate_verify
+sys.path.insert(0, str(ROOT))
+from ngpowers.core import acp_gate
+from ngpowers.sdlc import check_refactor_impact
+from ngpowers.core import execution_backend
+import ngpowers.cli.installer as install_agent_env
+import ngpowers.core.config as load_config
+import ngpowers.mcp.server as mcp_server
+from ngpowers.core import policy_engine
+from ngpowers.ops import runbook_engine
+import ngpowers.security.owasp_scan as security_owasp_scan
+from ngpowers.ops import semantic_context
+from ngpowers.specs import spec_store
+from ngpowers.core import state_db
+from ngpowers.specs import validate_api_contract
+from ngpowers.quality import validate_test_honesty
+from ngpowers.specs import validate_verify
 
 
 def _git(repo_dir: str, *args: str) -> subprocess.CompletedProcess:
@@ -67,7 +62,7 @@ def _init_git_repo(repo_dir: str, files: dict) -> None:
 def _run_cli(repo_dir: str, *args: str, ng_home: str = "") -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["FRAMEWORK_ROOT"] = str(ROOT)
-    env["PYTHONPATH"] = str(ROOT / "scripts")
+    env["PYTHONPATH"] = str(ROOT)
     env["PROJECT_ROOT"] = repo_dir
     if ng_home:
         env["NGPOWERS_HOME"] = ng_home
@@ -318,10 +313,8 @@ class TestAuditRegressions(unittest.TestCase):
         self.assertEqual(close_json["changed_files"], ["main.py"])
 
     def test_checkpoint_kill_switch_and_artifact_dir_preservation(self):
-        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-bootstrap" / "scripts"))
-        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-coder" / "scripts"))
-        import hydrate_state
-        import validate_coder
+        from ngpowers.sdlc import hydrate_state
+        from ngpowers.specs import validate_coder
 
         repo = os.path.join(self.tmp_dir, "p0_p1_repo")
         _init_git_repo(repo, {
@@ -479,7 +472,7 @@ class TestAuditRegressions(unittest.TestCase):
             self.assertEqual(cp_h.returncode, 0, f"{cmd_name} --help failed: {cp_h.stdout}\n{cp_h.stderr}")
 
     def test_get_project_root_ignores_home_ngpowers_for_nested_git_repo(self):
-        import load_config
+        import ngpowers.core.config as load_config
 
         real_home = os.path.normcase(os.path.abspath(os.path.expanduser("~")))
         fake_home = os.path.join(self.tmp_dir, "fake_home")
@@ -514,9 +507,9 @@ class TestAuditRegressions(unittest.TestCase):
         self.assertEqual(os.path.abspath(resolved_b), os.path.abspath(nested_repo))
 
     def test_path_traversal_blocked_across_lifecycle_scratchpad_statedb_runbooks_archive(self):
-        import archive_task
-        from scratchpad_manager import ScratchpadManager
-        from task_lifecycle import TaskLifecycleFSM
+        from ngpowers.sdlc import archive_task
+        from ngpowers.sdlc.scratchpad_manager import ScratchpadManager
+        from ngpowers.core.task_lifecycle import TaskLifecycleFSM
 
         repo = os.path.join(self.tmp_dir, "trav_repo")
         _init_git_repo(repo, {"README.md": "# Traversal Repo\n"})
@@ -671,8 +664,8 @@ class TestAuditRegressions(unittest.TestCase):
             self.assertTrue(txt.startswith("---\n"), f"{tmpl} missing YAML frontmatter")
 
         for rel_script in (
-            "skills/ngpowers-frontend/scripts/triage_frontend.py",
-            "skills/ngpowers-webapp-testing/scripts/triage_qa.py",
+            "ngpowers/quality/triage_frontend.py",
+            "ngpowers/quality/triage_qa.py",
         ):
             tree = ast.parse((ROOT / rel_script).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -681,10 +674,7 @@ class TestAuditRegressions(unittest.TestCase):
                         if kw.arg == "shell" and isinstance(kw.value, ast.Constant):
                             self.assertFalse(kw.value.value, f"{rel_script} must not pass shell=True")
 
-        fe_dir = str(ROOT / "skills" / "ngpowers-frontend" / "scripts")
-        if fe_dir not in sys.path:
-            sys.path.insert(0, fe_dir)
-        import triage_frontend
+        from ngpowers.quality import triage_frontend
 
         fake_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch.object(triage_frontend.subprocess, "run", return_value=fake_proc) as mock_run:
@@ -754,7 +744,7 @@ class TestAuditRegressions(unittest.TestCase):
             importlib.reload(mcp_server)
 
     def test_diagnose_sdlc_dir_flag_from_outside_project(self):
-        import diagnose_sdlc
+        from ngpowers.sdlc import diagnose_sdlc
 
         proj = os.path.join(self.tmp_dir, "diag_proj")
         outside = os.path.join(self.tmp_dir, "outside_dir")
@@ -787,7 +777,7 @@ class TestAuditRegressions(unittest.TestCase):
         env["NGPOWERS_HOME"] = self.ng_home
         for flag in ("--dir", "--target"):
             proc = subprocess.run(
-                [sys.executable, str(ROOT / "scripts" / "diagnose_sdlc.py"), flag, proj, "--json"],
+                [sys.executable, "-m", "ngpowers.sdlc.diagnose_sdlc", flag, proj, "--json"],
                 cwd=outside,
                 env=env,
                 capture_output=True,

@@ -11,19 +11,16 @@ from unittest.mock import patch
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-security-ciso" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-go-security-scanner" / "scripts"))
-
-import load_config
-import ngpowers_cli
-import policy_engine
-import profile_manager
-import security_owasp_scan
-import security_surface_mapper as ssm
-import triage_security as ts
-import validate_security_audit as vsa
-from state_db import StateDB
+sys.path.insert(0, str(ROOT))
+import ngpowers.core.config as load_config
+import ngpowers.cli.main as ngpowers_cli
+from ngpowers.core import policy_engine
+from ngpowers.cli import profile_manager
+import ngpowers.security.owasp_scan as security_owasp_scan
+import ngpowers.security.surface_mapper as ssm
+import ngpowers.quality.triage_security as ts
+import ngpowers.security.validate_audit as vsa
+from ngpowers.core.state_db import StateDB
 
 
 def _git(cwd: str, *args: str) -> None:

@@ -9,22 +9,19 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-coder" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-verify" / "scripts"))
-
-import context_slice
-import hygiene
-import learn_context
-import ngpowers_cli
-import policy_engine
-import repo_skeletonizer
-import run_compact
-import service_lifecycle
-import state_db
-import task_lifecycle
-import validate_spec
-from archive_task import archive_task
+sys.path.insert(0, str(ROOT))
+from ngpowers.sdlc import context_slice
+from ngpowers.sdlc import hygiene
+from ngpowers.sdlc import learn_context
+import ngpowers.cli.main as ngpowers_cli
+from ngpowers.core import policy_engine
+from ngpowers.sdlc import repo_skeletonizer
+from ngpowers.cli import run_compact
+from ngpowers.ops import service_lifecycle
+from ngpowers.core import state_db
+from ngpowers.core import task_lifecycle
+from ngpowers.specs import validate_spec
+from ngpowers.sdlc.archive_task import archive_task
 
 
 class TestAuditDedupAndHygiene(unittest.TestCase):
@@ -215,7 +212,7 @@ class TestAuditDedupAndHygiene(unittest.TestCase):
             buf_out, buf_err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
                 with self.assertRaises(SystemExit) as cm:
-                    ngpowers_cli.execute_script(fake_script, ["--fail"])
+                    ngpowers_cli.execute_module(fake_script, ["--fail"])
             self.assertEqual(cm.exception.code, 2)
             out_txt = buf_out.getvalue()
             self.assertIn("[NGPowers Auto-Compact] triage_qa", out_txt)
@@ -225,7 +222,7 @@ class TestAuditDedupAndHygiene(unittest.TestCase):
             # 2. --no-compact strips flag and returns raw full output
             buf_out2, buf_err2 = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(buf_out2), contextlib.redirect_stderr(buf_err2):
-                ngpowers_cli.execute_script(fake_script, ["--no-compact"])
+                ngpowers_cli.execute_module(fake_script, ["--no-compact"])
             self.assertIn("verbose line 0", buf_out2.getvalue())
             self.assertIn("verbose line 149", buf_out2.getvalue())
             self.assertNotIn("[NGPowers Auto-Compact]", buf_out2.getvalue())

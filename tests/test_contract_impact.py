@@ -7,11 +7,8 @@ import unittest
 import yaml
 
 _test_dir = os.path.dirname(os.path.abspath(__file__))
-_scripts_dir = os.path.abspath(os.path.join(_test_dir, "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from impact_analyzer import ImpactAnalyzer
+_scripts_dir = os.path.abspath(os.path.join(_test_dir, ".."))
+from ngpowers.sdlc.impact_analyzer import ImpactAnalyzer
 
 
 class TestContractImpact(unittest.TestCase):

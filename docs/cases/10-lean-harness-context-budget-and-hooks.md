@@ -37,7 +37,7 @@ ngpowers_context(action="phase", params={"task_id": "TASK-301", "phase": 3})
 
 ---
 
-## Шаг 2. Мульти-IDE хуки (`agy_hooks.py`) и двухуровневый Scope Guard
+## Шаг 2. Мульти-IDE хуки (`ngpowers agy-hooks`) и двухуровневый Scope Guard
 
 * Для `--env antigravity` создаются `.agents/plugins/ngpowers-mcp/mcp_config.json` и `hooks.json`, а ролевые профили `.agents/agents/ngpowers-*.md` получают `subagent: true`, `mainAgent: false` и least-privilege `tools:`.
 * Для `--env claude` и `--env cursor` инсталлятор добавляет портативные хуки (`ngpowers agy-hooks --format claude|cursor --event ...`) в `.claude/settings.json` и `.cursor/hooks.json` соответственно; `--env gigacode` разворачивает CLI/skills/agents контракт в `.gigacode/` без IDE-хуков.
@@ -59,7 +59,7 @@ hooks:
   allow_non_worktree_exts: [".md", ".mdx", ".txt"]
 ```
 
-*(Если установить `hooks.enabled: false` и вызвать `ngpowers update`, файлы `hooks.json` и `run_hook.*` будут удалены. Локальный обработчик `agy_hooks.py` поддерживает `SessionStart`, `PreToolUse`, `PostToolUse` и `Stop` и всегда работает fail-open при сбое парсинга.)*
+*(Если установить `hooks.enabled: false` и вызвать `ngpowers update`, файлы `hooks.json` и `run_hook.*` будут удалены. Локальный обработчик `ngpowers agy-hooks` поддерживает `SessionStart`, `PreToolUse`, `PostToolUse` и `Stop` и всегда работает fail-open при сбое парсинга.)*
 
 ```bash
 # Быстрая локальная проверка мульти-IDE хуков и post-hoc scope guard
@@ -151,7 +151,7 @@ ngpowers harness-selftest
 ngpowers harness-eval --json
 
 # Быстрый/полный прогон тестовой матрицы фреймворка с буферизацией логов
-ngpowers test --fast --parallel 4
+ngpowers test --fast --parallel 2
 ngpowers test --all --parallel 2
 
 # Экспорт DORA + SDD + context_health + cli_telemetry (Friction Rate) + delegation ROI (scope_violations_total)

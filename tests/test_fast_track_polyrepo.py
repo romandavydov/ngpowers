@@ -16,14 +16,14 @@ from unittest import mock
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-for rel_p in ("scripts", "skills/ngpowers-git/scripts"):
+for rel_p in ("",):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import manage_worktree
-import mcp_server
-import state_db
+import ngpowers.sdlc.worktree as manage_worktree
+import ngpowers.mcp.server as mcp_server
+from ngpowers.core import state_db
 
 
 def _init_git_repo(repo_dir: Path, branch: str = "master", files: dict[str, str] | None = None) -> None:
@@ -42,11 +42,11 @@ def _init_git_repo(repo_dir: Path, branch: str = "master", files: dict[str, str]
 def _run_cli(cwd_dir: Path, project_root: Path, *args: str, ng_home: Path) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["FRAMEWORK_ROOT"] = str(ROOT)
-    env["PYTHONPATH"] = str(ROOT / "scripts")
+    env["PYTHONPATH"] = str(ROOT)
     env["PROJECT_ROOT"] = str(project_root)
     env["NGPOWERS_HOME"] = str(ng_home)
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), *args],
+        [sys.executable, "-m", "ngpowers.cli.main", *args],
         cwd=str(cwd_dir),
         env=env,
         capture_output=True,

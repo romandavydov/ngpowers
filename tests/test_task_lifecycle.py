@@ -10,9 +10,9 @@ import tempfile
 import shutil
 
 # Ensure scripts directory is in sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from task_lifecycle import TaskLifecycleFSM
+from ngpowers.core.task_lifecycle import TaskLifecycleFSM
 
 
 class TestTaskLifecycle(unittest.TestCase):

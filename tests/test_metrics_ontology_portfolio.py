@@ -7,15 +7,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-purpose" / "scripts"))
-
-import metrics_exporter
-import portfolio_radar
-import pslc_bridge
-import semantic_context
-import state_db
-import validate_purpose
+sys.path.insert(0, str(ROOT))
+from ngpowers.ops import metrics_exporter
+from ngpowers.ops import portfolio_radar
+from ngpowers.ops import pslc_bridge
+from ngpowers.ops import semantic_context
+from ngpowers.core import state_db
+from ngpowers.specs import validate_purpose
 
 
 class TestWave4MetricsOntologyPortfolio(unittest.TestCase):
@@ -118,7 +116,7 @@ class TestWave4MetricsOntologyPortfolio(unittest.TestCase):
 
     def test_metrics_cli_export_format_otel_with_json_flag(self):
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "metrics_exporter.py"), "export", "--format", "otel", "--json"],
+            [sys.executable, "-m", "ngpowers.ops.metrics_exporter", "export", "--format", "otel", "--json"],
             cwd=self.proj,
             capture_output=True,
             text=True,

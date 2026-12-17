@@ -18,14 +18,14 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import knowledge_mesh
-import metrics_exporter
-import policy_engine
-import pslc_bridge
-import pslc_onboard
-import state_db
+from ngpowers.ops import knowledge_mesh
+from ngpowers.ops import metrics_exporter
+from ngpowers.core import policy_engine
+from ngpowers.ops import pslc_bridge
+from ngpowers.ops import pslc_onboard
+from ngpowers.core import state_db
 
 
 def _read_audit_events(project_root: Path) -> list[dict]:
@@ -146,7 +146,7 @@ class TestKnowledgeDedupAndPragmaticPslc(unittest.TestCase):
         cp = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts" / "pslc_bridge.py"),
+                "-m", "ngpowers.ops.pslc_bridge",
                 "record-deploy",
                 "--service", "api",
                 "--task", "TASK-5",

@@ -12,29 +12,23 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 for rel_p in (
-    "scripts",
-    "skills/ngpowers-verify/scripts",
-    "skills/ngpowers-go/scripts",
-    "skills/ngpowers-csharp/scripts",
-    "skills/ngpowers-rust/scripts",
-    "skills/ngpowers-mutation-testing/scripts",
-    "skills/ngpowers-api-specs-builder/scripts",
+    ""
 ):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import enforce_test_coverage as etc
-import mutation_runner
-import ngpowers_cli
-import qa_verdict
-import state_db
-import triage_csharp
-import triage_go
-import triage_rust
-import validate_api_contract
-import validate_test_honesty as vth
-import validate_verify
+import ngpowers.quality.enforce_test_coverage as etc
+from ngpowers.quality import mutation_runner
+import ngpowers.cli.main as ngpowers_cli
+from ngpowers.quality import qa_verdict
+from ngpowers.core import state_db
+from ngpowers.quality import triage_csharp
+from ngpowers.quality import triage_go
+from ngpowers.quality import triage_rust
+from ngpowers.specs import validate_api_contract
+import ngpowers.quality.validate_test_honesty as vth
+from ngpowers.specs import validate_verify
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -132,7 +126,7 @@ class TestPhase6QaDx(unittest.TestCase):
             encoding="utf-8",
         )
         _git(repo, "add", "tests/test_staged_bad.py")
-        gate_script = ROOT / "scripts" / "pre_commit_gate.py"
+        gate_script = ROOT / "ngpowers" / "quality" / "pre_commit_gate.py"
         proc = subprocess.run(
             [sys.executable, str(gate_script)],
             cwd=str(repo),

@@ -8,12 +8,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import event_config
-import event_store
-import load_config
-import state_db
+import ngpowers.events.config as event_config
+import ngpowers.events.store as event_store
+import ngpowers.core.config as load_config
+from ngpowers.core import state_db
 
 
 def _base_valid_events_cfg():

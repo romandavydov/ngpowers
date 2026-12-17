@@ -6,12 +6,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-skill-creator" / "scripts"))
-
-import learn_context
-import quick_validate
-from state_db import StateDB
+sys.path.insert(0, str(ROOT))
+from ngpowers.sdlc import learn_context
+from ngpowers.skills_tools import quick_validate
+from ngpowers.core.state_db import StateDB
 
 
 class TestLearnContext(unittest.TestCase):

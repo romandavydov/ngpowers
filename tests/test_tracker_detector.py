@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import tracker_detector
+from ngpowers.core import tracker_detector
 
 
 def _git(repo_dir: Path, *args: str) -> None:
@@ -132,7 +132,7 @@ class TrackerDetectorTests(unittest.TestCase):
         _commit_file(root / "portal", "index.ts", "export {}\n", "feat(ui): dashboard")
 
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "tracker_detector.py"), "--project-root", str(root), "--json"],
+            [sys.executable, "-m", "ngpowers.core.tracker_detector", "--project-root", str(root), "--json"],
             capture_output=True,
             text=True,
             check=True,

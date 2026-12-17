@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import context_audit
-import install_agent_env
-import learn_context
+from ngpowers.sdlc import context_audit
+import ngpowers.cli.installer as install_agent_env
+from ngpowers.sdlc import learn_context
 
 
 class TestContextAudit(unittest.TestCase):
@@ -88,7 +88,7 @@ class TestContextAudit(unittest.TestCase):
         self.assertFalse(any(c.get("kind") == "dead_skills" for c in prune["candidates"]))
 
         cli_proc = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ngpowers_cli.py"), "prune-context", "--dry-run", "--project-root", proj, "--json"],
+            [sys.executable, "-m", "ngpowers.cli.main", "prune-context", "--dry-run", "--project-root", proj, "--json"],
             capture_output=True,
             text=True,
             env={**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": proj},
@@ -204,8 +204,7 @@ class TestContextAudit(unittest.TestCase):
         self.assertIn("SCOPED_RULE_EXCEEDED", {f["rule"] for f in rep2["failures"]})
 
     def test_quick_validate_warnings_and_strict_mode(self):
-        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-skill-creator" / "scripts"))
-        import quick_validate
+        from ngpowers.skills_tools import quick_validate
 
         valid, msg, warns = quick_validate.inspect_skill(str(ROOT / "skills" / "ngpowers-skill-creator"))
         self.assertTrue(valid, msg)

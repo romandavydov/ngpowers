@@ -20,17 +20,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 for rel_p in (
-    "scripts",
-    "skills/ngpowers-verify/scripts",
-    "skills/ngpowers-worktrees/scripts",
+    ""
 ):
     abs_p = str(ROOT / rel_p)
     if abs_p not in sys.path:
         sys.path.insert(0, abs_p)
 
-import archive_task
-import manage_worktree
-import state_db
+from ngpowers.sdlc import archive_task
+import ngpowers.sdlc.worktree as manage_worktree
+from ngpowers.core import state_db
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:

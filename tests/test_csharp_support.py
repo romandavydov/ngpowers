@@ -16,23 +16,16 @@ import tempfile
 import unittest
 
 _repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-_scripts_dir = os.path.join(_repo_root, "scripts")
-_csharp_skill_scripts = os.path.join(_repo_root, "skills", "ngpowers-csharp", "scripts")
-_verify_scripts = os.path.join(_repo_root, "skills", "ngpowers-verify", "scripts")
-_reverse_scripts = os.path.join(_repo_root, "skills", "ngpowers-artifact-reverse-generator", "scripts")
+_scripts_dir = _repo_root
 
-for p in (_scripts_dir, _csharp_skill_scripts, _verify_scripts, _reverse_scripts):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
-from fast_lint import FastLinter
-from repo_skeletonizer import RepoSkeletonizer, CSharpSkeletonizer
-from run_code_review import CodeReviewer
-from traceability_engine import TestScanner
-from ngpowers_cli import resolve_script_target
-import triage_csharp
-import enforce_test_coverage
-import reverse_spec_gen
+from ngpowers.quality.fast_lint import FastLinter
+from ngpowers.sdlc.repo_skeletonizer import RepoSkeletonizer, CSharpSkeletonizer
+from ngpowers.quality.run_code_review import CodeReviewer
+from ngpowers.specs.traceability_engine import TestScanner
+from ngpowers.cli.main import resolve_module_target
+from ngpowers.quality import triage_csharp
+from ngpowers.quality import enforce_test_coverage
+from ngpowers.specs import reverse_spec_gen
 
 
 class TestCSharpSupport(unittest.TestCase):
@@ -62,9 +55,8 @@ class TestCSharpSupport(unittest.TestCase):
             self.assertTrue(os.path.isfile(ref_path), f"Missing reference file: {ref_name}")
 
         for alias in ("triage-csharp", "triage-dotnet"):
-            resolved = resolve_script_target(alias, framework_root=_repo_root)
-            self.assertIsNotNone(resolved)
-            self.assertTrue(resolved.endswith("triage_csharp.py"))
+            resolved = resolve_module_target(alias, framework_root=_repo_root)
+            self.assertEqual(resolved, "ngpowers.quality.triage_csharp")
 
     def test_csharp_skeletonizer_strips_bodies_and_private_backing_fields(self):
         cs_code = '''using System;

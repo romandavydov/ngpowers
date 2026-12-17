@@ -9,12 +9,9 @@ import unittest
 import tempfile
 import shutil
 
-_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if _scripts_dir not in sys.path:
-    sys.path.insert(0, _scripts_dir)
-
-from run_code_review import CodeReviewer
-from state_db import StateDB
+_scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+from ngpowers.quality.run_code_review import CodeReviewer
+from ngpowers.core.state_db import StateDB
 
 
 class TestCodeReview(unittest.TestCase):

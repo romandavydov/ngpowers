@@ -20,23 +20,18 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CLI = [sys.executable, str(ROOT / "scripts" / "ngpowers.py")]
+CLI = [sys.executable, "-m", "ngpowers"]
 
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-coder" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-worktrees" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-purpose" / "scripts"))
-sys.path.insert(0, str(ROOT / "skills" / "ngpowers-artifact-reverse-generator" / "scripts"))
-
-import mcp_server
-import profile_manager
-import reverse_spec_gen
-import state_db
-import sync_delta_spec
-import traceability_engine
-import validate_delta_compliance
-import validate_spec
-import worktree_dashboard
+sys.path.insert(0, str(ROOT))
+import ngpowers.mcp.server as mcp_server
+from ngpowers.cli import profile_manager
+from ngpowers.specs import reverse_spec_gen
+from ngpowers.core import state_db
+from ngpowers.specs import sync_delta_spec
+from ngpowers.specs import traceability_engine
+from ngpowers.specs import validate_delta_compliance
+from ngpowers.specs import validate_spec
+from ngpowers.sdlc import worktree_dashboard
 
 
 def _init_git(path: Path) -> None:
@@ -275,8 +270,7 @@ class TestE2EAuditRegressions(unittest.TestCase):
         self.assertNotIn("INCOMPLETE_BDD_SCENARIO", rules)
 
     def test_sync_service_spec_handles_added_modified_and_removed(self):
-        sys.path.insert(0, str(ROOT / "skills" / "ngpowers-artifact-reverse-generator" / "scripts"))
-        import sync_service_spec
+        from ngpowers.specs import sync_service_spec
 
         proj = self.tmp / "svc_sync_proj"
         svc = proj / "services" / "orders"

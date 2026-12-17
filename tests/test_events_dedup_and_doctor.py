@@ -8,12 +8,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import event_dedup
-import event_doctor
-import event_store
-import load_config
+import ngpowers.events.dedup as event_dedup
+import ngpowers.events.doctor as event_doctor
+import ngpowers.events.store as event_store
+import ngpowers.core.config as load_config
 
 
 class TestEventDeduplicator(unittest.TestCase):

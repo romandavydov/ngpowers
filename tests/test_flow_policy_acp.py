@@ -8,15 +8,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
-import acp_gate
-import execution_backend
-import flow_engine
-import manage_worktree
-import policy_engine
-import state_db
-from task_lifecycle import TaskLifecycleFSM
+from ngpowers.core import acp_gate
+from ngpowers.core import execution_backend
+from ngpowers.sdlc import flow_engine
+import ngpowers.sdlc.worktree as manage_worktree
+from ngpowers.core import policy_engine
+from ngpowers.core import state_db
+from ngpowers.core.task_lifecycle import TaskLifecycleFSM
 
 
 class TestWave2FlowPolicyACP(unittest.TestCase):
