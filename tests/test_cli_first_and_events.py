@@ -2,6 +2,7 @@
 """Tests for NGPowers CLI-First/Core MCP, CLI middleware, SSOT config, frontmatter deps,
 PreToolUse hardware scope guard, auto-briefs, dispatch metrics, task_events outbox & run_tests."""
 
+import io
 import json
 import os
 import shutil
@@ -183,6 +184,79 @@ class TestCliFirstAndEvents(unittest.TestCase):
         self.assertTrue((created_sk / "references" / "api_reference.md").is_file())
         self.assertTrue((created_sk / "assets" / "example_asset.txt").is_file())
         self.assertFalse((created_sk / "scripts").exists())
+
+        # Line-buffered _RedactingStream catches secrets split across multiple write() calls and flushes partial lines
+        from ngpowers.core.execution_backend import GuardrailsMiddleware
+        gw = GuardrailsMiddleware(project_root=str(proj))
+        sink = io.StringIO()
+        stream = ngpowers_cli._RedactingStream(sink, gw.redact_text)
+        stream.write("password=")
+        stream.write("'MySuperSecret123'\n")
+        stream.write("trailing AKIA1234567890ABCDEF")
+        stream.flush()
+        redacted_out = sink.getvalue()
+        self.assertNotIn("MySuperSecret123", redacted_out)
+        self.assertNotIn("AKIA1234567890ABCDEF", redacted_out)
+        self.assertIn("[REDACTED]", redacted_out)
+        self.assertIn("[REDACTED_AWS_KEY]", redacted_out)
+
+        # skill_audit stale baseline detection, --scanners native safety, --fail-on-stale-baseline & --prune-baseline
+        from ngpowers.security import skill_audit
+        sk_root = self.tmp / "sk_stale_proj"
+        sk_demo = sk_root / "skills" / "demo-clean"
+        sk_demo.mkdir(parents=True, exist_ok=True)
+        (sk_demo / "SKILL.md").write_text(
+            "---\nname: demo-clean\ndescription: Clean test skill.\n---\n# Demo Clean\nRun `ngpowers doctor`.\n",
+            encoding="utf-8",
+        )
+        bl_file = sk_root / "skills" / "skill-audit-baseline.yml"
+        bl_file.write_text(
+            "# Header comment\n\nsuppressions:\n"
+            "- skill: demo-clean\n"
+            "  rule_id: SPEC-005\n"
+            "  path: SKILL.md\n"
+            "  reason: old spec length waiver\n"
+            "- skill: demo-clean\n"
+            "  rule_id: EXT-SP-LP3\n"
+            "  path: SKILL.md\n"
+            "  reason: external waiver\n",
+            encoding="utf-8",
+        )
+        rep_native = skill_audit.audit_skills(
+            skill_dirs=[sk_demo],
+            project_root=str(sk_root),
+            scanners_spec="native",
+            baseline_path=str(bl_file),
+            run_catalog_checks=False,
+        )
+        # Only SPEC-005 (native rule) is stale when only native scanner ran; EXT-SP-LP3 is NOT falsely flagged
+        self.assertEqual(rep_native.summary["stale_suppressions_count"], 1)
+        self.assertEqual(rep_native.summary["stale_suppressions"][0]["rule_id"], "SPEC-005")
+        self.assertEqual(
+            skill_audit.main([
+                "--path", str(sk_root / "skills"),
+                "--project-root", str(sk_root),
+                "--scanners", "native",
+                "--baseline", str(bl_file),
+                "--fail-on-stale-baseline",
+            ]),
+            1,
+        )
+        self.assertEqual(
+            skill_audit.main([
+                "--path", str(sk_root / "skills"),
+                "--project-root", str(sk_root),
+                "--scanners", "native",
+                "--baseline", str(bl_file),
+                "--prune-baseline",
+                "--fail-on-stale-baseline",
+            ]),
+            0,
+        )
+        pruned_txt = bl_file.read_text(encoding="utf-8")
+        self.assertIn("# Header comment", pruned_txt)
+        self.assertNotIn("SPEC-005", pruned_txt)
+        self.assertIn("EXT-SP-LP3", pruned_txt)
 
     def test_ssot_default_config_is_deepcopy_safe_and_synced_with_template(self):
         tmpl = yaml.safe_load((ROOT / "templates" / "config.yml").read_text(encoding="utf-8"))

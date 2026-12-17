@@ -206,6 +206,9 @@ _RESOURCE_HANDLERS: Dict[str, Callable[..., str]] = {
 }
 
 
+BUILTIN_BRIDGE_COMMANDS = frozenset({"doctor", "version", "list", "help"})
+
+
 def _resolve_catalog_module(command: str) -> Optional[str]:
     """Resolve a canonical CLI command or alias strictly from ngpowers.cli.catalog."""
     key = str(command or "").strip().lower()
@@ -223,13 +226,26 @@ def _resolve_catalog_module(command: str) -> Optional[str]:
 def ngpowers_cli(command: str, args: Optional[List[str]] = None) -> str:
     """Execute any cataloged NGPowers CLI command in-project with ACP and guardrails enforcement."""
     cmd_name = str(command or "").strip()
-    target_mod = _resolve_catalog_module(cmd_name)
-    if not target_mod or not target_mod.startswith("ngpowers."):
-        return f"Error: Unknown or disallowed CLI command '{cmd_name}'. Run `ngpowers --help-all` for valid commands."
-
-    raw_args = normalize_alias_args(cmd_name, [str(a) for a in (args or [])])
+    key = cmd_name.lower()
+    raw_in_args = [str(a) for a in (args or [])]
     root = get_project_root()
-    if is_mutating_script_call(target_mod, raw_args):
+
+    if key in BUILTIN_BRIDGE_COMMANDS:
+        target_mod = f"ngpowers.cli.main:{key}"
+        raw_args = raw_in_args
+        cmd_prefix = [sys.executable, "-m", "ngpowers", key]
+        leaf_name = key
+        is_mutating = False
+    else:
+        target_mod = _resolve_catalog_module(cmd_name)
+        if not target_mod or not target_mod.startswith("ngpowers."):
+            return f"Error: Unknown or disallowed CLI command '{cmd_name}'. Run `ngpowers --help-all` for valid commands."
+        raw_args = normalize_alias_args(cmd_name, raw_in_args)
+        cmd_prefix = [sys.executable, "-m", target_mod]
+        leaf_name = target_mod.rsplit(".", 1)[-1]
+        is_mutating = is_mutating_script_call(target_mod, raw_args)
+
+    if is_mutating:
         try:
             ks = is_kill_switch_active(project_root=root)
             if ks:
@@ -246,10 +262,12 @@ def ngpowers_cli(command: str, args: Optional[List[str]] = None) -> str:
         guardrails = None
 
     sanitized_args = [guardrails.sanitize_input(a) if guardrails else a for a in raw_args]
+    sub_env = {**os.environ, "PROJECT_ROOT": root, "FRAMEWORK_ROOT": ngpowers_root}
     t0 = time.monotonic()
     res = subprocess.run(
-        [sys.executable, "-m", target_mod, *sanitized_args],
+        [*cmd_prefix, *sanitized_args],
         cwd=root,
+        env=sub_env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -257,7 +275,6 @@ def ngpowers_cli(command: str, args: Optional[List[str]] = None) -> str:
         shell=False,
     )
     duration_ms = round((time.monotonic() - t0) * 1000)
-    leaf_name = target_mod.rsplit(".", 1)[-1]
     if _telemetry:
         try:
             _telemetry.record_span(

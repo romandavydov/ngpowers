@@ -717,7 +717,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Audit NGPowers skills for prompt injection, security, and quality",
         module="ngpowers.security.skill_audit",
         aliases=("audit-skills",),
-        examples=("ngpowers skill-audit --root . --scanners native --json",),
+        examples=(
+            "ngpowers skill-audit --root . --scanners native --json",
+            "ngpowers skill-audit --fail-on low --fail-on-stale-baseline",
+        ),
     ),
 
     # ------------------------------------------------------------------

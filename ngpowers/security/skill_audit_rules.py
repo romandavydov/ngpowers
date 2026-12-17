@@ -259,23 +259,26 @@ def _extract_inline_suppressions(lines: List[str], suffix: str) -> Dict[int, Dic
                     bucket[rid] = reason
     return suppressions
 
-def load_baseline(baseline_path: Optional[str], project_root: str) -> List[Dict[str, str]]:
-    """Load suppressions from baseline YAML if available."""
-    cand: Optional[Path] = None
+def resolve_baseline_path(baseline_path: Optional[str], project_root: str) -> Optional[Path]:
+    """Resolve baseline YAML path from explicit arg or project defaults."""
     if baseline_path:
         cand = Path(baseline_path)
         if not cand.is_absolute():
             cand = Path(project_root) / cand
-    else:
-        for rel_cand in (
-            os.path.join(".ngpowers", "skill-audit-baseline.yml"),
-            os.path.join("skills", "skill-audit-baseline.yml"),
-        ):
-            default_cand = Path(project_root) / rel_cand
-            if default_cand.is_file():
-                cand = default_cand
-                break
+        return cand if cand.is_file() else None
+    for rel_cand in (
+        os.path.join(".ngpowers", "skill-audit-baseline.yml"),
+        os.path.join("skills", "skill-audit-baseline.yml"),
+    ):
+        default_cand = Path(project_root) / rel_cand
+        if default_cand.is_file():
+            return default_cand
+    return None
 
+
+def load_baseline(baseline_path: Optional[str], project_root: str) -> List[Dict[str, str]]:
+    """Load suppressions from baseline YAML if available."""
+    cand = resolve_baseline_path(baseline_path, project_root)
     if not cand or not cand.is_file():
         return []
     try:
@@ -301,6 +304,7 @@ def _apply_suppressions(
     findings: List[Finding],
     inline_map: Dict[str, Dict[int, Dict[str, str]]],
     baseline_rules: List[Dict[str, str]],
+    matched_baseline_indices: Optional[Set[int]] = None,
 ) -> None:
     for f in findings:
         rel = f.file.replace("\\", "/")
@@ -312,7 +316,7 @@ def _apply_suppressions(
             f.suppression_reason = line_rules.get(f.rule_id.upper()) or line_rules.get("*", "inline")
             continue
         # Baseline check
-        for br in baseline_rules:
+        for idx, br in enumerate(baseline_rules):
             if br["skill"] not in ("*", skill_name):
                 continue
             if br["rule_id"] not in ("*", f.rule_id.upper()):
@@ -321,6 +325,8 @@ def _apply_suppressions(
                 continue
             f.suppressed = True
             f.suppression_reason = br["reason"]
+            if matched_baseline_indices is not None:
+                matched_baseline_indices.add(idx)
             break
 
 def _parse_frontmatter(text: str) -> Tuple[Optional[Dict[str, Any]], int, Optional[str]]:

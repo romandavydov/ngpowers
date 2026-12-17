@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+import yaml
+
 from ngpowers.core.config import (
     discover_split_workspace_roots,
     get_framework_root,
@@ -100,6 +102,7 @@ from ngpowers.security.skill_audit_rules import (
     _score_skill,
     _strip_fenced_code_lines,
     load_baseline,
+    resolve_baseline_path,
 )
 
 
@@ -454,9 +457,16 @@ def audit_skills(
 
     # Apply suppressions and score
     skill_results: List[SkillAuditResult] = []
+    matched_baseline_indices: Set[int] = set()
     for sd in skill_dirs:
         flist = all_skill_findings.get(sd.name, [])
-        _apply_suppressions(sd.name, flist, inline_maps.get(sd.name, {}), baseline_rules)
+        _apply_suppressions(
+            sd.name,
+            flist,
+            inline_maps.get(sd.name, {}),
+            baseline_rules,
+            matched_baseline_indices=matched_baseline_indices,
+        )
         flist.sort(key=lambda f: (-SEVERITY_RANK.get(f.severity, 0), f.file, f.line, f.rule_id))
         overall, dim_scores, verdict = _score_skill(flist)
         try:
@@ -491,6 +501,25 @@ def audit_skills(
     fail_cnt = sum(1 for s in skill_results if s.verdict == "FAIL")
     avg_score = int(round(sum(s.overall_score for s in skill_results) / len(skill_results))) if skill_results else 100
 
+    audited_skill_names = {sd.name for sd in skill_dirs}
+    executed_scanners = {st.name for st in scanner_statuses if st.executed}
+    stale_suppressions: List[Dict[str, str]] = []
+    for idx, br in enumerate(baseline_rules):
+        if idx in matched_baseline_indices:
+            continue
+        if br["skill"] not in audited_skill_names and not (br["skill"] == "*" and run_catalog_checks):
+            continue
+        rid = br["rule_id"]
+        if rid.startswith("EXT-SP-") and "skillspector" not in executed_scanners:
+            continue
+        if rid.startswith("EXT-CS-") and "cisco-skill-scanner" not in executed_scanners:
+            continue
+        if rid.startswith("EXT-SN-") and "snyk-agent-scan" not in executed_scanners:
+            continue
+        if not rid.startswith("EXT-") and "native" not in executed_scanners:
+            continue
+        stale_suppressions.append(dict(br))
+
     summary = {
         "total_skills": len(skill_results),
         "pass": pass_cnt,
@@ -499,6 +528,8 @@ def audit_skills(
         "average_score": avg_score,
         "severity_counts": sev_counts,
         "suppressed_findings": suppressed_count,
+        "stale_suppressions_count": len(stale_suppressions),
+        "stale_suppressions": stale_suppressions,
     }
 
     return AuditReport(
@@ -524,6 +555,10 @@ def render_terminal(report: AuditReport) -> str:
     lines.append(
         f"Active Findings -> CRITICAL: {sc['CRITICAL']}  HIGH: {sc['HIGH']}  MEDIUM: {sc['MEDIUM']}  LOW: {sc['LOW']}  (Suppressed: {s['suppressed_findings']})"
     )
+    if s.get("stale_suppressions_count", 0) > 0:
+        lines.append(
+            f"Stale Baseline Suppressions: {s['stale_suppressions_count']} (run 'ngpowers skill-audit --prune-baseline' to clean)"
+        )
     lines.append("-" * 78)
     lines.append("Scanners:")
     for st in report.scanners:
@@ -747,6 +782,51 @@ def _safe_print(text: str, stream: Any = None) -> None:
         enc = getattr(target, "encoding", None) or "ascii"
         target.write(text.encode(enc, errors="replace").decode(enc, errors="replace") + "\n")
 
+def _prune_baseline_file(baseline_file: Optional[Path], stale_entries: Sequence[Dict[str, str]]) -> int:
+    """Remove unused stale entries from baseline YAML while preserving top header comments."""
+    if not baseline_file or not baseline_file.is_file() or not stale_entries:
+        return 0
+    raw_text = baseline_file.read_text(encoding="utf-8")
+    header_lines: List[str] = []
+    for ln in raw_text.splitlines():
+        if ln.lstrip().startswith("#") or not ln.strip():
+            if not ln.strip() and not header_lines:
+                continue
+            header_lines.append(ln)
+            if ln.strip() == "" and header_lines:
+                break
+        else:
+            break
+    data = yaml.safe_load(raw_text) or {}
+    entries = data.get("suppressions") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return 0
+    stale_keys = {
+        (str(e.get("skill") or "*").strip(), str(e.get("rule_id") or "").strip().upper(), str(e.get("path") or "*").strip().replace("\\", "/"))
+        for e in stale_entries
+    }
+    kept: List[Dict[str, Any]] = []
+    removed = 0
+    for item in entries:
+        if isinstance(item, dict):
+            k = (
+                str(item.get("skill") or "*").strip(),
+                str(item.get("rule_id") or "").strip().upper(),
+                str(item.get("path") or "*").strip().replace("\\", "/"),
+            )
+            if k in stale_keys:
+                removed += 1
+                continue
+        kept.append(item)
+    if removed <= 0:
+        return 0
+    header_block = "\n".join(l for l in header_lines if l.startswith("#")).strip()
+    body = yaml.safe_dump({"suppressions": kept}, sort_keys=False, allow_unicode=True)
+    new_text = (header_block + "\n\n" + body) if header_block else body
+    baseline_file.write_text(new_text, encoding="utf-8")
+    return removed
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ngpowers skill-audit",
@@ -779,6 +859,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Minimum severity threshold causing non-zero exit code (default: high).",
     )
     parser.add_argument("--baseline", default=None, help="Path to YAML suppression baseline.")
+    parser.add_argument("--prune-baseline", action="store_true", help="Remove unused stale entries from baseline YAML.")
+    parser.add_argument("--fail-on-stale-baseline", action="store_true", help="Exit non-zero if baseline contains stale entries.")
     parser.add_argument("--lock-file", default=None, help="Path to SHA-256 lockfile.")
     parser.add_argument("--verify-lock", action="store_true", help="Verify SHA-256 lockfile integrity.")
     parser.add_argument("--update-lock", action="store_true", help="Update SHA-256 lockfile for audited skills.")
@@ -848,6 +930,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _safe_print("[Skill Audit] ERROR: --require-external set but no external scanner executed.", stream=sys.stderr)
             return 2
 
+    if args.prune_baseline and report.summary.get("stale_suppressions_count", 0) > 0:
+        bpath = resolve_baseline_path(args.baseline, project_root)
+        pruned_n = _prune_baseline_file(bpath, report.summary.get("stale_suppressions", []))
+        if pruned_n > 0:
+            _safe_print(f"[Skill Audit] Pruned {pruned_n} stale suppression(s) from {bpath}", stream=sys.stderr)
+            report.summary["stale_suppressions_count"] = 0
+            report.summary["stale_suppressions"] = []
+
     effective_format = "json" if args.json else args.format
     if effective_format == "markdown":
         rendered = render_markdown(report)
@@ -871,7 +961,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         _safe_print(rendered)
 
-    return 1 if should_fail(report, args.fail_on) else 0
+    stale_fail = bool(args.fail_on_stale_baseline and report.summary.get("stale_suppressions_count", 0) > 0)
+    return 1 if (should_fail(report, args.fail_on) or stale_fail) else 0
 
 if __name__ == "__main__":
     sys.exit(main())

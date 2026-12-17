@@ -546,16 +546,30 @@ def _should_auto_compact(module_or_path: str, script_args: list) -> bool:
 
 
 class _RedactingStream:
-    """Line-friendly stream wrapper that redacts secrets and PII on stdout/stderr writes."""
+    """Line-buffered stream wrapper that redacts secrets and PII on stdout/stderr writes."""
 
     def __init__(self, stream: object, redactor: Callable[[str], str]):
         self._stream = stream
         self._redact = redactor
+        self._buf = ""
 
     def write(self, text: str) -> int:
         if not text:
             return 0
-        return self._stream.write(self._redact(text))
+        self._buf += text
+        last_nl = self._buf.rfind("\n")
+        if last_nl != -1:
+            ready = self._buf[: last_nl + 1]
+            self._buf = self._buf[last_nl + 1 :]
+            self._stream.write(self._redact(ready))
+        return len(text)
+
+    def flush(self) -> None:
+        if self._buf:
+            pending = self._buf
+            self._buf = ""
+            self._stream.write(self._redact(pending))
+        self._stream.flush()
 
     def writelines(self, lines) -> None:
         for line in lines:
@@ -659,6 +673,9 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
         exit_code = 1
         raise
     finally:
+        if redact_live:
+            sys.stdout.flush()
+            sys.stderr.flush()
         if compact_enabled or redact_live:
             sys.stdout = orig_stdout
             sys.stderr = orig_stderr

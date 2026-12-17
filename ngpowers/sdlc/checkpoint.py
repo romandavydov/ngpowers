@@ -36,8 +36,7 @@ def run_checkpoint(
     if file_path:
         try:
             linter = FastLinter(project_root=exec_cwd)
-            target_f = file_path if os.path.isabs(file_path) else os.path.join(exec_cwd, file_path)
-            lint_res = linter.lint_file(target_f)
+            lint_res = linter.lint_file(file_path)
             result["fast_lint"] = lint_res
             if lint_res.get("status") not in ("ok", "passed"):
                 result["status"] = "lint_failed"

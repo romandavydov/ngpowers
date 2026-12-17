@@ -1,4 +1,4 @@
-FROM golang:1.21 as builder
+FROM golang:1.23-bookworm AS builder
 WORKDIR /app
 
 # Dependency resolution
@@ -8,14 +8,11 @@ RUN go mod download
 # Copy source code and the PGO profile
 COPY . .
 
-# Build using the collected PGO profile
-# In Go 1.21+, if default.pgo is in the main directory, `-pgo=auto` is the default.
-# The explicit flag ensures backwards/cross-version clarity.
-RUN go build -pgo=./default.pgo -o myapp .
+# Build statically using the collected PGO profile (Go 1.21+ uses default.pgo automatically)
+RUN CGO_ENABLED=0 GOOS=linux go build -pgo=./default.pgo -trimpath -o /app/myapp .
 
-FROM debian:latest
-WORKDIR /root/
-RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/cache/apk/*
-
-COPY --from=builder /app/myapp .
-CMD ["./myapp"]
+FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
+USER nonroot:nonroot
+COPY --from=builder /app/myapp /app/myapp
+ENTRYPOINT ["/app/myapp"]

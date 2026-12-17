@@ -27,14 +27,6 @@ suppressions:
   rule_id: EXT-SP-P6
   path: SKILL.md
   reason: ngpowers-learn guides capturing project lessons into AGENTS.md/SKILL.md.
-- skill: ngpowers-pgo-performance
-  rule_id: EXT-SP-TM1
-  path: examples/Dockerfile
-  reason: Reference Dockerfile template demonstrates multi-stage Go PGO build.
-- skill: ngpowers-pgo-performance
-  rule_id: EXT-SP-TM2
-  path: examples/Dockerfile
-  reason: Reference Dockerfile template uses standard multi-stage Docker build steps.
 - skill: ngpowers-pslc-change-risk
   rule_id: EXT-SP-EA2
   path: SKILL.md
