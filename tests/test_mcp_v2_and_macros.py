@@ -124,6 +124,12 @@ class TestMcpV2AndMacros(unittest.TestCase):
         self.assertIn("[REDACTED_AWS_KEY]", red)
         self.assertNotIn("AKIA1234567890ABCDEF", red)
 
+        # Wrapper commands (update / uninstall / install / reconfigure) resolve via include_builtins=True
+        fake_upd = subprocess.CompletedProcess(args=[], returncode=0, stdout="updated", stderr="")
+        with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_upd) as m_run:
+            self.assertEqual(mcp_server.ngpowers_cli("update", ["--dir", self.proj]), "updated")
+        self.assertEqual(m_run.call_args[0][0][1:], ["-m", "ngpowers.cli.installer", "--update", "--dir", self.proj])
+
         # Non-zero exit formats stderr + stdout cleanly
         fake_err = subprocess.CompletedProcess(args=[], returncode=2, stdout="partial", stderr="bad flag")
         with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_err):

@@ -11,7 +11,7 @@ import sys
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from ngpowers.cli.catalog import COMMANDS, build_command_aliases, normalize_alias_args
+from ngpowers.cli.catalog import build_command_aliases, normalize_alias_args
 from ngpowers.core.acp_gate import is_kill_switch_active, is_mutating_script_call
 from ngpowers.core.config import bootstrap_framework_paths, get_framework_version, get_project_root, load_profile
 from ngpowers.core.state_db import StateDB, resolve_db_path
@@ -214,13 +214,7 @@ def _resolve_catalog_module(command: str) -> Optional[str]:
     key = str(command or "").strip().lower()
     if not key or key in ("mcp", "mcp-server"):
         return None
-    aliases = build_command_aliases()
-    if key in aliases:
-        return aliases[key]
-    for spec in COMMANDS:
-        if spec.name == key or key in spec.aliases:
-            return spec.module
-    return None
+    return build_command_aliases(include_builtins=True).get(key)
 
 
 def ngpowers_cli(command: str, args: Optional[List[str]] = None) -> str:

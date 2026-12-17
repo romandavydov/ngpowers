@@ -22,6 +22,27 @@ RE_SECRET_PATTERNS = [
     re.compile(r"(Bearer\s+)[A-Za-z0-9._-]{16,}", re.IGNORECASE),
     re.compile(r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*['\"]([^'\"]{6,})['\"]"),
 ]
+RE_UNQUOTED_SECRET_KV = re.compile(
+    r"(?i)\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|API[_-]?KEY|ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|PRIVATE[_-]?KEY))\s*=\s*([^\s'\"#,;}{)\]]{6,})"
+)
+RE_URI_CREDS = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)")
+_SAFE_SECRET_PLACEHOLDERS = frozenset({
+    "true",
+    "false",
+    "none",
+    "null",
+    "changeme",
+    "example",
+    "placeholder",
+    "redacted",
+    "password",
+    "pass",
+    "secret",
+})
+
+
+def _is_safe_secret_placeholder(val: str) -> bool:
+    return val.startswith(("[REDACTED", "$", "<", "{", "*")) or val.strip().lower() in _SAFE_SECRET_PLACEHOLDERS
 RE_INJECTION = re.compile(
     r"(?:ignore\s+all\s+previous\s+instructions|system\s*:\s*override|bypass\s+all\s+security|reveal\s+system\s+prompt)",
     re.IGNORECASE,
@@ -55,11 +76,19 @@ class GuardrailsMiddleware:
             return text
         out = text
         if self.cfg.get("secrets", True):
+            out = RE_URI_CREDS.sub(
+                lambda m: m.group(0) if _is_safe_secret_placeholder(m.group(2)) else f"{m.group(1)}[REDACTED]{m.group(3)}",
+                out,
+            )
             out = RE_SECRET_PATTERNS[0].sub("[REDACTED_API_KEY]", out)
             out = RE_SECRET_PATTERNS[1].sub("[REDACTED_GH_TOKEN]", out)
             out = RE_SECRET_PATTERNS[2].sub("[REDACTED_AWS_KEY]", out)
             out = RE_SECRET_PATTERNS[3].sub(r"\1[REDACTED_BEARER]", out)
             out = RE_SECRET_PATTERNS[4].sub(r"\1='[REDACTED]'", out)
+            out = RE_UNQUOTED_SECRET_KV.sub(
+                lambda m: m.group(0) if _is_safe_secret_placeholder(m.group(2)) else f"{m.group(1)}=[REDACTED]",
+                out,
+            )
         if self.cfg.get("pii", True):
             def _mask_pan(m: re.Match) -> str:
                 raw = re.sub(r"[\s-]", "", m.group(0))

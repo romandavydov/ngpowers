@@ -507,7 +507,11 @@ def audit_skills(
     for idx, br in enumerate(baseline_rules):
         if idx in matched_baseline_indices:
             continue
-        if br["skill"] not in audited_skill_names and not (br["skill"] == "*" and run_catalog_checks):
+        if br["skill"] != "*" and br["skill"] not in audited_skill_names:
+            if run_catalog_checks:
+                stale_suppressions.append(dict(br))
+            continue
+        if br["skill"] == "*" and not run_catalog_checks:
             continue
         rid = br["rule_id"]
         if rid.startswith("EXT-SP-") and "skillspector" not in executed_scanners:

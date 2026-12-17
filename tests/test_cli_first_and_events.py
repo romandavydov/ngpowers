@@ -200,6 +200,26 @@ class TestCliFirstAndEvents(unittest.TestCase):
         self.assertIn("[REDACTED]", redacted_out)
         self.assertIn("[REDACTED_AWS_KEY]", redacted_out)
 
+        # GuardrailsMiddleware redacts unquoted KV & URI credentials while preserving placeholders/non-secret tokens
+        raw_env_and_uri = (
+            "DB_PASSWORD=SuperSecret99 API_KEY=live_987654321 "
+            "URI=postgres://admin:MyDbPass99@db.local:5432/app "
+            "PASSWORD=${DB_PASS} OTHER_API_KEY=<your-key> SECRET=false "
+            "DEMO=postgres://user:pass@localhost/db approval_token=ACP-123456"
+        )
+        red_env = gw.redact_text(raw_env_and_uri)
+        self.assertNotIn("SuperSecret99", red_env)
+        self.assertNotIn("live_987654321", red_env)
+        self.assertNotIn("MyDbPass99", red_env)
+        self.assertIn("DB_PASSWORD=[REDACTED]", red_env)
+        self.assertIn("API_KEY=[REDACTED]", red_env)
+        self.assertIn("postgres://admin:[REDACTED]@db.local:5432/app", red_env)
+        self.assertIn("PASSWORD=${DB_PASS}", red_env)
+        self.assertIn("OTHER_API_KEY=<your-key>", red_env)
+        self.assertIn("SECRET=false", red_env)
+        self.assertIn("postgres://user:pass@localhost/db", red_env)
+        self.assertIn("approval_token=ACP-123456", red_env)
+
         # skill_audit stale baseline detection, --scanners native safety, --fail-on-stale-baseline & --prune-baseline
         from ngpowers.security import skill_audit
         sk_root = self.tmp / "sk_stale_proj"
@@ -219,7 +239,11 @@ class TestCliFirstAndEvents(unittest.TestCase):
             "- skill: demo-clean\n"
             "  rule_id: EXT-SP-LP3\n"
             "  path: SKILL.md\n"
-            "  reason: external waiver\n",
+            "  reason: external waiver\n"
+            "- skill: deleted-old-skill\n"
+            "  rule_id: EXT-SP-LP3\n"
+            "  path: SKILL.md\n"
+            "  reason: orphan skill waiver\n",
             encoding="utf-8",
         )
         rep_native = skill_audit.audit_skills(
@@ -229,9 +253,20 @@ class TestCliFirstAndEvents(unittest.TestCase):
             baseline_path=str(bl_file),
             run_catalog_checks=False,
         )
-        # Only SPEC-005 (native rule) is stale when only native scanner ran; EXT-SP-LP3 is NOT falsely flagged
+        # On partial run (run_catalog_checks=False), neither EXT-SP-LP3 nor orphan skill is marked stale
         self.assertEqual(rep_native.summary["stale_suppressions_count"], 1)
         self.assertEqual(rep_native.summary["stale_suppressions"][0]["rule_id"], "SPEC-005")
+
+        # On full run (run_catalog_checks=True), orphan skill suppression IS detected as stale even under --scanners native
+        rep_full = skill_audit.audit_skills(
+            skill_dirs=[sk_demo],
+            project_root=str(sk_root),
+            scanners_spec="native",
+            baseline_path=str(bl_file),
+            run_catalog_checks=True,
+        )
+        stale_skills = {(x["skill"], x["rule_id"]) for x in rep_full.summary["stale_suppressions"]}
+        self.assertEqual(stale_skills, {("demo-clean", "SPEC-005"), ("deleted-old-skill", "EXT-SP-LP3")})
         self.assertEqual(
             skill_audit.main([
                 "--path", str(sk_root / "skills"),

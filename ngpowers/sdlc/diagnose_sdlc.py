@@ -910,7 +910,7 @@ class SDLCDiagnosticEngine:
                         fixed_details.append(f"Failed to remove worktree for branch {branch}: {err}")
 
             elif a_type == "MERGED_BRANCH_ORPHAN":
-                # Run manage_worktree.py merge or archive
+                # Run ngpowers.sdlc.worktree merge or archive
                 if branch:
                     cmd = [sys.executable, "-m", "ngpowers.sdlc.worktree", "merge", branch]
                     repo_root = (anomaly.get("details") or {}).get("repo_root")
