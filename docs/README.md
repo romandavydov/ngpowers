@@ -1,4 +1,4 @@
-# Документация NGPowers (`v2.2.0`)
+# Документация NGPowers (`v2.3.0`)
 
 Этот раздел объединяет подробное описание архитектуры, доказанных инженерных преимуществ фреймворка, матрицу режимов внедрения (от минимального `PDLC Lite` до связки `PDLC + AI-PSLC`) и пошаговые практические кейсы с рабочими командами CLI и MCP.
 
@@ -20,7 +20,7 @@
 | Провести **CISO v3.0 Adversarial Security Audit** (Maximum by Default, Zero Theater, Coverage Ledger, 4 Hunters, FP-Check, Variant Analysis) | [08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md) | Любой пресет (`security.strictness: maximum`) |
 | Подключить **Event-Driven Continuous AI (Pull-First Daemon, Dedup + Event Doctor, 3-канальный бэклог)** поверх PDLC/PSLC | [09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md) | Любой пресет + `--events on` (`addon: events`) |
 | Оптимизировать **Turn-0 бюджет, CLI-First (`mcp_mode: off`), мульти-IDE хуки и Harness Eval** | [10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md) | Любой пресет (`mcp_mode: off \| resources \| bridge`, `agent_roster: lean`) |
-| Проверить **безопасность, честность и целостность навыков (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | Все `52` навыка + SHA-256 lockfile |
+| Проверить **безопасность, честность и целостность навыков (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | Все `54` навыка + SHA-256 lockfile |
 | Провести Security / Code Review с привязкой к стандартам **CWE / OWASP Top 10:2025 / AI AppSec 2026** | [../templates/security/INDEX.md](../templates/security/INDEX.md) | `triage-security auto` / `security-surface` |
 
 ---
@@ -61,7 +61,7 @@ flowchart LR
   8. Наблюдаемость (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, `Delegation ROI`, `CLI Friction`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
   9. Lean Harness & CLI-First: `mcp_mode: off` (`0` MCP-инструментов по умолчанию, плюс `resources` на `5` read-only URI и `bridge` с `1` мостом `ngpowers_cli`), `agent_roster: lean`, мульти-IDE хуки `ngpowers agy-hooks` (Antigravity, Claude Code, Cursor) + поддержка GigaCode, аппаратный и post-hoc `git diff` Scope Guard (`in_scope_files` / `out_of_scope_files`), `max_parallel_dev_subagents`, авто-evals и `ngpowers test`.
 * **[adoption-modes.md](adoption-modes.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`10–32` базовых навыков при `include_admin_skills: false`, до `37` с `admin` и до `54` со стеками/events), сравнение `--scope project` и `--scope global`, режимы MCP 2.0 (`off`: `0`, `resources`: `0` тулов / `5` read-only URI, `bridge`: `1` тул `ngpowers_cli` / `5` URI), `agent_roster: lean | full`, мульти-IDE цели (`antigravity`, `claude`, `cursor`, `opencode`, `gigacode`), сценарии апгрейда и отключения.
-* **[skill-audit-report.md](skill-audit-report.md)** — итоговый отчёт гибридного аудита всех `52` навыков (`ngpowers skill-audit`: встроенный движок `SPEC/ERR/HON/SEC` + `SkillSpector` + `cisco-ai-skill-scanner`, исключения пользовательских `data/`) и эталонная проверка по SHA-256 lockfile.
+* **[skill-audit-report.md](skill-audit-report.md)** — итоговый отчёт гибридного аудита всех `54` навыков (`ngpowers skill-audit`: встроенный движок `SPEC/ERR/HON/SEC` + `SkillSpector` + `cisco-ai-skill-scanner`, `--fail-on low` с `0` активных замечаний, контроль устаревшего бейзлайна `--prune-baseline`/`--fail-on-stale-baseline`, исключения пользовательских `data/`) и эталонная проверка по SHA-256 lockfile.
 
 ### Практические кейсы использования
 1. **[01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md)** — минимизация рутины в маленькой команде: `pdlc-lite`, `Intent-Lite`, двухфазный `Fast Track` (включая polyrepo `--repo-dir` и автовывод репо по `--file`) и экстренный `Hotfix` с автопостмортемом.

@@ -1,4 +1,4 @@
-# NGPowers (`v2.2.0`) — Модульный фреймворк Agentic PDLC & AI-PSLC
+# NGPowers (`v2.3.0`) — Модульный фреймворк Agentic PDLC & AI-PSLC
 
 **NGPowers** — вендоро- и проектонезависимый инженерный фреймворк и единый CLI (`ngpowers` / `ngp`) на архитектуре **Micro-Kernel + Composable Domain Packs** для управления полным жизненным циклом разработки (PDLC) и эксплуатации (AI-PSLC) с участием ИИ-агентов.
 
@@ -54,7 +54,7 @@
 3. [Рабочий цикл разработки (SDLC Lifecycle)](#3-рабочий-цикл-разработки-sdlc-lifecycle)
 4. [Ключевые возможности, улучшения и за счет чего они достигаются](#4-ключевые-возможности-улучшения-и-за-счет-чего-они-достигаются)
 5. [Справочник команд CLI (`ngpowers` / `ngp`)](#5-справочник-команд-cli-ngpowers--ngp)
-6. [Инструменты сервера FastMCP](#6-инструменты-сервера-fastmcp)
+6. [Сервер MCP 2.0 (`off` по умолчанию, не-дублирующий слой)](#6-сервер-mcp-20-off-по-умолчанию-не-дублирующий-слой)
 7. [Структура фреймворка и целевого проекта](#7-структура-фреймворка-и-целевого-проекта)
 
 ---
@@ -134,7 +134,7 @@ ngpowers reconfigure --dir /path/to/your/project --preset pdlc-standard --env cu
 
 При установке инсталлятор:
 1. Создает структуру `.ngpowers/` (`config.yml`, `profile.yml`, `state.db` в `WAL`-режиме, `memory_bank`, `workspaces`, `reports`).
-2. Монтирует **селективные Directory Junctions по каждому включенному навыку** из `skills/catalog.yml` (в `--scope global` складывает их в `$NGPOWERS_HOME/skills` и `~/.agents/skills`), чистит отключённые ссылки при `update`/`reconfigure` и монтирует `agent_roster: lean` (`≤ 4` ролевых субагентов под активный стек по умолчанию для всех IDE). Для `--env antigravity` профили субагентов в `.agents/agents/ngpowers-*.md` (и `~/.agents/agents/` при `--scope global`) генерируются с явным frontmatter (`subagent: true`, `mainAgent: false` и least-privilege `tools:` — с правами записи/запуска для `backend-dev`, `frontend-dev`, `dba`, `qa` и без `edit_file`/`write_file` для ролей аудита и аналитики), тогда как `.ngpowers/agents/` и другие IDE сохраняют канонический формат.
+2. Монтирует **селективные Directory Junctions по каждому включенному навыку** из `skills/catalog.yml` (в `--scope global` складывает их в `$NGPOWERS_HOME/skills` и `~/.agents/skills`), чистит отключённые ссылки при `update`/`reconfigure` и монтирует `agent_roster: lean` (`≤ 5` ролевых субагентов под активный стек по умолчанию для всех IDE). Для `--env antigravity` профили субагентов в `.agents/agents/ngpowers-*.md` (и `~/.agents/agents/` при `--scope global`) генерируются с явным frontmatter (`subagent: true`, `mainAgent: false` и least-privilege `tools:` — с правами записи/запуска для `backend-dev`, `frontend-dev`, `dba`, `qa` и без `edit_file`/`write_file` для ролей аудита и аналитики), тогда как `.ngpowers/agents/` и другие IDE сохраняют канонический формат.
 3. Обновляет управляемый блок маршрутизации `Требование -> Компонент -> Команда проверки` в корневой точке входа выбранной IDE (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md` и др.) и управляемый блок `# >>> NGPowers managed ignores` в `.gitignore`.
 4. Для Antigravity (`--env antigravity`) создаёт контейнер `.agents/plugins/ngpowers-mcp/` с `plugin.json` и `hooks.json` (`SessionStart` + `PreToolUse`, управляется через `hooks.enabled`), сохраняет пользовательские MCP-серверы и ставит Git-хуки (`pre-commit`, `post-checkout`, `post-merge`). При `--mcp-mode resources|bridge` (по умолчанию `off`) дополнительно генерирует `.vscode/mcp.json` и `.agents/plugins/ngpowers-mcp/mcp_config.json`.
 
@@ -185,7 +185,7 @@ flowchart TD
 * **Мультиролевой анализ:** ТЗ и текущая кодовая база (`As-Is vs To-Be`) анализируются с 5 сторон: Product Owner (отсечение лишнего, метрики), Business Analyst (сценарии, конечные автоматы FSM, краевые случаи), Systems Analyst / Architect (контракты API, таблицы и индексы БД, идемпотентность), Backend/Frontend Lead (разделение слоев, состояния UI), Team Lead (нарезка на PR-инкременты).
 * **Разрешение серых зон (`/ngpowers-grill-me`):** если в требованиях есть противоречия или неопределенность, агент задает 3–6 предметных вопросов с вариантами решений до начала генерации файлов. Вопросы о том, что уже видно в коде репозитория, не задаются.
 * **Двухуровневая структура без дублирования (`track=epic_slice`):** создается один мастер-документ эпика (`epic_decomposition.md` с графом зависимостей волн `Wave 0 -> Wave 1 -> Wave N`) и самодостаточные файлы подзадач (`tasks/<TASK-ID>_<slug>.md`). При активации (`ngpowers activate-subtask --epic <EPIC-ID> --task <TASK-ID>`) создаётся только компактный `task.md` со ссылкой `source_spec` на спеку эпика без переписывания `purpose.md` и `prd.md`, а для артефактов всех фаз задаются бюджеты размера `documentation.size_budgets` (`purpose <= 8 KB`, `prd <= 18 KB`, `task <= 8 KB`, `walkthrough <= 8 KB`).
-* **Планировщик волн и Pre-Flight сверка реальности (`/ngpowers-run`):** перед стартом подзадачи или волны команда `ngpowers run-preflight` (`--epic <E> [--wave <N>]` или `--task <T>`) проверяет актуальность ссылок (`missing_files`), коммиты по целевым файлам после создания спека (`touched_spec_files_commits`), активные lockstep-зависимости (`--link-task`) и собирает бесконфликтные параллельные батчи с учётом лимита `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `3`).
+* **Планировщик волн и Pre-Flight сверка реальности (`/ngpowers-run`):** перед стартом подзадачи или волны команда `ngpowers run-preflight` (`--epic <E> [--wave <N>]` или `--task <T>`) проверяет актуальность ссылок (`missing_files`), коммиты по целевым файлам после создания спека (`touched_spec_files_commits`), активные lockstep-зависимости (`--link-task`) и собирает бесконфликтные параллельные батчи с учётом лимита `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `5`).
 
 ### Стандартный цикл (Фазы 0–4)
 1. **Фаза 0 — Концепт и бизнес-цели (`/ngpowers-purpose`):**
@@ -246,21 +246,21 @@ flowchart TD
 
 ### 4.5. Многоступенчатый контроль качества, TDD и безопасность
 * **Двунаправленная матрица трассируемости (`ngpowers traceability`):** связывает требования из `purpose.md` и `prd.md` с конкретными файлами реализации и тестовыми функциями (`test_*`, `Test*`, `it(...)`), выявляя требования без тестов и файлы, измененные вне рамок ТЗ (Scope Creep).
-* **Контроль TDD, покрытия и честности тестов (`ngpowers enforce-coverage` + `ngpowers test-honesty`):** проверяет наличие модульных тестов, порог покрытия и отсутствие фейковых антипаттернов (`Skip`, тесты без ассертов), а красный тест до реализации фиксируется через `ngpowers_verify_red_test`.
-* **Декларативные политики, ACP `R0–R5` и Guardrails (`ngpowers policy`, `ngpowers acp`, `ngpowers.core.execution_backend`):** 6 встроенных политик (`POL-SEC/ARCH/QUAL/GOV/OPS/PROD-001`), валидация ISO-даты `YYYY-MM-DD` в `risk_acceptance`, тампер-очевидная хэш-цепь `.ngpowers/audit.jsonl`, `GuardrailsMiddleware` и единый ACP Kill-Switch (`acp revoke --scope all`) на всех CLI и MCP-инструментах.
+* **Контроль TDD, покрытия и честности тестов (`ngpowers enforce-coverage` + `ngpowers test-honesty`):** проверяет наличие модульных тестов, порог покрытия и отсутствие фейковых антипаттернов (`Skip`, тесты без ассертов), а красный тест до реализации фиксируется через `ngpowers self-heal-runner --verify-red`.
+* **Декларативные политики, ACP `R0–R5` и Guardrails (`ngpowers policy`, `ngpowers acp`, `ngpowers.core.execution_backend`):** 6 встроенных политик (`POL-SEC/ARCH/QUAL/GOV/OPS/PROD-001`), валидация ISO-даты `YYYY-MM-DD` в `risk_acceptance`, тампер-очевидная хэш-цепь `.ngpowers/audit.jsonl`, универсальный построчный `GuardrailsMiddleware` (включая маскирование некавыченных `KEY=VALUE` и паролей в URI на выводе всех CLI и MCP-команд) и единый ACP Kill-Switch (`acp revoke --scope all`).
 * **Генерация каркасов E2E-тестов (`ngpowers e2e-gen`):** преобразует сценарии `Given / When / Then` из `prd.md` в готовые шаблоны тестов Playwright (`.spec.ts`).
 * **Независимое ревью в режиме «Адвокат дьявола» (`ngpowers code-review`):** анализирует `git diff` перед слиянием на предмет проглатывания ошибок (`_ = err`, пустые `catch`), отсутствия таймаутов контекста, удаления существующих тестов или добавления необоснованных директив `nolint`.
 * **Встроенный сканер безопасности (`ngpowers owasp-scan`):** проверяет код на утечки API-ключей, токенов, приватных ключей и номеров карт (с проверкой алгоритмом Луна), SQL/LDAP/Command-инъекции, отключение проверки TLS (`InsecureSkipVerify`), небезопасные настройки JWT и использование `:latest` в `Dockerfile`, распознаёт тестовые модули Rust (`tests.rs`, `*_test.rs`), безопасно маскирует встроенные `#[cfg(test)]` блоки и корректно сканирует внутри `.ngpowers/workspaces/*` worktree.
 * **AST Diff-Mutation Testing (`ngpowers mutate`):** мутирует только изменённые строки с AST-сужением импортируемых тестов, автоподхватом `.ngpowers/mutation.yml`, лимитами `--baseline-timeout` / `--max-duration` и поддержкой ratchet-бейзлайна.
 * **Diff-First верификация и Risk-Adaptive CISO (`security.risk_adaptive: true`):** `validate-verify`, `test-honesty` и `detect-spec-drift` в первую очередь проверяют изменённые файлы из `git diff` задачи (ускоряя фидбек и исключая шум по легаси-коду), а CISO-контур автоматически масштабирует глубину аудита: `maximum` (ASVS L3 6 фаз) на высокорисковых диффах (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/удалённые проверки) и `balanced`/`minimal` на низкорисковых правках UI/документации.
-* **Гибридный аудит безопасности и качества навыков (`ngpowers skill-audit`):** объединяет встроенный движок `SPEC/ERR/HON/SEC` и внешние сканеры (`SkillSpector`, `cisco-skill-scanner`), контролирует целостность по SHA-256 lockfile (`skills/skill-audit-lock.json`), исключает пользовательские каталоги `data/` в локальных скиллах и встраивается в опциональный `.githooks/pre-push` гейт.
+* **Гибридный аудит безопасности и качества навыков (`ngpowers skill-audit`):** объединяет встроенный движок `SPEC/ERR/HON/SEC` и внешние сканеры (`SkillSpector`, `cisco-skill-scanner`), контролирует целостность по SHA-256 lockfile (`skills/skill-audit-lock.json`), автоматически отслеживает устаревшие и осиротевшие правила бейзлайна (`--prune-baseline`, `--fail-on-stale-baseline`), исключает пользовательские каталоги `data/` в локальных скиллах и встраивается в опциональный `.githooks/pre-push` гейт.
 * **Предохранитель от зацикливания (Circuit Breaker) и самоисправление (`ngpowers self-heal-runner`):** все попытки прогона тестов и правок фиксируются в `state.db`. Если агент совершает 5 безуспешных попыток подряд с одной и той же ошибкой, срабатывает предохранитель, останавливающий бесконечный цикл правок и формирующий сводку для разработчика.
 
 ### 4.6. Самодиагностика и аналитика процесса (SDLC Diagnostics & Analytics)
 * **Детектор рассинхронизаций (`ngpowers diagnose`):** находит зависшие или брошенные ворктри, задачи, заархивированные без удаления рабочей папки, и осиротевшие записи в `state.db`, предлагая безопасное автоисправление (`ngpowers diagnose --fix-all`).
 * **Локальные HTML-отчеты и дашборд (`ngpowers db` + `ngpowers telemetry`):** генерирует автономные HTML-отчеты по отдельной фиче (`sdlc_report_<task_id>.html`) для прикрепления к PR/MR, а также общий дашборд проекта (`sdlc_dashboard.html`) с таймлайном фаз, статистикой дефектов и рейтингом наиболее часто ломающихся файлов (Hotspot File Radar).
 
-### 4.7. Lean Harness (`v2.2.0`): CLI-First, мульти-IDE хуки, Scope Guard и Harness Eval
+### 4.7. Lean Harness & CLI-First (`v2.3.0`): мульти-IDE хуки, Scope Guard и Harness Eval
 * **Сверхлёгкий Turn-0 профиль (`mcp_mode: off`, `agent_roster: lean`, `include_admin_skills: false`):** по умолчанию использует чистый CLI-First (`0` MCP-инструментов в Turn-0 промпте; доступны `--mode resources` на `5` read-only `ngpowers://` ресурсов и `--mode bridge` на `1` динамический CLI-мост), `≤ 5` стековых профилей субагентов и скрывает `5` редких `admin`-навыков.
 * **Мульти-IDE хуки и Scope Guard (`ngpowers agy-hooks`, `ngpowers dispatch`):** единая команда `ngpowers agy-hooks --format <antigravity|claude|cursor>` выдаёт краткий `SessionStart` и в `PreToolUse` включает аппаратный Scope Guard по `.ngpowers_handoff.json` (`in_scope_files` / `out_of_scope_files`), защиту от правок мимо worktree, гард под `run-compact` и блокировку опасных команд; при завершении `ngpowers dispatch complete` выполняет **post-hoc `git diff` Scope Audit** (работает в любой IDE, включая GigaCode без хуков).
 * **Параллелизм и гигиена (`code-map`, `run-compact`, `context-audit`, `hygiene`):** `circuit_breaker.max_parallel_dev_subagents` = `5` (без циклов опроса), `ngpowers code-map` кэширует сигнатуры в `.ngpowers/code_map/`, `ngpowers run-compact` сжимает шумные логи, а `ngpowers context-audit` / `prune-context` контролируют Turn-0 бюджет, неиспользуемые MCP-тулы и CLI-телеметрию.
@@ -310,11 +310,11 @@ flowchart TD
 | `ngpowers context-audit [--strict] [--json]` | Аудит Turn-0 бюджета (`AGENTS.md`/`GEMINI.md`), правил `.agents/rules/*.md`, битых ссылок (включая `context_overlays`), bloat-проверки worktrees/skills/артефактов, памяти и MCP-тулов |
 | `ngpowers prune-context [--dry-run\|--apply] [--json]` | Выявление и очистка раздутого контекста, пустых worktree и старых логов |
 | `ngpowers hygiene [--rotate-logs] [--prune-empty-worktrees] [--max-mb 5.0] [--json]` | Ротация `.jsonl` > порога (`5.0 MB` по умолчанию) в `.gz`, аудит раздутых артефактов и очистка пустых директорий |
-| `ngpowers skill-audit [--since <ref>\|--all] [--scanners auto\|native\|all] [--verify-lock\|--update-lock] [--fail-on high\|medium]` | Гибридный аудит безопасности и качества навыков (`SPEC/ERR/HON/SEC` + внешние сканеры + SHA-256 lockfile; алиас `audit-skills`) |
+| `ngpowers skill-audit [--since <ref>\|--all] [--scanners auto\|native\|all] [--verify-lock\|--update-lock] [--fail-on low\|medium\|high] [--prune-baseline] [--fail-on-stale-baseline]` | Гибридный аудит безопасности и качества навыков (`SPEC/ERR/HON/SEC` + внешние сканеры + SHA-256 lockfile + очистка устаревшего бейзлайна; алиас `audit-skills`) |
 | `ngpowers quick-validate <skill_dir> [--strict]` | Строгая валидация структуры и метаданных `SKILL.md` (включая проверку описаний и word-boundary guardrails) |
 | `ngpowers harness-selftest` / `ngpowers harness-eval [--json]` | Самодиагностика контрактов харнеса (Turn-0, MCP 2.0 `mcp_v2_contract`, хуки) и прогон проектных evals из `.ngpowers/evals/*.yml` |
 | `ngpowers test [--fast \| --all] [--parallel N]` | Быстрый или полный параллельный запуск тестов фреймворка с буферизацией логов |
-| `ngpowers --version` / `-V` / `ngpowers version --bump X.Y.Z` / `ngpowers mcp [--mode off\|resources\|bridge]` | Версия CLI (`2.2.0`), SSOT-релизы и запуск опционального MCP 2.0 сервера (`off` по умолчанию) |
+| `ngpowers --version` / `-V` / `ngpowers version --bump X.Y.Z` / `ngpowers mcp [--mode off\|resources\|bridge]` | Версия CLI (`2.3.0`), SSOT-релизы и запуск опционального MCP 2.0 сервера (`off` по умолчанию) |
 
 ### Управление задачами, памятью и изолированными воркспейсами
 | Команда | Описание |
@@ -390,7 +390,7 @@ NGPowers следует строгому принципу **CLI-First (без д
   - `ngpowers://task/{task_id}` — unified context snapshot задачи;
   - `ngpowers://worktrees` — снимок активных Git worktree;
   - `ngpowers://events/inbox` — очередь инцидентов и групп ошибок аддона `events`.
-- **`mcp_mode: bridge` (`--mode bridge`):** те же **`5` ресурсов** плюс **`1` динамический CLI-мост `ngpowers_cli(command, args)`** (резолвит любую команду строго из [`ngpowers/cli/catalog.py`](ngpowers/cli/catalog.py), предназначается для клиентов без доступа к терминалу).
+- **`mcp_mode: bridge` (`--mode bridge`):** те же **`5` ресурсов** плюс **`1` динамический CLI-мост `ngpowers_cli(command, args)`** (резолвит команды каталога [`ngpowers/cli/catalog.py`](ngpowers/cli/catalog.py), включая встроенные read-only `doctor`, `version`, `list`, `help`, при этом `run` и `mcp` запрещены; предназначается для клиентов без доступа к терминалу).
 
 Все вызовы как через `ngpowers_cli` в `bridge`, так и через `ngpowers` CLI защищены единым `GuardrailsMiddleware` и ACP Kill-Switch (`acp revoke --scope all`). Для запуска быстрых модульных тестов используется `ngpowers test --fast`, а полного параллельного прогона — `ngpowers test --all --parallel 2`.
 

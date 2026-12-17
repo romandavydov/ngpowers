@@ -1,17 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-16 22:00:08 UTC
+- **Generated:** 2026-12-17 22:05:03 UTC
 - **Skills Audited:** 54
 - **Summary:** PASS `54` | WARN `0` | FAIL `0` | Average Score **100/100**
-- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `1` | INFO `0` | Suppressed `141`
+- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `21`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.2.0` | 1 | 1401 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 131 | 80930 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 10 | 18847 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 839 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 20 | 21590 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 6879 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -19,7 +19,7 @@
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `ngpowers-agent-installer` | **PASS** | 100 | 100 | 100 | 100 | 100 | 55 | 193 | 0 |
 | `ngpowers-agent-team` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 191 | 0 |
-| `ngpowers-api-specs-builder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 57 | 165 | 0 |
+| `ngpowers-api-specs-builder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 165 | 0 |
 | `ngpowers-architecture-resilience-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 199 | 0 |
 | `ngpowers-artifact-reverse-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 192 | 0 |
 | `ngpowers-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 70 | 190 | 0 |
@@ -31,10 +31,10 @@
 | `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 104 | 203 | 0 |
 | `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 163 | 0 |
 | `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 171 | 0 |
-| `ngpowers-decompose` | **PASS** | 100 | 97 | 100 | 100 | 100 | 185 | 179 | 1 |
+| `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 178 | 179 | 0 |
 | `ngpowers-design` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 208 | 0 |
 | `ngpowers-diagnostics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 165 | 0 |
-| `ngpowers-doc-craft` | **PASS** | 100 | 100 | 100 | 100 | 100 | 51 | 194 | 0 |
+| `ngpowers-doc-craft` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 194 | 0 |
 | `ngpowers-events-ops` | **PASS** | 100 | 100 | 100 | 100 | 100 | 43 | 191 | 0 |
 | `ngpowers-events-setup` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 183 | 0 |
 | `ngpowers-frontend` | **PASS** | 100 | 100 | 100 | 100 | 100 | 84 | 178 | 0 |
@@ -50,14 +50,14 @@
 | `ngpowers-plan` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 220 | 0 |
 | `ngpowers-playwright-e2e` | **PASS** | 100 | 100 | 100 | 100 | 100 | 67 | 186 | 0 |
 | `ngpowers-prd-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 161 | 0 |
-| `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 192 | 0 |
-| `ngpowers-pslc-change-risk` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 145 | 0 |
-| `ngpowers-pslc-drills` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 214 | 0 |
+| `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 192 | 0 |
+| `ngpowers-pslc-change-risk` | **PASS** | 100 | 100 | 100 | 100 | 100 | 69 | 145 | 0 |
+| `ngpowers-pslc-drills` | **PASS** | 100 | 100 | 100 | 100 | 100 | 58 | 214 | 0 |
 | `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 68 | 152 | 0 |
-| `ngpowers-pslc-knowledge` | **PASS** | 100 | 100 | 100 | 100 | 100 | 76 | 151 | 0 |
+| `ngpowers-pslc-knowledge` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 151 | 0 |
 | `ngpowers-pslc-runbooks` | **PASS** | 100 | 100 | 100 | 100 | 100 | 74 | 145 | 0 |
-| `ngpowers-pslc-service-readiness` | **PASS** | 100 | 100 | 100 | 100 | 100 | 92 | 218 | 0 |
-| `ngpowers-pslc-triage` | **PASS** | 100 | 100 | 100 | 100 | 100 | 61 | 145 | 0 |
+| `ngpowers-pslc-service-readiness` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 218 | 0 |
+| `ngpowers-pslc-triage` | **PASS** | 100 | 100 | 100 | 100 | 100 | 60 | 145 | 0 |
 | `ngpowers-purpose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 213 | 0 |
 | `ngpowers-python` | **PASS** | 100 | 100 | 100 | 100 | 100 | 45 | 179 | 0 |
 | `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 219 | 0 |
@@ -70,12 +70,8 @@
 | `ngpowers-update` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 187 | 0 |
 | `ngpowers-verify` | **PASS** | 100 | 100 | 100 | 100 | 100 | 125 | 177 | 0 |
 | `ngpowers-webapp-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 61 | 202 | 0 |
-| `ngpowers-worktrees` | **PASS** | 100 | 100 | 100 | 100 | 100 | 76 | 178 | 0 |
+| `ngpowers-worktrees` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 178 | 0 |
 
 ## 3. Detailed Findings
 
-### `ngpowers-decompose` (PASS, 100/100)
-
-| Severity | Rule | Engine | Location | Message | Remediation |
-|---|---|---|---|---|---|
-| `LOW` | `SPEC-005` | `native` | `SKILL.md:181` | SKILL.md has 185 lines (> 180 line progressive-disclosure budget). | Offload detailed examples/checklists into references/*.md. |
+No active findings across audited skills.

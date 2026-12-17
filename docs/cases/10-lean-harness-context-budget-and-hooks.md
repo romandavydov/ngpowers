@@ -1,4 +1,4 @@
-# Кейс 10 (Lean Harness `v2.2.0`): CLI-First, MCP 2.0 (`off` | `resources` | `bridge`), мульти-IDE хуки и Scope Guard
+# Кейс 10 (Lean Harness `v2.3.0`): CLI-First, MCP 2.0 (`off` | `resources` | `bridge`), мульти-IDE хуки и Scope Guard
 
 **Контекст команды:** команда использует Antigravity, Cursor, Claude Code, VS Code или GigaCode в крупных репозиториях с длинными агентскими сессиями. Нужно свести стартовый бюджет контекста (Turn-0) к нулю через CLI-First (`mcp_mode: off`), защитить ветку и скоуп подзадач детерминированными хуками и post-hoc `git diff` аудитом, сжимать шумные логи и контролировать качество харнеса и эргономику CLI через `cli_telemetry`.
 
@@ -100,7 +100,7 @@ context_budget:
   skills_total_warn_bytes: 15360
   skills_total_fail_bytes: 20480
   mcp_tools_warn_count: 5
-  static_agents_warn_count: 4
+  static_agents_warn_count: 5
   service_spec_warn_bytes: 30720
   stale_memory_days: 30
   max_log_mb: 5.0
