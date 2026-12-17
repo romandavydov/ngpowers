@@ -1,19 +1,19 @@
-# Кейс 10 (Lean Harness `v2.2.0`): CLI-First, Core MCP, мульти-IDE хуки, Scope Guard и авто-evals
+# Кейс 10 (Lean Harness `v2.2.0`): CLI-First, MCP 2.0 (`off` | `resources` | `bridge`), мульти-IDE хуки и Scope Guard
 
-**Контекст команды:** команда использует Antigravity, Cursor, Claude Code, VS Code или GigaCode в крупных репозиториях с длинными агентскими сессиями. Нужно свести стартовый бюджет контекста (Turn-0) к минимуму через CLI-First (`mcp_mode: core`), защитить ветку и скоуп подзадач детерминированными хуками и post-hoc `git diff` аудитом, сжимать шумные логи и контролировать качество харнеса и эргономику CLI через `cli_telemetry`.
+**Контекст команды:** команда использует Antigravity, Cursor, Claude Code, VS Code или GigaCode в крупных репозиториях с длинными агентскими сессиями. Нужно свести стартовый бюджет контекста (Turn-0) к нулю через CLI-First (`mcp_mode: off`), защитить ветку и скоуп подзадач детерминированными хуками и post-hoc `git diff` аудитом, сжимать шумные логи и контролировать качество харнеса и эргономику CLI через `cli_telemetry`.
 
-**Выбранный режим:** любой пресет (`pdlc-*`, `pslc-*`, `e2e-*`) с параметрами по умолчанию (`mcp_mode: core`, `agent_roster: lean`, `include_admin_skills: false`).
+**Выбранный режим:** любой пресет (`pdlc-*`, `pslc-*`, `e2e-*`) с параметрами по умолчанию (`mcp_mode: off`, `agent_roster: lean`, `include_admin_skills: false`).
 
 ---
 
-## Шаг 1. Профиль Lean Harness (`mcp_mode: core`, `agent_roster: lean`, `include_admin_skills: false`)
+## Шаг 1. Профиль Lean Harness (`mcp_mode: off`, `agent_roster: lean`, `include_admin_skills: false`)
 
 При установке `ngpowers install --dir . --preset pdlc-standard --env antigravity` (или для мульти-IDE: `--env antigravity claude cursor gigacode`) параметры контекста задаются в `.ngpowers/config.yml` и применяются командой `ngpowers update`:
 
 ```yaml
 # .ngpowers/config.yml
 profile:
-  mcp_mode: "core"              # core (4-6 фасадов, CLI-First) | compact (7-13 фасадов) | off (чистый CLI)
+  mcp_mode: "off"               # off (CLI-First по умолчанию, 0 тулов) | resources (5 read-only URI) | bridge (ресурсы + 1 мост ngpowers_cli)
   agent_roster: "lean"          # lean (<= 5 ролевых субагентов) | full (все 9)
   include_admin_skills: false   # скрывает 5 редких admin-навыков (bootstrap, diagnostics, update и др.)
 ```
@@ -22,24 +22,26 @@ profile:
 # Применить обновлённый профиль к ссылкам навыков, ролям субагентов, хукам и MCP-конфигам
 ngpowers update --dir .
 
-# Переключиться на чистый CLI без MCP или задать профиль флагами поверх --preset:
-ngpowers reconfigure --dir . --preset pdlc-standard --mcp-mode off --agent-roster lean --no-include-admin-skills --org-mode small_team
+# Переключиться на режим read-only MCP Resources или динамического моста поверх --preset:
+ngpowers reconfigure --dir . --preset pdlc-standard --mcp-mode resources --agent-roster lean --no-include-admin-skills --org-mode small_team
 ```
 
-**Как работают вызовы в CLI-First + `core` MCP:** 95% оркестрации и валидации идёт через детерминированный CLI (`ngpowers dispatch ...`, `ngpowers db ...`, `ngpowers test --fast`), а через MCP остаются только 4–6 ключевых фасадов (`ngpowers_task`, `ngpowers_context`, `ngpowers_worktree`, `ngpowers_security`, плюс `ngpowers_pslc` / `ngpowers_events` по профилю):
+**Как работают вызовы в CLI-First + MCP 2.0:** 100% императивной оркестрации и валидации идёт через единый CLI (`ngpowers begin-task`, `ngpowers checkpoint`, `ngpowers worktree spawn`, `ngpowers dispatch`, `ngpowers db`, `ngpowers test --fast`):
 
-```python
-ngpowers_worktree(action="spawn", params={"branch": "feat/TASK-301", "task_id": "TASK-301", "title": "Payment retries"})
-ngpowers_context(action="phase", params={"task_id": "TASK-301", "phase": 3})
+```bash
+ngpowers begin-task --task TASK-301 --title "Payment retries" --service backend --json
+ngpowers worktree spawn feat/TASK-301 --task-id TASK-301 --title "Payment retries"
+ngpowers context-slice --task TASK-301 --phase 3 --json
+ngpowers checkpoint --task TASK-301 --file src/api/retry.py --add-fact "Retries capped at 3" --json
 ```
 
-*(Если нужны расширенные MCP-фасады без CLI, используйте `--mcp-mode compact`, либо отключите MCP полностью через `--mcp-mode off` / `ngpowers mcp --profile pdlc --mode off`.)*
+*(Если клиенту нужен read-only доступ к состоянию без форка subprocess, используйте `--mcp-mode resources` — `5` ресурсов `ngpowers://status`, `ngpowers://tasks`, `ngpowers://task/{task_id}`, `ngpowers://worktrees`, `ngpowers://events/inbox`; для без-терминальных сред доступен `--mcp-mode bridge` с 1 мостом `ngpowers_cli`.)*
 
 ---
 
 ## Шаг 2. Мульти-IDE хуки (`ngpowers agy-hooks`) и двухуровневый Scope Guard
 
-* Для `--env antigravity` создаются `.agents/plugins/ngpowers-mcp/mcp_config.json` и `hooks.json`, а ролевые профили `.agents/agents/ngpowers-*.md` получают `subagent: true`, `mainAgent: false` и least-privilege `tools:`.
+* Для `--env antigravity` создаются `.agents/plugins/ngpowers-mcp/plugin.json` и `hooks.json` (а `mcp_config.json` создаётся только при `--mcp-mode resources|bridge`), а ролевые профили `.agents/agents/ngpowers-*.md` получают `subagent: true`, `mainAgent: false` и least-privilege `tools:`.
 * Для `--env claude` и `--env cursor` инсталлятор добавляет портативные хуки (`ngpowers agy-hooks --format claude|cursor --event ...`) в `.claude/settings.json` и `.cursor/hooks.json` соответственно; `--env gigacode` разворачивает CLI/skills/agents контракт в `.gigacode/` без IDE-хуков.
 * `SessionStart` выводит сжатую сводку (`≤ 12` строк) активных задач, ворктри и бюджета контекста.
 * Профили субагентов ограничивают одновременный fan-out по `circuit_breaker.max_parallel_dev_subagents` (по умолчанию `5`) и запрещают polling-циклы.
@@ -97,7 +99,7 @@ context_budget:
   skill_desc_warn_bytes: 250   # лимит описания одного SKILL.md
   skills_total_warn_bytes: 15360
   skills_total_fail_bytes: 20480
-  mcp_tools_warn_count: 20
+  mcp_tools_warn_count: 5
   static_agents_warn_count: 4
   service_spec_warn_bytes: 30720
   stale_memory_days: 30
@@ -120,7 +122,7 @@ ngpowers hygiene --rotate-logs --prune-empty-worktrees --max-mb 5.0 --json
 
 ## Шаг 5. Самопроверка харнеса, кастомные evals и метрики `context_health`
 
-Команда `ngpowers harness-selftest` (алиас `ngpowers harness-eval`) проверяет `8` встроенных контрактов харнеса (`turn0_doc_budget`, `turn0_skills_budget`, `context_audit_pass`, `mcp_compact_contract`, `hooks_session_start`, `hooks_pretool_deny_ngpowers_rm`, `hooks_pretool_allow_doc`, `hooks_stop_loop_safe`) и дополнительно прогоняет проектные сценарии из `.ngpowers/evals/*.yml`:
+Команда `ngpowers harness-selftest` (алиас `ngpowers harness-eval`) проверяет `8` встроенных контрактов харнеса (`turn0_doc_budget`, `turn0_skills_budget`, `context_audit_pass`, `mcp_v2_contract`, `hooks_session_start`, `hooks_pretool_deny_ngpowers_rm`, `hooks_pretool_allow_doc`, `hooks_stop_loop_safe`) и дополнительно прогоняет проектные сценарии из `.ngpowers/evals/*.yml`:
 
 ```yaml
 # .ngpowers/evals/harness.yml

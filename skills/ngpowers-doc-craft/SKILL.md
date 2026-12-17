@@ -23,7 +23,6 @@ Audit and refine RU/EN project documentation and engineering artifacts (`purpose
    ```bash
    ngpowers check-doc-slop --file <path>
    ```
-   *(or MCP: `ngpowers_spec(action="check_slop", params={"file_path": "<path>"})`)*
 2. Load matching references on demand:
    - RU or mixed RU/EN artifacts -> [references/slop-patterns-ru.md](./references/slop-patterns-ru.md)
    - EN docs (`SKILL.md`, `README.md`, `postmortem.md`) -> [references/slop-patterns-en.md](./references/slop-patterns-en.md)

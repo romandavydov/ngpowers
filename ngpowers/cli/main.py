@@ -591,12 +591,13 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                 raise
             except Exception:
                 pass
+        guardrails = None
         try:
             from ngpowers.core.execution_backend import GuardrailsMiddleware
             guardrails = GuardrailsMiddleware(project_root=project_root)
             forwarded_args = [guardrails.sanitize_input(str(a)) for a in forwarded_args]
         except Exception:
-            pass
+            guardrails = None
 
     t0 = time.perf_counter()
     status = "OK"
@@ -628,8 +629,14 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
         if compact_enabled:
             sys.stdout = orig_stdout
             sys.stderr = orig_stderr
+            guardrails = None if not (not is_help_call and os.path.isdir(os.path.join(project_root, ".ngpowers"))) else locals().get("guardrails")
             out_text = out_buf.getvalue() if out_buf is not None else ""
             err_text = err_buf.getvalue() if err_buf is not None else ""
+            if guardrails is not None:
+                if out_text:
+                    out_text = guardrails.redact_text(out_text)
+                if err_text:
+                    err_text = guardrails.redact_text(err_text)
             combined = out_text
             if err_text:
                 if combined and not combined.endswith("\n"):

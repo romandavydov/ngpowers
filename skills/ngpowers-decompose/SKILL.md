@@ -179,7 +179,7 @@ After generating `epic_decomposition.md` and `tasks/<task_id>_<slug>.md`:
    1. `(Recommended)` Keep artifacts in `<epics_dir>/` only (pick up later).
    2. Activate initial wave (`Wave 0` or specific `TASK-ID`) into `<active_dir>/`.
    3. Activate selected tasks or the entire epic into `<active_dir>/`.
-3. **Only when explicitly requested by the user**, run `ngpowers activate-subtask` (or MCP `ngpowers_task(action="activate_subtask")`) to create a slim `docs/active/<task_id>_<slug>/task.md` (`track=epic_slice`, referencing `source_spec` without duplicating `purpose.md`/`prd.md`):
+3. **Only when explicitly requested by the user**, run `ngpowers activate-subtask` to create a slim `docs/active/<task_id>_<slug>/task.md` (`track=epic_slice`, referencing `source_spec` without duplicating `purpose.md`/`prd.md`):
    ```bash
    ngpowers activate-subtask --epic <EPIC-ID> --task <TASK-ID>   # or --task <TASK-ID> | --wave 0 | --all
    ```

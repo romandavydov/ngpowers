@@ -20,7 +20,6 @@ Check live compliance anytime:
 ```bash
 ngpowers drill status --json
 ```
-(Or via MCP tool `ngpowers_ops(action="drill_status")`.)
 
 ## 2. Running a Structured No-AI Emergency Drill (GameDay)
 

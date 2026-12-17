@@ -26,42 +26,37 @@ class TestRegistryConsistency(unittest.TestCase):
         self.assertEqual(missing, {}, f"Broken CLI aliases: {missing}")
 
     def test_all_mcp_tools_are_prefixed_with_ngpowers(self):
-        mcp_path = ROOT / "ngpowers" / "mcp" / "server.py"
-        tree = ast.parse(mcp_path.read_text(encoding="utf-8"), filename=str(mcp_path))
-        non_prefixed = []
-        tool_count = 0
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                is_mcp_tool = False
-                for dec in node.decorator_list:
-                    dec_src = ast.unparse(dec)
-                    if "mcp.tool" in dec_src:
-                        is_mcp_tool = True
-                        break
-                if is_mcp_tool:
-                    tool_count += 1
-                    if not node.name.startswith("ngpowers_"):
-                        non_prefixed.append(node.name)
-        self.assertEqual(tool_count, 13)
-        self.assertEqual(non_prefixed, [], f"MCP tools missing 'ngpowers_' prefix: {non_prefixed}")
-
-    def test_mcp_tool_scopes_match_registered_tools_1_to_1(self):
         import ngpowers.mcp.server as mcp_server
+
         mcp_path = ROOT / "ngpowers" / "mcp" / "server.py"
         tree = ast.parse(mcp_path.read_text(encoding="utf-8"), filename=str(mcp_path))
-        actual_tools = set()
+        decorator_tools = []
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if any("mcp.tool" in ast.unparse(dec) for dec in node.decorator_list):
-                    actual_tools.add(node.name)
-        scope_keys = set(mcp_server.COMPACT_TOOL_SCOPES.keys())
-        self.assertEqual(scope_keys, actual_tools, f"COMPACT_TOOL_SCOPES mismatch: extra={scope_keys - actual_tools}, missing={actual_tools - scope_keys}")
-        self.assertTrue(set(mcp_server.CORE_TOOL_SCOPES.keys()).issubset(scope_keys))
-        e2e_tools = set(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact"))
-        self.assertEqual(e2e_tools, actual_tools)
-        core_pdlc = mcp_server.apply_mcp_profile("pdlc", addons=[], mode="core")
-        self.assertEqual(len(core_pdlc), 4)
-        self.assertEqual(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="off"), [])
+                    decorator_tools.append(node.name)
+        self.assertEqual(decorator_tools, [], f"Legacy static @mcp.tool decorators must stay removed: {decorator_tools}")
+        bridge_tools = mcp_server.get_tools_for_mode("bridge")
+        self.assertEqual(bridge_tools, ["ngpowers_cli"])
+        self.assertTrue(all(name.startswith("ngpowers_") for name in bridge_tools))
+
+    def test_mcp_tool_scopes_match_registered_tools_1_to_1(self):
+        import ngpowers.mcp.server as mcp_server
+
+        self.assertEqual(mcp_server.VALID_MCP_MODES, ("off", "resources", "bridge"))
+        self.assertEqual(mcp_server.DEFAULT_MCP_MODE, "off")
+        self.assertEqual(set(mcp_server._RESOURCE_HANDLERS.keys()), set(mcp_server.MCP_RESOURCE_URIS))
+        self.assertTrue(all(uri.startswith("ngpowers://") for uri in mcp_server.MCP_RESOURCE_URIS))
+
+        self.assertEqual(mcp_server.apply_mcp_mode("off"), {"mode": ["off"], "tools": [], "resources": []})
+        res_state = mcp_server.apply_mcp_mode("resources")
+        self.assertEqual(res_state["tools"], [])
+        self.assertEqual(set(res_state["resources"]), set(mcp_server.MCP_RESOURCE_URIS))
+
+        bridge_state = mcp_server.apply_mcp_mode("bridge")
+        self.assertEqual(bridge_state["tools"], ["ngpowers_cli"])
+        self.assertEqual(set(bridge_state["resources"]), set(mcp_server.MCP_RESOURCE_URIS))
+        mcp_server.apply_mcp_mode("off")
 
     def test_manifest_versions_and_skill_registries_are_synced(self):
         version_file = ROOT / "VERSION"
@@ -196,55 +191,36 @@ class TestRegistryConsistency(unittest.TestCase):
 
     def test_compact_mcp_facades_have_literal_action_enums_and_concise_schemas(self):
         import inspect
-        from typing import Literal, get_args, get_origin
         import ngpowers.mcp.server as mcp_server
 
-        self.assertEqual(set(mcp_server.COMPACT_TOOL_SCOPES.keys()), set(mcp_server._COMPACT_TOOL_FUNCS.keys()))
-        for name, fn in mcp_server._COMPACT_TOOL_FUNCS.items():
-            sig = inspect.signature(fn)
-            params = list(sig.parameters.values())
-            self.assertLessEqual(len(params), 2, f"{name} has too many parameters: {len(params)}")
-            self.assertIn("action", sig.parameters, f"{name} missing 'action' parameter")
-            act_ann = sig.parameters["action"].annotation
-            self.assertEqual(get_origin(act_ann), Literal, f"{name}.action must be typing.Literal")
-            self.assertGreaterEqual(len(get_args(act_ann)), 2, f"{name}.action Literal must expose >=2 enum values")
-            doc = (fn.__doc__ or "").strip()
-            self.assertIn("Actions:", doc, f"{name} docstring should summarize Actions:")
+        fn = mcp_server.ngpowers_cli
+        sig = inspect.signature(fn)
+        self.assertEqual(list(sig.parameters.keys()), ["command", "args"])
 
-        # FastMCP JSON schema size & enum verification
-        core_pdlc_tools = mcp_server.apply_mcp_profile("pdlc", addons=[], mode="core")
-        pdlc_tools = mcp_server.apply_mcp_profile("pdlc", addons=[], mode="compact")
-        e2e_tools = mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact")
-        tool_mgr = getattr(mcp_server.mcp, "_tool_manager", None)
-        if tool_mgr is not None and isinstance(getattr(tool_mgr, "_tools", None), dict):
-            all_schemas = [
-                {"name": n, "description": tool_mgr._tools[n].description, "parameters": tool_mgr._tools[n].parameters}
-                for n in e2e_tools
-            ]
-            for s in all_schemas:
-                self.assertIn("enum", s["parameters"]["properties"]["action"], f"{s['name']} missing JSON Schema enum")
-            all_bytes = len(json.dumps(all_schemas, ensure_ascii=False).encode("utf-8"))
-            self.assertLessEqual(all_bytes, 9500, f"All 13 compact MCP schemas exceeded budget: {all_bytes} B")
-            pdlc_schemas = [s for s in all_schemas if s["name"] in pdlc_tools]
-            pdlc_bytes = len(json.dumps(pdlc_schemas, ensure_ascii=False).encode("utf-8"))
-            self.assertLessEqual(pdlc_bytes, 7500, f"PDLC compact MCP schemas exceeded budget: {pdlc_bytes} B")
-            core_schemas = [s for s in all_schemas if s["name"] in core_pdlc_tools]
-            core_bytes = len(json.dumps(core_schemas, ensure_ascii=False).encode("utf-8"))
-            self.assertLessEqual(core_bytes, 3500, f"PDLC core MCP schemas exceeded budget: {core_bytes} B")
+        mcp_server.apply_mcp_mode("bridge")
+        try:
+            tool_mgr = getattr(mcp_server.mcp, "_tool_manager", None)
+            if tool_mgr is not None and isinstance(getattr(tool_mgr, "_tools", None), dict):
+                t = tool_mgr._tools["ngpowers_cli"]
+                schema = {"name": "ngpowers_cli", "description": t.description, "parameters": t.parameters}
+                schema_bytes = len(json.dumps(schema, ensure_ascii=False).encode("utf-8"))
+                self.assertLessEqual(schema_bytes, 1500, f"ngpowers_cli schema exceeded budget: {schema_bytes} B")
+        finally:
+            mcp_server.apply_mcp_mode("off")
 
     def test_rules_and_skills_match_compact_mcp_surface(self):
         import ngpowers.mcp.server as mcp_server
 
-        compact_names = set(mcp_server.COMPACT_TOOL_SCOPES.keys())
+        allowed_names = set(mcp_server.get_tools_for_mode("bridge"))
         tool_re = re.compile(r"\bngpowers_[a-z0-9_]+\b")
         targets = list((ROOT / "rules").rglob("*.md*")) + list((ROOT / "skills").glob("*/SKILL.md"))
         drift = {}
         for p in sorted(targets):
             txt = p.read_text(encoding="utf-8", errors="replace")
-            legacy = sorted(set(tool_re.findall(txt)) - compact_names)
+            legacy = sorted(set(tool_re.findall(txt)) - allowed_names)
             if legacy:
                 drift[str(p.relative_to(ROOT))] = legacy
-        self.assertEqual(drift, {}, f"Legacy non-compact MCP tool references remain in rules/skills: {drift}")
+        self.assertEqual(drift, {}, f"Legacy MCP tool references remain in rules/skills: {drift}")
 
     def test_pyproject_packages_include_ngpowers(self):
         with open(ROOT / "pyproject.toml", "rb") as f:

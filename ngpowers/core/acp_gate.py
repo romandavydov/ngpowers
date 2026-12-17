@@ -102,9 +102,14 @@ def is_mutating_script_call(script_path: str, args=None) -> bool:
     stem = aliases.get(stem, stem)
     arg_list = [str(a) for a in (args or [])]
     first = arg_list[0] if arg_list else ""
+    norm_path = str(script_path or "").replace("\\", "/")
+    if raw_name == "ngpowers.events.cli" or norm_path.endswith("events/cli.py"):
+        return first in ("approve", "reject", "override", "ingest", "init")
     if stem == "manage_worktree":
         return first not in ("list", "dashboard", "overlaps")
     if stem in (
+        "begin_task",
+        "checkpoint",
         "fast_track_change",
         "hotfix_gate",
         "runbook_engine",
@@ -115,7 +120,7 @@ def is_mutating_script_call(script_path: str, args=None) -> bool:
     ):
         return True
     if stem == "pslc_bridge":
-        return first in ("publish-readiness", "emit-feedback", "ingest")
+        return first in ("publish-readiness", "emit-feedback", "ingest", "record-deploy")
     if stem == "service_lifecycle":
         return first in ("init", "sync", "orr", "transition", "deprecate", "decommission")
     if stem == "change_risk":

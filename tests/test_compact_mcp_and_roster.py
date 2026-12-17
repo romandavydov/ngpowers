@@ -34,43 +34,52 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         importlib.reload(mcp_server)
 
     def test_compact_mcp_tool_count_and_stack_filtering(self):
-        pdlc_compact = mcp_server.get_tools_for_profile("pdlc", addons=[], mode="compact")
-        pdlc_events = mcp_server.get_tools_for_profile("pdlc", addons=["events"], mode="compact")
-        e2e_compact = mcp_server.get_tools_for_profile("e2e", addons=[], mode="compact")
-        e2e_events = mcp_server.get_tools_for_profile("e2e", addons=["events"], mode="compact")
-        pslc_compact = mcp_server.get_tools_for_profile("pslc", addons=[], mode="compact")
+        from ngpowers.sdlc.begin_task import begin_task
+        from ngpowers.sdlc.checkpoint import run_checkpoint
 
-        self.assertEqual(len(pdlc_compact), 11)
-        self.assertEqual(len(pdlc_events), 12)
-        self.assertEqual(len(e2e_compact), 12)
-        self.assertEqual(len(e2e_events), 13)
-        self.assertNotIn("ngpowers_ops", pdlc_compact)
-        self.assertNotIn("ngpowers_events", pdlc_compact)
-        self.assertIn("ngpowers_events", pdlc_events)
-        self.assertIn("ngpowers_ops", e2e_compact)
-        self.assertNotIn("ngpowers_events", e2e_compact)
-        self.assertIn("ngpowers_events", e2e_events)
-        self.assertIn("ngpowers_ops", pslc_compact)
+        self.assertEqual(mcp_server.VALID_MCP_MODES, ("off", "resources", "bridge"))
+        self.assertEqual(mcp_server.DEFAULT_MCP_MODE, "off")
 
-        # Compact facade validation & dispatch
-        bad_act = mcp_server.ngpowers_worktree(action="nonexistent")
-        self.assertIn("Valid actions:", bad_act)
-        missing_req = mcp_server.ngpowers_worktree(action="spawn", params={})
-        self.assertIn("Missing required param 'branch'", missing_req)
+        # Mode matrix: off (0/0), resources (0/5), bridge (1/5)
+        self.assertEqual(mcp_server.get_tools_for_mode("off"), [])
+        self.assertEqual(mcp_server.get_resources_for_mode("off"), [])
+        self.assertEqual(mcp_server.get_tools_for_mode("resources"), [])
+        self.assertEqual(len(mcp_server.get_resources_for_mode("resources")), 5)
+        self.assertEqual(mcp_server.get_tools_for_mode("bridge"), ["ngpowers_cli"])
+        self.assertEqual(len(mcp_server.get_resources_for_mode("bridge")), 5)
 
-        # Core (CLI-first lean) & Off mode tool counts
-        self.assertEqual(mcp_server.get_tools_for_profile("pdlc", addons=[], mode="core"), ["ngpowers_context", "ngpowers_security", "ngpowers_task", "ngpowers_worktree"])
-        self.assertEqual(mcp_server.get_tools_for_profile("pslc", addons=[], mode="core"), ["ngpowers_context", "ngpowers_ops", "ngpowers_security", "ngpowers_task"])
-        self.assertEqual(len(mcp_server.get_tools_for_profile("e2e", addons=[], mode="core")), 5)
-        self.assertEqual(len(mcp_server.get_tools_for_profile("e2e", addons=["events"], mode="core")), 6)
-        self.assertEqual(mcp_server.get_tools_for_profile("e2e", addons=["events"], mode="off"), [])
-        self.assertEqual(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="off"), [])
+        # Bridge catalog validation & dispatch
+        bad_cmd = mcp_server.ngpowers_cli(command="nonexistent-cmd")
+        self.assertIn("Unknown or disallowed CLI command", bad_cmd)
+        disallowed = mcp_server.ngpowers_cli(command="mcp")
+        self.assertIn("Unknown or disallowed CLI command", disallowed)
+        missing_req = mcp_server.ngpowers_cli(command="worktree", args=["spawn"])
+        self.assertTrue("required" in missing_req.lower() or "error" in missing_req.lower(), missing_req)
+
+        # CLI composite macros migrated out of MCP 1.x
+        self.assertTrue(callable(begin_task))
+        self.assertTrue(callable(run_checkpoint))
+
+        # Apply modes to FastMCP server and verify live registrations
+        off_res = mcp_server.apply_mcp_mode("off")
+        self.assertEqual(off_res, {"mode": ["off"], "tools": [], "resources": []})
         self.assertEqual(mcp_server.get_registered_tool_names(), [])
+        self.assertEqual(mcp_server.get_registered_resource_uris(), [])
 
-        # Apply compact mode to server and verify registered tools <= 13
-        reg = mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact")
-        self.assertLessEqual(len(reg), 13)
-        self.assertEqual(set(mcp_server.get_registered_tool_names()), set(reg))
+        res_only = mcp_server.apply_mcp_mode("resources")
+        self.assertEqual(res_only["tools"], [])
+        self.assertEqual(len(res_only["resources"]), 5)
+        self.assertEqual(mcp_server.get_registered_tool_names(), [])
+        self.assertEqual(set(mcp_server.get_registered_resource_uris()), set(mcp_server.MCP_RESOURCE_URIS))
+
+        bridge_res = mcp_server.apply_mcp_mode("bridge")
+        self.assertEqual(bridge_res["tools"], ["ngpowers_cli"])
+        self.assertEqual(len(bridge_res["resources"]), 5)
+        self.assertEqual(mcp_server.get_registered_tool_names(), ["ngpowers_cli"])
+        self.assertEqual(set(mcp_server.get_registered_resource_uris()), set(mcp_server.MCP_RESOURCE_URIS))
+
+        # Restore default CLI-first off state
+        mcp_server.apply_mcp_mode("off")
 
     def test_skill_descriptions_under_220_bytes_and_admin_pack_filtering(self):
         skills_root = ROOT / "skills"
@@ -158,13 +167,25 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         self.assertIn("`indicator-*` (12 components)", gemini_txt)
         self.assertLessEqual(gemini_bytes, 1843, f"GEMINI.md too large: {gemini_bytes} B")
 
-        # MCP config uses --mode core by default (CLI-first)
-        mcp_cfg = json.loads(
-            Path(proj, ".agents", "plugins", "ngpowers-mcp", "mcp_config.json").read_text(encoding="utf-8")
+        # MCP defaults to off (pure CLI-first): mcp_config.json is omitted
+        mcp_cfg_path = Path(proj, ".agents", "plugins", "ngpowers-mcp", "mcp_config.json")
+        self.assertFalse(mcp_cfg_path.exists())
+
+        # Explicitly enabling resources mounts ngpowers-triage with --mode resources
+        res_mcp = install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["antigravity"],
+            install_cli=False,
+            preset="pdlc-standard",
+            mcp_mode="resources",
+            quiet=True,
         )
+        self.assertEqual(res_mcp["status"], "success")
+        mcp_cfg = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
         srv = mcp_cfg["mcpServers"]["ngpowers-triage"]
         self.assertIn("--mode", srv["args"])
-        self.assertEqual(srv["args"][srv["args"].index("--mode") + 1], "core")
+        self.assertEqual(srv["args"][srv["args"].index("--mode") + 1], "resources")
+        self.assertNotIn("--profile", srv["args"])
 
     def test_lean_roster_default_is_consistent_across_all_ides(self):
         proj = os.path.join(self.tmp.name, "multi_ide_lean")
@@ -195,6 +216,92 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         for rel_dir in (".agents/agents", ".claude/agents", ".cursor/agents"):
             mounted_full = sorted(os.listdir(os.path.join(proj, rel_dir)))
             self.assertGreaterEqual(len(mounted_full), 5)
+
+    def test_mcp_resources_and_cli_macros_end_to_end(self):
+        from unittest import mock
+        from ngpowers.core.state_db import StateDB
+        from ngpowers.core.task_lifecycle import TaskLifecycleFSM
+        from ngpowers.sdlc.begin_task import begin_task, resolve_task_cwd
+        from ngpowers.sdlc.checkpoint import run_checkpoint
+
+        proj = os.path.join(self.tmp.name, "macro_e2e")
+        os.makedirs(os.path.join(proj, ".ngpowers"), exist_ok=True)
+        Path(proj, ".ngpowers", "profile.yml").write_text("mcp_mode: resources\n", encoding="utf-8")
+        Path(proj, "ok.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
+        bad_py = os.path.join(proj, "bad.py")
+        Path(bad_py).write_text("def broken(:\n", encoding="utf-8")
+
+        db_path = os.path.join(proj, ".ngpowers", "state.db")
+        db = StateDB(db_path)
+        db.init_task("TASK-RES1", "feat/task-res1")
+        db.close()
+
+        prev_cwd = os.getcwd()
+        prev_proj = os.environ.get("PROJECT_ROOT")
+        os.environ["PROJECT_ROOT"] = proj
+        os.chdir(proj)
+        try:
+            with mock.patch.object(mcp_server.worktree_dashboard, "generate_dashboard_data", return_value={"worktrees": [{"branch": "feat/wt1"}]}):
+                st = json.loads(mcp_server.resource_status())
+            self.assertEqual(st["mcp_mode"], "resources")
+            self.assertEqual(st["active_tasks"], 1)
+            self.assertEqual(st["active_worktrees"], 1)
+
+            with mock.patch.object(mcp_server.worktree_dashboard, "generate_dashboard_data", return_value=None):
+                st_empty = json.loads(mcp_server.resource_status())
+            self.assertEqual(st_empty["active_worktrees"], 0)
+
+            tasks_res = json.loads(mcp_server.resource_tasks())
+            self.assertGreaterEqual(tasks_res["count"], 1)
+            self.assertTrue(json.loads(mcp_server.resource_task_context("TASK-RES1"))["found"])
+            self.assertFalse(json.loads(mcp_server.resource_task_context(""))["found"])
+            self.assertIn("items", json.loads(mcp_server.resource_events_inbox()))
+            self.assertIsInstance(json.loads(mcp_server.resource_worktrees()), dict)
+
+            # begin_task validation, default project_root resolution, and preserve_existing
+            with self.assertRaises(ValueError):
+                begin_task("", project_root=proj)
+            with self.assertRaises(ValueError):
+                begin_task(None, project_root=proj)  # type: ignore[arg-type]
+
+            bt1 = begin_task("TASK-M1", title="Mutant test")
+            self.assertEqual(bt1["status"], "ok")
+            self.assertEqual(bt1["project_root"], os.path.abspath(proj))
+            self.assertEqual(bt1["lifecycle"]["current_state"], "DISCOVERY")
+            TaskLifecycleFSM(project_root=proj).transition("TASK-M1", "SPEC_DRAFTED", actor="test")
+            bt2 = begin_task("TASK-M1", title="Should keep state", project_root=proj)
+            self.assertEqual(bt2["lifecycle"]["current_state"], "SPEC_DRAFTED")
+
+            # resolve_task_cwd prefers existing worktree path over project root
+            self.assertEqual(resolve_task_cwd(proj, "TASK-M1"), proj)
+            wt_dir = os.path.join(self.tmp.name, "wt_real")
+            os.makedirs(wt_dir, exist_ok=True)
+            with mock.patch("ngpowers.sdlc.begin_task.find_task_worktrees", return_value=[{"path": wt_dir}]):
+                self.assertEqual(resolve_task_cwd(proj, "TASK-M1"), os.path.abspath(wt_dir))
+            with mock.patch("ngpowers.sdlc.begin_task.find_task_worktrees", return_value=[{"worktree_path": os.path.join(proj, "missing_wt")}]):
+                self.assertEqual(resolve_task_cwd(proj, "TASK-M1"), proj)
+
+            # run_checkpoint validation, relative/abs paths, lint_failed, and scratchpad updates
+            with self.assertRaises(ValueError):
+                run_checkpoint("", project_root=proj)
+            with self.assertRaises(ValueError):
+                run_checkpoint(None, project_root=proj)  # type: ignore[arg-type]
+
+            cp_ok = run_checkpoint("TASK-M1", file_path="ok.py", objective="Obj Check", add_fact="Fact Check")
+            self.assertEqual(cp_ok["status"], "ok")
+            self.assertIn(cp_ok["fast_lint"]["status"], ("ok", "passed"))
+            sp_txt = Path(proj, "docs", "active", "TASK-M1", "scratchpad.md").read_text(encoding="utf-8")
+            self.assertIn("Obj Check", sp_txt)
+            self.assertIn("Fact Check", sp_txt)
+
+            cp_bad = run_checkpoint("TASK-M1", file_path=os.path.abspath(bad_py), project_root=proj)
+            self.assertEqual(cp_bad["status"], "lint_failed")
+        finally:
+            os.chdir(prev_cwd)
+            if prev_proj is None:
+                os.environ.pop("PROJECT_ROOT", None)
+            else:
+                os.environ["PROJECT_ROOT"] = prev_proj
 
 
 if __name__ == "__main__":

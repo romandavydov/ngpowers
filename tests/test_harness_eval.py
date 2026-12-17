@@ -48,7 +48,7 @@ class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
         self.assertEqual(ev["score"], ev["max_score"])
         self.assertEqual(ev["custom_evals_count"], 0)
         chk_ids = {c["id"] for c in ev["checks"]}
-        self.assertIn("mcp_compact_contract", chk_ids)
+        self.assertIn("mcp_v2_contract", chk_ids)
         self.assertIn("hooks_pretool_deny_ngpowers_rm", chk_ids)
 
         # Add custom project evals in .ngpowers/evals/sample.yml
@@ -83,7 +83,7 @@ class TestHarnessEvalAndHealthMetrics(unittest.TestCase):
 
         m = metrics_exporter.compute_metrics(project_root=proj)
         self.assertIn("context_health", m)
-        self.assertEqual(m["context_health"]["mcp_mode"], "core")
+        self.assertEqual(m["context_health"]["mcp_mode"], "off")
         self.assertTrue(m["context_health"]["audit_passed"])
 
         html = metrics_exporter.to_html_report(m)

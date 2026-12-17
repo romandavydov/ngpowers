@@ -236,31 +236,31 @@ class TestPolyrepoEpic6Bugs(unittest.TestCase):
         self.assertEqual(res_files["scope"]["mode"], "explicit_files")
 
     def test_bug1_mcp_tool_forwards_scoping_args(self) -> None:
-        with mock.patch.object(mcp_server, "run_script", return_value="{}") as mocked:
-            mcp_server.ngpowers_security_owasp_scan(
-                task_id="TASK-43",
-                target_dir="ui-app",
-                service="ui-app",
-                diff_only=True,
+        import subprocess
+        fake_res = subprocess.CompletedProcess(args=[], returncode=0, stdout="{}", stderr="")
+        with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_res) as mocked:
+            mcp_server.ngpowers_cli(
+                command="owasp-scan",
+                args=["--task", "TASK-43", "--target-dir", "ui-app", "--service", "ui-app", "--diff-only"],
             )
             mocked.assert_called_once()
-            _, args = mocked.call_args[0]
-            self.assertIn("--task", args)
-            self.assertIn("TASK-43", args)
-            self.assertIn("--target-dir", args)
-            self.assertIn("--service", args)
-            self.assertIn("--diff-only", args)
+            cmd_list = mocked.call_args[0][0]
+            self.assertIn("ngpowers.security.owasp_scan", cmd_list)
+            self.assertIn("--task", cmd_list)
+            self.assertIn("TASK-43", cmd_list)
+            self.assertIn("--target-dir", cmd_list)
+            self.assertIn("--service", cmd_list)
+            self.assertIn("--diff-only", cmd_list)
 
-        with mock.patch.object(mcp_server, "run_script", return_value="{}") as mocked:
-            mcp_server.ngpowers_security_owasp_scan(
-                task_id="TASK-43",
-                diff_only=False,
-                files=["ui-app/src/app.ts"],
+        with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_res) as mocked:
+            mcp_server.ngpowers_cli(
+                command="owasp-scan",
+                args=["--task", "TASK-43", "--files", "ui-app/src/app.ts"],
             )
-            _, args = mocked.call_args[0]
-            self.assertIn("--files", args)
-            self.assertIn("ui-app/src/app.ts", args)
-            self.assertNotIn("--diff-only", args)
+            cmd_list = mocked.call_args[0][0]
+            self.assertIn("--files", cmd_list)
+            self.assertIn("ui-app/src/app.ts", cmd_list)
+            self.assertNotIn("--diff-only", cmd_list)
 
     # ------------------------------------------------------------------
     # Bug 2: learn_context.py ignores false_positive vulnerabilities

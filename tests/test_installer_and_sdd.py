@@ -124,22 +124,14 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.home_dir, "skills", "ngpowers-coder")))
 
     def test_mcp_profile_filtering(self):
-        pdlc_core = set(mcp_server.get_tools_for_profile("pdlc", mode="core"))
-        pslc_core = set(mcp_server.get_tools_for_profile("pslc", mode="core"))
-        e2e_core = set(mcp_server.get_tools_for_profile("e2e", mode="core"))
-
-        self.assertIn("ngpowers_worktree", pdlc_core)
-        self.assertNotIn("ngpowers_ops", pdlc_core)
-        self.assertIn("ngpowers_ops", pslc_core)
-        self.assertNotIn("ngpowers_worktree", pslc_core)
-        self.assertTrue(pdlc_core.issubset(e2e_core))
-        self.assertTrue(pslc_core.issubset(e2e_core))
-        self.assertIn("ngpowers_ops", e2e_core)
-
-        pdlc_compact = set(mcp_server.get_tools_for_profile("pdlc", mode="compact"))
-        pslc_compact = set(mcp_server.get_tools_for_profile("pslc", mode="compact"))
-        self.assertIn("ngpowers_triage", pdlc_compact)
-        self.assertNotIn("ngpowers_triage", pslc_compact)
+        self.assertEqual(mcp_server.get_tools_for_mode("off"), [])
+        self.assertEqual(mcp_server.get_resources_for_mode("off"), [])
+        self.assertEqual(mcp_server.get_tools_for_mode("resources"), [])
+        self.assertEqual(len(mcp_server.get_resources_for_mode("resources")), 5)
+        self.assertEqual(mcp_server.get_tools_for_mode("bridge"), ["ngpowers_cli"])
+        self.assertEqual(len(mcp_server.get_resources_for_mode("bridge")), 5)
+        self.assertIn("ngpowers://status", mcp_server.MCP_RESOURCE_URIS)
+        self.assertIn("ngpowers://worktrees", mcp_server.MCP_RESOURCE_URIS)
 
     def test_validate_spec_diff_store_and_atomic_archival(self):
         repo = os.path.join(self.tmp.name, "sdd_repo")
@@ -260,6 +252,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             install_cli=False,
             install_scope="project",
             preset="e2e-standard",
+            mcp_mode="resources",
             quiet=True,
         )
         self.assertEqual(res["status"], "success")
@@ -304,8 +297,10 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         mcp_cfg = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
         srv = mcp_cfg["mcpServers"]["ngpowers-triage"]
         self.assertNotIn("type", srv)
-        self.assertIn("e2e", srv["args"])
-        self.assertEqual(srv["env"]["NGPOWERS_MCP_PROFILE"], "e2e")
+        self.assertIn("--mode", srv["args"])
+        self.assertEqual(srv["args"][srv["args"].index("--mode") + 1], "resources")
+        self.assertNotIn("--profile", srv["args"])
+        self.assertEqual(srv["env"]["NGPOWERS_MCP_MODE"], "resources")
 
         agy_bin = shutil.which("agy")
         if agy_bin:
@@ -341,6 +336,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         )
         self.assertTrue(user_skills_json.is_file())
         self.assertEqual(json.loads(user_skills_json.read_text(encoding="utf-8")), user_skills_payload)
+        self.assertFalse((Path(user_skills_proj, ".agents", "plugins", "ngpowers-mcp", "mcp_config.json")).exists())
 
         # Add custom user skill & custom plugin that must be preserved across updates/reconfigure/uninstall
         custom_skill = Path(proj, ".agents", "skills", "team-custom-skill")
@@ -361,8 +357,12 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertFalse((agents_dir / "skills" / "ngpowers-pslc-triage").exists())
         self.assertTrue((agents_dir / "skills" / "ngpowers-coder" / "SKILL.md").is_file())
         upd_mcp = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
-        self.assertIn("pdlc", upd_mcp["mcpServers"]["ngpowers-triage"]["args"])
-        self.assertEqual(upd_mcp["mcpServers"]["ngpowers-triage"]["env"]["NGPOWERS_MCP_PROFILE"], "pdlc")
+        upd_srv = upd_mcp["mcpServers"]["ngpowers-triage"]
+        self.assertIn("--mode", upd_srv["args"])
+        self.assertEqual(upd_srv["args"][upd_srv["args"].index("--mode") + 1], "resources")
+        self.assertNotIn("--profile", upd_srv["args"])
+        self.assertEqual(upd_srv["env"]["NGPOWERS_MCP_MODE"], "resources")
+        self.assertNotIn("NGPOWERS_MCP_PROFILE", upd_srv["env"])
         self.assertTrue((custom_skill / "SKILL.md").is_file())
         self.assertTrue((custom_plugin / "plugin.json").is_file())
 
@@ -392,6 +392,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             install_cli=False,
             install_scope="project",
             preset="pdlc-standard",
+            mcp_mode="resources",
             quiet=True,
         )
         self.assertTrue(Path(proj_clean, ".agents", "skills", "ngpowers-coder", "SKILL.md").is_file())

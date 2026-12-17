@@ -137,24 +137,28 @@ class TestEventDashboardSecurityAndCLI(unittest.TestCase):
         self.assertIn("ngpowers events doctor", gl_yml)
 
     def test_mcp_orthogonal_addon_scoping_and_kill_switch_on_decide(self):
-        # Without events addon, pdlc and pslc profiles MUST NOT expose events tools
-        pdlc_plain = set(mcp_server.get_tools_for_profile("pdlc", addons=[]))
-        pslc_plain = set(mcp_server.get_tools_for_profile("pslc", addons=[]))
-        self.assertNotIn("ngpowers_events", pdlc_plain)
-        self.assertNotIn("ngpowers_events", pslc_plain)
+        from ngpowers.cli import profile_manager
 
-        # With events addon, BOTH pdlc and pslc gain the ngpowers_events facade orthogonally
-        pdlc_ev = set(mcp_server.get_tools_for_profile("pdlc", addons=["events"]))
-        pslc_ev = set(mcp_server.get_tools_for_profile("pslc", addons=["events"]))
-        self.assertIn("ngpowers_events", pdlc_ev)
-        self.assertIn("ngpowers_events", pslc_ev)
+        # Without events addon, pdlc and pslc profiles MUST NOT expose events skills
+        pdlc_plain = set(profile_manager.resolve_enabled_skills(profile_manager.apply_preset("pdlc-standard", {"addons": []}), str(ROOT)))
+        pslc_plain = set(profile_manager.resolve_enabled_skills(profile_manager.apply_preset("pslc-supervised", {"addons": []}), str(ROOT)))
+        self.assertNotIn("ngpowers-events-ops", pdlc_plain)
+        self.assertNotIn("ngpowers-events-ops", pslc_plain)
 
-        # Kill-Switch blocks mutating ngpowers_events_decide_proposal
+        # With events addon, BOTH pdlc and pslc gain events skills orthogonally
+        pdlc_ev = set(profile_manager.resolve_enabled_skills(profile_manager.apply_preset("pdlc-standard", {"addons": ["events"]}), str(ROOT)))
+        pslc_ev = set(profile_manager.resolve_enabled_skills(profile_manager.apply_preset("pslc-supervised", {"addons": ["events"]}), str(ROOT)))
+        self.assertIn("ngpowers-events-ops", pdlc_ev)
+        self.assertIn("ngpowers-events-ops", pslc_ev)
+
+        # Kill-Switch blocks mutating events decide via MCP 2.0 bridge while read-only inbox resource works
         prev_env = os.environ.get("PROJECT_ROOT")
         os.environ["PROJECT_ROOT"] = self.root
         try:
+            inbox_json = json.loads(mcp_server.resource_events_inbox())
+            self.assertIn("items", inbox_json)
             acp_gate.revoke_kill_switch("global", reason="Emergency stop", project_root=self.root, db_path=self.db_path)
-            out = mcp_server.ngpowers_events_decide_proposal("PROP-1", "approve")
+            out = mcp_server.ngpowers_cli("events", ["approve", "PROP-1"])
             self.assertIn("ACP BLOCKED", out)
         finally:
             if prev_env is None:

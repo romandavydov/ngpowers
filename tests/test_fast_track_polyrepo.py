@@ -315,18 +315,23 @@ class TestFastTrackPolyrepo(unittest.TestCase):
         self.assertIn("return 42", (single / "app.py").read_text(encoding="utf-8"))
 
     def test_mcp_fast_track_forwards_repo_dir(self) -> None:
-        with mock.patch.object(mcp_server, "run_script", return_value="{}") as mocked:
-            mcp_server.ngpowers_fast_track(
-                desc="update gitignore",
-                file="signaliq-web/.gitignore",
-                task_id="FAST-B16421",
-                action="start",
-                repo_dir="signaliq-web",
+        fake_res = subprocess.CompletedProcess(args=[], returncode=0, stdout="{}", stderr="")
+        with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_res) as mocked:
+            mcp_server.ngpowers_cli(
+                command="fast-track",
+                args=[
+                    "--action", "start",
+                    "--desc", "update gitignore",
+                    "--file", "signaliq-web/.gitignore",
+                    "--task-id", "FAST-B16421",
+                    "--repo-dir", "signaliq-web",
+                ],
             )
             mocked.assert_called_once()
-            _, args = mocked.call_args[0]
-            self.assertIn("--repo-dir", args)
-            self.assertIn("signaliq-web", args)
+            cmd_list = mocked.call_args[0][0]
+            self.assertIn("ngpowers.sdlc.fast_track_change", cmd_list)
+            self.assertIn("--repo-dir", cmd_list)
+            self.assertIn("signaliq-web", cmd_list)
 
 
 if __name__ == "__main__":

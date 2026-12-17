@@ -322,23 +322,17 @@ class TestE2EAuditRegressions(unittest.TestCase):
 
     def test_def09_readme_and_adoption_modes_counts_match_codebase(self):
         disk_skills = len([d for d in (ROOT / "skills").iterdir() if d.is_dir() and d.name.startswith("ngpowers-")])
-        core_e2e_events = len(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="core"))
-        mcp_e2e_base = len(mcp_server.apply_mcp_profile("e2e", addons=[], mode="compact"))
-        mcp_e2e_events = len(mcp_server.apply_mcp_profile("e2e", addons=["events"], mode="compact"))
-        mcp_pdlc = len(mcp_server.apply_mcp_profile("pdlc", mode="compact"))
-        mcp_pslc = len(mcp_server.apply_mcp_profile("pslc", mode="compact"))
+        self.assertEqual(mcp_server.get_tools_for_mode("off"), [])
+        res_uris = mcp_server.get_resources_for_mode("resources")
+        bridge_tools = mcp_server.get_tools_for_mode("bridge")
+        self.assertEqual(len(res_uris), 5)
+        self.assertEqual(bridge_tools, ["ngpowers_cli"])
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         adoption = (ROOT / "docs" / "adoption-modes.md").read_text(encoding="utf-8")
 
         self.assertIn(f"`{disk_skills}`", readme)
-        self.assertIn(f"`{core_e2e_events}`", readme)
-        self.assertIn(f"`{mcp_e2e_events}`", readme)
-        self.assertIn(f"`pdlc`: `4`", readme)
-        self.assertIn(f"`pslc`: `4`", readme)
-        self.assertIn(f"`pdlc={mcp_pdlc}`", readme)
-        self.assertIn(f"`pslc={mcp_pslc}`", readme)
-        self.assertIn(f"`e2e={mcp_e2e_base}`", readme)
+        self.assertIn("`off` (0) / `resources` (5 URI) / `bridge` (1 тул)", readme)
         self.assertIn(f"из {disk_skills}", adoption)
 
         for preset_name in profile_manager.PRESETS:
@@ -354,25 +348,23 @@ class TestE2EAuditRegressions(unittest.TestCase):
             self.assertIn(f"| **{expected_n}** |", adoption)
 
     def test_packaging_hygiene_and_new_readonly_pslc_mcp_tools(self):
+        from ngpowers.cli.catalog import build_command_aliases
+
         # No stray .ngpowers runtime dir inside skills/
         self.assertFalse((ROOT / "skills" / "ngpowers-coder" / ".ngpowers").exists())
         setup_txt = (ROOT / "setup.py").read_text(encoding="utf-8")
         self.assertIn('".ngpowers"', setup_txt)
 
-        # PSLC/Bridge tools are exposed via ngpowers_ops facade & internal handlers remain callable
-        pslc_core = set(mcp_server.get_tools_for_profile("pslc", mode="core"))
-        pslc_compact = set(mcp_server.get_tools_for_profile("pslc", mode="compact"))
-        self.assertIn("ngpowers_ops", pslc_core)
-        self.assertIn("ngpowers_ops", pslc_compact)
-        ops_doc = mcp_server.ngpowers_ops.__doc__ or ""
-        for act in ("slo", "verify_deploy", "bridge_warnings"):
-            self.assertIn(act, ops_doc)
-        for tool_name in (
-            "ngpowers_service_slo_status",
-            "ngpowers_change_verify_deploy",
-            "ngpowers_bridge_warnings",
-        ):
-            self.assertTrue(callable(getattr(mcp_server, tool_name, None)))
+        # PSLC/Bridge operational commands live in CLI catalog & read-only status lives in MCP Resources
+        aliases = build_command_aliases()
+        for cmd in ("ops-triage", "runbook", "change", "pslc-bridge", "service", "drill"):
+            self.assertIn(cmd, aliases, f"Missing PSLC CLI command '{cmd}' in catalog")
+        self.assertEqual(len(mcp_server.MCP_RESOURCE_URIS), 5)
+        self.assertIn("ngpowers://status", mcp_server.MCP_RESOURCE_URIS)
+        self.assertIn("ngpowers://events/inbox", mcp_server.MCP_RESOURCE_URIS)
+        self.assertTrue(callable(mcp_server.resource_status))
+        self.assertTrue(callable(mcp_server.resource_events_inbox))
+        self.assertEqual(mcp_server.get_tools_for_mode("bridge"), ["ngpowers_cli"])
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
      # Edit file inside spawned worktree, then verify & merge:
      ngpowers fast-track --action close --task FAST-<N>
      ```
-     *(or MCP: `ngpowers_task(action="fast_track")`)*.
+.
 
 3. **MANDATORY: Spawn & Enter Isolated Git Worktree(s):**
    - For single-stream features, spawn 1 isolated workspace; for multi-stream (`backend` + `frontend` + `tests` Red-TDD), spawn separate `--stream` worktrees per stream:

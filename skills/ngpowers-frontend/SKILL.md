@@ -68,9 +68,9 @@ Engineering standard for TypeScript web applications on **pure React (Vite / Web
 
 For unit, component, contract, and E2E layer placement, see [references/testing-pyramid.md](references/testing-pyramid.md).
 Run checks through NGPowers triage wrappers to avoid raw build/lint log noise:
-- **Build:** `ngpowers triage-frontend build` (or MCP `ngpowers_triage(action="frontend", params={"command": "build"})`).
+- **Build:** `ngpowers triage-frontend build`.
 - **TypeScript typecheck:** `ngpowers triage-frontend typecheck`.
-- **ESLint & TS lint:** `ngpowers triage-frontend lint` (or MCP `ngpowers_triage(action="frontend", params={"command": "lint"})`).
+- **ESLint & TS lint:** `ngpowers triage-frontend lint`.
 
 Wrappers filter noise and emit compact JSON with the top 3 errors on failure.
 

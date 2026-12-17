@@ -278,7 +278,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
     context_health: Dict[str, Any] = {
         "turn0_total_bytes": 0,
         "turn0_estimated_tokens": 0,
-        "mcp_mode": "core",
+        "mcp_mode": "off",
         "mcp_estimated_tool_count": 0,
         "static_agents_count": 0,
         "dead_mcp_tools": [],
@@ -301,7 +301,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         context_health = {
             "turn0_total_bytes": int(cm.get("turn0_total_bytes", 0)),
             "turn0_estimated_tokens": int(cm.get("turn0_estimated_tokens", 0)),
-            "mcp_mode": str(cm.get("mcp_mode", "core")),
+            "mcp_mode": str(cm.get("mcp_mode", "off")),
             "mcp_estimated_tool_count": int(cm.get("mcp_estimated_tool_count", 0)),
             "static_agents_count": int(cm.get("static_agents_count", 0)),
             "dead_mcp_tools": list(cm.get("dead_mcp_tools") or []),
@@ -520,7 +520,7 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
         f"<div class='card'><div>Incident Recurrence</div><div class='val'>{p.get('incident_recurrence_rate_pct', 0)}%</div></div>"
         "</div><h2>Context &amp; Harness Health</h2><div class='grid'>"
         f"<div class='card'><div>Turn-0 Overhead</div><div class='val'>{ch.get('turn0_estimated_tokens', 0)} tok</div></div>"
-        f"<div class='card'><div>MCP Mode</div><div class='val'>{html_lib.escape(str(ch.get('mcp_mode', 'core')))} ({ch.get('mcp_estimated_tool_count', 0)})</div></div>"
+        f"<div class='card'><div>MCP Mode</div><div class='val'>{html_lib.escape(str(ch.get('mcp_mode', 'off')))} ({ch.get('mcp_estimated_tool_count', 0)})</div></div>"
         f"<div class='card'><div>Dead MCP Tools</div><div class='val'>{len(ch.get('dead_mcp_tools') or [])}</div></div>"
         f"<div class='card'><div>Static Agents</div><div class='val'>{ch.get('static_agents_count', 0)}</div></div>"
         f"<div class='card'><div>CLI Spans</div><div class='val'>{ct.get('total_spans', 0)}</div></div>"

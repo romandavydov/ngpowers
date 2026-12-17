@@ -25,7 +25,6 @@ ngpowers worktree spawn <branch-name> --task-id TASK-105 --title "User Auth Serv
   ```
 - **Shared Rust Cargo Cache:** `worktrees.cargo_target_dir` (`auto` by default, or `--cargo-target-dir`) links `target/` (both at repo root and in nested monorepo Cargo workspaces) to `.ngpowers/cache/cargo-target/<slug>`, preventing multi-GB `target/` duplication across worktrees.
 - **Shared Python Virtualenv (`worktrees.python_venv_mode`):** `auto` by default (`--python-venv-mode auto|symlink|off`) links existing `.venv`/`venv` directories from the main repo into each worktree via junction/symlink, adds `git info/exclude` rules, and unlinks safely on teardown without deleting the main venv.
-- **MCP:** `ngpowers_worktree(action="spawn", params={"branch": "feat/auth", "title": "User Auth"})`
 - **Behavior:** Creates branch and worktree under `.ngpowers/workspaces/<branch-name>`, prepares `node_modules` safely across Windows, macOS, and Linux (`worktrees.node_modules_mode: auto` isolates ESM/Vite/Vitest/Jest/Next.js packages with a local `realpath` tree via CoW/hardlinks while keeping legacy junctions/symlinks for plain CJS packages), creates polyrepo `depends_on` sibling links next to the worktree, copies `.env` files with port offsets, preserves existing task phase/branch when spawning additional component worktrees, and registers each worktree in SQLite `task_worktrees` (skipping `sparse-checkout` when `--repo-dir` is already an isolated child repo).
 
 ### 2. Live Workspace Dashboard (`dashboard`)
@@ -34,21 +33,19 @@ Inspect all parallel tasks and SDLC phases:
 ngpowers worktree dashboard
 ngpowers worktree dashboard --watch --interval 3
 ```
-- **MCP:** `ngpowers_worktree(action="dashboard", params={"as_json": True})`
+*(Read-only state is also available via MCP resource `ngpowers://worktrees` when `mcp_mode` is `resources` or `bridge`.)*
 
 ### 3. Pre-Merge Overlap & Conflict Detection (`overlaps`)
 Detect files edited concurrently across multiple worktrees before merging:
 ```bash
 ngpowers worktree overlaps
 ```
-- **MCP:** `ngpowers_worktree(action="conflicts")`
 
 ### 4. Seamless Feature Completion & Merge (`merge` / `merge-wave`)
 ```bash
 ngpowers worktree merge <branch-name>
 ngpowers worktree merge-wave --tasks TASK-104,TASK-105 --local-merge
 ```
-- **MCP:** `ngpowers_worktree(action="merge", params={"branch": "feat/auth"})`
 - **Automated steps:**
   1. Verifies Phase 4 gate (`ngpowers validate-verify`).
   2. Reads `target_branch` from `.ngpowers/config.yml` (e.g., `main`, `master`, or `develop`).

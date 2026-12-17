@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 harness_eval.py - NGPowers Harness Self-Test & Project Eval Runner.
-Runs Turn-0 context budget assertions, MCP compact contract checks (Literal action enums + <=2 params),
+Runs Turn-0 context budget assertions, MCP 2.0 contract checks (off | resources | bridge),
 agy_hooks.py universal contract checks, and optional project-defined evals from .ngpowers/evals/*.yml.
 """
 
@@ -11,7 +11,7 @@ import json
 import os
 import subprocess
 import sys
-from typing import Any, Dict, List, Literal, Optional, get_args, get_origin
+from typing import Any, Dict, List, Optional
 import yaml
 
 from ngpowers.core.config import bootstrap_framework_paths, ensure_within_root, get_project_root
@@ -169,39 +169,34 @@ def run_harness_eval(project_root: Optional[str] = None) -> Dict[str, Any]:
     except Exception as exc:
         _record("context_audit_pass", False, f"context_audit error: {exc}")
 
-    # 4. MCP compact tool contract & schema hygiene
+    # 4. MCP 2.0 contract & schema hygiene (off | resources | bridge)
     try:
         import ngpowers.mcp.server as mcp_server
-        pdlc_compact = mcp_server.get_tools_for_profile("pdlc", addons=[], mode="compact", project_root=root)
-        e2e_plain = mcp_server.get_tools_for_profile("e2e", addons=[], mode="compact", project_root=root)
-        e2e_events = mcp_server.get_tools_for_profile("e2e", addons=["events"], mode="compact", project_root=root)
+        off_tools = mcp_server.get_tools_for_mode("off")
+        off_res = mcp_server.get_resources_for_mode("off")
+        res_tools = mcp_server.get_tools_for_mode("resources")
+        res_uris = mcp_server.get_resources_for_mode("resources")
+        bridge_tools = mcp_server.get_tools_for_mode("bridge")
+        bridge_uris = mcp_server.get_resources_for_mode("bridge")
 
-        bad_facades: List[str] = []
-        for fname, fn in getattr(mcp_server, "_COMPACT_TOOL_FUNCS", {}).items():
-            sig = inspect.signature(fn)
-            params = list(sig.parameters.values())
-            if len(params) > 2 or "action" not in sig.parameters:
-                bad_facades.append(f"{fname}(params={len(params)})")
-                continue
-            act_ann = sig.parameters["action"].annotation
-            if get_origin(act_ann) is not Literal or len(get_args(act_ann)) < 2:
-                bad_facades.append(f"{fname}(non-enum-action)")
-
+        sig = inspect.signature(mcp_server.ngpowers_cli)
+        ok_sig = ("command" in sig.parameters) and ("args" in sig.parameters)
         ok_mcp = (
-            1 <= len(pdlc_compact) <= 11
-            and 1 <= len(e2e_plain) <= 12
-            and "ngpowers_events" in e2e_events
-            and "ngpowers_ops" in e2e_plain
-            and "ngpowers_ops" not in pdlc_compact
-            and not bad_facades
+            off_tools == []
+            and off_res == []
+            and res_tools == []
+            and len(res_uris) == 5
+            and bridge_tools == ["ngpowers_cli"]
+            and len(bridge_uris) == 5
+            and ok_sig
         )
         _record(
-            "mcp_compact_contract",
+            "mcp_v2_contract",
             ok_mcp,
-            f"pdlc={len(pdlc_compact)}, e2e={len(e2e_plain)}, e2e+events={len(e2e_events)}, bad={bad_facades}",
+            f"off={len(off_tools)}/{len(off_res)}, res={len(res_tools)}/{len(res_uris)}, bridge={len(bridge_tools)}/{len(bridge_uris)}, sig_ok={ok_sig}",
         )
     except Exception as exc:
-        _record("mcp_compact_contract", False, f"mcp_server error: {exc}")
+        _record("mcp_v2_contract", False, f"mcp_server error: {exc}")
 
     # 5-8. Universal lifecycle hooks contract checks (no project-specific runtime assumptions)
     try:

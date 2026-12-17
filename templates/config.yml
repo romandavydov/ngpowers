@@ -18,7 +18,7 @@ profile:
   pdlc_depth: "standard" # lite (fast track) | standard | strict (enforces RFC-2119 & strict gates)
   pslc_autonomy: "R2" # R0 | R1 | R2 | R3 | R4 | R5 (default Ops autonomy ceiling)
   bridge_transport: "local_db" # local_db | file_exchange | spec_store (PDLC <-> PSLC handoff channel)
-  mcp_mode: "core" # core (4-6 lean facades, CLI-first default) | compact (7-13 facades) | off (0 MCP tools, pure CLI)
+  mcp_mode: "off" # off (CLI-first default, 0 MCP tools) | resources (read-only MCP resources) | bridge (resources + dynamic CLI bridge)
   agent_roster: "lean" # lean (<= 4 stack-relevant subagent profiles) | full (all 9 roles)
   include_admin_skills: false # true mounts 5 meta/admin skills (bootstrap, skill-creator, update, etc.)
   stacks: [] # Enabled stack skill packs, e.g. ["go", "rust", "csharp", "frontend", "python", "sql"]
@@ -239,7 +239,7 @@ context_budget:
   skill_desc_warn_bytes: 250 # Per-skill YAML description byte warning threshold
   skills_total_warn_bytes: 15360 # Combined Turn-0 skill descriptions warning threshold
   skills_total_fail_bytes: 20480 # Combined Turn-0 skill descriptions failure gate
-  mcp_tools_warn_count: 20 # Warn when exposed MCP tools exceed this count (prefer mcp_mode: compact)
+  mcp_tools_warn_count: 5 # Warn when exposed MCP tools exceed this count (prefer mcp_mode: off or resources)
   static_agents_warn_count: 5 # Warn when static IDE agent profiles exceed lean roster budget (5 operational roles)
   service_spec_warn_bytes: 30720 # Warn when service_spec.md exceeds 30 KB (split into capability specs)
   stale_memory_days: 30 # Flag memory_bank entries unverified for more than N days

@@ -22,7 +22,6 @@ ngpowers ops-triage --service <service_id> --connector <name> --json
 ngpowers ops-triage --service <service_id> --connector all --json
 ```
 *(Safe shell-free allowlist supports `kubectl logs|get|describe|events|top` [secrets blocked], `helm status|list|history`, `docker compose logs|ps|events`, `docker logs|ps|inspect|events|stats`, `docker service|stack|node`, `systemctl status|show|is-active|list-units`, `journalctl`, `git`, and project-confined `tail|cat|grep|rg`.)*
-(Or via MCP tool `ngpowers_ops(action="triage")`.)
 
 What the compressor automatically produces:
 - **Structured JSON & Stacktrace Folding:** parses OTel/Zap/Zerolog/Structlog JSON and collapses multi-line Go/Python/C#/JS stacktraces into normalized `top_signatures`.

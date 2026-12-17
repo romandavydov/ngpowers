@@ -451,21 +451,19 @@ def strip_entry_doc(doc_path: str) -> None:
 def _mcp_server_entry(
     ngpowers_root: str,
     target_dir: str,
-    mcp_profile: str,
+    mcp_profile: str = "",
     include_stdio_type: bool = False,
-    mcp_mode: str = "core",
+    mcp_mode: str = "resources",
 ) -> Dict[str, Any]:
-    """Build profile-scoped MCP server entry."""
-    mode = str(mcp_mode or "core").strip().lower()
-    if mode not in ("core", "compact"):
-        mode = "core"
+    """Build MCP 2.0 server entry (--mode resources | bridge)."""
+    mode = str(mcp_mode or "resources").strip().lower()
+    if mode not in ("resources", "bridge"):
+        mode = "resources"
     entry: Dict[str, Any] = {
         "command": sys.executable,
         "args": [
             "-m",
             "ngpowers.mcp.server",
-            "--profile",
-            mcp_profile,
             "--mode",
             mode,
         ],
@@ -473,7 +471,6 @@ def _mcp_server_entry(
             "FRAMEWORK_ROOT": ngpowers_root,
             "PROJECT_ROOT": target_dir,
             "PYTHONPATH": ngpowers_root,
-            "NGPOWERS_MCP_PROFILE": mcp_profile,
             "NGPOWERS_MCP_MODE": mode,
         },
     }
@@ -574,9 +571,9 @@ def _sync_antigravity_discovery(
     ngpowers_root: str,
     mounted_skills: List[str],
     mcp_profile: str,
-    mcp_mode: str = "core",
+    mcp_mode: str = "off",
 ) -> None:
-    """Generate native Antigravity workspace MCP plugin manifests + hooks.json and clean legacy skills.json."""
+    """Generate native Antigravity workspace plugin manifests + hooks.json (and optional MCP server config)."""
     _remove_managed_skills_json(env_dir, ngpowers_root)
     _remove_legacy_antigravity_root_manifest(env_dir)
 
@@ -584,15 +581,15 @@ def _sync_antigravity_discovery(
     os.makedirs(plugin_dir, exist_ok=True)
     plugin_meta = {
         "name": "ngpowers-mcp",
-        "displayName": f"NGPowers {mcp_profile.upper()} MCP",
-        "description": "Profile-scoped FastMCP server and deterministic hooks for NGPowers.",
+        "displayName": f"NGPowers {mcp_profile.upper()} Harness",
+        "description": "Deterministic hooks and optional MCP 2.0 server (off | resources | bridge) for NGPowers.",
         "version": _read_framework_version(ngpowers_root),
     }
     with open(os.path.join(plugin_dir, "plugin.json"), "w", encoding="utf-8") as f:
         json.dump(plugin_meta, f, indent=2)
 
     mcp_cfg_path = os.path.join(plugin_dir, "mcp_config.json")
-    if str(mcp_mode or "core").strip().lower() == "off":
+    if str(mcp_mode or "off").strip().lower() == "off":
         if os.path.lexists(mcp_cfg_path):
             try:
                 os.unlink(mcp_cfg_path)

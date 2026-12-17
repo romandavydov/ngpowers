@@ -30,7 +30,7 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
      ```bash
      ngpowers check-refactor-impact --symbol <SymbolName>
      ```
-     *(or MCP: `ngpowers_review(action="refactor_impact")`)*.
+.
 
 4. **Generate `task.md` Checklist & Execution Streams (in Russian):**
    - Use [templates/task.md](../../templates/task.md).

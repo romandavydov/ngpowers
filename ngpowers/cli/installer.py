@@ -340,6 +340,7 @@ def install_ngpowers(
     org_mode: Optional[str] = None,
     agent_roster: Optional[str] = None,
     include_admin_skills: Optional[bool] = None,
+    mcp_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     ngpowers_root = get_framework_root()
     target_dir = os.path.abspath(target_dir)
@@ -400,6 +401,9 @@ def install_ngpowers(
     )
     if explicit_admin is not None:
         resolved_profile["include_admin_skills"] = bool(explicit_admin)
+    explicit_mcp_mode = mcp_mode if mcp_mode is not None else (profile or {}).get("mcp_mode")
+    if explicit_mcp_mode is not None:
+        resolved_profile["mcp_mode"] = str(explicit_mcp_mode).strip().lower()
 
     # Orthogonal ngpowers-events addon toggle (`--events on|off`)
     addons_list = [str(a).strip().lower() for a in (resolved_profile.get("addons") or []) if str(a).strip()]
@@ -416,9 +420,10 @@ def install_ngpowers(
         ngpowers_root,
     )
     mcp_profile = resolve_mcp_profile(resolved_profile)
-    mcp_mode = str(resolved_profile.get("mcp_mode", "core") or "core").strip().lower()
-    if mcp_mode not in ("core", "compact", "off"):
-        mcp_mode = "core"
+    mcp_mode = str(resolved_profile.get("mcp_mode", "off") or "off").strip().lower()
+    if mcp_mode not in ("off", "resources", "bridge"):
+        mcp_mode = "off"
+    resolved_profile["mcp_mode"] = mcp_mode
     ng_agents = resolve_agent_roster(
         resolved_profile,
         selected_envs=selected_envs,
@@ -906,11 +911,20 @@ def install_ngpowers(
             sec = mcp_config.get(sec_key)
             if isinstance(sec, dict) and "ngpowers-triage" in sec:
                 sec.pop("ngpowers-triage", None)
+                if not sec:
+                    mcp_config.pop(sec_key, None)
                 changed_mcp = True
         if os.path.isfile(mcp_json_path) and changed_mcp:
-            with open(mcp_json_path, "w", encoding="utf-8") as f:
-                json.dump(mcp_config, f, indent=2)
-        log("[OK] MCP disabled (mcp_mode=off, pure CLI mode).")
+            if mcp_config:
+                with open(mcp_json_path, "w", encoding="utf-8") as f:
+                    json.dump(mcp_config, f, indent=2)
+            else:
+                try:
+                    os.unlink(mcp_json_path)
+                    _remove_dir_if_empty(os.path.dirname(mcp_json_path))
+                except OSError:
+                    pass
+        log("[OK] MCP disabled (mcp_mode=off, CLI-first mode).")
     else:
         os.makedirs(os.path.dirname(mcp_json_path), exist_ok=True)
         if not isinstance(mcp_config.get("mcpServers"), dict):
@@ -921,7 +935,7 @@ def install_ngpowers(
         mcp_config["servers"]["ngpowers-triage"] = _mcp_server_entry(ngpowers_root, target_dir, mcp_profile, include_stdio_type=True, mcp_mode=mcp_mode)
         with open(mcp_json_path, "w", encoding="utf-8") as f:
             json.dump(mcp_config, f, indent=2)
-        log(f"[OK] Profile-scoped MCP config generated at .vscode/mcp.json (--profile {mcp_profile}, --mode {mcp_mode})")
+        log(f"[OK] MCP 2.0 config generated at .vscode/mcp.json (--mode {mcp_mode})")
 
     pslc_onboard_res = None
     if lifecycle_eff in ("pslc", "e2e"):
@@ -1096,6 +1110,7 @@ def update_ngpowers(
     org_mode: Optional[str] = None,
     agent_roster: Optional[str] = None,
     include_admin_skills: Optional[bool] = None,
+    mcp_mode: Optional[str] = None,
     interactive: bool = False,
 ) -> Dict[str, Any]:
     if not quiet:
@@ -1110,6 +1125,7 @@ def update_ngpowers(
         org_mode=org_mode,
         agent_roster=agent_roster,
         include_admin_skills=include_admin_skills,
+        mcp_mode=mcp_mode,
     )
     if interactive and not quiet and res.get("testing_tiers_verification"):
         if _prompt_verify_testing_tiers_on_update(target_dir, res["testing_tiers_verification"]):
@@ -1268,6 +1284,12 @@ def main() -> None:
         action="store_false",
         help="Exclude pack:admin framework skills",
     )
+    parser.add_argument(
+        "--mcp-mode",
+        choices=["off", "resources", "bridge"],
+        default=None,
+        help="Explicitly override profile mcp_mode (off | resources | bridge)",
+    )
     parser.add_argument("--json", action="store_true", help="Output as JSON.")
     args = parser.parse_args()
 
@@ -1281,7 +1303,7 @@ def main() -> None:
     )
 
     has_explicit_override = any(
-        v is not None for v in (args.org_mode, args.agent_roster, args.include_admin_skills)
+        v is not None for v in (args.org_mode, args.agent_roster, args.include_admin_skills, args.mcp_mode)
     )
     wizard_profile = None
     use_wizard = (
@@ -1308,6 +1330,7 @@ def main() -> None:
             org_mode=args.org_mode,
             agent_roster=args.agent_roster,
             include_admin_skills=args.include_admin_skills,
+            mcp_mode=args.mcp_mode,
         )
     elif action == "update":
         res = update_ngpowers(
@@ -1320,6 +1343,7 @@ def main() -> None:
             org_mode=args.org_mode,
             agent_roster=args.agent_roster,
             include_admin_skills=args.include_admin_skills,
+            mcp_mode=args.mcp_mode,
             interactive=(sys.stdin.isatty() and not args.non_interactive and not args.quiet),
         )
     else:

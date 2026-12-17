@@ -37,14 +37,14 @@ ANTIGRAVITY_DOC_CAP_BYTES = 24000
 _CFG_DEFAULTS = get_default_config()
 _CB_DEFAULTS = _CFG_DEFAULTS.get("context_budget") or {}
 _PROF_DEFAULTS = _CFG_DEFAULTS.get("profile") or {}
-DEFAULT_MCP_MODE = str(_PROF_DEFAULTS.get("mcp_mode") or "core")
+DEFAULT_MCP_MODE = str(_PROF_DEFAULTS.get("mcp_mode") or "off")
 DOC_WARN_BYTES = int(_CB_DEFAULTS.get("doc_warn_bytes", 16384))
 DOC_FAIL_BYTES = int(_CB_DEFAULTS.get("doc_fail_bytes", 20480))
 SCOPED_RULE_WARN_BYTES = int(_CB_DEFAULTS.get("scoped_rule_warn_bytes", 12288))
 SKILL_DESC_WARN_BYTES = int(_CB_DEFAULTS.get("skill_desc_warn_bytes", 250))
 SKILLS_TOTAL_WARN_BYTES = int(_CB_DEFAULTS.get("skills_total_warn_bytes", 15360))
 SKILLS_TOTAL_FAIL_BYTES = int(_CB_DEFAULTS.get("skills_total_fail_bytes", 20480))
-MCP_TOOLS_WARN_COUNT = int(_CB_DEFAULTS.get("mcp_tools_warn_count", 20))
+MCP_TOOLS_WARN_COUNT = int(_CB_DEFAULTS.get("mcp_tools_warn_count", 5))
 STATIC_AGENTS_WARN_COUNT = int(_CB_DEFAULTS.get("static_agents_warn_count", 5))
 SERVICE_SPEC_WARN_BYTES = int(_CB_DEFAULTS.get("service_spec_warn_bytes", 30720))
 STALE_MEMORY_DAYS = int(_CB_DEFAULTS.get("stale_memory_days", 30))
@@ -66,7 +66,7 @@ _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
 _FILE_LINK_RE = re.compile(r"file:///([^\s\)#>\"'`]+)")
 _MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 _SKILL_REL_DEP_RE = re.compile(
-    r"\[[^\]]+\]\(\.\./(ngpowers-[a-z0-9-]+)/(?:SKILL\.md|references/|scripts/)"
+    r"\[[^\]]+\]\(\.\./(ngpowers-[a-z0-9-]+)/(?:SKILL\.md|references/)"
 )
 _REQUIRED_SECURITY_CARDS = ("INDEX.md", "go.md", "js-ts-react.md", "qa.md")
 _REQUIRED_TEMPLATES = (
@@ -145,7 +145,6 @@ def _inspect_mcp_config(root: str, prof: Dict[str, Any]) -> Dict[str, Any]:
     mcp_prof = str(prof.get("lifecycle_scope") or "pdlc").strip().lower()
     if mcp_prof not in ("pdlc", "pslc", "e2e"):
         mcp_prof = "pdlc"
-    addons = list(prof.get("addons") or [])
 
     if mode != "off":
         for rel in (
@@ -168,37 +167,29 @@ def _inspect_mcp_config(root: str, prof: Dict[str, Any]) -> Dict[str, Any]:
                             mode = str(args[idx + 1]).strip().lower()
                     elif env.get("NGPOWERS_MCP_MODE"):
                         mode = str(env["NGPOWERS_MCP_MODE"]).strip().lower()
-                    elif "--profile" in args:
-                        mode = str(prof.get("mcp_mode") or DEFAULT_MCP_MODE).strip().lower()
-                    if "--profile" in args:
-                        idx = args.index("--profile")
-                        if idx + 1 < len(args):
-                            mcp_prof = str(args[idx + 1]).strip().lower()
                     break
                 except Exception:
                     pass
 
     estimated_tools = 0
     tool_names: List[str] = []
+    resource_uris: List[str] = []
     if mode != "off":
         try:
             import ngpowers.mcp.server as mcp_server
-            tool_names = mcp_server.get_tools_for_profile(
-                mcp_prof,
-                addons=addons,
-                mode=mode,
-                filter_stacks=True,
-                project_root=root,
-            )
+            tool_names = mcp_server.get_tools_for_mode(mode)
+            resource_uris = mcp_server.get_resources_for_mode(mode)
             estimated_tools = len(tool_names)
         except Exception:
-            estimated_tools = 4 if mode == "core" else 12
+            estimated_tools = 1 if mode == "bridge" else 0
 
     return {
         "mode": mode,
         "profile": mcp_prof,
         "estimated_tool_count": estimated_tools,
+        "estimated_resource_count": len(resource_uris),
         "tools": tool_names,
+        "resources": resource_uris,
     }
 
 
@@ -974,6 +965,15 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
 
     # 3. MCP server mode & estimated tool count
     mcp_info = _inspect_mcp_config(root, prof)
+    if mcp_info["mode"] not in ("off", "resources", "bridge"):
+        warnings.append({
+            "rule": "LEGACY_MCP_MODE",
+            "mode": mcp_info["mode"],
+            "message": (
+                f"Legacy mcp_mode='{mcp_info['mode']}' detected; switch profile.mcp_mode to "
+                "'off' (CLI-first default), 'resources', or 'bridge' via `ngpowers update`."
+            ),
+        })
     if mcp_info["estimated_tool_count"] > budgets["mcp_tools_warn_count"]:
         warnings.append({
             "rule": "MCP_TOOL_BLOAT",
@@ -981,7 +981,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "mode": mcp_info["mode"],
             "message": (
                 f"MCP exposes {mcp_info['estimated_tool_count']} tools (> {budgets['mcp_tools_warn_count']}); "
-                "switch to '--mode core' (4-6 facades) or '--mode off'."
+                "switch to '--mode off' or '--mode resources'."
             ),
         })
 
@@ -1165,6 +1165,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "mcp_mode": mcp_info["mode"],
             "mcp_profile": mcp_info["profile"],
             "mcp_estimated_tool_count": mcp_info["estimated_tool_count"],
+            "mcp_estimated_resource_count": mcp_info["estimated_resource_count"],
             "static_agents_count": len(static_agents),
             "oversized_specs": oversized_specs,
             "broken_file_links": broken_links,
@@ -1199,16 +1200,16 @@ def prune_context(project_root: Optional[str] = None, dry_run: bool = True) -> D
     metrics = audit["metrics"]
 
     candidates: List[Dict[str, Any]] = []
-    if metrics["mcp_mode"] not in ("core", "compact", "off"):
+    if metrics["mcp_mode"] not in ("off", "resources", "bridge"):
         candidates.append({
             "kind": "mcp_mode",
-            "action": "Switch profile.mcp_mode to 'core' (4-6 facades) or 'off' (pure CLI)",
+            "action": "Switch profile.mcp_mode to 'off' (CLI-first), 'resources', or 'bridge'",
             "count": metrics["mcp_estimated_tool_count"],
         })
     if metrics["dead_mcp_tools"]:
         candidates.append({
             "kind": "dead_mcp_tools",
-            "action": "Prune or switch to compact MCP facade",
+            "action": "Switch profile.mcp_mode to 'off' or 'resources' to drop unused MCP tools",
             "items": metrics["dead_mcp_tools"],
         })
     if metrics["stale_memory_entries"]:

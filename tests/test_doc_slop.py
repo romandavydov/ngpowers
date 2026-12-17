@@ -267,7 +267,7 @@ class TestDocSlopAndCraft(unittest.TestCase):
         self.assertEqual(ngpowers_cli.COMMAND_ALIASES.get("deslop"), "ngpowers.specs.check_doc_slop")
 
         sample = self._write("README.md", "# Clean Readme\n\nRun `ngpowers doctor` to check setup.\n")
-        raw_out = mcp_server.ngpowers_spec(action="check_slop", params={"file_path": str(sample)})
+        raw_out = mcp_server.ngpowers_cli("check-doc-slop", ["--file", str(sample), "--json"])
         parsed = json.loads(raw_out)
         self.assertTrue(parsed["passed"])
         self.assertIn("slop_score", parsed)

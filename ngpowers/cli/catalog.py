@@ -109,9 +109,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Install NGPowers links, skills, rules, and CLI into a project",
         module="ngpowers.cli.installer",
-        usage="ngpowers install [--dir DIR] [--env IDE...] [--preset PRESET] [--mcp-mode core|compact|off]",
+        usage="ngpowers install [--dir DIR] [--env IDE...] [--preset PRESET] [--mcp-mode off|resources|bridge]",
         examples=(
-            "ngpowers install --dir . --env antigravity --mcp-mode core",
+            "ngpowers install --dir . --env antigravity --mcp-mode off",
+            "ngpowers install --dir . --env antigravity --mcp-mode resources",
             "ngpowers install --dir . --env cursor claude gigacode --non-interactive",
             "ngpowers install --preset pdlc-standard --non-interactive",
         ),
@@ -190,10 +191,15 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="mcp",
         group="setup",
-        summary="Start the NGPowers MCP server for IDE and agent integrations",
+        summary="Run optional NGPowers MCP 2.0 server (off, read-only resources, or CLI bridge)",
         module="ngpowers.mcp.server",
         aliases=("mcp-server",),
-        examples=("ngpowers mcp --help",),
+        usage="ngpowers mcp [--mode off|resources|bridge]",
+        examples=(
+            "ngpowers mcp --help",
+            "ngpowers mcp --mode resources",
+            "ngpowers mcp --mode bridge",
+        ),
     ),
     CommandSpec(
         name="version",
@@ -307,6 +313,24 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         examples=(
             "ngpowers task-lifecycle status TASK-101 --json",
             "ngpowers task-lifecycle --help",
+        ),
+    ),
+    CommandSpec(
+        name="begin-task",
+        group="sdlc",
+        summary="Initialize or resume an SDLC task with unified context and AST skeleton",
+        module="ngpowers.sdlc.begin_task",
+        examples=(
+            "ngpowers begin-task --task TASK-101 --service backend --json",
+        ),
+    ),
+    CommandSpec(
+        name="checkpoint",
+        group="sdlc",
+        summary="Run atomic dev checkpoint (fast-lint, scratchpad update, FSM transition)",
+        module="ngpowers.sdlc.checkpoint",
+        examples=(
+            "ngpowers checkpoint --task TASK-101 --file src/app.py --add-fact \"Tests green\" --json",
         ),
     ),
     CommandSpec(

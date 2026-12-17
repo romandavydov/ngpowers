@@ -587,7 +587,7 @@ class TestCliFirstAndEvents(unittest.TestCase):
         ng_dir = proj / ".ngpowers"
         ng_dir.mkdir(parents=True, exist_ok=True)
         (proj / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
-        (ng_dir / "config.yml").write_text(yaml.safe_dump({"version": "2.0", "profile": {"mcp_mode": "core"}}), encoding="utf-8")
+        (ng_dir / "config.yml").write_text(yaml.safe_dump({"version": "2.0", "profile": {"mcp_mode": "bridge"}}), encoding="utf-8")
 
         # Producer-backed telemetry spans matching real OTel schema written by AgentTelemetry.record_span
         tel = agent_telemetry.AgentTelemetry(str(proj))
@@ -595,7 +595,7 @@ class TestCliFirstAndEvents(unittest.TestCase):
         tel.record_span("cli.state_db.py", 8, status="ERROR", error_message="bad flag", attributes={"args": ["--bad"]})
         tel.record_span("cli.manage_worktree.py", 50, status="OK", attributes={"args": ["list"]})
         tel.record_span("cli.handoff_dispatcher.py", 9, status="ERROR", error_message="missing task", attributes={"args": ["prepare"]})
-        tel.record_span("mcp.ngpowers_task", 15, status="OK")
+        tel.record_span("mcp.cli.state_db", 15, status="OK")
 
         ca = context_audit.audit_context(str(proj))
         self.assertTrue(ca["passed"])

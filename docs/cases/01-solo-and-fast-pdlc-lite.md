@@ -2,7 +2,7 @@
 
 **Контекст команды:** 1–3 разработчика, небольшой SaaS-сервис (`billing-api` на Python/TypeScript). Полный цикл из пяти документов на каждую правку избыточен, но команде нужны: изоляция правок от основной ветки, автоматическая проверка синтаксиса/секретов и фиксация срочных багфиксов в постмортем.
 
-**Выбранный режим:** `pdlc-lite` (`10` базовых навыков по умолчанию при `include_admin_skills: false` или `14` при `include_admin_skills: true`; MCP-профиль `pdlc`: `4` фасада в `core` по умолчанию, `11` в `compact` или `0` в `off` / CLI-First).
+**Выбранный режим:** `pdlc-lite` (`10` базовых навыков по умолчанию при `include_admin_skills: false` или `14` при `include_admin_skills: true`; режим MCP 2.0: `off` по умолчанию — чистый CLI-First, либо опциональные `resources` / `bridge`).
 
 ---
 
@@ -14,7 +14,7 @@ ngpowers install --dir . --preset pdlc-lite --env cursor --non-interactive
 ngpowers doctor --json
 ```
 
-Инсталлятор развернёт только `10` облегчённых базовых навыков (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`), а редкие `admin`-навыки (например, `ngpowers-bootstrap` и `ngpowers-diagnostics`) останутся скрытыми по умолчанию (`include_admin_skills: false`) для экономии Turn-0 контекста, не добавляя строгие корпоративные регламенты или AI-PSLC, создаст `.ngpowers/profile.yml`, управляемый блок `.gitignore` и `.vscode/mcp.json`.
+Инсталлятор развернёт только `10` облегчённых базовых навыков (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`), а редкие `admin`-навыки (например, `ngpowers-bootstrap` и `ngpowers-diagnostics`) останутся скрытыми по умолчанию (`include_admin_skills: false`) для экономии Turn-0 контекста, не добавляя строгие корпоративные регламенты или AI-PSLC, и создаст `.ngpowers/profile.yml` и управляемый блок `.gitignore` (MCP отключён по умолчанию `mcp_mode: off`).
 
 ---
 

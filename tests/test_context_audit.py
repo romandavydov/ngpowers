@@ -46,8 +46,8 @@ class TestContextAudit(unittest.TestCase):
         self.assertTrue(rep["passed"], rep)
         self.assertEqual(rep["failures_count"], 0)
         self.assertEqual(rep["warnings_count"], 0, rep["warnings"])
-        self.assertEqual(rep["metrics"]["mcp_mode"], "core")
-        self.assertLessEqual(rep["metrics"]["mcp_estimated_tool_count"], 6)
+        self.assertEqual(rep["metrics"]["mcp_mode"], "off")
+        self.assertEqual(rep["metrics"]["mcp_estimated_tool_count"], 0)
         self.assertLessEqual(rep["metrics"]["static_agents_count"], 4)
         self.assertNotIn("dead_skills", rep["metrics"])
 
@@ -65,10 +65,11 @@ class TestContextAudit(unittest.TestCase):
         Path(proj, "service_spec.md").write_text("# Spec\n" + ("a" * 31000), encoding="utf-8")
         learn_context.record_lesson("Stale", "Old info", last_verified="2020-01-01", project_root=proj)
 
+        Path(proj, ".ngpowers", "profile.yml").write_text("mcp_mode: bridge\n", encoding="utf-8")
         tel_path = os.path.join(proj, ".ngpowers", "telemetry.jsonl")
         with open(tel_path, "w", encoding="utf-8") as f:
             for _ in range(12):
-                f.write(json.dumps({"name": "mcp.ngpowers_task"}) + "\n")
+                f.write(json.dumps({"name": "mcp.other"}) + "\n")
 
         rep = context_audit.audit_context(proj)
         self.assertFalse(rep["passed"])

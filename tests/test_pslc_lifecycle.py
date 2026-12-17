@@ -372,13 +372,15 @@ class TestPSLCv2FullServiceLifecycle(unittest.TestCase):
             started = fe.start_run(fname, "OPS-TEST")
             self.assertEqual(started["status"], "RUNNING")
 
-        # MCP pslc profile includes ngpowers_ops facade in core/compact modes
-        pslc_core = set(mcp_server.get_tools_for_profile("pslc", mode="core"))
-        pslc_compact = set(mcp_server.get_tools_for_profile("pslc", mode="compact"))
-        self.assertIn("ngpowers_ops", pslc_core)
-        self.assertIn("ngpowers_ops", pslc_compact)
-        self.assertIn("ngpowers_task", pslc_core)
-        self.assertIn("ngpowers_security", pslc_core)
+        # MCP 2.0 resources and catalog bridge replace legacy per-domain PSLC facades
+        from ngpowers.cli.catalog import build_command_aliases
+
+        aliases = build_command_aliases()
+        for cmd in ("ops-triage", "runbook", "change", "pslc-bridge"):
+            self.assertIn(cmd, aliases)
+        self.assertEqual(mcp_server.get_tools_for_mode("bridge"), ["ngpowers_cli"])
+        self.assertIn("ngpowers://status", mcp_server.MCP_RESOURCE_URIS)
+        self.assertIn("ngpowers://events/inbox", mcp_server.MCP_RESOURCE_URIS)
 
 
 if __name__ == "__main__":
