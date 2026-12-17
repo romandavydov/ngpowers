@@ -22,7 +22,6 @@ Act as a unified **Staff+ Product & Engineering Architect** combining 5 competen
 > 3. **DRY SPECS & ANTI-SLOP:** You MUST NOT generate redundant files (`proposal.md` + `prd.md` + `architecture.md` + `tasks.md` in one folder). Follow: **1 Master Epic Doc + 1 Self-Contained Subtask Spec per Subtask**, adhering to [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (`ngpowers check-doc-slop`).
 
 ---
-
 ## Phase 0: Complexity Gate (Scale Triage)
 
 Before creating any epic folder, assess real engineering scope:
@@ -34,7 +33,6 @@ Before creating any epic folder, assess real engineering scope:
 | **M / L / XL (Epic)** | Multiple endpoints/features, Cross-Stack (Back + Front), DB migrations + logic + UI, multi-service, or > 400 LOC | **RUN FULL EPIC DECOMPOSITION** (Steps 1–6). |
 
 ---
-
 ## Step 1: Hierarchical Context Gathering & Read-Before-Ask Audit
 
 1. **Read `.ngpowers/config.yml`:**
@@ -52,7 +50,6 @@ Before creating any epic folder, assess real engineering scope:
    - Specify target roles and **Execution Streams** (`Stream A: Backend`, `Stream B: Frontend`, `Stream C: QA Red-TDD Tests`) in each `tasks/<task_id>_<slug>.md`.
 
 ---
-
 ## Step 2: 5-Lens Multi-Role Analysis (360° Matrix)
 
 Audit requirements and existing code through all 5 lenses:
@@ -101,7 +98,6 @@ Audit requirements and existing code through all 5 lenses:
 > 4. **Worktree File Isolation Check:** Subtasks in the same parallel wave (`Wave K`) MUST NOT edit the same business-logic files concurrently. Prepare shared registration files (`routes.go`, DI `main.go`, barrel exports) in `Task 0` or split logic into separate package files (`order_create.go`, `order_cancel.go`).
 
 ---
-
 ## Step 3: Targeted Clarification (Smart Grill-Me Gate)
 
 If the 5-lens analysis uncovers **real** business contradictions, undefined contracts, or critical architectural forks:
@@ -110,7 +106,6 @@ If the 5-lens analysis uncovers **real** business contradictions, undefined cont
 3. If the spec and codebase answer everything, **skip questions** and proceed directly to Step 4.
 
 ---
-
 ## Step 4: Generate 2-Tier DRY Artifact Topology
 
 Create a clean two-tier structure in `<epics_dir>/<EPIC-ID>_<short_desc>/` (all project docs written in Russian), where `<EPIC-ID>` and `<TASK-ID-k>` come from the unified monotonic `+1` sequence (never `+100` steps or `-1`/`A` suffixes):
@@ -148,7 +143,6 @@ Create one file per subtask using [templates/subtask_spec.md](../../templates/su
    - Verifiable `Given / When / Then` acceptance scenarios and exact lint/test commands.
 
 ---
-
 ## Step 5: Ticket ID Strategy (Atomic Unified Work Items)
 
 Resolve and atomically reserve all IDs in `state.db` **before** creating epic/subtask markdown files (prevents ID theft during 10+ parallel decompositions):
@@ -163,7 +157,6 @@ Resolve and atomically reserve all IDs in `state.db` **before** creating epic/su
    - Run `ngpowers state check-id-collisions` (also run by `ngpowers diagnose`) to verify zero duplicate IDs across epics and polyrepos.
 
 ---
-
 ## Step 6 (Optional / On Request): Activate Subtasks into Active Development
 
 > [!WARNING]

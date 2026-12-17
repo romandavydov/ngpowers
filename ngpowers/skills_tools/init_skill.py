@@ -67,22 +67,12 @@ Delete this entire "Structuring This Skill" section when done - it's just guidan
 - Code samples for technical skills
 - Decision trees for complex workflows
 - Concrete examples with realistic user requests
-- References to scripts/templates/references as needed]
+- References to templates/references as needed
+- Executable automation commands belong in the `ngpowers/` package and `ngpowers/cli/catalog.py`, not inside `skills/*/scripts/`]
 
 ## Resources
 
-This skill includes example resource directories that demonstrate how to organize different types of bundled resources:
-
-### scripts/
-Executable code (Python/Bash/etc.) that can be run directly to perform specific operations.
-
-**Examples from other skills:**
-- PDF skill: `fill_fillable_fields.py`, `extract_form_field_info.py` - utilities for PDF manipulation
-- DOCX skill: `document.py`, `utilities.py` - Python modules for document processing
-
-**Appropriate for:** Python scripts, shell scripts, or any executable code that performs automation, data processing, or specific operations.
-
-**Note:** Scripts may be executed without loading into context, but can still be read by Claude for patching or environment adjustments.
+This skill uses declarative resource directories (do not place executable scripts inside the skill folder):
 
 ### references/
 Documentation and reference material intended to be loaded into context to inform Claude's process and thinking.
@@ -106,29 +96,8 @@ Files not intended to be loaded into context, but rather used within the output 
 
 ---
 
-**Any unneeded directories can be deleted.** Not every skill requires all three types of resources.
+**Any unneeded directories can be deleted.** Not every skill requires both `references/` and `assets/`.
 """
-
-EXAMPLE_SCRIPT = '''#!/usr/bin/env python3
-"""
-Example helper script for {skill_name}
-
-This is a placeholder script that can be executed directly.
-Replace with actual implementation or delete if not needed.
-
-Example real scripts from other skills:
-- pdf/scripts/fill_fillable_fields.py - Fills PDF form fields
-- pdf/scripts/convert_pdf_to_images.py - Converts PDF pages to images
-"""
-
-def main():
-    print("This is an example script for {skill_name}")
-    # TODO: Add actual script logic here
-    # This could be data processing, file conversion, API calls, etc.
-
-if __name__ == "__main__":
-    main()
-'''
 
 EXAMPLE_REFERENCE = """# Reference Documentation for {skill_title}
 
@@ -240,16 +209,8 @@ def init_skill(skill_name, path):
         print(f"❌ Error creating SKILL.md: {e}")
         return None
 
-    # Create resource directories with example files
+    # Create declarative resource directories with example files (skills remain strictly declarative)
     try:
-        # Create scripts/ directory with example script
-        scripts_dir = skill_dir / 'scripts'
-        scripts_dir.mkdir(exist_ok=True)
-        example_script = scripts_dir / 'example.py'
-        example_script.write_text(EXAMPLE_SCRIPT.format(skill_name=skill_name), encoding="utf-8")
-        example_script.chmod(0o755)
-        print("✅ Created scripts/example.py")
-
         # Create references/ directory with example reference doc
         references_dir = skill_dir / 'references'
         references_dir.mkdir(exist_ok=True)
@@ -271,7 +232,7 @@ def init_skill(skill_name, path):
     print(f"\n✅ Skill '{skill_name}' initialized successfully at {skill_dir}")
     print("\nNext steps:")
     print("1. Edit SKILL.md to complete the TODO items and update the description")
-    print("2. Customize or delete the example files in scripts/, references/, and assets/")
+    print("2. Customize or delete the example files in references/ and assets/ (place any Python CLI commands in ngpowers/)")
     print("3. Run the validator when ready to check the skill structure")
 
     return skill_dir

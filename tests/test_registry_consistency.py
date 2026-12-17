@@ -48,7 +48,7 @@ class TestRegistryConsistency(unittest.TestCase):
         self.assertEqual(set(mcp_server._RESOURCE_HANDLERS.keys()), set(mcp_server.MCP_RESOURCE_URIS))
         self.assertTrue(all(uri.startswith("ngpowers://") for uri in mcp_server.MCP_RESOURCE_URIS))
 
-        self.assertEqual(mcp_server.apply_mcp_mode("off"), {"mode": ["off"], "tools": [], "resources": []})
+        self.assertEqual(mcp_server.apply_mcp_mode("off"), {"mode": "off", "tools": [], "resources": []})
         res_state = mcp_server.apply_mcp_mode("resources")
         self.assertEqual(res_state["tools"], [])
         self.assertEqual(set(res_state["resources"]), set(mcp_server.MCP_RESOURCE_URIS))

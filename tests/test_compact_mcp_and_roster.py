@@ -62,7 +62,7 @@ class TestCompactMcpAndRoster(unittest.TestCase):
 
         # Apply modes to FastMCP server and verify live registrations
         off_res = mcp_server.apply_mcp_mode("off")
-        self.assertEqual(off_res, {"mode": ["off"], "tools": [], "resources": []})
+        self.assertEqual(off_res, {"mode": "off", "tools": [], "resources": []})
         self.assertEqual(mcp_server.get_registered_tool_names(), [])
         self.assertEqual(mcp_server.get_registered_resource_uris(), [])
 
@@ -167,7 +167,8 @@ class TestCompactMcpAndRoster(unittest.TestCase):
         self.assertIn("`indicator-*` (12 components)", gemini_txt)
         self.assertLessEqual(gemini_bytes, 1843, f"GEMINI.md too large: {gemini_bytes} B")
 
-        # MCP defaults to off (pure CLI-first): mcp_config.json is omitted
+        # MCP defaults to off (pure CLI-first): mcp_config.json is omitted and res reports mcp_mode="off"
+        self.assertEqual(res.get("mcp_mode"), "off")
         mcp_cfg_path = Path(proj, ".agents", "plugins", "ngpowers-mcp", "mcp_config.json")
         self.assertFalse(mcp_cfg_path.exists())
 
@@ -181,6 +182,7 @@ class TestCompactMcpAndRoster(unittest.TestCase):
             quiet=True,
         )
         self.assertEqual(res_mcp["status"], "success")
+        self.assertEqual(res_mcp.get("mcp_mode"), "resources")
         mcp_cfg = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
         srv = mcp_cfg["mcpServers"]["ngpowers-triage"]
         self.assertIn("--mode", srv["args"])
@@ -296,6 +298,27 @@ class TestCompactMcpAndRoster(unittest.TestCase):
 
             cp_bad = run_checkpoint("TASK-M1", file_path=os.path.abspath(bad_py), project_root=proj)
             self.assertEqual(cp_bad["status"], "lint_failed")
+
+            # Relative file_path inside an isolated worktree (exec_cwd != os.getcwd()) resolves to exec_cwd
+            wt_file = Path(wt_dir, "wt_only.py")
+            wt_file.write_text("def wt_fn():\n    return 2\n", encoding="utf-8")
+            with mock.patch("ngpowers.sdlc.begin_task.find_task_worktrees", return_value=[{"worktree_path": wt_dir}]):
+                cp_wt = run_checkpoint("TASK-M1", file_path="wt_only.py", project_root=proj)
+            self.assertEqual(cp_wt["status"], "ok")
+            self.assertIn(cp_wt["fast_lint"]["status"], ("ok", "passed"))
+
+            # MCP 2.0 bridge normalizes wrapper alias args consistently with CLI main
+            import subprocess as _subproc
+            fake_done = _subproc.CompletedProcess(args=[], returncode=0, stdout="{}", stderr="")
+            with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_done) as mock_sub:
+                mcp_server.ngpowers_cli("prune-context", ["--dry-run"])
+                self.assertEqual(mock_sub.call_args[0][0][2:], ["ngpowers.sdlc.context_audit", "prune", "--dry-run"])
+            with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_done) as mock_sub:
+                mcp_server.ngpowers_cli("code-map", [])
+                self.assertEqual(mock_sub.call_args[0][0][2:], ["ngpowers.sdlc.repo_skeletonizer", "--code-map"])
+            with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_done) as mock_sub:
+                mcp_server.ngpowers_cli("pslc-doctor", [])
+                self.assertEqual(mock_sub.call_args[0][0][2:], ["ngpowers.ops.pslc_onboard", "doctor"])
         finally:
             os.chdir(prev_cwd)
             if prev_proj is None:

@@ -26,7 +26,7 @@ Before executing any PO mode below (even when the user simply brings a raw idea 
    ```bash
    ngpowers backlog setup --detect-only --json
    ```
-2. If `needs_setup == true` (`product_context.md` is missing OR `observability_configured == false`), **DO NOT tell the user to edit YAML manually**. Instead, immediately inspect `README.md` / `service_spec.md` / `SYSTEM_MAP.md` (`As-Is`) and run a single concise **Grill-Me onboarding block** (in Russian, 2–4 questions max):
+2. If `needs_setup == true` (`product_context.md` is missing OR `observability_configured == false`), **ask the user via a concise Grill-Me onboarding block instead of requesting manual YAML edits**: inspect `README.md` / `service_spec.md` / `SYSTEM_MAP.md` (`As-Is`) and present 2–4 targeted questions in Russian:
    - **If `product_context.md` is missing:** propose a pre-filled draft (North Star Metric, target segment, 1–2 Anti-Goals) inferred from the repo so the user can simply confirm or tweak it.
    - **If `observability_configured == false`:** explicitly ask whether the user wants to connect read-only **Prometheus / Grafana / Loki** (presenting any auto-detected URLs from `detected_observability` as defaults, plus reminding that tokens stay strictly in ENV vars) OR work locally on code, `state.db`, AI-PSLC, and `docs/signals/`.
 3. Immediately apply the user's answers via:

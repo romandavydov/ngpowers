@@ -17,7 +17,7 @@ By default, `ngpowers worktree spawn <branch>` automatically:
 2. Prepares `node_modules` cross-platformly (`worktrees.node_modules_mode: auto`): isolates ESM/Vite/Vitest/Jest/Next.js dependencies into a worktree-local `realpath` tree (APFS CoW on macOS, Btrfs/XFS reflink on Linux, hardlinks on Windows/ext4) to prevent dual-instance Chai/React/Vitest failures, and uses Directory Junctions/symlinks for plain CJS packages;
 3. Cross-platformly allocates collision-free ports (`socket` bind check across Windows, macOS, and Linux) for `PORT`, `SERVER_PORT`, `APP_PORT`, and `SERVER_ADDRESS` (`<host>:<port>`) so multiple worktrees and running host services never collide.
 
-> **Nested Frontend Packages:** When `package.json` sits in a subdirectory (e.g., `<worktree>/app`), `cd` into that subdirectory before running `npm test` / `npx vitest run` rather than invoking `npm --prefix <worktree>/app run test` from the repository root (`npm --prefix` leaves `process.cwd()` at the outer root so Vitest cannot find `vitest.config.*`).
+> **Nested Frontend Packages:** When `package.json` sits in a subdirectory (e.g., `<worktree>/app`), `cd` into that subdirectory before running `npm test` / `npm exec --no -- vitest run` rather than invoking `npm --prefix <worktree>/app run test` from the repository root (`npm --prefix` leaves `process.cwd()` at the outer root so Vitest cannot find `vitest.config.*`).
 
 ## 2. Starting and Stopping Local Services in a Worktree
 

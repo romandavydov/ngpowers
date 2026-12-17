@@ -451,7 +451,6 @@ def strip_entry_doc(doc_path: str) -> None:
 def _mcp_server_entry(
     ngpowers_root: str,
     target_dir: str,
-    mcp_profile: str = "",
     include_stdio_type: bool = False,
     mcp_mode: str = "resources",
 ) -> Dict[str, Any]:
@@ -601,7 +600,6 @@ def _sync_antigravity_discovery(
                 "ngpowers-triage": _mcp_server_entry(
                     ngpowers_root,
                     target_dir,
-                    mcp_profile,
                     include_stdio_type=False,
                     mcp_mode=mcp_mode,
                 )

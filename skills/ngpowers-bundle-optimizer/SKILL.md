@@ -19,12 +19,12 @@ Identify the bundler from `package.json` and config files (`vite.config.ts`, `we
 - **Analysis tools by stack:**
   - **Pure React (Vite / Rollup):** `rollup-plugin-visualizer` (`stats.html`) or `vite-bundle-visualizer`:
     ```bash
-    npx vite-bundle-visualizer
+    npm exec --no -- vite-bundle-visualizer
     ```
     Inspect generated `dist/assets/*.js` and import graphs.
   - **Pure React (Webpack / Rspack / CRA):** `webpack-bundle-analyzer` or `@rsdoctor/rspack-plugin`:
     ```bash
-    npx webpack-bundle-analyzer build/bundle-stats.json
+    npm exec --no -- webpack-bundle-analyzer build/bundle-stats.json
     ```
   - **Next.js (Webpack / Turbopack):** `@next/bundle-analyzer` or inspect `.next/static/chunks` and `.next/build-manifest.json`:
     ```bash

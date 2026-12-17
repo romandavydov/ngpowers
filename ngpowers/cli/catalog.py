@@ -6,7 +6,7 @@ descriptions, examples, search, typo suggestions, and progressive-disclosure hel
 
 from dataclasses import dataclass
 from difflib import get_close_matches
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -245,7 +245,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         ),
         examples=(
             "ngpowers run state_db --help",
-            "ngpowers run scripts/diagnose_sdlc.py --json",
+            "ngpowers run diagnose_sdlc --json",
         ),
     ),
     CommandSpec(
@@ -1275,3 +1275,30 @@ def render_search_results(query: str, matches: List[CommandSpec]) -> str:
         lines.append(f"  [{cmd.group}] {cmd.name:<22s}{cmd.summary}{alias_note}")
     lines.extend(["", "Run 'ngpowers help <command>' for options and examples."])
     return "\n".join(lines)
+
+
+def normalize_alias_args(cmd: str, args: Sequence[str]) -> List[str]:
+    """Normalize implicit flags/subcommands for wrapper CLI aliases (shared by CLI main & MCP bridge)."""
+    forwarded = [str(a) for a in (args or [])]
+    if "-h" in forwarded or "--help" in forwarded:
+        return forwarded
+    key = str(cmd or "").strip().lower()
+    if key == "update" and "--update" not in forwarded:
+        forwarded.insert(0, "--update")
+    elif key == "uninstall" and "--uninstall" not in forwarded:
+        forwarded.insert(0, "--uninstall")
+    elif key == "init" and "--init" not in forwarded:
+        forwarded.insert(0, "--init")
+    elif key == "reconfigure" and "--reconfigure" not in forwarded:
+        forwarded.insert(0, "--reconfigure")
+    elif key in ("pslc-onboard", "pslc-doctor"):
+        subcmd = "onboard" if key == "pslc-onboard" else "doctor"
+        if not forwarded or forwarded[0] not in ("onboard", "doctor", "seed-knowledge", "detect-runtime"):
+            forwarded.insert(0, subcmd)
+    elif key == "prune-context":
+        if not forwarded or forwarded[0] not in ("audit", "prune"):
+            forwarded.insert(0, "prune")
+    elif key == "code-map":
+        if "--code-map" not in forwarded:
+            forwarded.insert(0, "--code-map")
+    return forwarded

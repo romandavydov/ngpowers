@@ -48,8 +48,8 @@ def begin_task(
         payload["lifecycle_error"] = str(exc)
 
     try:
-        db = StateDB(resolve_db_path(project_root=root))
-        payload["unified_context"] = db.get_unified_context_summary(clean_id)
+        with StateDB(resolve_db_path(project_root=root)) as db:
+            payload["unified_context"] = db.get_unified_context_summary(clean_id)
     except Exception as exc:
         payload["unified_context_error"] = str(exc)
 

@@ -135,6 +135,55 @@ class TestCliFirstAndEvents(unittest.TestCase):
         self.assertTrue(rows)
         self.assertIn("BLOCKED_PROMPT_INJECTION", rows[-1]["payload"]["note"])
 
+        # Non-compacted --json CLI output still passes through Guardrails redaction and suppresses runpy RuntimeWarning
+        sec_handoff = subprocess.run(
+            [
+                sys.executable, "-m", "ngpowers", "state", "write-handoff",
+                "--task", "TASK-701", "--from-role", "orch", "--to-role", "dev", "--action", "secret_test",
+                "--payload", json.dumps({"aws_key": "AKIA1234567890ABCDEF"}),
+            ],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(sec_handoff.returncode, 0, sec_handoff.stderr)
+        self.assertNotIn("RuntimeWarning", sec_handoff.stderr)
+        read_back = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "state", "get-handoffs", "--task", "TASK-701", "--json"],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(read_back.returncode, 0, read_back.stderr)
+        self.assertNotIn("RuntimeWarning", read_back.stderr)
+        self.assertNotIn("AKIA1234567890ABCDEF", read_back.stdout)
+        self.assertIn("[REDACTED_AWS_KEY]", read_back.stdout)
+
+        # Telemetry dead-tool matching avoids bare substring match on 'cli'
+        tel_proj = self.tmp / "tel_match_proj"
+        (tel_proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        tel = agent_telemetry.AgentTelemetry(str(tel_proj))
+        for _ in range(10):
+            tel.record_span("mcp.client_connect", 5, status="OK")
+        usage_false = context_audit._analyze_telemetry_usage(str(tel_proj), ["ngpowers_cli"])
+        self.assertEqual(usage_false["dead_tools"], ["ngpowers_cli"])
+        tel.record_span("mcp.cli.state_db", 5, status="OK")
+        usage_true = context_audit._analyze_telemetry_usage(str(tel_proj), ["ngpowers_cli"])
+        self.assertEqual(usage_true["dead_tools"], [])
+
+        # Declarative skills scaffold omits scripts/
+        from ngpowers.skills_tools import init_skill as _init_skill
+        sk_out = self.tmp / "sk_scaffold"
+        sk_out.mkdir(parents=True, exist_ok=True)
+        created_sk = _init_skill.init_skill("demo-declarative-skill", str(sk_out))
+        self.assertIsNotNone(created_sk)
+        self.assertTrue((created_sk / "SKILL.md").is_file())
+        self.assertTrue((created_sk / "references" / "api_reference.md").is_file())
+        self.assertTrue((created_sk / "assets" / "example_asset.txt").is_file())
+        self.assertFalse((created_sk / "scripts").exists())
+
     def test_ssot_default_config_is_deepcopy_safe_and_synced_with_template(self):
         tmpl = yaml.safe_load((ROOT / "templates" / "config.yml").read_text(encoding="utf-8"))
         d1 = load_config.get_default_config()

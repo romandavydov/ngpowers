@@ -390,11 +390,16 @@ def _analyze_telemetry_usage(root: str, active_tools: List[str]) -> Dict[str, An
 
     dead_tools: List[str] = []
     if mcp_spans >= 10:
-        obs_blob = " ".join(observed_mcp)
         for t in active_tools:
             t_low = t.lower()
-            short = t_low.replace("ngpowers_", "")
-            if t_low not in obs_blob and short not in obs_blob:
+            used = any(
+                s == t_low
+                or s == f"mcp.{t_low}"
+                or s.startswith(f"mcp.{t_low}.")
+                or (t_low == "ngpowers_cli" and s.startswith("mcp.cli."))
+                for s in observed_mcp
+            )
+            if not used:
                 dead_tools.append(t)
 
     cli_error_rate_pct = round((cli_error_spans / cli_spans) * 100.0, 1) if cli_spans > 0 else 0.0

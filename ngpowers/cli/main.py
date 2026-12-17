@@ -11,7 +11,8 @@ import sys
 import json
 import shutil
 import tokenize
-from typing import Dict, Optional, Tuple
+import warnings
+from typing import Callable, Dict, Optional, Tuple
 
 import importlib.util
 import runpy
@@ -20,6 +21,7 @@ from ngpowers.cli.catalog import (
     build_command_aliases,
     get_command_spec,
     get_group_spec,
+    normalize_alias_args,
     render_all_help,
     render_command_header,
     render_group_help,
@@ -543,6 +545,26 @@ def _should_auto_compact(module_or_path: str, script_args: list) -> bool:
     return True
 
 
+class _RedactingStream:
+    """Line-friendly stream wrapper that redacts secrets and PII on stdout/stderr writes."""
+
+    def __init__(self, stream: object, redactor: Callable[[str], str]):
+        self._stream = stream
+        self._redact = redactor
+
+    def write(self, text: str) -> int:
+        if not text:
+            return 0
+        return self._stream.write(self._redact(text))
+
+    def writelines(self, lines) -> None:
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name: str):
+        return getattr(self._stream, name)
+
+
 def _exec_module_or_file(target: str) -> None:
     """Execute an NGPowers module (via runpy) or explicit file path without clobbering sys.argv[0]."""
     if os.path.isfile(target):
@@ -557,7 +579,13 @@ def _exec_module_or_file(target: str) -> None:
         }
         exec(code, script_globals)
         return
-    runpy.run_module(target, run_name="__main__", alter_sys=False)
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r".*found in sys\.modules after import of package.*",
+            category=RuntimeWarning,
+        )
+        runpy.run_module(target, run_name="__main__", alter_sys=False)
 
 
 def execute_module(target: str, script_args: list, display_cmd: Optional[str] = None) -> None:
@@ -575,6 +603,7 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
     forwarded_args = [a for a in raw_args if a not in ("--no-compact", "--raw")]
 
     leaf = _module_leaf_name(target)
+    guardrails = None
     if not is_help_call and os.path.isdir(os.path.join(project_root, ".ngpowers")):
         if leaf != "acp_gate":
             try:
@@ -606,12 +635,16 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
     orig_stdout, orig_stderr = sys.stdout, sys.stderr
     out_buf = io.StringIO() if compact_enabled else None
     err_buf = io.StringIO() if compact_enabled else None
+    redact_live = (not compact_enabled) and (guardrails is not None) and (leaf not in ("server", "daemon", "dashboard"))
     prog = f"ngpowers {display_cmd}" if display_cmd else target
 
     try:
         if compact_enabled:
             sys.stdout = out_buf  # type: ignore[assignment]
             sys.stderr = err_buf  # type: ignore[assignment]
+        elif redact_live:
+            sys.stdout = _RedactingStream(orig_stdout, guardrails.redact_text)  # type: ignore[assignment]
+            sys.stderr = _RedactingStream(orig_stderr, guardrails.redact_text)  # type: ignore[assignment]
         sys.argv = [prog] + forwarded_args
         _exec_module_or_file(target)
     except SystemExit as exc:
@@ -626,10 +659,10 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
         exit_code = 1
         raise
     finally:
-        if compact_enabled:
+        if compact_enabled or redact_live:
             sys.stdout = orig_stdout
             sys.stderr = orig_stderr
-            guardrails = None if not (not is_help_call and os.path.isdir(os.path.join(project_root, ".ngpowers"))) else locals().get("guardrails")
+        if compact_enabled:
             out_text = out_buf.getvalue() if out_buf is not None else ""
             err_text = err_buf.getvalue() if err_buf is not None else ""
             if guardrails is not None:
@@ -815,44 +848,19 @@ def main() -> None:
                 print(render_command_header(spec, invoked_as=cmd))
                 print("\nOptions:")
             sys.exit(_run_module_help(install_mod, display_cmd=cmd))
-        forwarded = list(rest)
-        if cmd == "update" and "--update" not in forwarded:
-            forwarded.insert(0, "--update")
-        elif cmd == "uninstall" and "--uninstall" not in forwarded:
-            forwarded.insert(0, "--uninstall")
-        elif cmd == "init" and "--init" not in forwarded:
-            forwarded.insert(0, "--init")
-        elif cmd == "reconfigure" and "--reconfigure" not in forwarded:
-            forwarded.insert(0, "--reconfigure")
-        execute_module(install_mod, forwarded, display_cmd=cmd)
+        execute_module(install_mod, normalize_alias_args(cmd, rest), display_cmd=cmd)
         return
 
     if cmd in ("pslc-onboard", "pslc-doctor"):
-        pslc_mod = "ngpowers.ops.pslc_onboard"
-        subcmd = "onboard" if cmd == "pslc-onboard" else "doctor"
-        forwarded = list(rest)
-        if "-h" not in forwarded and "--help" not in forwarded:
-            if not forwarded or forwarded[0] not in ("onboard", "doctor", "seed-knowledge", "detect-runtime"):
-                forwarded.insert(0, subcmd)
-        execute_module(pslc_mod, forwarded, display_cmd=cmd)
+        execute_module("ngpowers.ops.pslc_onboard", normalize_alias_args(cmd, rest), display_cmd=cmd)
         return
 
     if cmd == "prune-context":
-        audit_mod = "ngpowers.sdlc.context_audit"
-        forwarded = list(rest)
-        if "-h" not in forwarded and "--help" not in forwarded:
-            if not forwarded or forwarded[0] not in ("audit", "prune"):
-                forwarded.insert(0, "prune")
-        execute_module(audit_mod, forwarded, display_cmd=cmd)
+        execute_module("ngpowers.sdlc.context_audit", normalize_alias_args(cmd, rest), display_cmd=cmd)
         return
 
     if cmd == "code-map":
-        skel_mod = "ngpowers.sdlc.repo_skeletonizer"
-        forwarded = list(rest)
-        if "-h" not in forwarded and "--help" not in forwarded:
-            if "--code-map" not in forwarded:
-                forwarded.insert(0, "--code-map")
-        execute_module(skel_mod, forwarded, display_cmd=cmd)
+        execute_module("ngpowers.sdlc.repo_skeletonizer", normalize_alias_args(cmd, rest), display_cmd=cmd)
         return
 
     if cmd == "doctor":

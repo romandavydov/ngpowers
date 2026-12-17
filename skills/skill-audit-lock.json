@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T18:37:50.693432+00:00",
+  "generated_at": "2026-12-17T19:50:30.937414+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -31,7 +31,7 @@
       "references/bootstrap-deep-scan.md": "7c7e040ac686d2c403297cdd435dc0aed303073fc57f6e9d106fd4856c27f93e"
     },
     "ngpowers-bundle-optimizer": {
-      "SKILL.md": "67931e5eb40c0c369215a5df5450fe83583a04c54ef716e02062c73efe4555f5",
+      "SKILL.md": "820547f6e881600fbddcedb7e9e3f4b6dacb6d5ef0b17691915559c17d0fc22d",
       "references/bundler-configs.md": "7126a28a39489de816df89303a30d6f409665cef5e948146f5486bcac8b0524d"
     },
     "ngpowers-business-alignment": {
@@ -56,7 +56,7 @@
       "SKILL.md": "282fbb1cbc426c2e374e58b9f2bc9e28acd6e620f7ac0bddbe84481b1d1a71bc"
     },
     "ngpowers-decompose": {
-      "SKILL.md": "42d60af3dc5b699f87acf99530b45c796b7454978a69bfa986c68d187e128cc2"
+      "SKILL.md": "107bb4da7f4cdae5911cf7ade1dc087828602456f3aecbb89dc9902ae75907d3"
     },
     "ngpowers-design": {
       "SKILL.md": "1aaeaace5a159cea3cde7d2ccc9576656015774759dca5e2703e5b72035b4f56"
@@ -120,13 +120,13 @@
     },
     "ngpowers-playwright-e2e": {
       "SKILL.md": "de9739721966ed7c30734721ee553b53c5e7f383a9d9eeae7bf4c84ff349e200",
-      "references/advanced-patterns.md": "b2545c1a5c415bd24bc3386473c013baf7260d984f3b6bf142cfcff09447ebbb"
+      "references/advanced-patterns.md": "6af07554cd7e31767908de03c37058f9a13a8f9a7176a54ce5514c7d12cd2232"
     },
     "ngpowers-prd-generator": {
       "SKILL.md": "1ea9c534e4e22599ceeb56e75b972bf7f6f04c6813c51856b2517115de0f0955"
     },
     "ngpowers-product-discovery": {
-      "SKILL.md": "393ed20d6bb089e8d3be4d03fa1bf17515a4862f262a8207fcd0b03f3cd7a789",
+      "SKILL.md": "4e64b8412fe9603121f142f26c73d827ba029c3668879368899df1c16d5b78ad",
       "references/ost_and_scoring_guide.md": "26f21b6f424d85a1356464f96e7f57b1eabd91a9a2e5f99ad3d5abf16f39671a"
     },
     "ngpowers-pslc-change-risk": {
@@ -198,8 +198,8 @@
       "SKILL.md": "cb60847d872619f706f53455bb9fdc1c401ca7b862f37025aabb1f9585de04f5"
     },
     "ngpowers-worktrees": {
-      "SKILL.md": "6910abd5693fa3279c056767a0550ccfc3c820e6fdf7a3b888a129b7665bc689",
-      "apps.md": "f735f6bccd2117a810f61ff9d302eb0675967d5e0e459162ad7c37f24aa68a95"
+      "SKILL.md": "fcea9eaec585e8e5c8dfc52f6895c006e8e60e5471e9847ca9947900d58d87b4",
+      "apps.md": "7f863ee1401908f11386f4e2e18bec89aff83161b1c83826a3d0ff68f93d9dbd"
     }
   }
 }

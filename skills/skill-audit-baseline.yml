@@ -3,90 +3,18 @@
 # Native deterministic rules (SPEC-*, ERR-*, HON-*, SEC-*) must remain unsuppressed.
 
 suppressions:
-- skill: ngpowers-api-specs-builder
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-artifact-reverse-generator
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-bootstrap
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-bootstrap
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-bundle-optimizer
-  rule_id: EXT-SP-RP1
-  path: SKILL.md
-  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
-- skill: ngpowers-changelog-generator
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-code-review
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-coder
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-csharp
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-db-migration-verifier
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
 - skill: ngpowers-db-migration-verifier
   rule_id: EXT-SP-EA3
   path: SKILL.md
   reason: DB migration verifier intentionally describes schema diffing workflow.
-- skill: ngpowers-decompose
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-decompose
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-design
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
 - skill: ngpowers-doc-craft
   rule_id: EXT-SP-AE1
   path: SKILL.md
-  reason: Cross-directory reference to NGPowers shared templates/scripts.
-- skill: ngpowers-doc-craft
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-frontend
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+  reason: Cross-directory reference to NGPowers shared doc-craft reference guides.
 - skill: ngpowers-git
   rule_id: EXT-SP-AE4
   path: SKILL.md
-  reason: Intentional bilingual EN/RU documentation and trigger keywords.
-- skill: ngpowers-git
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-go
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-go-security-scanner
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+  reason: Intentional bilingual EN/RU commit example formatting.
 - skill: ngpowers-go-security-scanner
   rule_id: EXT-SP-AS3
   path: SKILL.md
@@ -99,10 +27,6 @@ suppressions:
   rule_id: EXT-SP-P6
   path: SKILL.md
   reason: ngpowers-learn guides capturing project lessons into AGENTS.md/SKILL.md.
-- skill: ngpowers-mutation-testing
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
 - skill: ngpowers-pgo-performance
   rule_id: EXT-SP-TM1
   path: examples/Dockerfile
@@ -111,38 +35,6 @@ suppressions:
   rule_id: EXT-SP-TM2
   path: examples/Dockerfile
   reason: Reference Dockerfile template uses standard multi-stage Docker build steps.
-- skill: ngpowers-plan
-  rule_id: EXT-SP-AE4
-  path: SKILL.md
-  reason: Intentional bilingual EN/RU documentation and trigger keywords.
-- skill: ngpowers-plan
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-plan
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-playwright-e2e
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-playwright-e2e
-  rule_id: EXT-SP-RP1
-  path: references/advanced-patterns.md
-  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
-- skill: ngpowers-prd-generator
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-prd-generator
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-product-discovery
-  rule_id: EXT-CS-PROMPT_INJECTION_CONCEALMENT
-  path: SKILL.md
-  reason: Product discovery UX rule ('DO NOT tell the user to edit YAML manually').
 - skill: ngpowers-pslc-change-risk
   rule_id: EXT-SP-EA2
   path: SKILL.md
@@ -151,31 +43,14 @@ suppressions:
   rule_id: EXT-SP-EA2
   path: SKILL.md
   reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
-- skill: ngpowers-purpose
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-purpose
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-run
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
 - skill: ngpowers-rust
   rule_id: EXT-SP-AE1
   path: SKILL.md
-  reason: Cross-directory reference to NGPowers shared templates/scripts.
-- skill: ngpowers-rust
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
+  reason: Cross-directory reference to NGPowers shared security templates.
 - skill: ngpowers-rust
   rule_id: EXT-SP-RA2
   path: SKILL.md
-  reason: ngpowers-rust documents local cargo/clippy/audit workflow without persistence
-    hooks.
+  reason: ngpowers-rust documents local cargo/clippy/audit workflow without persistence hooks.
 - skill: ngpowers-security-ciso
   rule_id: EXT-SP-SSRF1
   path: SKILL.md
@@ -191,8 +66,7 @@ suppressions:
 - skill: ngpowers-security-ciso
   rule_id: EXT-SP-PE3
   path: references/asvs_and_agentic_security.md
-  reason: Security scanner/worktree cleanup inspects local .env SERVER_ADDRESS or
-    documents credential checks.
+  reason: Security checklist documents credential check patterns.
 - skill: ngpowers-security-ciso
   rule_id: EXT-SP-SC2
   path: references/asvs_and_agentic_security.md
@@ -202,10 +76,6 @@ suppressions:
   path: references/hunting_playbooks.md
   reason: Security audit playbook documents SSRF IMDS test target 169.254.169.254.
 - skill: ngpowers-security-ciso
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-security-ciso
   rule_id: EXT-SP-EA2
   path: SKILL.md
   reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
@@ -213,47 +83,15 @@ suppressions:
   rule_id: EXT-CS-PIPELINE_TAINT_FLOW
   path: references/asvs_and_agentic_security.md
   reason: Security audit checklist warns against remote shell pipe patterns.
-- skill: ngpowers-skill-creator
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-update
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
 - skill: ngpowers-update
   rule_id: EXT-SP-PE1
   path: SKILL.md
   reason: ngpowers-update documents upgrading the installed framework files.
 - skill: ngpowers-verify
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-verify
-  rule_id: EXT-SP-AS3
-  path: SKILL.md
-  reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-verify
-  rule_id: EXT-SP-EA2
-  path: SKILL.md
-  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
-- skill: ngpowers-webapp-testing
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-worktrees
-  rule_id: EXT-SP-LP3
-  path: SKILL.md
-  reason: NGPowers cross-IDE SKILL.md format omits Claude-specific allowed-tools frontmatter.
-- skill: ngpowers-worktrees
-  rule_id: EXT-SP-RP1
-  path: SKILL.md
-  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
-- skill: ngpowers-worktrees
   rule_id: EXT-SP-EA2
   path: SKILL.md
   reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
 - skill: ngpowers-worktrees
-  rule_id: EXT-SP-RP1
-  path: apps.md
-  reason: Standard local dev CLI example (npx visualizer/test runner) in documentation.
+  rule_id: EXT-SP-EA2
+  path: SKILL.md
+  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.

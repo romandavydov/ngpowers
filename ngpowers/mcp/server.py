@@ -11,7 +11,7 @@ import sys
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from ngpowers.cli.catalog import COMMANDS, build_command_aliases
+from ngpowers.cli.catalog import COMMANDS, build_command_aliases, normalize_alias_args
 from ngpowers.core.acp_gate import is_kill_switch_active, is_mutating_script_call
 from ngpowers.core.config import bootstrap_framework_paths, get_framework_version, get_project_root, load_profile
 from ngpowers.core.state_db import StateDB, resolve_db_path
@@ -96,20 +96,16 @@ def resource_status() -> str:
     active_tasks = 0
     db_path = resolve_db_path(project_root=root)
     if os.path.isfile(db_path):
-        db = None
         try:
-            db = StateDB(db_path)
-            rows = db.run_query(
-                "SELECT COUNT(*) FROM tasks WHERE status != 'ARCHIVED';",
-                fetch_all=True,
-            )
-            if rows:
-                active_tasks = int(rows[0][0])
+            with StateDB(db_path) as db:
+                rows = db.run_query(
+                    "SELECT COUNT(*) FROM tasks WHERE status != 'ARCHIVED';",
+                    fetch_all=True,
+                )
+                if rows:
+                    active_tasks = int(rows[0][0])
         except Exception:
             active_tasks = 0
-        finally:
-            if db is not None:
-                db.close()
 
     wt_count = 0
     try:
@@ -141,29 +137,25 @@ def resource_tasks() -> str:
     db_path = resolve_db_path(project_root=root)
     tasks: List[Dict[str, Any]] = []
     if os.path.isfile(db_path):
-        db = None
         try:
-            db = StateDB(db_path)
-            rows = db.run_query(
-                "SELECT task_id, title, current_phase, status, branch_name "
-                "FROM tasks WHERE status != 'ARCHIVED' ORDER BY updated_at DESC LIMIT 50;",
-                fetch_all=True,
-            )
-            for row in rows or []:
-                tasks.append(
-                    {
-                        "task_id": row[0],
-                        "title": row[1],
-                        "current_phase": row[2],
-                        "status": row[3],
-                        "branch_name": row[4],
-                    }
+            with StateDB(db_path) as db:
+                rows = db.run_query(
+                    "SELECT task_id, title, current_phase, status, branch_name "
+                    "FROM tasks WHERE status != 'ARCHIVED' ORDER BY updated_at DESC LIMIT 50;",
+                    fetch_all=True,
                 )
+                for row in rows or []:
+                    tasks.append(
+                        {
+                            "task_id": row[0],
+                            "title": row[1],
+                            "current_phase": row[2],
+                            "status": row[3],
+                            "branch_name": row[4],
+                        }
+                    )
         except Exception as exc:
             return _json_dump({"project_root": root, "error": str(exc), "tasks": []})
-        finally:
-            if db is not None:
-                db.close()
     return _json_dump({"project_root": root, "count": len(tasks), "tasks": tasks})
 
 
@@ -174,16 +166,12 @@ def resource_task_context(task_id: str) -> str:
     db_path = resolve_db_path(project_root=root)
     if not clean_id or not os.path.isfile(db_path):
         return _json_dump({"task_id": clean_id, "found": False})
-    db = None
     try:
-        db = StateDB(db_path)
-        summary = db.get_unified_context_summary(clean_id)
-        return _json_dump({"task_id": clean_id, "found": bool(summary), "context": summary})
+        with StateDB(db_path) as db:
+            summary = db.get_unified_context_summary(clean_id)
+            return _json_dump({"task_id": clean_id, "found": bool(summary), "context": summary})
     except Exception as exc:
         return _json_dump({"task_id": clean_id, "found": False, "error": str(exc)})
-    finally:
-        if db is not None:
-            db.close()
 
 
 def resource_worktrees() -> str:
@@ -239,7 +227,7 @@ def ngpowers_cli(command: str, args: Optional[List[str]] = None) -> str:
     if not target_mod or not target_mod.startswith("ngpowers."):
         return f"Error: Unknown or disallowed CLI command '{cmd_name}'. Run `ngpowers --help-all` for valid commands."
 
-    raw_args = [str(a) for a in (args or [])]
+    raw_args = normalize_alias_args(cmd_name, [str(a) for a in (args or [])])
     root = get_project_root()
     if is_mutating_script_call(target_mod, raw_args):
         try:
@@ -318,7 +306,7 @@ def get_registered_resource_uris(server: Optional[Any] = None) -> List[str]:
     return sorted(uris)
 
 
-def apply_mcp_mode(mode: Optional[str] = DEFAULT_MCP_MODE) -> Dict[str, List[str]]:
+def apply_mcp_mode(mode: Optional[str] = DEFAULT_MCP_MODE) -> Dict[str, Any]:
     """Configure FastMCP tools and read-only resources in-place according to mode."""
     eff_mode = normalize_mcp_mode(mode)
 
@@ -346,7 +334,7 @@ def apply_mcp_mode(mode: Optional[str] = DEFAULT_MCP_MODE) -> Dict[str, List[str
         mcp.tool()(ngpowers_cli)
 
     return {
-        "mode": [eff_mode],
+        "mode": eff_mode,
         "tools": get_registered_tool_names(),
         "resources": get_registered_resource_uris(),
     }

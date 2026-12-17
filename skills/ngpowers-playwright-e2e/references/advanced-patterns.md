@@ -77,7 +77,7 @@ async optimizeNetwork() {
 
 - **Device emulation (`devices['iPhone 13']`):** Assert zero horizontal scroll (`scrollWidth <= innerWidth`) and interactive touch targets `>= 44x44px` (`boundingBox()`).
 - **Local debugging:**
-  - Interactive UI mode: `npx playwright test --ui`
-  - Trace Viewer (`trace: 'on-first-retry'`): `npx playwright show-report`
+  - Interactive UI mode: `npm exec --no -- playwright test --ui`
+  - Trace Viewer (`trace: 'on-first-retry'`): `npm exec --no -- playwright show-report`
   - Simulate slow CI CPU: `cdpSession.send('Emulation.setCPUThrottlingRate', { rate: 4 })`
-  - Anti-flake stress test: `npx playwright test tests/my-test.spec.ts --repeat-each 20`
+  - Anti-flake stress test: `npm exec --no -- playwright test tests/my-test.spec.ts --repeat-each 20`

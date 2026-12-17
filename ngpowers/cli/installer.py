@@ -931,8 +931,8 @@ def install_ngpowers(
             mcp_config["mcpServers"] = {}
         if not isinstance(mcp_config.get("servers"), dict):
             mcp_config["servers"] = {}
-        mcp_config["mcpServers"]["ngpowers-triage"] = _mcp_server_entry(ngpowers_root, target_dir, mcp_profile, include_stdio_type=False, mcp_mode=mcp_mode)
-        mcp_config["servers"]["ngpowers-triage"] = _mcp_server_entry(ngpowers_root, target_dir, mcp_profile, include_stdio_type=True, mcp_mode=mcp_mode)
+        mcp_config["mcpServers"]["ngpowers-triage"] = _mcp_server_entry(ngpowers_root, target_dir, include_stdio_type=False, mcp_mode=mcp_mode)
+        mcp_config["servers"]["ngpowers-triage"] = _mcp_server_entry(ngpowers_root, target_dir, include_stdio_type=True, mcp_mode=mcp_mode)
         with open(mcp_json_path, "w", encoding="utf-8") as f:
             json.dump(mcp_config, f, indent=2)
         log(f"[OK] MCP 2.0 config generated at .vscode/mcp.json (--mode {mcp_mode})")
@@ -967,6 +967,7 @@ def install_ngpowers(
         "target_dir": target_dir,
         "install_scope": effective_scope,
         "mcp_profile": mcp_profile,
+        "mcp_mode": mcp_mode,
         "enabled_skills": mounted_skills,
         "installed_agents": mounted_agents,
         "installed_envs": selected_envs,
