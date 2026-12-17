@@ -396,6 +396,157 @@ class TestPhase5QualityGates(unittest.TestCase):
         self.assertEqual(res_wt["traceability"]["drift_warnings"], 0)
         self.assertTrue(res_wt["traceability"]["test_roots"]["unit_components"][0]["worktree"])
 
+    def test_validate_verify_polyrepo_honesty_scopes_to_active_worktrees_and_aggregates(self):
+        from unittest import mock
+
+        meta = self.tmp / "poly_honesty_meta"
+        svc_a = self.tmp / "svc-a"
+        svc_b = self.tmp / "svc-b"
+        _init_repo(svc_a, {"src/a.py": "x = 1\n"})
+        _init_repo(svc_b, {"src/b.py": "y = 2\n"})
+        _init_repo(
+            meta,
+            {
+                ".ngpowers/config.yml": (
+                    'version: "2.0"\n'
+                    "git:\n  target_branch: main\n"
+                    "traceability:\n  enabled: false\n"
+                    "verify:\n"
+                    "  enforce_test_honesty: true\n"
+                    "  enforce_diff_coverage: false\n"
+                    "  require_verify_handoffs: false\n"
+                    "components:\n"
+                    '  svc-a: { path: "../svc-a" }\n'
+                    '  svc-b: { path: "../svc-b" }\n'
+                ),
+                # Dishonest test in meta root must NOT be scanned when active task worktrees exist
+                "tests/test_root_noise.py": (
+                    "import unittest\nclass N(unittest.TestCase):\n    def test_zero(self):\n        _ = 1\n"
+                ),
+                "docs/active/TASK-910/purpose.md": "# Purpose\n",
+                "docs/active/TASK-910/prd.md": "# PRD\n",
+                "docs/active/TASK-910/task.md": "- [x] Done\n",
+                "docs/active/TASK-910/walkthrough.md": "# Walkthrough\nAll verified.\n",
+            },
+        )
+
+        wt_a = meta / ".ngpowers" / "workspaces" / "TASK-910" / "svc-a"
+        wt_b = meta / ".ngpowers" / "workspaces" / "TASK-910" / "svc-b"
+        _git(svc_a, "worktree", "add", "-b", "feat/TASK-910", str(wt_a))
+        _git(svc_b, "worktree", "add", "-b", "feat/TASK-910", str(wt_b))
+
+        db_p = str(meta / ".ngpowers" / "state.db")
+        db = state_db.StateDB(db_p)
+        db.init_task("TASK-910", "feat/TASK-910", track="feature")
+        db.set_artifact_dir("TASK-910", "docs/active/TASK-910")
+        db.register_task_worktree("TASK-910", str(svc_a), "feat/TASK-910", str(wt_a), component="svc-a")
+        db.register_task_worktree("TASK-910", str(svc_b), "feat/TASK-910", str(wt_b), component="svc-b")
+        # Duplicate + non-existent worktree entries must be deduplicated / skipped
+        db.register_task_worktree("TASK-910", str(svc_a), "feat/TASK-910-dup", str(wt_a), component="svc-a-dup")
+        db.register_task_worktree("TASK-910", str(svc_b), "feat/TASK-910-missing", str(meta / "does-not-exist"), component="missing")
+        db.close()
+
+        # Case 1: Both active worktrees pass in diff mode -> aggregated pass + scan_mode="diff"
+        audited_paths = []
+
+        def _fake_audit_all_diff(root, exclude, diff_only=False, base_ref=""):
+            audited_paths.append(os.path.abspath(root))
+            return {
+                "passed": True,
+                "scan_mode": "diff",
+                "total_violations": 0,
+                "by_rule": {},
+            }
+
+        with mock.patch("ngpowers.quality.validate_test_honesty.run_audit", side_effect=_fake_audit_all_diff):
+            res_ok = validate_verify.validate_verify("TASK-910", str(meta), db_p)
+
+        self.assertTrue(res_ok["passed"], res_ok)
+        self.assertEqual(audited_paths, [os.path.abspath(str(wt_a)), os.path.abspath(str(wt_b))])
+        self.assertEqual(
+            res_ok["test_honesty"],
+            {"passed": True, "scan_mode": "diff", "total_violations": 0, "by_rule": {}},
+        )
+
+        # Case 2: Mixed scan_mode (diff + full) and violations across worktrees -> merged counts & blocked
+        def _fake_audit_mixed(root, exclude, diff_only=False, base_ref=""):
+            if os.path.abspath(root) == os.path.abspath(str(wt_a)):
+                return {
+                    "passed": False,
+                    "scan_mode": "diff",
+                    "total_violations": 2,
+                    "by_rule": {"PY_ZERO_ASSERT": 1, "PY_SKIPPED_TEST": 1},
+                }
+            return {
+                "passed": False,
+                "scan_mode": "full",
+                "total_violations": 1,
+                "by_rule": {"PY_ZERO_ASSERT": 1},
+            }
+
+        with mock.patch("ngpowers.quality.validate_test_honesty.run_audit", side_effect=_fake_audit_mixed):
+            res_fail = validate_verify.validate_verify("TASK-910", str(meta), db_p)
+
+        self.assertFalse(res_fail["passed"])
+        self.assertEqual(
+            res_fail["test_honesty"],
+            {
+                "passed": False,
+                "scan_mode": "full",
+                "total_violations": 3,
+                "by_rule": {"PY_ZERO_ASSERT": 2, "PY_SKIPPED_TEST": 1},
+            },
+        )
+        self.assertTrue(any("Test Honesty Gate blocked: 3 violation(s)" in i for i in res_fail["issues"]))
+
+    def test_validate_verify_clean_merged_polyrepo_honesty_stays_in_diff_mode(self):
+        meta = self.tmp / "poly_merged_meta"
+        svc_a = meta / "svc-a"
+        svc_b = meta / "svc-b"
+        _init_repo(
+            svc_a,
+            {"tests/test_legacy_a.py": "import unittest\nclass A(unittest.TestCase):\n    def test_old(self): _ = 1\n"},
+            branch="master",
+        )
+        _init_repo(
+            svc_b,
+            {"tests/test_legacy_b.py": "import unittest\nclass B(unittest.TestCase):\n    def test_old(self): _ = 2\n"},
+            branch="master",
+        )
+        (meta / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (meta / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            "git:\n  target_branch: master\n"
+            "traceability:\n  enabled: false\n"
+            "verify:\n"
+            "  enforce_test_honesty: true\n"
+            "  enforce_diff_coverage: false\n"
+            "  require_verify_handoffs: false\n"
+            "components:\n"
+            "  svc-a: { path: svc-a }\n"
+            "  svc-b: { path: svc-b }\n",
+            encoding="utf-8",
+        )
+        art = meta / "docs" / "active" / "TASK-920"
+        art.mkdir(parents=True, exist_ok=True)
+        (art / "purpose.md").write_text("# Purpose\n", encoding="utf-8")
+        (art / "prd.md").write_text("# PRD\n", encoding="utf-8")
+        (art / "task.md").write_text("- [x] Done\n", encoding="utf-8")
+        (art / "walkthrough.md").write_text("# Walkthrough\nAll verified.\n", encoding="utf-8")
+
+        db_p = str(meta / ".ngpowers" / "state.db")
+        db = state_db.StateDB(db_p)
+        db.init_task("TASK-920", "feat/TASK-920", track="feature")
+        db.set_artifact_dir("TASK-920", "docs/active/TASK-920")
+        db.close()
+
+        res = validate_verify.validate_verify("TASK-920", str(meta), db_p)
+        self.assertTrue(res["passed"], res)
+        self.assertEqual(
+            res["test_honesty"],
+            {"passed": True, "scan_mode": "diff", "total_violations": 0, "by_rule": {}},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

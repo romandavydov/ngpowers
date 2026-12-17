@@ -891,6 +891,32 @@ test('SCN-REM-002: Stale test', { tag: ['@scenario:SCN-REM-002', '@rev:2.0.0'] }
         self.assertEqual(by_coloc["SCN-COLOC-UNIT"].tests[0].framework, "vitest")
         self.assertEqual(by_coloc["SCN-COLOC-UNIT"].tests[0].test_tier, "unit")
 
+    def test_find_all_specs_excludes_root_living_specs_when_custom_dirs_provided(self):
+        with open(os.path.join(self.test_dir, "service_spec.md"), "w", encoding="utf-8") as f:
+            f.write("### [SCN-ROOT-01] Unrelated root service spec\n- **Given** root\n")
+        with open(os.path.join(self.test_dir, "spec.md"), "w", encoding="utf-8") as f:
+            f.write("### [SCN-ROOT-02] Unrelated root spec\n- **Given** root\n")
+
+        task_spec_dir = os.path.join(self.test_dir, "docs", "active", "TASK-1")
+        os.makedirs(task_spec_dir, exist_ok=True)
+        task_prd = os.path.join(task_spec_dir, "prd.md")
+        with open(task_prd, "w", encoding="utf-8") as f:
+            f.write("### [SCN-TASK-01] Task scenario\n- **Given** task\n")
+
+        engine = TraceabilityEngine(project_root=self.test_dir)
+
+        custom_specs = engine.find_all_specs(custom_dirs=[task_spec_dir])
+        self.assertEqual([os.path.abspath(p) for p in custom_specs], [os.path.abspath(task_prd)])
+
+        default_specs = [os.path.abspath(p) for p in engine.find_all_specs(None)]
+        self.assertIn(os.path.abspath(os.path.join(self.test_dir, "service_spec.md")), default_specs)
+        self.assertIn(os.path.abspath(os.path.join(self.test_dir, "spec.md")), default_specs)
+        self.assertIn(os.path.abspath(task_prd), default_specs)
+
+        report = engine.build_matrix(custom_specs_dirs=[task_spec_dir], custom_tests_dirs=[self.tests_dir])
+        scenario_ids = [item.scenario_id for item in report.items]
+        self.assertEqual(scenario_ids, ["SCN-TASK-01"])
+
 
 if __name__ == "__main__":
     unittest.main()

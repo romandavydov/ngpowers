@@ -73,7 +73,7 @@ components:
 git:
   strategy: "tracker_based" # tracker_based | github_flow | gitflow | single_branch
   target_branch: "main" # Auto-detected during ngpowers init / install / bootstrap (main | master | develop)
-  tracker_prefix: "TASK" # Local ID prefix used by ngpowers state get-next-task-id (e.g. TASK-101)
+  tracker_prefix: "NGP" # Local ID prefix used by ngpowers state get-next-task-id (e.g. NGP-101)
   use_pull_requests: true # Require PR/MR workflow instead of direct pushes to target_branch
   branch_prefixes:
     feature: "feat/" # Prefix for feature worktree branches
@@ -82,6 +82,14 @@ git:
     chore: "chore/" # Prefix for maintenance branches
   branch_template: "{tracker_id}_{description}" # Template for generated branch names
   commit_template: "{tracker_id}: {description}" # Template for fast-track / automated commits
+
+# --- Tracker & Task ID Allocation ---
+tracker:
+  mode: "local_ephemeral" # local_ephemeral | external_single | polyrepo_per_component | monorepo_multi_tracker | hybrid
+  default_prefix: "NGP" # Default task ID prefix (synchronized with git.tracker_prefix)
+  commit_id_policy: "optional" # required | external_only | optional | none
+  legacy_prefixes: [] # Optional historical prefixes still accepted in existing branches/docs
+  external_system: "" # jira | linear | github | gitlab | youtrack | ""
 
 # --- Governance & Policy Engine ---
 governance:

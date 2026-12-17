@@ -1,67 +1,69 @@
-# Кейс 8 (CISO v3.0 — Maximum Security by Default): Adversarial 6-Phase Security Audit, Zero Theater и мост в Product Owner
+[English](08-ciso-adversarial-security-audit.md) | [Русский](08-ciso-adversarial-security-audit.ru.md)
 
-**Контекст команды:** продуктовая или платформенная команда, для которой критически важно выпускать приложения без скрытых уязвимостей (IDOR/BOLA, обходы authZ, многошаговый SSRF/SQLi, race conditions/TOCTOU, утечки секретов, MCP Tool Poisoning) и не полагаться на формальные «зелёные» regex-отчёты.
+# Case 8 (CISO v3.0: Maximum Security by Default): Adversarial 6-Phase Audit, Zero Theater & PO Bridge
 
-**Принцип NGPowers v3.0:** строгость безопасности (`security.strictness: maximum`, `ASVS 5.0 L3`) включена **по умолчанию во всех пресетах** (даже в `pdlc-lite`), ортогонально `pdlc_depth`, а флаг `security.risk_adaptive: true` автоматически выбирает полный `maximum` (ASVS L3 6 фаз) на высокорисковых диффах (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/удалённые проверки) и облегчает проход до `balanced`/`minimal` на низкорисковых правках UI/документации. Скилл `ngpowers-security-ciso` монтируется везде, diff-first гейты (`validate-verify`, `test-honesty`) проверяют прежде всего изменённые файлы задачи, а любое ручное понижение базовой строгости фиксируется в `.ngpowers/audit.jsonl`.
+**Team context:** A product or platform team that needs high confidence against hidden vulnerabilities (IDOR/BOLA, authZ bypasses, multi-hop SSRF/SQLi, TOCTOU races, secret leaks, MCP Tool Poisoning) instead of formal green regex checks.
+
+**NGPowers v3.0 Principle:** `security.strictness: maximum` (`ASVS 5.0 L3`) is **enabled by default across all presets** (even `pdlc-lite`), orthogonal to `pdlc_depth`. When `security.risk_adaptive: true` is active, NGPowers runs full `maximum` (ASVS L3 6-phase audit) on high-risk diffs (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/removed controls) and scales to `balanced`/`minimal` on low-risk UI/doc changes. `ngpowers-security-ciso` mounts everywhere, diff-first gates (`validate-verify`, `test-honesty`) prioritize task diffs, and any manual downgrade is logged to `.ngpowers/audit.jsonl`.
 
 ---
 
-## Шаг 1. Проверка готовности среды и миграция конфига после обновления фреймворка
+## Step 1. Readiness Check & Config Migration After Framework Updates
 
 ```bash
-# Глобальный доктор: проверяет конфиг (config_schema_sync), сканеры безопасности, PO и AI-PSLC
+# Global doctor: checks config_schema_sync, security scanners, PO, and AI-PSLC
 ngpowers doctor --json
 
-# Если после обновления фреймворка в .ngpowers/config.yml не хватает новых секций (security/observability/product):
+# Backfill missing sections (security/observability/product) after framework updates
 ngpowers doctor --fix --json
 
-# Инвентаризация установленных vs недостающих бинарей безопасности под стек репозитория:
+# Inventory installed vs. missing security scanners for this repository stack
 ngpowers triage-security check-tools --json
 ```
 
 ---
 
-## Шаг 2. Tier 0 — Честный мульти-сканер (`Zero Theater`)
+## Step 2. Tier 0: Honest Multi-Scanner (`Zero Theater`)
 
 ```bash
-# Запускает owasp-scan (Pre-Filter) + ВСЕ применимые сканеры (semgrep, gitleaks, osv-scanner, trivy + стековые)
+# Runs owasp-scan (Pre-Filter) + ALL applicable scanners (semgrep, gitleaks, osv-scanner, trivy + stack tools)
 ngpowers triage-security auto --json
 ```
 
-* `exit 0` (`VERIFIED_PREFILTER_CLEAN`) — все применимые сканеры реально отработали без находок, но `semantic_audit_required: true` всё равно требует глубокого семантического аудита.
-* `exit 1` (`VULNERABILITIES_FOUND`) — найдены уязвимости.
-* `exit 2` (`INCOMPLETE_COVERAGE`) — часть применимых сканеров не установлена (`missing_scanners` с командами установки и списком слепых зон). В режиме `maximum` это **блокирует гейт** (никаких тихих `exit 0`!).
-* `owasp-scan` вычисляет исключения и игнорируемые директории относительно корня сканируемой области (поэтому корректно проверяет код внутри `.ngpowers/workspaces/*` worktree), а для Rust распознаёт `tests.rs` / `*_test.rs` и безопасно маскирует встроенные `#[cfg(test)]` блоки без ложных срабатываний.
+* `exit 0` (`VERIFIED_PREFILTER_CLEAN`): every applicable scanner executed cleanly, yet `semantic_audit_required: true` still mandates semantic review.
+* `exit 1` (`VULNERABILITIES_FOUND`): findings detected.
+* `exit 2` (`INCOMPLETE_COVERAGE`): one or more applicable scanners are absent (`missing_scanners` lists install commands and blind spots). Under `maximum` strictness this **blocks the gate** (no silent `exit 0`).
+* `owasp-scan` resolves exclusions relative to the scanned root (so it checks `.ngpowers/workspaces/*` worktrees cleanly), recognizes Rust `tests.rs` / `*_test.rs`, and masks inline `#[cfg(test)]` blocks safely.
 
 ---
 
-## Шаг 3. Phase 1 — Карта поверхности атаки, регрессии в `git diff` и `coverage_ledger.json`
+## Step 3. Phase 1: Attack Surface, `git diff` Regressions & `coverage_ledger.json`
 
 ```bash
-# По PR-диффу (или --full для полного аудита всего репозитория)
+# Across PR diff (or --full for full repository audit)
 ngpowers security-surface --output-dir .ngpowers/security --json
 ```
 
-Генерируются:
-* `.ngpowers/security/attack_surface.json` — все entrypoints/роуты, auth-границы, SQL/HTTP/exec/FS/AI sinks и **`removed_security_controls`** (удалённые проверки `auth`, `tenant_id`, `if err != nil`, `timeout` в `git diff`!).
-* `.ngpowers/security/coverage_ledger.json` — реестр всех `high_risk` и `medium_risk` юнитов, которые агент `ngpowers-security` **обязан** закрыть на 100%.
+Outputs:
+* `.ngpowers/security/attack_surface.json`: entrypoints/routes, auth boundaries, SQL/HTTP/exec/FS/AI sinks, and **`removed_security_controls`** (deleted `auth`, `tenant_id`, `if err != nil`, or `timeout` checks inside `git diff`).
+* `.ngpowers/security/coverage_ledger.json`: ledger of every `high_risk` and `medium_risk` unit that `ngpowers-security` **must** close 100%.
 
 ---
 
-## Шаг 4. Phase 2–5 — 4 Adversarial Hunters → Skeptic FP-Check → Variant Analysis → `[SCN-SEC-*]`
+## Step 4. Phases 2–5: 4 Adversarial Hunters -> Skeptic FP-Check -> Variant Analysis -> `[SCN-SEC-*]`
 
-Агент [`ngpowers-security`](../../agents/ngpowers-security.md) (по [`ngpowers-security-ciso/SKILL.md`](../../skills/ngpowers-security-ciso/SKILL.md) и 3 плейбукам в `references/`):
-1. Проходит все юниты `coverage_ledger.json` через 4 угла атаки (параллельными субагентами или 4 линзами в `solo`):
-   * `hunter_a_authz_idor` — матрица `Endpoint × Actor × Owner × SQL WHERE`, BOLA/IDOR, BFLA, JWT/DPoP;
-   * `hunter_b_taint_injection` — многошаговый `Source -> Transform -> Sink` (SQLi, SSRF с post-DNS IP check, Path Traversal `os.OpenRoot`, Cmdi, XSS);
-   * `hunter_c_business_logic_race` — TOCTOU/double-spend, обход FSM, fail-open `A10:2026`;
-   * `hunter_d_supply_iac_ai` — CI/CD poisoning, K8s/Docker, TLS 1.3/PQC, Prompt Injection, MCP Tool Poisoning, AWI.
-2. Свежий **Adversarial Skeptic (`FP-Check`)** пытается опровергнуть каждого кандидата, присваивая `confirmed` (с полным `attack_path`), `needs_validation` или `rejected`.
-3. По каждой `confirmed` дыре проводится **Variant Analysis** по всей кодовой базе (`variant_search_done: true`), а для `CRITICAL`/`HIGH` добавляется негативный security-тест `[SCN-SEC-*]`.
+[`ngpowers-security`](../../agents/ngpowers-security.md) (following [`ngpowers-security-ciso/SKILL.md`](../../skills/ngpowers-security-ciso/SKILL.md) and its 3 playbooks in `references/`):
+1. Audits every `coverage_ledger.json` unit through 4 attack lenses (parallel subagents or 4 sequential lenses in `solo`):
+   * `hunter_a_authz_idor`: `Endpoint x Actor x Owner x SQL WHERE` matrix, BOLA/IDOR, BFLA, JWT/DPoP;
+   * `hunter_b_taint_injection`: multi-hop `Source -> Transform -> Sink` (SQLi, SSRF with post-DNS IP check, Path Traversal `os.OpenRoot`, CMDi, XSS);
+   * `hunter_c_business_logic_race`: TOCTOU/double-spend, FSM bypass, fail-open `A10:2026`;
+   * `hunter_d_supply_iac_ai`: CI/CD poisoning, K8s/Docker, TLS 1.3/PQC, Prompt Injection, MCP Tool Poisoning, AWI.
+2. Fresh **Adversarial Skeptic (`FP-Check`)** attempts to refute each candidate, classifying `confirmed` (with full `attack_path`), `needs_validation`, or `rejected`.
+3. Every `confirmed` issue triggers **Variant Analysis** across the entire codebase (`variant_search_done: true`), and `CRITICAL`/`HIGH` findings require negative security tests `[SCN-SEC-*]`.
 
 ---
 
-## Шаг 5. Phase 6 — Anti-Rubber-Stamp Гейт и автопроброс в Product Owner Backlog
+## Step 5. Phase 6: Anti-Rubber-Stamp Gate & Automatic PO Backlog Bridge
 
 ```bash
 ngpowers validate-security-audit \
@@ -70,6 +72,6 @@ ngpowers validate-security-audit \
   --task TASK-201 --strict --json
 ```
 
-* **Анти-отписочная защита:** гейт **блокирует** отчёт, если пропущен хотя бы один `high_risk`/`medium_risk` юнит, если в `checked_controls` написано формальное `"ok / looks fine"`, если не выполнены все 4 Hunter-линзы или отсутствует `attack_path` / `variant_search_done`.
-* **`CRITICAL`/`HIGH`:** пишутся в `state.db -> vulnerabilities` и блокируют merge через `POL-SEC-001`.
-* **`MEDIUM`/`LOW`, `needs_validation` и `missing_scanners`:** автоматически попадают в `state.db -> product_signals` (`source_type: ciso_audit`, `category: quality`) и учитываются в бэклоге Product Owner (`ngpowers backlog prioritize`).
+* **Anti-rubber-stamp defense:** blocks any report skipping a `high_risk`/`medium_risk` unit, writing hollow `checked_controls` like `"ok / looks fine"`, omitting any of the 4 Hunter lenses, or missing `attack_path` / `variant_search_done`.
+* **`CRITICAL`/`HIGH`:** written to `state.db -> vulnerabilities` and block merge via `POL-SEC-001`.
+* **`MEDIUM`/`LOW`, `needs_validation` & `missing_scanners`:** routed automatically into `state.db -> product_signals` (`source_type: ciso_audit`, `category: quality`) for Product Owner prioritization (`ngpowers backlog prioritize`).

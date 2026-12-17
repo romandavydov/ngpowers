@@ -223,6 +223,88 @@ class TestDiffFirstVerifyAndAdaptiveCiso(unittest.TestCase):
         self.assertTrue(full_res["has_drift"])
         self.assertIn("api/legacy.py", full_res["results"][0]["unpointed_code_files"])
 
+    def test_auto_diff_clean_polyrepo_does_not_fallback_to_full_and_catches_branch_changes(self):
+        meta = self.tmp / "poly_clean"
+        svc_a = meta / "svc_a"
+        svc_b = meta / "svc_b"
+        (meta / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (meta / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\n"
+            "git:\n  target_branch: master\n"
+            "components:\n"
+            "  svc_a: { path: svc_a }\n"
+            "  svc_b: { path: svc_b }\n",
+            encoding="utf-8",
+        )
+        _init_repo(
+            svc_a,
+            {
+                "tests/test_legacy_a.py": "import unittest\nclass A(unittest.TestCase):\n    def test_old(self): _ = 1\n",
+                "README.md": "# svc_a\n",
+            },
+        )
+        _init_repo(
+            svc_b,
+            {
+                "tests/test_legacy_b.py": "import unittest\nclass B(unittest.TestCase):\n    def test_old(self): _ = 2\n",
+            },
+        )
+
+        # 1. Clean merged polyrepo: diff_only="auto" must stay in diff mode (0 violations), NOT fall back to full
+        auto_clean = vth.run_audit(str(meta), [], diff_only="auto")
+        self.assertTrue(auto_clean["passed"], auto_clean)
+        self.assertEqual(auto_clean["scan_mode"], "diff")
+        self.assertEqual(auto_clean["total_violations"], 0)
+
+        diff_clean = vth.run_audit(str(meta), [], diff_only=True)
+        self.assertTrue(diff_clean["passed"], diff_clean)
+        self.assertEqual(diff_clean["scan_mode"], "diff")
+        self.assertEqual(diff_clean["total_violations"], 0)
+
+        # Explicit --full still scans all legacy polyrepo files
+        full_res = vth.run_audit(str(meta), [], diff_only=False)
+        self.assertFalse(full_res["passed"])
+        self.assertEqual(full_res["scan_mode"], "full")
+        self.assertEqual(full_res["total_violations"], 2)
+
+        # 2. Only docs modified on a task branch -> diff_only="auto" returns 0 violations in diff mode
+        _git(svc_a, "checkout", "-b", "feat/docs-only")
+        (svc_a / "README.md").write_text("# svc_a updated\n", encoding="utf-8")
+        _git(svc_a, "add", "README.md")
+        _git(svc_a, "commit", "-m", "docs update")
+
+        auto_docs = vth.run_audit(str(meta), [], diff_only="auto")
+        self.assertTrue(auto_docs["passed"], auto_docs)
+        self.assertEqual(auto_docs["scan_mode"], "diff")
+        self.assertEqual(auto_docs["total_violations"], 0)
+
+        # 3. Dishonest test committed on task branch in svc_b -> caught in diff mode without touching svc_a legacy
+        _git(svc_b, "checkout", "-b", "feat/bad-test")
+        (svc_b / "tests" / "test_new_b.py").write_text(
+            "import unittest\nclass NewB(unittest.TestCase):\n    def test_empty(self): _ = 3\n",
+            encoding="utf-8",
+        )
+        _git(svc_b, "add", "tests/test_new_b.py")
+        _git(svc_b, "commit", "-m", "add dishonest test")
+
+        auto_bad = vth.run_audit(str(meta), [], diff_only="auto")
+        self.assertFalse(auto_bad["passed"])
+        self.assertEqual(auto_bad["scan_mode"], "diff")
+        self.assertEqual(auto_bad["total_violations"], 1)
+        self.assertEqual(auto_bad["violations"][0]["file"], "svc_b/tests/test_new_b.py")
+
+        # 4. Non-git directory still falls back to full scan in diff_only="auto"
+        non_git = self.tmp / "non_git_honesty"
+        (non_git / "tests").mkdir(parents=True, exist_ok=True)
+        (non_git / "tests" / "test_bad.py").write_text(
+            "import unittest\nclass NG(unittest.TestCase):\n    def test_empty(self): _ = 1\n",
+            encoding="utf-8",
+        )
+        auto_nongit = vth.run_audit(str(non_git), [], diff_only="auto")
+        self.assertFalse(auto_nongit["passed"])
+        self.assertEqual(auto_nongit["scan_mode"], "full")
+        self.assertEqual(auto_nongit["total_violations"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

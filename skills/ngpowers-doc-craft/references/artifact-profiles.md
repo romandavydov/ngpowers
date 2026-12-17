@@ -20,7 +20,7 @@ Use the matching profile when auditing or writing each NGPowers document. Lead w
 | :--- | :--- | :--- | :--- |
 | `postmortem` | `postmortem.md` | Blameless root cause (5 Whys), UTC timeline, concrete prevention items | No blame, no vague promises; link exact runbooks, files, and `SCN-OPS-*` regression scenarios |
 | `skill` | `SKILL.md` | Deterministic procedure (`MUST` / `MUST NOT`), edge cases, bounded output | Keep `<= 180` lines and `description <= 220 B`; zero duplication of global `RULES.md`; protect CLI commands |
-| `readme` | `README.md`, `docs/*.md` | User value first, architecture overview, runnable quickstart commands | Consolidate code snippets; cut marketing adjectives; keep Mermaid diagrams and CLI examples exact |
+| `readme` | `README.md`, `README.ru.md`, `docs/*.md`, `docs/*.ru.md`, `docs/cases/*.md`, `docs/cases/*.ru.md` | User value first, architecture overview, runnable quickstart commands | Consolidate code snippets; cut marketing adjectives; keep Mermaid diagrams, CLI examples, top `[English](...) \| [Русский](...)` switchers, and 1-to-1 EN/RU parity exact (`ngpowers check-doc-slop --parity`) |
 
 ## 3. Global Protect-List (Never Rewrite)
 

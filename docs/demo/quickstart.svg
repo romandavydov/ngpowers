@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" width="920" height="560" role="img" aria-label="NGPowers 25-second CLI-first demo: init, worktree, context-slice, triage-go">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .chrome { fill: #161b22; stroke: #30363d; stroke-width: 1; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: 13px; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 600; fill: #8b949e; }
+      .prompt { fill: #3fb950; font-weight: 700; }
+      .cmd { fill: #f0f6fc; font-weight: 600; }
+      .ok { fill: #3fb950; }
+      .info { fill: #79c0ff; }
+      .muted { fill: #8b949e; }
+      .warn { fill: #d29922; }
+      .err { fill: #f85149; }
+      .badge-bg { fill: #1f2937; stroke: #30363d; stroke-width: 1; }
+      .badge-txt { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; fill: #c9d1d9; }
+      .step-card { fill: #161b22; stroke: #21262d; stroke-width: 1; rx: 8; }
+      @keyframes pulseStep1 { 0%, 22% { stroke: #58a6ff; } 25%, 100% { stroke: #21262d; } }
+      @keyframes pulseStep2 { 0%, 22% { stroke: #21262d; } 25%, 47% { stroke: #58a6ff; } 50%, 100% { stroke: #21262d; } }
+      @keyframes pulseStep3 { 0%, 47% { stroke: #21262d; } 50%, 72% { stroke: #58a6ff; } 75%, 100% { stroke: #21262d; } }
+      @keyframes pulseStep4 { 0%, 72% { stroke: #21262d; } 75%, 97% { stroke: #f85149; } 100% { stroke: #21262d; } }
+      @keyframes progressBar { 0% { width: 190px; } 25% { width: 410px; } 50% { width: 640px; } 75%, 96% { width: 880px; } 100% { width: 190px; } }
+      .s1 { animation: pulseStep1 24s infinite; }
+      .s2 { animation: pulseStep2 24s infinite; }
+      .s3 { animation: pulseStep3 24s infinite; }
+      .s4 { animation: pulseStep4 24s infinite; }
+      .prog { animation: progressBar 24s linear infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .s1, .s2, .s3, .s4, .prog { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect class="bg" x="0" y="0" width="920" height="560" rx="12" />
+  <rect class="chrome" x="1" y="1" width="918" height="40" rx="11" />
+  <rect fill="#161b22" x="1" y="28" width="918" height="14" />
+  <line x1="1" y1="41" x2="919" y2="41" stroke="#30363d" stroke-width="1" />
+
+  <!-- Window Controls & Title -->
+  <circle cx="22" cy="21" r="6" fill="#ff5f56" />
+  <circle cx="42" cy="21" r="6" fill="#ffbd2e" />
+  <circle cx="62" cy="21" r="6" fill="#27c93f" />
+  <text x="460" y="25" text-anchor="middle" class="title">ngpowers v2.3.0 — CLI-First Demo (25s): init → worktree → context-slice → triage</text>
+
+  <!-- Progress Track -->
+  <rect x="20" y="49" width="880" height="4" rx="2" fill="#21262d" />
+  <rect class="prog" x="20" y="49" width="880" height="4" rx="2" fill="#58a6ff" />
+
+  <!-- Step 1: ngpowers init -->
+  <rect class="step-card s1" x="20" y="64" width="880" height="106" rx="8" />
+  <rect class="badge-bg" x="810" y="74" width="76" height="20" rx="4" />
+  <text x="848" y="88" text-anchor="middle" class="badge-txt">1/4 INIT</text>
+  <text x="36" y="88" class="mono"><tspan class="prompt">~/billing-api $</tspan> <tspan class="cmd">ngpowers init --preset pdlc-lite --env cursor --non-interactive</tspan></text>
+  <text x="36" y="110" class="mono muted">[NGPowers Installer] Profile: scope=project, lifecycle=pdlc, depth=lite, skills=11</text>
+  <text x="36" y="130" class="mono ok">[OK] Created .ngpowers/config.yml, state.db (WAL), Cursor junctions &amp; Git hooks</text>
+  <text x="36" y="150" class="mono info">[OK] MCP disabled (mcp_mode=off, 0 Turn-0 MCP tools — pure CLI-first mode)</text>
+
+  <!-- Step 2: ngpowers worktree spawn -->
+  <rect class="step-card s2" x="20" y="182" width="880" height="104" rx="8" />
+  <rect class="badge-bg" x="786" y="192" width="100" height="20" rx="4" />
+  <text x="836" y="206" text-anchor="middle" class="badge-txt">2/4 WORKTREE</text>
+  <text x="36" y="206" class="mono"><tspan class="prompt">~/billing-api $</tspan> <tspan class="cmd">ngpowers worktree spawn feat/NGP-1_rate-limit --task-id NGP-1 --title "Rate limiter"</tspan></text>
+  <text x="36" y="228" class="mono muted">Created worktree at: .ngpowers/workspaces/feat/NGP-1_rate-limit</text>
+  <text x="36" y="248" class="mono ok">Initialized task NGP-1 ('Rate limiter') in SQLite state DB (phase=0, FSM=DISCOVERY)</text>
+  <text x="36" y="268" class="mono info">Created task manifest: .ngpowers_task.json (main repo branch stays clean)</text>
+
+  <!-- Step 3: ngpowers context-slice -->
+  <rect class="step-card s3" x="20" y="300" width="880" height="104" rx="8" />
+  <rect class="badge-bg" x="774" y="310" width="112" height="20" rx="4" />
+  <text x="830" y="324" text-anchor="middle" class="badge-txt">3/4 CTX SLICE</text>
+  <text x="36" y="324" class="mono"><tspan class="prompt">~/billing-api $</tspan> <tspan class="cmd">ngpowers context-slice --task NGP-1 --phase 3</tspan></text>
+  <text x="36" y="346" class="mono info">=== NGPowers Wave-Based Context Payload (Task: NGP-1 | Phase 3) ===</text>
+  <text x="36" y="366" class="mono muted">## Active Implementation Checklist: - [ ] Phase 3: enforce `Allow(rpm &lt;= 100)` in `main.go`</text>
+  <text x="36" y="386" class="mono warn">## Target Files (Delta Spec): - **[MODIFIED]** `main.go` — enforce 100 rpm cap</text>
+
+  <!-- Step 4: ngpowers triage-go test -->
+  <rect class="step-card s4" x="20" y="418" width="880" height="124" rx="8" />
+  <rect class="badge-bg" x="794" y="428" width="92" height="20" rx="4" />
+  <text x="840" y="442" text-anchor="middle" class="badge-txt">4/4 TRIAGE</text>
+  <text x="36" y="442" class="mono"><tspan class="prompt">~/worktree $</tspan> <tspan class="cmd">ngpowers triage-go test</tspan></text>
+  <text x="36" y="464" class="mono err">{"status": "failed", "error_count": 1, "errors": [</text>
+  <text x="36" y="484" class="mono warn">  {"file": "main_test.go", "line": 7, "message": "Test TestRateLimit failed: expected 429 for 150 rpm"}</text>
+  <text x="36" y="504" class="mono err">]}</text>
+  <text x="36" y="526" class="mono muted">--- ERROR SUMMARY --- 1. main_test.go:7 - Test TestRateLimit failed (top-3 errors only; 0 log noise)</text>
+</svg>

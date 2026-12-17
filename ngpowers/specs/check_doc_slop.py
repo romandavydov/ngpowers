@@ -349,7 +349,7 @@ def detect_profile(file_path: str) -> str:
         return "adr"
     if base == "skill.md":
         return "skill"
-    if base == "readme.md":
+    if base in ("readme.md", "readme.ru.md"):
         return "readme"
     return "generic"
 
@@ -892,8 +892,19 @@ def main():
     parser.add_argument("--profile", default="auto", help="Artifact profile override")
     parser.add_argument("--mode", choices=["off", "advisory", "strict"], default=None, help="Check mode")
     parser.add_argument("--max-score", type=int, default=None, help="Maximum allowed slop score")
+    parser.add_argument("--parity", action="store_true", help="Audit 1-to-1 EN/RU bilingual documentation parity across README and docs/")
+    parser.add_argument("--project-root", default=None, help="Repository root for --parity audit")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args()
+
+    if args.parity:
+        from ngpowers.specs import doc_parity
+        parity_rep = doc_parity.audit_bilingual_docs(project_root=args.project_root, run_slop_check=(args.mode != "off"))
+        if args.json:
+            print(json.dumps(parity_rep, indent=2, ensure_ascii=False))
+        else:
+            print(doc_parity._format_human_parity(parity_rep))
+        sys.exit(0 if parity_rep.get("passed") else 1)
 
     cfg = load_anti_slop_config()
     mode = args.mode or cfg["mode"]

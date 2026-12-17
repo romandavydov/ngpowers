@@ -1,12 +1,14 @@
-# Кейс 4 (Brownfield / Legacy Onboarding): Reverse-SDD, Spec Drift и аудит тестов
+[English](04-legacy-onboarding-and-reverse-sdd.md) | [Русский](04-legacy-onboarding-and-reverse-sdd.ru.md)
 
-**Контекст команды:** достался рабочий монорепозиторий (`services/payments` на Go + `apps/admin` на TypeScript + SQL-миграции) почти без документации и с нестабильными тестами. Нужно быстро понять архитектуру, не сжигая контекст модели, завести живые спецификации и выявить скрытый техдолг.
+# Case 4 (Brownfield / Legacy Onboarding): Reverse-SDD, Spec Drift & Test Auditing
 
-**Выбранный режим:** `pdlc-standard` (или `pdlc-delivery`, если постановку ведёт внешний трекер).
+**Team context:** Inherited a working monorepo (`services/payments` in Go + `apps/admin` in TypeScript + SQL migrations) with almost no documentation and flaky tests. The team needs an accurate architecture map without burning context tokens, baseline living specs, and hidden-debt visibility.
+
+**Selected preset:** `pdlc-standard` (or `pdlc-delivery` when specs/tickets come from an external issue tracker).
 
 ---
 
-## Шаг 1. Автоопределение стека и подключение фреймворка
+## Step 1. Stack Auto-Detection & Framework Setup
 
 ```bash
 cd legacy-monorepo
@@ -17,19 +19,19 @@ ngpowers setup-hooks
 
 ---
 
-## Шаг 2. Автогенерация черновиков спецификаций (`Reverse-SDD`)
+## Step 2. Draft Baseline Specs Automatically (`Reverse-SDD`)
 
-Вместо ручного переписывания структуры всех пакетов запускаем реверс-сканирование кода и синхронизацию дерева файлов:
+Generate initial living specs from existing code and sync package trees automatically:
 
 ```bash
-# Генерация базового service_spec.md (или frontend_spec.md) из кода
+# Generate baseline service_spec.md (or frontend_spec.md) from code
 ngpowers reverse-spec --dir services/payments --type service --json
 
-# Точечная синхронизация дерева файлов выбранного сервиса
+# Synchronize file tree for a specific service
 ngpowers sync-spec --service services/payments
 ```
 
-После проверки и дополнения бизнес-инвариантов командой (живая спека фиксирует только текущее состояние без внутреннего `Delta Log` / ченджлога — историю хранит Git) проверяем, что спецификация проходит нативный валидатор SDD 2.0 (frontmatter + ссылки `file:///`):
+After reviewing and adding domain invariants (living specs track Current State Only without internal `Delta Log` / changelogs — Git holds history), validate against SDD 2.0 (YAML frontmatter + `file:///` links):
 
 ```bash
 ngpowers validate-spec services/payments/service_spec.md --strict --json
@@ -37,50 +39,50 @@ ngpowers validate-spec services/payments/service_spec.md --strict --json
 
 ---
 
-## Шаг 3. Безопасное изучение крупного легаси-кода без перерасхода токенов
+## Step 3. Inspect Large Legacy Code Safely Without Token Bloat
 
-До того как ИИ-агент начнёт менять старый модуль обработки платежей (`>500` строк):
+Before changing a critical payment processor (`>500` lines):
 
 ```bash
-# 1. Получаем только публичные интерфейсы, структуры и сигнатуры (экономия 70–85% токенов)
+# 1. Extract public interfaces, structs, and signatures only (70–85% token reduction)
 ngpowers repo-skeletonizer services/payments --max-lines 250
 
-# 1a. Сохраняем постоянный компактный индекс символов в .ngpowers/code_map/payments.md
+# 1a. Cache a permanent compact symbol index under .ngpowers/code_map/payments.md
 ngpowers code-map --component payments
 
-# 2. Проверяем все места вызова критической функции перед рефакторингом
+# 2. List every call site before refactoring a critical symbol
 ngpowers check-refactor-impact --symbol ProcessPayment --dir . --json
 
-# 3. Проверяем радиус влияния текущих правок в Git diff
+# 3. Compute blast radius for current Git diff edits
 ngpowers impact-analyzer --json
 ```
 
 ---
 
-## Шаг 4. Поиск дрейфа документации, фейковых тестов и уязвимостей
+## Step 4. Expose Spec Drift, Fake Tests & Security Gaps
 
-В legacy-проектах особенно опасны две иллюзии: «документация вроде есть» и «CI зелёный». NGPowers вскрывает обе проблемы статически:
+Legacy repositories often hide two illusions: "docs look complete" and "CI is green". NGPowers surfaces both statically:
 
 ```bash
-# 1. Детектор расхождения между временем коммитов кода и service_spec.md + битые ссылки
+# 1. Compare git commit timestamps between code and service_spec.md + detect broken links
 ngpowers detect-spec-drift --json
 
-# 2. Анти-фейковый сканер тестов за <0.5s (t.Skip, тесты без assert/expect, обход БД)
+# 2. Anti-fake test scanner in <0.5s (t.Skip, tests missing assert/expect, DB wipe hooks)
 ngpowers test-honesty --root . --json
 
-# 3. Статический CISO-сканер секретов, SQLi/XSS, InsecureSkipVerify, слабого JWT
+# 3. Static CISO scanner for secrets, SQLi/XSS, InsecureSkipVerify, weak JWT
 ngpowers owasp-scan --dir . --strict --json
 
-# 4. Проверка SQL-миграций на блокирующие DDL-операции и неидемпотентность
+# 4. Inspect SQL migrations for blocking DDL and missing idempotency
 ngpowers triage-db db/migrations
 ```
 
-Рекомендации и проверочные инварианты по разбору найденных в CISO-скане проблем на Go/TS/Python/Rust/C# собраны в [индексе агентных инвариантов безопасности](../../templates/security/INDEX.md).
+Language-specific security remediation checklists (Go/TS/Python/Rust/C#) live in [Agent Security Invariants Index](../../templates/security/INDEX.md).
 
 ---
 
-## Итог для команды
+## Team Takeaway
 
-* Первая карта сервисов и контрактов появляется за минуты, а не недели.
-* Команда получает объективный список нечестных тестов и «ослепших» спецификаций до начала рефакторинга.
-* Установленный `pre-commit` хук не даст новым изменениям тихо разорвать синхронизацию документации и кода.
+* Initial service architecture and contract maps appear in minutes rather than weeks.
+* Engineers receive a concrete list of dishonest tests and drifted specs before touching legacy code.
+* The installed `pre-commit` hook stops future commits from breaking documentation-to-code alignment silently.

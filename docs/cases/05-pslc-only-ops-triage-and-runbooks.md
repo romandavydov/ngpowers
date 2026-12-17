@@ -1,76 +1,78 @@
-# Кейс 5 (Только AI-PSLC v2.0): Полный жизненный цикл сервиса Day 0 – Day N
+[English](05-pslc-only-ops-triage-and-runbooks.md) | [Русский](05-pslc-only-ops-triage-and-runbooks.ru.md)
 
-**Контекст команды:** SRE / Дежурная команда эксплуатации (`checkout-svc`), отвечающая за эксплуатационную готовность, безопасные релизы, инциденты, проблемы, Knowledge Mesh и вывод сервисов из эксплуатации. Разработка может жить по своему процессу без установки PDLC-скиллов.
+# Case 5 (AI-PSLC Only v2.0): Full Service Operations Lifecycle Day 0 – Day N
 
-**Выбранный режим:** только AI-PSLC: `pslc-advisory` (`R1`, `9` навыков) → `pslc-supervised` (`R2`, `10` навыков) → `pslc-autonomous` (`R4`, `10` навыков); MCP-профиль `pslc`: `4` фасада в `core` по умолчанию (`7` в `compact`, `0` в `off` / CLI-First).
+**Team context:** An SRE / On-Call Operations team (`checkout-svc`) responsible for operational readiness, safe deployments, incidents, chronic problems, Knowledge Mesh, and service decommissioning. Feature delivery teams can keep their own workflow with zero PDLC skills installed.
+
+**Selected preset:** AI-PSLC only: `pslc-advisory` (`R1`, `10` skills) -> `pslc-supervised` (`R2`, `11` skills) -> `pslc-autonomous` (`R4`, `11` skills); MCP 2.0 `off` (`0` tools, CLI-First default), or optional `resources` (`5` read-only URIs) / `bridge` (`1` dynamic `ngpowers_cli` bridge).
 
 ---
 
-## Шаг 1. Установка только эксплуатационного профиля (`--preset pslc-*`)
+## Step 1. Install Operations-Only Profile (`--preset pslc-*`)
 
 ```bash
 cd checkout-ops-repo
 
-# Старт с read-only / supervised режима (0 навыков PDLC, MCP-профиль pslc: 7 compact фасадов / 34 full)
+# Start with supervised mode (0 PDLC skills, CLI-First default mcp_mode=off)
 ngpowers install --dir . --preset pslc-supervised --env cursor --non-interactive
 ```
 
-В `.ngpowers/config.yml -> pslc.orr_enforcement` настраивается строгость ORR-гейта (`strict_only | always | advisory | off`, также спрашивается в интерактивном `ngpowers init`).
+`.ngpowers/config.yml -> pslc.orr_enforcement` configures ORR gate strictness (`strict_only | always | advisory | off`, also prompted in `ngpowers init`).
 
 ---
 
-## Шаг 2. Day 0 — Паспорт сервиса, Граф Blast Radius и ORR-гейт
+## Step 2. Day 0 — Service Passport, Blast Radius Graph & ORR Gate
 
 ```bash
-# Синхронизация Git-as-Code паспорта сервиса (templates/service_passport.yml)
+# Sync Git-as-Code service passport (templates/service_passport.yml)
 ngpowers service sync --file service_passport.yml --json
 
-# Детерминированная проверка Operational Readiness Review (7 критериев)
+# Deterministic Operational Readiness Review (7 criteria)
 ngpowers service orr --service checkout-svc --strict --json
 
-# Проверка транзитивного графа зависимостей и Blast Radius
+# Inspect transitive dependency graph and Blast Radius
 ngpowers service graph --service checkout-svc --json
 
-# Проверка остатка SLO Error Budget
+# Check remaining SLO Error Budget
 ngpowers service slo-status --service checkout-svc --json
 ```
 
 ---
 
-## Шаг 3. Day 1 — Pre-Deploy Change Risk Assessment и Post-Deploy Verify
+## Step 3. Day 1 — Pre-Deploy Change Risk Assessment & Post-Deploy Verify
 
 ```bash
-# 6-факторная оценка риска изменения до выката (tier, blast radius, hotspots, миграции/IaC, error budget, rollback/ORR)
+# 6-factor pre-deploy change risk assessment (tier, blast radius, hotspots, migrations/IaC, error budget, rollback/ORR)
 ngpowers change assess --service checkout-svc --base main --env prod --rollback docs/rollback.md --json
 
-# После выката — автоматическая проверка здоровья, SLO-порогов и свежих логов
+# Post-deploy health, SLO threshold, and fresh log verification
 ngpowers change verify-deploy --service checkout-svc --deployment-id DEP-1234 \
   --verify-cmd "curl -sf http://localhost:8080/healthz" --observed-error-rate 0.04 --observed-p99-ms 190 --json
 ```
 
 ---
 
-## Шаг 4. Day 2 — Инцидентный FSM, Multi-Source Triage, Runbooks с HITL-токеном и Problem Management
+## Step 4. Day 2 — Incident FSM, Multi-Source Triage, HITL Runbooks & Problem Management
 
 ```bash
-# 1. Открытие инцидента и multi-source триаж (JSON-логи, stacktrace, временная корреляция деплоев, подбор Runbooks/KM)
+# 1. Open incident and run multi-source triage (JSON logs, stack traces, deploy correlation, Runbook/KM matching)
 ngpowers incident open --service checkout-svc --severity sev2 --env prod --title "502 burst on Redis timeout" --commander alice --json
 ngpowers incident triage --id INC-100 --log-file ./logs/incident_502.log --files services/checkout/retry.py --json
 
-# 2. Симуляция и выполнение Runbook с реальным одноразовым HITL-токеном с TTL
+# 2. Simulate and execute Runbook with single-use TTL HITL approval token
 ngpowers runbook list --service checkout-svc --json
 ngpowers runbook exec --id base-release-rollback --service checkout-svc --env prod --dry-run --json
-ngpowers runbook exec --id base-release-rollback --service checkout-svc --env prod --json   # вернёт WAITING_HITL + HITL-...
+ngpowers runbook exec --id base-release-rollback --service checkout-svc --env prod --json   # returns WAITING_HITL + HITL-...
 ngpowers acp approve --token HITL-XXXX --approver sre-lead --rollback-plan "kubectl rollout undo deploy/checkout" --json
 ngpowers incident mitigate --id INC-100 --runbook base-release-rollback --env prod --hitl-token HITL-XXXX --json
 
-# 3. Blameless Postmortem, закрытие с обратной связью SCN-OPS-* и кластеризация хронических проблем
+# 3. Blameless Postmortem, close with SCN-OPS-* feedback, and cluster chronic problems
 ngpowers incident postmortem --id INC-100 --root-cause "Missing Redis retry budget" --approve --approver sre-lead --json
 ngpowers incident close --id INC-100 --category reliability_risk --json
 ngpowers problem detect --service checkout-svc --json
 ```
 
-**Экстренный Kill-Switch и статус ACP:**
+**Emergency Kill-Switch & ACP status:**
 ```bash
 ngpowers acp status --json
 ngpowers acp revoke --scope all --reason "Latency anomaly on checkout-svc" --json
@@ -79,20 +81,20 @@ ngpowers acp restore --scope all --json
 
 ---
 
-## Шаг 5. Day 2/N — Живой Knowledge Mesh, No-AI Drills, Метрики PSLC и Sunset
+## Step 5. Day 2/N — Living Knowledge Mesh, No-AI Drills, PSLC Metrics & Sunset
 
 ```bash
-# Поиск инструкций, контроль просрочки SLA и пересмотр знаний
+# Query runbooks/guides, flag stale SLA knowledge, and review cards
 ngpowers knowledge query --service checkout-svc --query "redis timeout" --json
 ngpowers knowledge stale --service checkout-svc --json
 ngpowers knowledge review --id KM-INC-100 --reviewer alice --json
 
-# Анти-деградация навыков (No-AI учения) и экспорт метрик PSLC + DORA
+# Skill-atrophy prevention (No-AI Drills) and PSLC + DORA metrics export
 ngpowers drill record --type no_ai_drill --engineer alice --service checkout-svc --scenario DRILL-REDIS-FAILOVER --outcome passed --json
 ngpowers drill status --json
 ngpowers metrics export --format html --output .ngpowers/reports/pslc_dora.html
 
-# Day N: безопасный вывод сервиса из эксплуатации (блокируется при наличии потребителей или открытых инцидентов)
+# Day N: safe service sunset (blocked if active consumers or open incidents exist)
 ngpowers service deprecate --service checkout-svc --sunset-plan docs/sunset.md --json
 ngpowers service decommission --service checkout-svc --json
 ```

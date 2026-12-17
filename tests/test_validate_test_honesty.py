@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -338,6 +339,133 @@ class TestValidateTestHonesty(unittest.TestCase):
             "CS_HARDCODED_SLEEP",
         ):
             self.assertGreaterEqual(rules.get(expected, 0), 1, f"Missing rule {expected}: {rules}")
+
+    def _init_git_repo(self, repo_dir: Path, files: dict[str, str], branch: str = "master") -> None:
+        repo_dir.mkdir(parents=True, exist_ok=True)
+        for cmd in (
+            ["git", "init", "-b", branch],
+            ["git", "config", "user.email", "test@ngpowers.local"],
+            ["git", "config", "user.name", "NGPowers Test"],
+        ):
+            subprocess.run(cmd, cwd=str(repo_dir), check=True, capture_output=True)
+        for rel, content in files.items():
+            fp = repo_dir / rel
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_text(content, encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=str(repo_dir), check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo_dir), check=True, capture_output=True)
+
+    def test_diff_hunk_filtering_modified_rust_file_ignores_legacy_and_catches_new_or_deleted_asserts(self):
+        repo = self.root / "rust_hunk_repo"
+        test_file = repo / "tests" / "auth_test.rs"
+        legacy_src = (
+            "#[test]\n"
+            "#[ignore]\n"
+            "fn legacy_ignored_and_sleep() {\n"
+            "    tokio::time::sleep(std::time::Duration::from_millis(5));\n"
+            "    assert_eq!(2 + 2, 4);\n"
+            "}\n"
+            "\n"
+            "#[test]\n"
+            "fn existing_assert_test() {\n"
+            "    let val = 42;\n"
+            "    assert!(val == 42);\n"
+            "}\n"
+        )
+        self._init_git_repo(repo, {"tests/auth_test.rs": legacy_src})
+
+        # (a) Add a clean new #[test] to the tracked Rust file -> diff_only=True passes, diff_only=False fails
+        clean_added = legacy_src + (
+            "\n#[test]\n"
+            "fn new_clean_test() {\n"
+            "    assert_eq!(10 - 3, 7);\n"
+            "}\n"
+        )
+        test_file.write_text(clean_added, encoding="utf-8")
+
+        diff_clean = vth.run_audit(str(repo), [], diff_only=True, base_ref="master")
+        self.assertTrue(diff_clean["passed"], diff_clean)
+        self.assertEqual(diff_clean["scan_mode"], "diff")
+        self.assertEqual(diff_clean["total_violations"], 0)
+
+        full_res = vth.run_audit(str(repo), [], diff_only=False)
+        self.assertFalse(full_res["passed"])
+        self.assertEqual(full_res["by_rule"].get("RUST_IGNORED_TEST"), 1)
+        self.assertEqual(full_res["by_rule"].get("RUST_HARDCODED_SLEEP"), 1)
+        for v in full_res["violations"]:
+            self.assertFalse(any(k.startswith("_") for k in v), f"Internal key leaked: {v}")
+
+        # (b) Add a new #[ignore] and tokio::time::sleep inside diff hunk -> caught by diff_only=True
+        bad_added = legacy_src + (
+            "\n#[test]\n"
+            "#[ignore]\n"
+            "fn new_bad_test() {\n"
+            "    tokio::time::sleep(std::time::Duration::from_millis(10));\n"
+            "    assert!(true == false || 1 == 1);\n"
+            "}\n"
+        )
+        test_file.write_text(bad_added, encoding="utf-8")
+
+        diff_bad = vth.run_audit(str(repo), [], diff_only=True, base_ref="master")
+        self.assertFalse(diff_bad["passed"])
+        self.assertEqual(diff_bad["by_rule"].get("RUST_IGNORED_TEST"), 1)
+        self.assertEqual(diff_bad["by_rule"].get("RUST_HARDCODED_SLEEP"), 1)
+        self.assertEqual(diff_bad["total_violations"], 2)
+
+        # (c) Delete assert!(...) from existing Rust test -> caught as RUST_ZERO_ASSERT in diff_only=True
+        deleted_assert_src = legacy_src.replace("    assert!(val == 42);\n", "")
+        test_file.write_text(deleted_assert_src, encoding="utf-8")
+
+        diff_del = vth.run_audit(str(repo), [], diff_only=True, base_ref="master")
+        self.assertFalse(diff_del["passed"])
+        self.assertEqual(diff_del["total_violations"], 1)
+        self.assertEqual(diff_del["by_rule"].get("RUST_ZERO_ASSERT"), 1)
+        self.assertIn("existing_assert_test", diff_del["violations"][0]["detail"])
+        for v in diff_del["violations"]:
+            self.assertFalse(any(k.startswith("_") for k in v), f"Internal key leaked: {v}")
+
+    def test_rust_lifetimes_and_char_literals_do_not_break_brace_extraction(self):
+        rust_src = (
+            "fn helper_with_lifetime<'a>(s: &'a str) -> &'a str {\n"
+            "    let _b = b'x';\n"
+            "    let _q = '\\'';\n"
+            "    let _brace = '}';\n"
+            "    let _uni = '\\u{1F600}';\n"
+            "    assert!(!s.is_empty());\n"
+            "    s\n"
+            "}\n"
+            "\n"
+            "#[test]\n"
+            "fn test_with_static_lifetime_and_chars() {\n"
+            "    let label: &'static str = \"ok\";\n"
+            "    'outer: loop {\n"
+            "        let ch = b'z';\n"
+            "        let esc = '\\'';\n"
+            "        if ch == b'z' && esc == '\\'' {\n"
+            "            break 'outer;\n"
+            "        }\n"
+            "    }\n"
+            "    assert_eq!(helper_with_lifetime(label), \"ok\");\n"
+            "}\n"
+            "\n"
+            "#[test]\n"
+            "fn test_subsequent_clean_test() {\n"
+            "    let res = helper_with_lifetime(\"abc\");\n"
+            "    assert_eq!(res, \"abc\");\n"
+            "}\n"
+        )
+        start = rust_src.index("{")
+        block, end_idx = vth.extract_brace_block(rust_src, start, rust_mode=True)
+        self.assertTrue(block.endswith("}"))
+        self.assertIn("assert!(!s.is_empty())", block)
+        self.assertNotIn("test_with_static_lifetime_and_chars", block)
+        self.assertTrue(rust_src[end_idx:].lstrip().startswith("#[test]"))
+
+        tdir = self.root / "rust_lt" / "tests"
+        tdir.mkdir(parents=True)
+        (tdir / "lifetime_test.rs").write_text(rust_src, encoding="utf-8")
+        viols = vth.scan_rust_test("rust_lt/tests/lifetime_test.rs", str(self.root))
+        self.assertEqual(viols, [])
 
 
 if __name__ == "__main__":

@@ -208,7 +208,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         usage="ngpowers version [--bump X.Y.Z] [--json]",
         details=(
             "Options:\n"
-            "  --bump X.Y.Z          Bump SemVer version across VERSION, plugin.json, and README.md\n"
+            "  --bump X.Y.Z          Bump SemVer version across VERSION, plugin.json, README.md, and README.ru.md\n"
             "  --json                Output version metadata as JSON\n"
             "  -h, --help            Show this help message"
         ),
@@ -612,10 +612,14 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="check-doc-slop",
         group="quality",
-        summary="Detect documentation fluff, broken claims, and technical slop",
+        summary="Detect documentation fluff, broken claims, and EN/RU parity drift",
         module="ngpowers.specs.check_doc_slop",
         aliases=("deslop", "doc-craft"),
-        examples=("ngpowers deslop docs/ --json",),
+        usage="ngpowers check-doc-slop [--file PATH | --dir DIR | --parity] [--json]",
+        examples=(
+            "ngpowers deslop docs/ --json",
+            "ngpowers check-doc-slop --parity --json",
+        ),
     ),
     CommandSpec(
         name="triage-go",

@@ -72,8 +72,9 @@ class TestRegistryConsistency(unittest.TestCase):
         self.assertEqual(pyproj["tool"]["setuptools"]["dynamic"]["version"]["file"], ["VERSION"])
         self.assertEqual(plugin_data["version"], ssot_ver)
         self.assertEqual(load_config.get_framework_version(str(ROOT)), ssot_ver)
-        readme_first_line = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0]
-        self.assertIn(f"`v{ssot_ver}`", readme_first_line)
+        for readme_name in ("README.md", "README.ru.md"):
+            readme_head = "\n".join((ROOT / readme_name).read_text(encoding="utf-8").splitlines()[:5])
+            self.assertIn(f"`v{ssot_ver}`", readme_head, f"{readme_name} header missing v{ssot_ver}")
 
         disk_skills = sorted(
             f"skills/{p.name}"
@@ -92,7 +93,8 @@ class TestRegistryConsistency(unittest.TestCase):
             tmp = Path(td)
             (tmp / "VERSION").write_text("2.1.0\n", encoding="utf-8")
             (tmp / "plugin.json").write_text(json.dumps({"name": "ngpowers", "version": "2.1.0"}, indent=2), encoding="utf-8")
-            (tmp / "README.md").write_text("# NGPowers (`v2.1.0`) — Demo\n", encoding="utf-8")
+            (tmp / "README.md").write_text("[English](README.md) | [Русский](README.ru.md)\n\n# NGPowers (`v2.1.0`)\n", encoding="utf-8")
+            (tmp / "README.ru.md").write_text("[English](README.md) | [Русский](README.ru.md)\n\n# NGPowers (`v2.1.0`)\n", encoding="utf-8")
 
             with self.assertRaises(ValueError):
                 load_config.bump_framework_version("not-a-semver", framework_root=str(tmp))
@@ -100,10 +102,11 @@ class TestRegistryConsistency(unittest.TestCase):
             res = load_config.bump_framework_version("2.2.0", framework_root=str(tmp))
             self.assertEqual(res["old_version"], "2.1.0")
             self.assertEqual(res["new_version"], "2.2.0")
-            self.assertEqual(set(res["updated_files"]), {"VERSION", "plugin.json", "README.md"})
+            self.assertEqual(set(res["updated_files"]), {"VERSION", "plugin.json", "README.md", "README.ru.md"})
             self.assertEqual((tmp / "VERSION").read_text(encoding="utf-8").strip(), "2.2.0")
             self.assertEqual(json.loads((tmp / "plugin.json").read_text(encoding="utf-8"))["version"], "2.2.0")
-            self.assertIn("`v2.2.0`", (tmp / "README.md").read_text(encoding="utf-8").splitlines()[0])
+            self.assertIn("`v2.2.0`", "\n".join((tmp / "README.md").read_text(encoding="utf-8").splitlines()[:5]))
+            self.assertIn("`v2.2.0`", "\n".join((tmp / "README.ru.md").read_text(encoding="utf-8").splitlines()[:5]))
             self.assertEqual(load_config.get_framework_version(str(tmp)), "2.2.0")
 
     def test_declarative_agent_profiles_are_valid_and_packaged(self):

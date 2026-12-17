@@ -1,20 +1,22 @@
-# Кейс 3 (Крупный эпик и параллельные агенты): Decompose, волны, Worktrees и Spec Store
+[English](03-epic-decomposition-and-parallel-agents.md) | [Русский](03-epic-decomposition-and-parallel-agents.ru.md)
 
-**Контекст команды:** кросс-сервисный эпик `EPIC-10` — добавление подписки с биллингом на Go (`billing-svc`), личным кабинетом на React (`web-portal`) и SQL-миграцией. Над эпиком одновременно работают несколько ИИ-субагентов (Backend, Frontend, QA).
+# Case 3 (Large Epic & Parallel Agents): Decompose, Waves, Worktrees & Spec Store
 
-**Выбранный режим:** `pdlc-standard` + централизованный реестр `Spec Store` для общих блокировок возможностей.
+**Team context:** Cross-service epic `EPIC-10` adding subscription billing in Go (`billing-svc`), a React portal (`web-portal`), and SQL migrations with multiple AI subagents (Backend, Frontend, QA) executing concurrently.
+
+**Selected preset:** `pdlc-standard` + centralized `Spec Store` registry for shared capability locks.
 
 ---
 
-## Шаг 1. Мультиролевая декомпозиция эпика (`/ngpowers-decompose` + `/ngpowers-grill-me`)
+## Step 1. Multi-Role Decomposition (`/ngpowers-decompose` + `/ngpowers-grill-me`)
 
-1. Перед нарезкой можно атомарно зарезервировать блок свободных ID по `state.db`, `docs/active/`, `docs/epics/` и `docs/archive/` (`ngpowers state get-next-task-id --count 3 --claim`), а затем запустить `/ngpowers-grill-me` и `/ngpowers-decompose`: агент анализирует ТЗ с 5 перспектив (PO, BA, Architect, Backend/Frontend Lead, Team Lead) и создаёт **двухуровневую** структуру без дублирования:
-   * `docs/epics/EPIC-10_subscriptions/epic_decomposition.md` — единая матрица волн (`Wave 0`: SQL + API-контракт; `Wave 1`: Go backend + React UI; `Wave 2`: E2E).
+1. Reserve contiguous free IDs across `state.db`, `docs/active/`, `docs/epics/`, and `docs/archive/` (`ngpowers state get-next-task-id --count 3 --claim`), then run `/ngpowers-grill-me` and `/ngpowers-decompose`. The agent inspects the spec from 5 roles (PO, BA, Architect, Backend/Frontend Lead, Team Lead) and writes a **two-tier** zero-duplication layout:
+   * `docs/epics/EPIC-10_subscriptions/epic_decomposition.md` — wave dependency matrix (`Wave 0`: SQL + API contract; `Wave 1`: Go backend + React UI; `Wave 2`: E2E).
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-101_billing_api.md`
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-102_portal_ui.md`
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-103_e2e_suite.md`
 
-2. Запускаем Pre-Flight сверку реальности (`/ngpowers-run` -> `ngpowers run-preflight`): скрипт проверяет дрейф ссылок, пост-спек коммиты по целевым файлам, активные lockstep-зависимости (`--link-task`) и собирает бесконфликтные параллельные батчи (с учётом `circuit_breaker.max_parallel_dev_subagents`, по умолчанию `3`). После проверки активируем волну без дублирования `purpose.md`/`prd.md` — создаётся только компактный `docs/active/<TASK>/task.md` (`track=epic_slice`) со ссылкой `source_spec`:
+2. Run Pre-Flight Reality Check (`/ngpowers-run` -> `ngpowers run-preflight`): checks broken file links, post-spec commits touching target files, and `--link-task` dependencies, assembling conflict-free batches capped at `circuit_breaker.max_parallel_dev_subagents` (default `5`). Activate the wave without duplicating `purpose.md`/`prd.md` — generating only a compact `docs/active/<TASK>/task.md` (`track=epic_slice`) pointing to `source_spec`:
 
 ```bash
 ngpowers run-preflight --epic EPIC-10_subscriptions --json
@@ -23,68 +25,68 @@ ngpowers activate-subtask --epic EPIC-10_subscriptions --wave 1 --json
 
 ---
 
-## Шаг 2. Изолированный запуск агентов со Sparse-Checkout
+## Step 2. Isolated Subagents with Sparse-Checkout
 
-Backend- и Frontend-агенты работают параллельно в разных worktree, видя только свои директории в монорепозитории (или связанные `--link-task <comp>=<dep>` репо в polyrepo):
+Backend and Frontend subagents work in separate worktrees seeing only their service subdirectories (or linked `--link-task <comp>=<dep>` repos in polyrepo setups):
 
 ```bash
-# Терминал / Агент 1 (Backend Go)
+# Terminal / Agent 1 (Backend Go)
 ngpowers worktree spawn feat/TASK-101 --task-id TASK-101 --title "Billing subscription API" --service services/billing-svc --sparse
 
-# Терминал / Агент 2 (Frontend React)
+# Terminal / Agent 2 (Frontend React)
 ngpowers worktree spawn feat/TASK-102 --task-id TASK-102 --title "Portal subscription UI" --service apps/web-portal --sparse
 ```
 
-Внутри `.ngpowers/workspaces/feat/TASK-102` автоматически изолируется `node_modules` по политике `worktrees.node_modules_mode: "auto"` (CoW или многопоточные hardlinks с безопасной перепривязкой `.pnpm`), пробрасываются Python `.venv`/`venv` и общие кэши сборки Rust (`CARGO_TARGET_DIR` / `sccache`, включая вложенные Cargo workspace), а в `.env` смещается `PORT`, чтобы оба сервиса можно было поднять одновременно без конфликта портов.
+Inside `.ngpowers/workspaces/feat/TASK-102`, `node_modules` isolates automatically under `worktrees.node_modules_mode: "auto"` (CoW or multi-threaded hardlinks with `.pnpm` relinking), Python `.venv`/`venv` and Rust `CARGO_TARGET_DIR` / `sccache` caches share across worktrees, and `.env` `PORT` values shift cleanly so services boot concurrently without port collisions.
 
-> При работе в Antigravity (`invoke_subagent`) синхронизированные профили `.agents/agents/ngpowers-*.md` содержат явный frontmatter (`subagent: true`, `mainAgent: false`, ролевой список `tools:`), поэтому `ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba` и `ngpowers-qa` получают `edit_file`/`write_file`/`run_command` для работы в worktree и прогона тестов, а ревьюер, архитектор и CISO остаются без прав записи в код.
+> In Antigravity (`invoke_subagent`), synced `.agents/agents/ngpowers-*.md` profiles declare `subagent: true`, `mainAgent: false`, and role-scoped `tools:` so `ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`, and `ngpowers-qa` get `edit_file`/`write_file`/`run_command` inside worktrees while reviewer, architect, and CISO stay read-only.
 
 ---
 
-## Шаг 3. Предотвращение коллизий через `Spec Store` Locks и `Overlaps`
+## Step 3. Collision Prevention via `Spec Store` Locks & `Overlaps`
 
-Чтобы Агент 1 и Агент 2 (или соседний репозиторий) не начали менять общую бизнес-возможность `subscription-checkout` одновременно:
+Prevent Agent 1 and Agent 2 (or a sibling repo) from editing the shared `subscription-checkout` capability simultaneously:
 
 ```bash
-# Регистрация общего хранилища спецификаций (один раз на команду/монорепо)
+# Register shared Spec Store once per team/workspace
 ngpowers store register --name central --path ../platform-specs --desc "Shared SDD Store"
 
-# Агент 1 захватывает эксклюзивный lock на capability
+# Agent 1 acquires an exclusive capability lock
 ngpowers store acquire-lock --task TASK-101 --service billing-svc --capability subscription-checkout --owner backend-agent --store central --json
 
-# Попытка другого агента взять ту же capability вернёт status=conflict!
+# Any competing lock attempt returns status=conflict
 ngpowers store list-locks --store central --json
 ```
 
-Параллельно тимлид или координатор (`ngpowers-agent-team`) контролирует реальные изменения по Git diff:
+Meanwhile, the lead coordinator (`ngpowers-agent-team`) tracks active worktrees via Git diff:
 
 ```bash
-# Живая матрица всех активных веток и фаз
+# Live matrix of active worktrees and SDLC phases
 ngpowers worktree dashboard
 
-# Ранняя детекция редактирования одного файла в двух worktree до merge
+# Early detection of same-file edits across parallel worktrees prior to merge
 ngpowers worktree overlaps --json
 ```
 
 ---
 
-## Шаг 4. Скоординированное слияние, освобождение блокировок и диагностика
+## Step 4. Coordinated Wave Merge, Lock Release & Diagnostics
 
-После закрытия подзадач `TASK-101` и `TASK-102`:
+After `TASK-101` and `TASK-102` pass Phase 4:
 
 ```bash
 ngpowers worktree merge-wave --tasks TASK-101,TASK-102
-# (или по одной ветке: ngpowers worktree merge feat/TASK-101 --local-merge)
+# (or single branch: ngpowers worktree merge feat/TASK-101 --local-merge)
 
-# При архивации блокировки release-lock снимаются автоматически (или вручную):
+# Capability locks release automatically on archive (or manually):
 ngpowers store release-lock --task TASK-101 --store central
 
-# Проверка отсутствия зависших worktree, TASK_ID_COLLISION или рассинхронизаций в state.db
+# Verify zero orphaned worktrees, TASK_ID_COLLISION, or state.db drift
 ngpowers state check-id-collisions --json
 ngpowers diagnose --fix-all --json
 ```
 
-**Что даёт NGPowers в этом кейсе:**
-* Параллельные субагенты не перезаписывают друг другу файлы и не ломают текущую ветку.
-* Sparse-checkout и CoW/hardlink-изоляция `node_modules` экономят место и исключают коллизии ESM/Vite/Next.js при параллельных сборках.
-* Радар пересечений `overlaps` + `change_capability_locks` устраняют дорогостоящие merge-конфликты на этапе кода, а не в PR.
+**Outcomes in this workflow:**
+* Parallel subagents never overwrite each other's files or pollute the base branch.
+* Sparse-checkout and CoW/hardlink `node_modules` isolation save disk space and prevent ESM/Vite/Next.js symlink leaks.
+* `overlaps` radar plus `change_capability_locks` stop merge conflicts at coding time rather than PR review.

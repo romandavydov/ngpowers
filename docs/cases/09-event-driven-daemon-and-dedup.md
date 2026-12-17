@@ -1,56 +1,58 @@
-﻿# Кейс 9: Модульный `ngpowers-events` (Tier 2 Daemon, Встроенный анализатор, Дашборд, Умная дедупликация и Доктор)
+﻿[English](09-event-driven-daemon-and-dedup.md) | [Русский](09-event-driven-daemon-and-dedup.ru.md)
 
-**Контекст:** разработчик или команда на большом проекте хочет подключить потоки данных в своё локальное окружение (логи файлов/Docker/K8s/Loki, метрики Prometheus/Grafana, почту IMAP, GitHub issues или свой `custom_pipe` скрипт), не терять сон из-за шторма в 100 500 однотипных `ERROR`, работать **без зоопарка сторонних CLI-агентов** и безопасно управлять рекомендациями через локальный дашборд.
+# Case 9: Modular `ngpowers-events` (Tier 2 Daemon, Built-in Analyzer, Dashboard, Smart Dedup & Event Doctor)
 
-**Особенность:** аддон `events` полностью **ортогонален** `pdlc`, `pslc` и `e2e` — включается и выключается одной командой без следов и **без записи в автозапуск ОС**.
+**Context:** A developer or team on a large project wants to feed live streams into their local workspace (file/Docker/K8s/Loki logs, Prometheus/Grafana metrics, IMAP mail, GitHub issues, or a `custom_pipe` script). This avoids alert fatigue from log storms of `100500` identical `ERROR` lines, runs **without external CLI agent sprawl**, and triages proposals in a local dashboard.
+
+**Key property:** The `events` addon is completely **orthogonal** to `pdlc`, `pslc`, and `e2e` — toggled with one command cleanly and **without touching OS autostart**.
 
 ---
 
-## Шаг 1. Включение аддона и `grill-me` настройка
+## Step 1. Enable the Addon & Run `grill-me` Setup
 
 ```bash
-# Подключить аддон поверх любого текущего пресета (pdlc-lite, pdlc-standard, pslc-*, e2e-*)
+# Attach the addon on top of any active preset (pdlc-lite, pdlc-standard, pslc-*, e2e-*)
 ngpowers reconfigure --dir . --events on --env cursor antigravity
 
-# Запустить 7-шаговый интерактивный мастер с автодетектом, Release-Visibility Audit и Dry-Run симуляцией
+# Launch the 7-step interactive wizard with auto-detection, Release-Visibility Audit, and Dry-Run simulation
 ngpowers events init --dir .
 ```
 
-Что делает мастер `ngpowers events init`:
-1. Автоматически проверяет локальную `Ollama`, переменные окружения и **проводит Release-Visibility Audit** (если в сервисе нет публикации `commit_sha`/`version` в логах и `/healthz`, автоматически создаёт PDLC-предложение `observability_gap`).
-2. Включает безопасный стартовый **`shadow_mode: true`** (3–7 дней 0 внешних мутаций — только наполнение дашборда).
-3. Выбирает `wake_policy: auto_respawn_on_ide` (самовосстановление после перезагрузки ПК при открытии IDE **без автозапуска ОС**).
-4. Генерирует валидированную секцию `events:` в `.ngpowers/config.yml` и чистый `.ngpowers/.env.example` (без секретов).
-5. Прогоняет Dry-Run симуляцию (`ngpowers events simulate --burst 1000`), подтверждая, что 1 000 ошибок схлопнулись в 1 группу, prompt injection заблокирован, а Доктор поймал Post-Deploy Zombie.
+What `ngpowers events init` automates:
+1. Checks local `Ollama`, environment variables, and runs a **Release-Visibility Audit** (opening a PDLC `observability_gap` proposal if the service lacks `commit_sha`/`version` in logs and `/healthz`).
+2. Starts safely in **`shadow_mode: true`** (3–7 days of zero external mutations while populating the dashboard).
+3. Sets `wake_policy: auto_respawn_on_ide` (recovers cleanly on IDE launch after reboot **without OS autostart entries**).
+4. Generates a validated `events:` block in `.ngpowers/config.yml` and a secret-free `.ngpowers/.env.example`.
+5. Executes a dry-run simulation (`ngpowers events simulate --burst 1000`), verifying 1000 bursts collapse into 1 group, prompt injection is blocked, and Doctor catches a Post-Deploy Zombie.
 
 ---
 
-## Шаг 2. Запуск демона и утренний разбор в Дашборде
+## Step 2. Start the Daemon & Triage the Morning Dashboard
 
 ```bash
-# Один детерминированный тик для проверки
+# Single deterministic reconciliation tick for verification
 ngpowers daemon run-once
 
-# Или запуск фонового Tier 2 демона
+# Or launch the background Tier 2 daemon
 ngpowers daemon start
 
-# Открыть локальный защищённый Web Cockpit (127.0.0.1:8788, 256-bit session token + CSRF/DNS-Rebinding shield)
+# Open the secured local Web Cockpit (127.0.0.1:8788, 256-bit session token + CSRF/DNS-Rebinding shield)
 ngpowers events dashboard
 
-# Или выгрузить статический автономный HTML-отчёт без открытия порта
+# Or export a standalone static HTML report without opening a port
 ngpowers events dashboard --static
 ```
 
-В Дашборде или через `ngpowers events review` / `ngpowers events proposals` в CLI (при `mcp_mode: resources|bridge` очередь также доступна по read-only ресурсу `ngpowers://events/inbox`):
-* **Backlog (Inbox):** приоритетная очередь групп (с резервом **30% бюджета LLM строго под P0/CRITICAL**), счётчик сжатия и статус относительно деплоев (`FIX_MERGED_PENDING_DEPLOY`, `DEPLOYED_AWAITING_NATURAL_TRAFFIC`, `FIX_ROLLED_BACK`).
-* **Agent Proposals (HITL):** рекомендации от встроенного `builtin_analyzer` — рекомендуемый статус группы, предложенные правила дедупликации в `SHADOW` (прошедшие ReDoS-фильтр и `0 collisions` по истории) и PDLC-задачи. Любое решение (`Approve` / `Override` / `Reject`) записывается в `proposal_feedback`, улучшая будущие рекомендации.
-* **Doctor & Sources:** отчёт всех 6 проверок `ngpowers events doctor` (Post-Deploy Zombie, Stale Pending Deploy, Bucket Entropy против пере-дедупликации, Volume Spike, Flapping, Connector Dead-Man's Switch).
+Inside the Dashboard or via `ngpowers events review` / `ngpowers events proposals` (and `ngpowers://events/inbox` when `mcp_mode: resources|bridge`):
+* **Backlog (Inbox):** prioritized group queue (reserving **30% of LLM budget strictly for P0/CRITICAL**), burst collapse ratio, and deploy lifecycle state (`FIX_MERGED_PENDING_DEPLOY`, `DEPLOYED_AWAITING_NATURAL_TRAFFIC`, `FIX_ROLLED_BACK`).
+* **Agent Proposals (HITL):** recommendations from `builtin_analyzer` — suggested group status, `SHADOW` dedup rules (checked by ReDoS filter and `0 collisions` against history), and PDLC tasks. Every decision (`Approve` / `Override` / `Reject`) records into `proposal_feedback` to calibrate future suggestions.
+* **Doctor & Sources:** status of all 6 `ngpowers events doctor` checks (Post-Deploy Zombie, Stale Pending Deploy, Bucket Entropy against over-dedup, Volume Spike, Flapping, Connector Dead-Man's Switch).
 
 ---
 
-## Шаг 3. Строгие правила деплоя (`L4`/`L5`) и экстренная остановка
+## Step 3. Strict Deploy Rules (`L4`/`L5`) & Emergency Stop
 
-* Для `L4_deploy_nonprod` и `L5_deploy_prod` валидатор `ngpowers events validate` **Fail-Closed** требует `deploy_cmd`, `verify_cmd` и `rollback_cmd` (плюс `accountable_human` и `canary_watch` для `L5`).
-* **Запрет синтетики в проде (`NO SYNTHETIC IN PROD`):** в `L5_deploy_prod` разрешены только пассивные проверки готовности деплоя (`kubectl rollout status`, `docker inspect`, `systemctl is-active`, read-only `GET /healthz|/version`) и пассивное наблюдение реального трафика. Любые `pytest`/`playwright`/`k6`/`curl -X POST` жёстко блокируются.
-* **Экстренная остановка:** кнопка **EMERGENCY KILL-SWITCH** в шапке дашборда, `ngpowers acp revoke --scope all`, `ngpowers daemon stop` (ставит `desired_state = STOPPED`, так что `auto_respawn_on_ide` не поднимет демон вопреки твоей воле) или файл `.ngpowers/STOP_DAEMON`.
-* **24/7 на сервере (по желанию):** `ngpowers daemon print-service-template --target docker` (печатает шаблон в `stdout`, никогда не меняя системные файлы ОС).
+* For `L4_deploy_nonprod` and `L5_deploy_prod`, `ngpowers events validate` **fails closed** unless `deploy_cmd`, `verify_cmd`, and `rollback_cmd` exist (plus `accountable_human` and `canary_watch` for `L5`).
+* **`NO SYNTHETIC IN PROD`:** `L5_deploy_prod` permits only passive readiness checks (`kubectl rollout status`, `docker inspect`, `systemctl is-active`, read-only `GET /healthz|/version`) and passive live-traffic observation. Synthetic `pytest`/`playwright`/`k6`/`curl -X POST` probes are blocked.
+* **Emergency stop:** click **EMERGENCY KILL-SWITCH** in the dashboard header, run `ngpowers acp revoke --scope all`, run `ngpowers daemon stop` (persists `desired_state = STOPPED` so `auto_respawn_on_ide` stays stopped), or create `.ngpowers/STOP_DAEMON`.
+* **Optional 24/7 server unit:** `ngpowers daemon print-service-template --target docker` prints a container unit to `stdout` without modifying OS system files.

@@ -902,12 +902,13 @@ class TraceabilityEngine:
 
         seen = set()
 
-        # Check root living spec files if present
-        for root_spec in ("service_spec.md", "spec.md"):
-            root_path = os.path.join(self.project_root, root_spec)
-            if os.path.isfile(root_path) and root_path not in seen:
-                spec_files.append(root_path)
-                seen.add(root_path)
+        if not custom_dirs:
+            # Check root living spec files if present
+            for root_spec in ("service_spec.md", "spec.md"):
+                root_path = os.path.join(self.project_root, root_spec)
+                if os.path.isfile(root_path) and root_path not in seen:
+                    spec_files.append(root_path)
+                    seen.add(root_path)
 
         for t_dir in target_dirs:
             if not os.path.exists(t_dir):

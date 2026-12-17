@@ -1,12 +1,14 @@
-# Кейс 1 (Частичный PDLC): Solo-разработка, `pdlc-lite`, `Intent-Lite`, Fast Track и Hotfix
+[English](01-solo-and-fast-pdlc-lite.md) | [Русский](01-solo-and-fast-pdlc-lite.ru.md)
 
-**Контекст команды:** 1–3 разработчика, небольшой SaaS-сервис (`billing-api` на Python/TypeScript). Полный цикл из пяти документов на каждую правку избыточен, но команде нужны: изоляция правок от основной ветки, автоматическая проверка синтаксиса/секретов и фиксация срочных багфиксов в постмортем.
+# Case 1 (Partial PDLC): Solo Dev, `pdlc-lite`, `Intent-Lite`, Fast Track & Hotfix
 
-**Выбранный режим:** `pdlc-lite` (`10` базовых навыков по умолчанию при `include_admin_skills: false` или `14` при `include_admin_skills: true`; режим MCP 2.0: `off` по умолчанию — чистый CLI-First, либо опциональные `resources` / `bridge`).
+**Team context:** 1–3 developers maintaining a small SaaS service (`billing-api` in Python/TypeScript). A five-document ceremony per edit is excessive, yet the team needs isolated worktrees, automatic syntax/secret checks, and emergency hotfix postmortems.
+
+**Selected preset:** `pdlc-lite` (`10` default skills with `include_admin_skills: false`, or `14` with `include_admin_skills: true`; MCP 2.0 mode `off` by default — pure CLI-First, or optional `resources` / `bridge`).
 
 ---
 
-## Шаг 1. Подключение только нужного минимума
+## Step 1. Install Only the Lean Minimum
 
 ```bash
 cd billing-api
@@ -14,69 +16,67 @@ ngpowers install --dir . --preset pdlc-lite --env cursor --non-interactive
 ngpowers doctor --json
 ```
 
-Инсталлятор развернёт только `10` облегчённых базовых навыков (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`), а редкие `admin`-навыки (например, `ngpowers-bootstrap` и `ngpowers-diagnostics`) останутся скрытыми по умолчанию (`include_admin_skills: false`) для экономии Turn-0 контекста, не добавляя строгие корпоративные регламенты или AI-PSLC, и создаст `.ngpowers/profile.yml` и управляемый блок `.gitignore` (MCP отключён по умолчанию `mcp_mode: off`).
+The installer mounts only the `10` core lightweight skills (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`), keeps rare `admin` skills (`ngpowers-bootstrap`, `ngpowers-diagnostics`, etc.) hidden (`include_admin_skills: false`) to preserve Turn-0 budget, omits strict enterprise and AI-PSLC overhead, and writes `.ngpowers/profile.yml` plus the managed `.gitignore` block (`mcp_mode: off`).
 
 ---
 
-## Шаг 2. Быстрая гипотеза через `Intent-Lite`
+## Step 2. Fast Hypothesis via `Intent-Lite`
 
-Для новой продуктовой гипотезы не создаётся тяжёлый `prd.md` на 7 секций — используется лёгкий [templates/intent_lite.md](../../templates/intent_lite.md) с YAML frontmatter (`type: intent_lite`, `outcome_verified: false`):
+Instead of a 7-section `prd.md`, a new product hypothesis uses the compact [templates/intent_lite.md](../../templates/intent_lite.md) template with YAML frontmatter (`type: intent_lite`, `outcome_verified: false`):
 
 ```bash
-# Проверка заполненного intent_lite.md перед работой
+# Validate intent_lite.md prior to coding
 ngpowers validate-purpose --file docs/active/INTENT-12/intent_lite.md
 ```
 
 ---
 
-## Шаг 3. Атомарная микроправка через `Fast Track` (`--action start | close`)
+## Step 3. Atomic Micro-Edits via `Fast Track` (`--action start | close`)
 
-Нужно поправить формулу округления НДС в одном файле без переключения веток в основном рабочем каталоге:
+Fix a VAT rounding formula in one file without switching branches in your main checkout:
 
 ```bash
-# 1. Старт: создаётся ветка и worktree в .ngpowers/workspaces/, трек фиксируется как fast_track
-#    (в polyrepo целевой репозиторий можно задать через --repo-dir <comp> или он выведется из --file)
+# 1. Start: creates branch & worktree under .ngpowers/workspaces/, records track=fast_track
+#    (in polyrepo workspaces pass --repo-dir <comp> or let it infer the repo from --file)
 ngpowers fast-track --action start --desc "round vat calculation to cents" --file app/vat.py --task FAST-12 --json
 
-# 2. Разработчик или ИИ-агент правит .ngpowers/workspaces/FAST-12_.../app/vat.py
-#    и проверяет файл локальным линтером
+# 2. Edit .ngpowers/workspaces/FAST-12_.../app/vat.py and run fast local lint
 ngpowers fast-lint .ngpowers/workspaces/FAST-12_round-vat-calculation-to-cents/app/vat.py
 
-# 3. Закрытие: --desc указывать не нужно, достаточно --task FAST-12.
-#    Скрипт сам прогонит py_compile/gofmt, почистит __pycache__, сделает commit,
-#    сольёт ветку в main/master и удалит worktree без --force
+# 3. Close: only --task FAST-12 is needed.
+#    Runs py_compile/gofmt, strips __pycache__, commits, merges to main/master, and removes worktree cleanly
 ngpowers fast-track --action close --task FAST-12 --json
 ```
 
-**Что даёт NGPowers в этом кейсе:**
-* Основная рабочая папка не «пачкается» во время эксперимента.
-* Нельзя случайно закрыть пустой `fast-track` или сломанный Python-файл (`py_compile` проверяется автоматически).
-* Кастомный `--task` сохраняет трек `fast_track` в `state.db`, поэтому слияние не требует `purpose.md`/`prd.md`.
+**Outcomes in this workflow:**
+* The main working directory stays clean during quick experiments.
+* Empty `fast-track` runs or broken Python syntax (`py_compile`) fail closed before merge.
+* Custom `--task` IDs keep `track=fast_track` in `state.db` so closing skips `purpose.md`/`prd.md` requirements.
 
 ---
 
-## Шаг 4. Аварийный продакшен-фикс через `Hotfix` + автоматический постмортем
+## Step 4. Emergency Production Fix via `Hotfix` + Auto-Postmortem
 
-На проде сломался webhook-подписчик. Нужно быстро выкатить фикс и не потерять причину сбоя:
+A webhook verifier broke in production; patch fast without losing root-cause history:
 
 ```bash
-# 1. Изолированный worktree для хотфикса
+# 1. Isolated hotfix worktree
 ngpowers hotfix --action start --desc "fix webhook hmac verification" --task HOTFIX-9 --json
 
-# 2. После исправления закрываем хотфикс с обязательным прогоном теста
+# 2. Close hotfix with mandatory verification test command
 ngpowers hotfix --action close --task HOTFIX-9 --test-cmd "python -m unittest tests/test_webhook.py" --root-cause "Hex digest case mismatch" --resolution "Use hmac.compare_digest on lowercased digest" --json
 ```
 
-При `--action close` NGPowers:
-1. Выполнит `--test-cmd` внутри worktree (при падении теста слияние отменяется).
-2. Сольёт фикс в целевую ветку и удалит worktree.
-3. Создаст `docs/archive/YYYY/QX/HOTFIX-9_postmortem/postmortem.md` с причиной и решением.
-4. Зафиксирует событие обратной связи `OpsFeedbackEvent`, чтобы проблема не потерялась в чатах.
+On `--action close`, NGPowers:
+1. Executes `--test-cmd` inside the worktree (aborts merge if tests fail).
+2. Merges the fix into the target branch and tears down the worktree.
+3. Creates `docs/archive/YYYY/QX/HOTFIX-9_postmortem/postmortem.md` with root cause and resolution.
+4. Emits an `OpsFeedbackEvent` so the incident carries forward into future regression specs.
 
 ---
 
-## Итог для команды
+## Team Takeaway
 
-* Минимум документов (нет принудительного C4 PRD на каждую правку).
-* Нулевое замусоривание истории коммитов временными артефактами (`__pycache__`, `.ngpowers_task.json`).
-* При росте продукта переход на полный PDLC выполняется одной командой: `ngpowers reconfigure --dir . --preset pdlc-standard`.
+* Minimal documentation overhead (no mandatory C4 PRD for minor fixes).
+* Zero commit noise from temporary artifacts (`__pycache__`, `.ngpowers_task.json`).
+* Scaling up to full PDLC later takes one command: `ngpowers reconfigure --dir . --preset pdlc-standard`.

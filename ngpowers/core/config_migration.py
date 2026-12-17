@@ -69,21 +69,22 @@ def bump_framework_version(new_version: str, framework_root: Optional[str] = Non
             f.write("\n")
         updated_files.append("plugin.json")
 
-    readme_path = os.path.join(fw_root, "README.md")
-    if os.path.isfile(readme_path):
-        with open(readme_path, "r", encoding="utf-8") as f:
-            readme_text = f.read()
-        new_readme, count = re.subn(
-            r"^(#\s+NGPowers\s+\(`v)[^`]+(`\))",
-            rf"\g<1>{clean_ver}\g<2>",
-            readme_text,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        if count > 0 and new_readme != readme_text:
-            with open(readme_path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(new_readme)
-            updated_files.append("README.md")
+    for readme_name in ("README.md", "README.ru.md"):
+        readme_path = os.path.join(fw_root, readme_name)
+        if os.path.isfile(readme_path):
+            with open(readme_path, "r", encoding="utf-8") as f:
+                readme_text = f.read()
+            new_readme, count = re.subn(
+                r"^(#\s+NGPowers\s+\(`v)[^`]+(`\))",
+                rf"\g<1>{clean_ver}\g<2>",
+                readme_text,
+                count=1,
+                flags=re.MULTILINE,
+            )
+            if count > 0 and new_readme != readme_text:
+                with open(readme_path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(new_readme)
+                updated_files.append(readme_name)
 
     return {
         "status": "success",

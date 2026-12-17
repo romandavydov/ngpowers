@@ -328,24 +328,30 @@ class TestE2EAuditRegressions(unittest.TestCase):
         self.assertEqual(len(res_uris), 5)
         self.assertEqual(bridge_tools, ["ngpowers_cli"])
 
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        adoption = (ROOT / "docs" / "adoption-modes.md").read_text(encoding="utf-8")
+        readme_en = (ROOT / "README.md").read_text(encoding="utf-8")
+        readme_ru = (ROOT / "README.ru.md").read_text(encoding="utf-8")
+        adoption_en = (ROOT / "docs" / "adoption-modes.md").read_text(encoding="utf-8")
+        adoption_ru = (ROOT / "docs" / "adoption-modes.ru.md").read_text(encoding="utf-8")
 
-        self.assertIn(f"`{disk_skills}`", readme)
-        self.assertIn("`off` (0) / `resources` (5 URI) / `bridge` (1 тул)", readme)
-        self.assertIn(f"из {disk_skills}", adoption)
+        self.assertIn(f"`{disk_skills}`", readme_en)
+        self.assertIn(f"`{disk_skills}`", readme_ru)
+        self.assertIn("`off` (0) / `resources` (5 URI) / `bridge` (1 tool)", readme_en)
+        self.assertIn("`off` (0) / `resources` (5 URI) / `bridge` (1 тул)", readme_ru)
+        self.assertIn(f"of {disk_skills}", adoption_en)
+        self.assertIn(f"из {disk_skills}", adoption_ru)
 
         for preset_name in profile_manager.PRESETS:
             expected_n = len(profile_manager.resolve_enabled_skills(
                 profile_manager.apply_preset(preset_name, {"stacks": []}),
                 str(ROOT),
             ))
-            self.assertIn(
-                f"| **`{preset_name}`**",
-                adoption,
-                f"Preset {preset_name} missing from docs/adoption-modes.md",
-            )
-            self.assertIn(f"| **{expected_n}** |", adoption)
+            for doc_label, doc_txt in (("docs/adoption-modes.md", adoption_en), ("docs/adoption-modes.ru.md", adoption_ru)):
+                self.assertIn(
+                    f"| **`{preset_name}`**",
+                    doc_txt,
+                    f"Preset {preset_name} missing from {doc_label}",
+                )
+                self.assertIn(f"| **{expected_n}** |", doc_txt)
 
     def test_packaging_hygiene_and_new_readonly_pslc_mcp_tools(self):
         from ngpowers.cli.catalog import build_command_aliases

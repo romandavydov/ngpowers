@@ -167,12 +167,44 @@ def validate_verify(
 
     gate_meta: dict = {}
 
+    active_worktrees: list = []
+    try:
+        active_worktrees = db.get_task_worktrees(task_id, active_only=True) or []
+    except Exception:
+        active_worktrees = []
+
     # 1. Test Honesty Gate (Go / Python / TS / E2E / Rust / C#)
     honesty_mode = verify_cfg.get("enforce_test_honesty", True)
     if honesty_mode is not False and str(honesty_mode).lower() not in ("false", "off"):
         try:
             from ngpowers.quality.validate_test_honesty import run_audit as run_honesty_audit
-            honesty_res = run_honesty_audit(project_root, [], diff_only="auto")
+            wt_audit_paths: list = []
+            seen_wt_paths: set = set()
+            for wt in active_worktrees:
+                wt_path = str(wt.get("worktree_path") or "").strip()
+                if not wt_path or not os.path.isdir(wt_path):
+                    continue
+                abs_wt = os.path.abspath(wt_path)
+                norm_wt = os.path.normcase(abs_wt)
+                if norm_wt not in seen_wt_paths:
+                    seen_wt_paths.add(norm_wt)
+                    wt_audit_paths.append(abs_wt)
+
+            if wt_audit_paths:
+                results = [run_honesty_audit(p, [], diff_only="auto") for p in wt_audit_paths]
+                merged_by_rule: dict = {}
+                for r in results:
+                    for rule, cnt in (r.get("by_rule") or {}).items():
+                        merged_by_rule[rule] = merged_by_rule.get(rule, 0) + int(cnt)
+                honesty_res = {
+                    "passed": all(bool(r.get("passed", True)) for r in results),
+                    "scan_mode": "diff" if all(r.get("scan_mode") == "diff" for r in results) else "full",
+                    "total_violations": sum(int(r.get("total_violations", 0)) for r in results),
+                    "by_rule": merged_by_rule,
+                }
+            else:
+                honesty_res = run_honesty_audit(project_root, [], diff_only="auto")
+
             gate_meta["test_honesty"] = {
                 "passed": bool(honesty_res.get("passed", True)),
                 "scan_mode": honesty_res.get("scan_mode"),
@@ -205,19 +237,16 @@ def validate_verify(
         try:
             from ngpowers.specs.traceability_engine import TraceabilityEngine
             worktree_overrides = []
-            try:
-                for wt in db.get_task_worktrees(task_id, active_only=True) or []:
-                    wt_path = str(wt.get("worktree_path") or "").strip()
-                    repo_dir = str(wt.get("repo_dir") or "").strip()
-                    comp_name = str(wt.get("component") or "").strip()
-                    if wt_path and os.path.isdir(wt_path):
-                        worktree_overrides.append({
-                            "worktree_path": os.path.abspath(wt_path),
-                            "repo_dir": os.path.abspath(repo_dir) if repo_dir else "",
-                            "component": comp_name,
-                        })
-            except Exception:
-                worktree_overrides = []
+            for wt in active_worktrees:
+                wt_path = str(wt.get("worktree_path") or "").strip()
+                repo_dir = str(wt.get("repo_dir") or "").strip()
+                comp_name = str(wt.get("component") or "").strip()
+                if wt_path and os.path.isdir(wt_path):
+                    worktree_overrides.append({
+                        "worktree_path": os.path.abspath(wt_path),
+                        "repo_dir": os.path.abspath(repo_dir) if repo_dir else "",
+                        "component": comp_name,
+                    })
 
             engine = TraceabilityEngine(project_root)
             build_kwargs = {"custom_specs_dirs": [artifact_dir]}

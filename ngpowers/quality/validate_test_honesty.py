@@ -77,7 +77,12 @@ def load_test_honesty_config(root: str) -> Dict[str, List[str]]:
     return cfg
 
 
-def extract_brace_block(text: str, open_brace_idx: int) -> Tuple[str, int]:
+RE_RUST_CHAR_LITERAL = re.compile(
+    r"'(?:[^'\\\r\n]|\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|[^\r\n]))'"
+)
+
+
+def extract_brace_block(text: str, open_brace_idx: int, *, rust_mode: bool = False) -> Tuple[str, int]:
     """Extract balanced {...} block starting at open_brace_idx, skipping strings and comments."""
     depth = 0
     i = open_brace_idx
@@ -109,6 +114,10 @@ def extract_brace_block(text: str, open_brace_idx: int) -> Tuple[str, int]:
             elif ch == "/" and nxt == "*":
                 in_block_comment = True
                 i += 1
+            elif ch == "'" and rust_mode:
+                m_char = RE_RUST_CHAR_LITERAL.match(text, i)
+                if m_char is not None:
+                    i = m_char.end() - 1
             elif ch in ("'", '"', "`"):
                 in_str = ch
             elif ch == "{":
@@ -209,7 +218,7 @@ def scan_go_package(
             fn_name = m.group(1)
             t_var = m.group(2)
             brace_idx = m.end() - 1
-            body, _ = extract_brace_block(content, brace_idx)
+            body, after_idx = extract_brace_block(content, brace_idx)
 
             has_assert = bool(RE_GO_ASSERT_SIGNAL.search(body)) or ("ExpectationsWereMet" in body)
             if not has_assert and t_var != "t":
@@ -226,6 +235,7 @@ def scan_go_package(
                     "rule": "GO_ZERO_ASSERT",
                     "file": norm_rel,
                     "line": line_number_at(content, m.start()),
+                    "_end_line": line_number_at(content, after_idx - 1),
                     "detail": f"{fn_name} contains 0 assertions or error checks.",
                 })
 
@@ -598,10 +608,12 @@ def scan_python_test(
                         if 1 <= ln <= len(lines)
                     )
                     if not allow_zero and not _py_stmts_have_assertion(node.body, helpers):
+                        end_ln = getattr(node, "end_lineno", None) or node.lineno
                         violations.append({
                             "rule": "PY_ZERO_ASSERT",
                             "file": norm_rel,
                             "line": node.lineno,
+                            "_end_line": end_ln,
                             "detail": f"{node.name}() contains 0 assertions or verification checks.",
                         })
 
@@ -799,7 +811,7 @@ def scan_ts_unit_test(
         ln = line_number_at(content, m.start())
         if _has_marker_near_line(lines, ln, "@allow-zero-assert"):
             continue
-        body, _ = extract_brace_block(content, m.end() - 1)
+        body, after_idx = extract_brace_block(content, m.end() - 1)
         has_assert = bool(RE_TS_UNIT_ASSERT_SIGNAL.search(body))
         if not has_assert and helpers:
             has_assert = any(re.search(rf"\b{re.escape(h)}\s*\(", body) for h in helpers)
@@ -808,6 +820,7 @@ def scan_ts_unit_test(
                 "rule": "TS_UNIT_ZERO_ASSERT",
                 "file": norm_rel,
                 "line": ln,
+                "_end_line": line_number_at(content, after_idx - 1),
                 "detail": "Unit test block contains 0 assertions.",
             })
 
@@ -845,7 +858,7 @@ def _scan_rust_helper_assert_funcs(content: str) -> Set[str]:
         pre_window = content[max(0, m.start() - 120) : m.start()]
         if re.search(r"#\[(?:\w+::)*test\b", pre_window):
             continue
-        body, _ = extract_brace_block(content, m.end() - 1)
+        body, _ = extract_brace_block(content, m.end() - 1, rust_mode=True)
         if RE_RUST_ASSERT_SIGNAL.search(body):
             helpers.add(name)
     return helpers
@@ -903,7 +916,7 @@ def scan_rust_test(
         if not re.search(r"#\[(?:tokio::|async_std::)?test\b", attrs):
             continue
         brace_idx = m.end() - 1
-        body, _ = extract_brace_block(content, brace_idx)
+        body, after_idx = extract_brace_block(content, brace_idx, rust_mode=True)
         fn_line = line_number_at(content, m.start())
         attr_end_line = line_number_at(content, brace_idx)
         allow_zero = any(
@@ -920,6 +933,7 @@ def scan_rust_test(
                     "rule": "RUST_ZERO_ASSERT",
                     "file": norm_rel,
                     "line": attr_end_line,
+                    "_end_line": line_number_at(content, after_idx - 1),
                     "detail": f"Rust test '{fn_name}' contains 0 assertions.",
                 })
 
@@ -1028,7 +1042,7 @@ def scan_csharp_test(
         if not re.search(r"\[(?:Fact|Theory|Test|TestMethod)\b", attrs):
             continue
         brace_idx = m.end() - 1
-        body, _ = extract_brace_block(content, brace_idx)
+        body, after_idx = extract_brace_block(content, brace_idx)
         attr_line = line_number_at(content, m.start())
         method_line = line_number_at(content, brace_idx)
         allow_zero = any(
@@ -1045,6 +1059,7 @@ def scan_csharp_test(
                     "rule": "CS_ZERO_ASSERT",
                     "file": norm_rel,
                     "line": method_line,
+                    "_end_line": line_number_at(content, after_idx - 1),
                     "detail": f"C# test method '{fn_name}' contains 0 assertions.",
                 })
 
@@ -1063,8 +1078,17 @@ def scan_csharp_test(
     return violations
 
 
-def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[str]]:
-    """Collect posix paths (root-relative inside root, or normalized abs outside) modified in git."""
+RE_DIFF_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def _is_excluded_git_rel(rel_git: str) -> bool:
+    rel_git_norm = rel_git.replace("\\", "/")
+    git_parts = [p for p in rel_git_norm.split("/") if p]
+    return any(p in EXCLUDED_DIRS for p in git_parts)
+
+
+def _discover_git_repos_with_base(root: str, base_ref: str = "") -> List[Tuple[str, str]]:
+    """Discover git repositories under root (including external test roots) and resolve their base ref."""
     root_abs = os.path.abspath(root)
     repo_paths: List[str] = []
     seen_repos: Set[str] = set()
@@ -1090,10 +1114,7 @@ def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[st
     except Exception:
         resolve_repo_target_branch = None
 
-    if not repo_paths:
-        return None
-
-    changed: Set[str] = set()
+    resolved: List[Tuple[str, str]] = []
     for r_abs in repo_paths:
         if base_ref:
             eff_base = base_ref
@@ -1101,7 +1122,19 @@ def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[st
             eff_base = resolve_repo_target_branch(r_abs, root_abs) or "main"
         else:
             eff_base = "main"
+        resolved.append((r_abs, eff_base))
+    return resolved
 
+
+def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[str]]:
+    """Collect posix paths (root-relative inside root, or normalized abs outside) modified in git."""
+    root_abs = os.path.abspath(root)
+    repos = _discover_git_repos_with_base(root_abs, base_ref=base_ref)
+    if not repos:
+        return None
+
+    changed: Set[str] = set()
+    for r_abs, eff_base in repos:
         cmds = [
             ["git", "-c", "core.quotepath=false", "diff", "--name-only", f"{eff_base}...HEAD"],
             ["git", "-c", "core.quotepath=false", "diff", "--name-only", "HEAD"],
@@ -1122,16 +1155,109 @@ def _collect_git_changed_files(root: str, base_ref: str = "") -> Optional[Set[st
                 if cp.returncode == 0 and cp.stdout:
                     for raw_ln in cp.stdout.splitlines():
                         rel_git = raw_ln.strip()
-                        if not rel_git:
-                            continue
-                        rel_git_norm = rel_git.replace("\\", "/")
-                        git_parts = [p for p in rel_git_norm.split("/") if p]
-                        if any(p in EXCLUDED_DIRS for p in git_parts):
+                        if not rel_git or _is_excluded_git_rel(rel_git):
                             continue
                         abs_fp = os.path.abspath(os.path.join(r_abs, rel_git))
                         changed.add(_display_path(abs_fp, root_abs))
             except Exception:
                 continue
+    return changed
+
+
+def _collect_git_changed_lines(
+    root: str,
+    base_ref: str = "",
+) -> Optional[Dict[str, Optional[Tuple[Set[int], Set[int]]]]]:
+    """Collect changed line numbers per file across discovered git repos.
+
+    Returns None when no git repository is found. Otherwise maps normalized
+    absolute path -> (added_lines, touched_lines), or None for untracked files.
+    """
+    repos = _discover_git_repos_with_base(root, base_ref=base_ref)
+    if not repos:
+        return None
+
+    changed: Dict[str, Optional[Tuple[Set[int], Set[int]]]] = {}
+    for r_abs, eff_base in repos:
+        diff_cmds = [
+            ["git", "-c", "core.quotepath=false", "diff", "-U0", "--no-color", f"{eff_base}...HEAD"],
+            ["git", "-c", "core.quotepath=false", "diff", "-U0", "--no-color", "HEAD"],
+            ["git", "-c", "core.quotepath=false", "diff", "-U0", "--cached", "--no-color"],
+        ]
+        for cmd in diff_cmds:
+            try:
+                cp = subprocess.run(
+                    cmd,
+                    cwd=r_abs,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+            except Exception:
+                continue
+            if cp.returncode != 0 or not cp.stdout:
+                continue
+
+            current_fp: Optional[str] = None
+            for raw_ln in cp.stdout.splitlines():
+                if raw_ln.startswith("diff --git "):
+                    current_fp = None
+                elif raw_ln.startswith("+++ "):
+                    if raw_ln.startswith("+++ /dev/null"):
+                        current_fp = None
+                    elif raw_ln.startswith("+++ b/"):
+                        rel_git = raw_ln[6:]
+                        if not rel_git or _is_excluded_git_rel(rel_git):
+                            current_fp = None
+                        else:
+                            current_fp = os.path.normcase(os.path.abspath(os.path.join(r_abs, rel_git)))
+                    else:
+                        current_fp = None
+                elif current_fp is not None:
+                    hm = RE_DIFF_HUNK.match(raw_ln)
+                    if hm:
+                        start = int(hm.group(1))
+                        count = int(hm.group(2)) if hm.group(2) is not None else 1
+                        entry = changed.get(current_fp)
+                        if entry is None:
+                            if current_fp in changed:
+                                continue
+                            added: Set[int] = set()
+                            touched: Set[int] = set()
+                            changed[current_fp] = (added, touched)
+                        else:
+                            added, touched = entry
+                        if count > 0:
+                            rng = range(start, start + count)
+                            added.update(rng)
+                            touched.update(rng)
+                        else:
+                            touched.add(max(1, start))
+
+        untracked_cmd = ["git", "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"]
+        try:
+            cp = subprocess.run(
+                untracked_cmd,
+                cwd=r_abs,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+            if cp.returncode == 0 and cp.stdout:
+                for raw_ln in cp.stdout.splitlines():
+                    rel_git = raw_ln.strip()
+                    if not rel_git or _is_excluded_git_rel(rel_git):
+                        continue
+                    norm_fp = os.path.normcase(os.path.abspath(os.path.join(r_abs, rel_git)))
+                    if norm_fp not in changed:
+                        changed[norm_fp] = None
+        except Exception:
+            pass
+
     return changed
 
 
@@ -1202,6 +1328,23 @@ def _normalize_custom_helpers(raw_list: List[str]) -> Set[str]:
     return out
 
 
+def _empty_audit_result(scan_mode: str, t0: float) -> Dict:
+    return {
+        "passed": True,
+        "scan_mode": scan_mode,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1),
+        "scanned_go_test_files": 0,
+        "scanned_e2e_spec_files": 0,
+        "scanned_python_test_files": 0,
+        "scanned_ts_unit_test_files": 0,
+        "scanned_rust_test_files": 0,
+        "scanned_csharp_test_files": 0,
+        "total_violations": 0,
+        "by_rule": {},
+        "violations": [],
+    }
+
+
 def run_audit(
     root: str,
     exclude_patterns: List[str],
@@ -1211,25 +1354,16 @@ def run_audit(
     t0 = time.perf_counter()
     cfg = load_test_honesty_config(root)
 
-    changed_filter: Optional[Set[str]] = None
+    changed_lines_map: Optional[Dict[str, Optional[Tuple[Set[int], Set[int]]]]] = None
     changed_abs_filter: Optional[Set[str]] = None
     scan_mode = "full"
-    if diff_only is True:
-        changed = _collect_git_changed_files(root, base_ref=base_ref)
-        if changed is not None:
-            changed_filter = changed
+    if diff_only is True or diff_only == "auto":
+        changed_lines_map = _collect_git_changed_lines(root, base_ref=base_ref)
+        if changed_lines_map is not None:
             scan_mode = "diff"
-    elif diff_only == "auto":
-        changed = _collect_git_changed_files(root, base_ref=base_ref)
-        if changed:
-            changed_filter = changed
-            scan_mode = "diff"
-
-    if changed_filter is not None:
-        changed_abs_filter = {
-            os.path.normcase(os.path.abspath(_resolve_file_path(p, root)))
-            for p in changed_filter
-        }
+            changed_abs_filter = set(changed_lines_map.keys())
+            if not changed_abs_filter:
+                return _empty_audit_result(scan_mode, t0)
 
     tbls = [re.escape(t) for t in cfg.get("forbidden_sql_tables", []) if t]
     hooks = [re.escape(h) for h in cfg.get("forbidden_db_clean_hooks", []) if h]
@@ -1295,6 +1429,14 @@ def run_audit(
                         if any(tok in txt for tok in ("[Fact", "[Theory", "[Test]", "[TestMethod]")):
                             cs_tests.append(disp_fp)
 
+    has_pending_go = any(
+        any(os.path.normcase(os.path.abspath(_resolve_file_path(f, root))) in changed_abs_filter for f in files)
+        for files in go_pkgs.values()
+    ) if changed_abs_filter is not None else bool(go_pkgs)
+
+    if not (has_pending_go or e2e_specs or py_tests or ts_unit_tests or rust_tests or cs_tests):
+        return _empty_audit_result(scan_mode, t0)
+
     custom_helpers = _normalize_custom_helpers(cfg.get("custom_assert_helpers", []))
     cross_helpers = _collect_cross_file_helpers(scan_roots, root)
 
@@ -1333,6 +1475,30 @@ def run_audit(
         violations.extend(scan_rust_test(rs_rel, root, extra_helpers=rs_extra))
     for cs_rel in sorted(cs_tests):
         violations.extend(scan_csharp_test(cs_rel, root, extra_helpers=cs_extra))
+
+    if scan_mode == "diff" and changed_lines_map is not None:
+        filtered_violations: List[Dict] = []
+        for v in violations:
+            norm_fp = os.path.normcase(os.path.abspath(_resolve_file_path(v["file"], root)))
+            if norm_fp not in changed_lines_map:
+                continue
+            entry = changed_lines_map[norm_fp]
+            if entry is None:
+                filtered_violations.append(v)
+                continue
+            added_lines, touched_lines = entry
+            if str(v.get("rule", "")).endswith("_ZERO_ASSERT"):
+                start_ln = v["line"]
+                end_ln = v.get("_end_line", start_ln)
+                if any(start_ln <= ln <= end_ln for ln in touched_lines):
+                    filtered_violations.append(v)
+            elif v["line"] in added_lines:
+                filtered_violations.append(v)
+        violations = filtered_violations
+
+    for v in violations:
+        for k in [k for k in v if k.startswith("_")]:
+            del v[k]
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
     by_rule: Dict[str, int] = {}

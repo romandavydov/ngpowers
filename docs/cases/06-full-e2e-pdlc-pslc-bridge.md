@@ -1,97 +1,99 @@
-# Кейс 6 (Полный контур E2E `e2e-strict`): Мост `PDLC <-> AI-PSLC`, Policy Engine и Portfolio Radar
+[English](06-full-e2e-pdlc-pslc-bridge.md) | [Русский](06-full-e2e-pdlc-pslc-bridge.ru.md)
 
-**Контекст команды:** зрелая инженерная организация с несколькими сервисами (`checkout-svc`, `payments-svc`), едиными требованиями комплаенса (`strict` governance), общим `Spec Store`, регулярными деплоями и желанием автоматически превращать боевые инциденты в регрессионные сценарии и тесты.
+# Case 6 (Full E2E `e2e-strict`): `PDLC <-> AI-PSLC` Bridge, Policy Engine & Portfolio Radar
 
-**Выбранный режим:** `e2e-strict` (`31` навык по умолчанию / `36` с `include_admin_skills: true`, MCP-профиль `e2e`: `5` фасадов в `core` по умолчанию / `12` в `compact`; с `--events on`: `6` / `13`, либо `0` в `off`; `--scope global` для чистоты репозиториев).
+**Team context:** A multi-service engineering organization (`checkout-svc`, `payments-svc`) with strict compliance (`strict` governance), a shared `Spec Store`, frequent deployments, and a goal to turn production incidents directly into regression specs and tests.
+
+**Selected preset:** `e2e-strict` (`32` default skills / `37` with `include_admin_skills: true`; MCP 2.0 `off` by default / `resources` with `5` URIs / `bridge` with `1` `ngpowers_cli` tool; `--events on` adds `2` event skills and `ngpowers://events/inbox`; `--scope global` keeps target repos clean).
 
 ---
 
-## Шаг 1. Глобальная установка `e2e-strict`
+## Step 1. Global Install of `e2e-strict`
 
 ```bash
 ngpowers install --dir . --preset e2e-strict --scope global --env cursor vscode --non-interactive
 ```
 
-Навыки монтируются в `$NGPOWERS_HOME/skills`, при этом `.ngpowers/config.yml`, `profile.yml`, `state.db` и `audit.jsonl` остаются изолированными внутри репозитория, а `.vscode/mcp.json` получает профиль `e2e` с ключами `"mcpServers"` и `"servers"`.
+Skills mount inside `$NGPOWERS_HOME/skills`, while `.ngpowers/config.yml`, `profile.yml`, `state.db`, and `audit.jsonl` remain isolated inside the repository. When `--mcp-mode resources|bridge` is enabled, `.vscode/mcp.json` writes both `"mcpServers"` and `"servers"`.
 
 ---
 
-## Шаг 2. Declarative YAML Flow Engine и Governance Policy Engine
+## Step 2. Declarative YAML Flow Engine & Governance Policy Engine
 
 ```bash
-# 1. Запускаем оркестратор полного SDD-графа (Run Console в .ngpowers/runs/)
+# 1. Start the full-sdd flow graph (Run Console logs stored in .ngpowers/runs/)
 ngpowers flow start --flow full-sdd --task TASK-200 --json
 
-# 2. PREVENT: какие политики действуют на стадии design в strict-треке?
+# 2. PREVENT: inspect active policies at the design stage on the strict track
 ngpowers policy prevent --stage design --component checkout-svc --track strict --json
 
-# 3. DETECT (Guardian Check без смещения автора):
-#    если у TASK-200 не назначен accountable_human, нет rollback_plan_ref в каталоге сервисов
-#    или есть открытый QA-дефект/уязвимость — Guardian вернёт status=blocked (POL-GOV-001 / POL-QUAL-001 / POL-SEC-001 / POL-OPS-001)
+# 3. DETECT (unbiased Guardian Check):
+#    blocks (POL-GOV-001 / POL-QUAL-001 / POL-SEC-001 / POL-OPS-001) if accountable_human,
+#    rollback_plan_ref, or open QA defects/vulnerabilities remain unresolved
 ngpowers policy guardian --task TASK-200 --json
 ```
 
-Если временное исключение согласовано с риск-оунером, оно оформляется только с валидной датой истечения `YYYY-MM-DD` (строки вроде `"never"` отклоняются) и попадает в тампер-очевидную хэш-цепь:
+Approved temporary risk exceptions require a strict `YYYY-MM-DD` expiration date (strings like `"never"` are rejected) and append to the tamper-evident hash chain:
 
 ```bash
 ngpowers policy resolve --policy POL-QUAL-001 --task TASK-200 --fork risk_acceptance --owner delivery-lead --justification "Non-blocking UI cosmetic fix scheduled for next sprint" --expires 2027-01-31 --json
 
-# Криптографическая проверка целостности всей цепочки SHA-256 в .ngpowers/audit.jsonl
+# Cryptographically verify the entire SHA-256 chain in .ngpowers/audit.jsonl
 ngpowers policy verify-audit --json
 ```
 
 ---
 
-## Шаг 3. Прямой контракт моста (`PDLC -> AI-PSLC`) при релизе
+## Step 3. Forward Bridge Contract (`PDLC -> AI-PSLC`) at Release
 
-На этапе релиза PDLC формирует эксплуатационный пакет готовности (`OpsReadinessPackage` + `ChangePassport`) со списком изменённых файлов, защищённых процессов и плана отката:
+At release time, PDLC publishes an `OpsReadinessPackage` + `ChangePassport` containing changed files, `protected_processes`, and the rollback plan:
 
 ```bash
 ngpowers bridge publish-readiness --task TASK-200 --service checkout-svc --protected postgres redis-server --rollback "kubectl rollout undo deploy/checkout" --json
 ```
 
-Теперь при любом сбое после деплоя `ops-triage` и `runbook_engine` видят контекст недавнего изменения и запрещённые к перезапуску процессы.
+If a failure occurs post-deploy, `ops-triage` and `runbook_engine` immediately know the recent change context and which processes must never be restarted automatically.
 
 ---
 
-## Шаг 4. Обратный контракт моста (`AI-PSLC -> PDLC`) после инцидента
+## Step 4. Reverse Bridge Contract (`AI-PSLC -> PDLC`) After an Incident
 
-В проде произошёл retry-шторм при таймауте Redis (`INC-77`). Эксплуатация эмитит событие обратной связи:
+Production hits a Redis timeout retry storm (`INC-77`). Operations emits structured feedback:
 
 ```bash
 ngpowers bridge emit-feedback --incident INC-77 --service checkout-svc --category reliability_risk --summary "Checkout retry storm on Redis timeout" --files services/checkout/retry.py --json
 ```
 
-**Что происходит автоматически без ручного копирования из тикетов:**
-1. Создаётся артефакт `docs/active/OPS-INC-77/ops_inc-77.delta.md` с готовой секцией `### [ADDED] [SCN-OPS-INC-77]` (`Given / When / Then`), которая проходит `ngpowers validate-spec --strict`.
-2. Обновляется узел в таблице `knowledge_mesh_nodes` со SLA на ревью (события `knowledge_node_upserted` автоматически дедуплицируются по content hash, а прагматичные PSLC-хуки подсказывают незакрытые gaps без лишнего шума).
-3. Когда разработчик начинает следующую задачу по `checkout-svc`, команда предупреждений заранее напоминает о незакрытом инцидентном сценарии:
+**Automated result without manual ticket copy-paste:**
+1. Creates `docs/active/OPS-INC-77/ops_inc-77.delta.md` with a ready `### [ADDED] [SCN-OPS-INC-77]` (`Given / When / Then`) section passing `ngpowers validate-spec --strict`.
+2. Upserts a node in `knowledge_mesh_nodes` with a review SLA (`knowledge_node_upserted` deduplicates by content hash, while pragmatic PSLC hooks surface open gaps without noise).
+3. When an engineer starts the next task on `checkout-svc`, bridge warnings highlight the open incident scenario up front:
    ```bash
    ngpowers bridge warnings --service checkout-svc --json
    ```
 
 ---
 
-## Шаг 5. Онтология, DORA/OTel-метрики и Portfolio Radar
+## Step 5. Ontology, DORA/OTel Metrics & Portfolio Radar
 
 ```bash
-# 1. Семантическая онтология сервисов и ограничений предметной области
+# 1. Domain service ontology and operational constraints
 ngpowers ontology validate --file templates/ONTOLOGY.yml --json
 ngpowers ontology query --file templates/ONTOLOGY.yml --entity Service --json
 
-# 2. Фиксация деплоя и экспорт метрик (DORA, SDD Coverage, Bus-Factor/SPOF, context_health) в OpenTelemetry и HTML
+# 2. Record deployment and export DORA, SDD Coverage, Bus-Factor/SPOF, and context_health metrics
 ngpowers metrics record-deploy --service checkout-svc --task TASK-200 --env prod --status succeeded --json
 ngpowers metrics export --format otel --json
 ngpowers metrics export --format html --output .ngpowers/reports/dora.html
 
-# 3. Портфельный радар сразу по нескольким репозиториям организации
+# 3. Cross-repository Portfolio Radar
 ngpowers portfolio status --repos . ../payments-svc --json
 ```
 
 ---
 
-## Итог полного цикла E2E
+## Full E2E Outcome
 
-* **Замкнутая петля обратной связи:** каждый боевой инцидент превращается в проверяемый BDD-сценарий и регрессионный E2E/unit-тест в следующем цикле разработки.
-* **Доказуемый комплаенс:** каждое решение политик, исключение рисков и автономное действие агента подписано хэш-цепочкой SHA-256 и экспортируется в DORA / OTel.
-* **Масштабирование:** модель легко переносится с одного репозитория на весь портфель сервисов через `--scope global`, `Spec Store` и `Portfolio Radar`.
+* **Closed feedback loop:** Every production outage converts into a verifiable BDD scenario and regression test in the next sprint.
+* **Verifiable compliance:** Every policy decision, risk acceptance, and autonomous action is SHA-256 hash-chained and exported to DORA / OTel.
+* **Org-wide scale:** `--scope global`, `Spec Store`, and `Portfolio Radar` extend the same controls from one service across the entire portfolio.

@@ -1,12 +1,14 @@
-# Кейс 2 (Полный PDLC Standard / Strict): разработка фичи по Фазам `0 → 4`
+[English](02-full-pdlc-feature-lifecycle.md) | [Русский](02-full-pdlc-feature-lifecycle.ru.md)
 
-**Контекст команды:** продуктовая команда (`orders-svc` на Go/Python), добавляется механизм промокодов с лимитами применений. Требуются согласованная архитектура, строгий TDD, отсутствие Scope Creep и автоматическое обновление живых спецификаций после релиза.
+# Case 2 (Full PDLC Standard / Strict): Feature Delivery Across Phases `0 -> 4`
 
-**Выбранный режим:** `pdlc-standard` (`22` навыка по умолчанию / `27` с `include_admin_skills: true`) или `pdlc-strict` (`23` навыка с обязательным `accountable_human`).
+**Team context:** A product team (`orders-svc` in Go/Python) is adding promo codes with usage caps. They require aligned architecture, strict TDD, zero scope creep, and automatic updates to living specifications after release.
+
+**Selected preset:** `pdlc-standard` (`24` default skills / `29` with `include_admin_skills: true`) or `pdlc-strict` (`25` default skills / `30` with `admin` and mandatory `accountable_human`).
 
 ---
 
-## Шаг 0. Инициализация и базовый срез
+## Step 0. Initialization & Baseline Task State
 
 ```bash
 ngpowers install --dir . --preset pdlc-standard --env cursor antigravity
@@ -16,9 +18,9 @@ ngpowers state init-task --task TASK-42 --branch feat/TASK-42 --track standard -
 
 ---
 
-## Фаза 0 (`/ngpowers-purpose`): Зачем и границы
+## Phase 0 (`/ngpowers-purpose`): Business Value & Boundaries
 
-Агент (при необходимости с опросом `/ngpowers-grill-me`) формирует `docs/active/TASK-42_promo_codes/purpose.md` с пользовательскими сценариями, метрикой и `Out-of-Scope`:
+The agent (optionally running `/ngpowers-grill-me`) writes `docs/active/TASK-42_promo_codes/purpose.md` with user stories, target metrics, and `Out-of-Scope`:
 
 ```bash
 ngpowers validate-purpose --task TASK-42
@@ -26,28 +28,28 @@ ngpowers validate-purpose --task TASK-42
 
 ---
 
-## Фаза 1 (`/ngpowers-design`): Архитектура, контракты и Delta Spec
+## Phase 1 (`/ngpowers-design`): Architecture, Contracts & Delta Spec
 
-Агент создаёт:
-1. `docs/active/TASK-42_promo_codes/prd.md` — диаграмма Mermaid (`flowchart`/`C4Context`), контракты API, изменения таблиц БД, FSM промокода, модель угроз и секция `1.1 Дельта-спецификация изменений` со ссылками `file:///...`.
-2. Дельта-спецификацию `docs/active/TASK-42_promo_codes/promo.delta.md` с YAML frontmatter (`target_spec: services/orders/service_spec.md`) и BDD-сценариями `### [SCN-ORD-PROMO-01]` (`Given / When / Then`).
+The agent creates:
+1. `docs/active/TASK-42_promo_codes/prd.md` — Mermaid diagrams (`flowchart`/`C4Context`), API contracts, DB schema updates, promo code FSM, threat model, and Section `1.1 Delta Specs` with `file:///...` links.
+2. `docs/active/TASK-42_promo_codes/promo.delta.md` with YAML frontmatter (`target_spec: services/orders/service_spec.md`) and `### [SCN-ORD-PROMO-01]` (`Given / When / Then`) scenarios.
 
-Проверяем валидаторами до написания первой строчки кода:
+Validate before writing implementation code:
 
 ```bash
-# Проверка PRD (секции, Mermaid, существование всех file:/// ссылок)
+# Validate PRD (sections, Mermaid diagrams, physical existence of all file:/// links)
 ngpowers validate-prd --task TASK-42
 
-# Строгая SDD 2.0 проверка дельты и предпросмотр изменений живой спецификации
+# Strict SDD 2.0 delta validation and preview of resulting living spec diff
 ngpowers validate-spec docs/active/TASK-42_promo_codes/promo.delta.md --strict --rfc2119 --json
 ngpowers spec-diff --task TASK-42 --json
 ```
 
 ---
 
-## Фаза 2 (`/ngpowers-plan`): Влияние рефакторинга и план
+## Phase 2 (`/ngpowers-plan`): Refactor Impact & Step-by-Step Plan
 
-Перед изменением существующего сервиса `ApplyDiscount` оцениваем радиус поражения и фиксируем пошаговый `task.md`:
+Before modifying `ApplyDiscount`, measure its call-site blast radius and lock in `task.md`:
 
 ```bash
 ngpowers check-refactor-impact --symbol ApplyDiscount --dir services/orders --json
@@ -56,63 +58,63 @@ ngpowers validate-plan --task TASK-42
 
 ---
 
-## Фаза 3 (`/ngpowers-coder`): Изолированный Worktree, контекст-срезы и Fast-Lint
+## Phase 3 (`/ngpowers-coder`): Isolated Worktree, Context Slices & Fast-Lint
 
 ```bash
-# 1. Создаём изолированный worktree (artifact_dir docs/active/TASK-42_promo_codes сохраняется!)
+# 1. Spawn isolated worktree (artifact_dir docs/active/TASK-42_promo_codes stays synced)
 ngpowers worktree spawn feat/TASK-42 --task-id TASK-42 --title "Promo code engine"
 
-# 2. Агент забирает только срез Фазы 3 (без лишнего шума Фазы 0)
+# 2. Load only the Phase 3 implementation slice (skipping Phase 0 noise)
 ngpowers context-slice --task TASK-42 --phase 3 --json
 
-# 3. Если есть крупный файл >300 строк, агент читает сначала его AST-скелет или постоянный индекс code-map
+# 3. For large files >300 lines, inspect AST skeleton or persistent code-map first
 ngpowers repo-skeletonizer services/orders/internal/usecase/order.py --max-lines 150
 ngpowers code-map --component orders
 
-# 4. TDD Red: фиксируем падение теста ДО реализации
-# (запуск красных тестов через CLI: `ngpowers verify-red --target ...` или `ngpowers begin-task --task TASK-42`)
-# Редактируем код в .ngpowers/workspaces/feat/TASK-42/ ...
+# 4. TDD Red: record failing test BEFORE implementation
+# (via `ngpowers self-heal-runner --verify-red` or `ngpowers begin-task --task TASK-42`)
+# Implement code inside .ngpowers/workspaces/feat/TASK-42/ ...
 
-# 5. Мгновенная проверка синтаксиса, сжатый прогон тестов, запись фактов и архитектурного решения (Micro-ADR)
+# 5. Fast syntax check, compacted test run, scratchpad notes, and Micro-ADR
 ngpowers fast-lint .ngpowers/workspaces/feat/TASK-42/services/orders/internal/usecase/promo.py
 ngpowers run-compact -- pytest tests/
 ngpowers scratchpad --task TASK-42 --add-fact "Discount capped at 90% in PromoValidator" --next-action "Run phase 4 verify"
 ngpowers task-lifecycle record-adr TASK-42 --title "Idempotent promo redemption" --context "Concurrent checkouts" --decision "Use UNIQUE(order_id, promo_id)" --consequences "Requires migration index"
 
-# 6. Валидация Фазы 3: отсутствие Scope Creep (изменены только файлы из prd.md)
+# 6. Validate Phase 3: enforce delta compliance (only files declared in prd.md modified)
 ngpowers validate-coder --task TASK-42
 ```
 
 ---
 
-## Фаза 4 (`/ngpowers-verify`): Качество, безопасность, слияние и архив
+## Phase 4 (`/ngpowers-verify`): Quality, Security, Merge & Archive
 
 ```bash
-# 1. Генерация шаблона E2E-теста по сценарию дельты (при необходимости)
+# 1. Scaffold Playwright E2E test from delta scenarios (when UI E2E applies)
 ngpowers e2e-gen --spec docs/active/TASK-42_promo_codes/promo.delta.md --output tests/e2e/promo.spec.ts
 
-# 2. Проверка покрытия, анти-фейковый сканер тестов и трассируемость
+# 2. Enforce coverage, run anti-fake test honesty scanner, and check traceability
 ngpowers enforce-coverage --json
 ngpowers test-honesty --root . --json
 ngpowers traceability --specs-dir docs/active/TASK-42_promo_codes --tests-dir tests --json
 
-# 3. Независимое ревью диффа, сканер секретов/OWASP и опциональные проверки (anti-slop / diff-mutation)
+# 3. Independent diff review, OWASP/secret scan, anti-slop, and diff-mutation testing
 ngpowers code-review --task TASK-42 --json
 ngpowers owasp-scan --task TASK-42 --strict --json
 ngpowers check-doc-slop --file docs/active/TASK-42_promo_codes/walkthrough.md --mode advisory
 ngpowers mutate --diff --advisory
 
-# 4. Валидация Фазы 4 (проверяет walkthrough.md по templates/walkthrough.md, отсутствие open дефектов/уязвимостей)
+# 4. Validate Phase 4 (checks walkthrough.md against templates/walkthrough.md and zero open defects/vulns)
 ngpowers validate-verify --task TASK-42
 
-# 5. Слияние ветки, накат promo.delta.md в service_spec.md и квартальная архивация docs/archive/
+# 5. Merge branch, apply promo.delta.md into service_spec.md, and archive under docs/archive/
 ngpowers worktree merge feat/TASK-42 --local-merge
 
-# 6. Генерация автономного HTML-отчета фичи для прикрепления к PR
+# 6. Export standalone HTML feature report for PR attachment
 ngpowers state export-feature-report --task TASK-42 --output .ngpowers/reports/TASK-42.html
 ```
 
-**Измеримые плюсы на этом цикле:**
-* Агент не переписывает весь `service_spec.md`, а применяет директивы `promo.delta.md` (`[ADDED]`/`[MODIFIED]`/`[REMOVED]`) при закрытии задачи, поддерживая живую спеку в актуальном состоянии без внутреннего ченджлога.
-* Любой обход рамок ТЗ или удаление теста перехватываются до коммита и до `merge`.
-* `scratchpad.md`, `.lifecycle.json`, `decisions.md` и история в `state.db` не вызывают ложных срабатываний `validate-coder`.
+**Measured benefits across this lifecycle:**
+* Agents apply `.delta.md` mutation directives (`[ADDED]`/`[MODIFIED]`/`[REMOVED]`) at task close instead of rewriting all of `service_spec.md`, keeping living specs Current-State-Only with zero in-spec changelog bloat.
+* Scope creep or deleted tests are caught prior to commit and `merge`.
+* `scratchpad.md`, `.lifecycle.json`, `decisions.md`, and `state.db` files never trigger false positives in `validate-coder`.
