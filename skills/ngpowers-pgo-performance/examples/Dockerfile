@@ -1,4 +1,5 @@
-FROM golang:1.23-bookworm AS builder
+# Pin to the Go toolchain version declared in your project's go.mod
+FROM golang:1.27-trixie AS builder
 WORKDIR /app
 
 # Dependency resolution

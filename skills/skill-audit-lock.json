@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T21:04:05.600594+00:00",
+  "generated_at": "2026-12-17T21:36:18.672210+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -113,7 +113,7 @@
     },
     "ngpowers-pgo-performance": {
       "SKILL.md": "08c981b227699fa67498704e3992d20837ea714f7710a489747efc2fa3578164",
-      "examples/Dockerfile": "e20cd6d13db78eb05e49ff71280868a4c3c9f89e01f5cfe400acd705e1a2178f"
+      "examples/Dockerfile": "c7e85cf636e5bd0ca59c655a10c4d95852a25b8c1215b93ec0e0053b44ad55c0"
     },
     "ngpowers-plan": {
       "SKILL.md": "f1dee476ede7de214823e305cabb6002e422d9586edb4a903604fa7502bbe9f2"
