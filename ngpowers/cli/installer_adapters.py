@@ -15,6 +15,7 @@ from ngpowers.cli.installer_links import (
     MARKER_END,
     MARKER_START,
     _remove_dir_if_empty,
+    _sync_shared_subdir,
     create_symlink,
     is_junction_or_symlink,
     remove_ngpowers_links,
@@ -325,10 +326,11 @@ def _sync_cursor_rules(
     ngpowers_root: str,
     ensure_ngpowers_link: bool = True,
     prev_template_sha256: Optional[str] = None,
+    materialize_copies: bool = False,
 ) -> Optional[str]:
     """
     Ensure .cursor/rules is a real project-local directory (safely unlinking any legacy junction
-    without touching its target), link .cursor/rules/ngpowers -> FRAMEWORK_ROOT/rules/ngpowers,
+    without touching its target), mount .cursor/rules/ngpowers -> FRAMEWORK_ROOT/rules/ngpowers,
     and materialize a local .cursor/rules/ngpowers.mdc copy from the framework template.
     """
     rules_dir = os.path.join(env_dir, "rules")
@@ -340,7 +342,7 @@ def _sync_cursor_rules(
         src_ng_sub = os.path.join(ngpowers_root, "rules", "ngpowers")
         dst_ng_sub = os.path.join(rules_dir, "ngpowers")
         if os.path.isdir(src_ng_sub):
-            create_symlink(src_ng_sub, dst_ng_sub, is_dir=True)
+            _sync_shared_subdir(src_ng_sub, dst_ng_sub, materialize_copies=materialize_copies)
 
     dst_mdc = os.path.join(rules_dir, "ngpowers.mdc")
     if is_junction_or_symlink(dst_mdc):
@@ -453,26 +455,41 @@ def _mcp_server_entry(
     target_dir: str,
     include_stdio_type: bool = False,
     mcp_mode: str = "resources",
+    ephemeral_uvx: bool = False,
 ) -> Dict[str, Any]:
     """Build MCP 2.0 server entry (--mode resources | bridge)."""
     mode = str(mcp_mode or "resources").strip().lower()
     if mode not in ("resources", "bridge"):
         mode = "resources"
-    entry: Dict[str, Any] = {
-        "command": sys.executable,
-        "args": [
-            "-m",
-            "ngpowers.mcp.server",
-            "--mode",
-            mode,
-        ],
-        "env": {
-            "FRAMEWORK_ROOT": ngpowers_root,
-            "PROJECT_ROOT": target_dir,
-            "PYTHONPATH": ngpowers_root,
-            "NGPOWERS_MCP_MODE": mode,
-        },
-    }
+    if ephemeral_uvx:
+        entry: Dict[str, Any] = {
+            "command": "ngpowers",
+            "args": [
+                "mcp",
+                "--mode",
+                mode,
+            ],
+            "env": {
+                "PROJECT_ROOT": target_dir,
+                "NGPOWERS_MCP_MODE": mode,
+            },
+        }
+    else:
+        entry = {
+            "command": sys.executable,
+            "args": [
+                "-m",
+                "ngpowers.mcp.server",
+                "--mode",
+                mode,
+            ],
+            "env": {
+                "FRAMEWORK_ROOT": ngpowers_root,
+                "PROJECT_ROOT": target_dir,
+                "PYTHONPATH": ngpowers_root,
+                "NGPOWERS_MCP_MODE": mode,
+            },
+        }
     if include_stdio_type:
         entry = {"type": "stdio", **entry}
     return entry
@@ -538,6 +555,7 @@ def _sync_antigravity_rules(
     env_dir: str,
     ngpowers_root: str,
     include_cursor_mdc: bool = False,
+    materialize_copies: bool = False,
 ) -> None:
     """
     Syncs `.agents/rules` as a real directory containing `.agents/rules/ngpowers/`
@@ -551,7 +569,7 @@ def _sync_antigravity_rules(
     src_ng_sub = os.path.join(ngpowers_root, "rules", "ngpowers")
     dst_ng_sub = os.path.join(rules_dir, "ngpowers")
     if os.path.isdir(src_ng_sub):
-        create_symlink(src_ng_sub, dst_ng_sub, is_dir=True)
+        _sync_shared_subdir(src_ng_sub, dst_ng_sub, materialize_copies=materialize_copies)
 
     dst_mdc = os.path.join(rules_dir, "ngpowers.mdc")
     if include_cursor_mdc:
@@ -571,6 +589,7 @@ def _sync_antigravity_discovery(
     mounted_skills: List[str],
     mcp_profile: str,
     mcp_mode: str = "off",
+    ephemeral_uvx: bool = False,
 ) -> None:
     """Generate native Antigravity workspace plugin manifests + hooks.json (and optional MCP server config)."""
     _remove_managed_skills_json(env_dir, ngpowers_root)
@@ -602,6 +621,7 @@ def _sync_antigravity_discovery(
                     target_dir,
                     include_stdio_type=False,
                     mcp_mode=mcp_mode,
+                    ephemeral_uvx=ephemeral_uvx,
                 )
             }
         }
@@ -626,18 +646,40 @@ def _sync_antigravity_discovery(
     if os.name == "nt":
         launcher_path = os.path.join(plugin_dir, "run_hook.cmd")
         with open(launcher_path, "w", encoding="utf-8", newline="\r\n") as f:
-            f.write(
-                f'@echo off\nset "PYTHONPATH={ngpowers_root};%PYTHONPATH%"\n'
-                f'"{py_exe}" -m ngpowers.cli.agy_hooks --project-root "{target_dir}" %*\n'
-            )
+            if ephemeral_uvx:
+                f.write(
+                    "@echo off\n"
+                    "where ngpowers >nul 2>&1\n"
+                    "if %errorlevel%==0 (\n"
+                    f'  ngpowers agy-hooks --project-root "{target_dir}" %*\n'
+                    "  exit /b %errorlevel%\n"
+                    ")\n"
+                    "echo [NGPowers Hook] 'ngpowers' CLI not found on PATH ^(installed via ephemeral uvx^). Run 'uv tool install ngpowers' for persistent hooks. 1>&2\n"
+                    "exit /b 0\n"
+                )
+            else:
+                f.write(
+                    f'@echo off\nset "PYTHONPATH={ngpowers_root};%PYTHONPATH%"\n'
+                    f'"{py_exe}" -m ngpowers.cli.agy_hooks --project-root "{target_dir}" %*\n'
+                )
         cmd_prefix = "run_hook.cmd"
     else:
         launcher_path = os.path.join(plugin_dir, "run_hook.sh")
         with open(launcher_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(
-                f'#!/usr/bin/env sh\nexport PYTHONPATH="{ngpowers_root}:${{PYTHONPATH:-}}"\n'
-                f'exec "{py_exe}" -m ngpowers.cli.agy_hooks --project-root "{target_dir}" "$@"\n'
-            )
+            if ephemeral_uvx:
+                f.write(
+                    "#!/usr/bin/env sh\n"
+                    "if command -v ngpowers >/dev/null 2>&1; then\n"
+                    f'    exec ngpowers agy-hooks --project-root "{target_dir}" "$@"\n'
+                    "fi\n"
+                    "echo \"[NGPowers Hook] 'ngpowers' CLI not found on PATH (installed via ephemeral uvx). Run 'uv tool install ngpowers' for persistent hooks.\" >&2\n"
+                    "exit 0\n"
+                )
+            else:
+                f.write(
+                    f'#!/usr/bin/env sh\nexport PYTHONPATH="{ngpowers_root}:${{PYTHONPATH:-}}"\n'
+                    f'exec "{py_exe}" -m ngpowers.cli.agy_hooks --project-root "{target_dir}" "$@"\n'
+                )
         try:
             os.chmod(launcher_path, 0o755)
         except OSError:

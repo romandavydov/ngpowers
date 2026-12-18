@@ -199,6 +199,9 @@ ngpowers --version
 
 В терминале становятся доступны команды `ngpowers` и короткий алиас `ngp`.
 
+> [!NOTE]
+> **Постоянный `uv tool install` vs. эфемерный `uvx`:** используйте `uv tool install ngpowers` как основной способ (обновление: `uv tool upgrade ngpowers && ngpowers update`). При разовом запуске `uvx ngpowers init` инсталлятор определяет временный кэш `uv`, выводит предупреждение и копирует навыки, шаблоны и правила локально вместо junctions/симлинков, чтобы `uv cache clean` не сломал проект.
+
 ### Шаг 2. Подключение NGPowers к целевому репозиторию
 
 ```bash

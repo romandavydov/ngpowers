@@ -199,6 +199,9 @@ ngpowers --version
 
 Both `ngpowers` and the short alias `ngp` become available on your `PATH`.
 
+> [!NOTE]
+> **Persistent `uv tool install` vs. ephemeral `uvx`:** Use `uv tool install ngpowers` as the primary path (upgrade anytime via `uv tool upgrade ngpowers && ngpowers update`). If you run one-off `uvx ngpowers init`, the installer detects the ephemeral `uv` cache, warns you, and copies skills, templates, and rules locally instead of creating junctions/symlinks so `uv cache clean` cannot break your workspace.
+
 ### Step 2. Connect NGPowers to a Target Repository
 
 ```bash

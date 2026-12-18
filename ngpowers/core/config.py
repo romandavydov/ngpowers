@@ -73,6 +73,69 @@ def _is_framework_root(path: str) -> bool:
     has_pkg_or_manifest = os.path.isdir(os.path.join(path, "ngpowers")) or os.path.isfile(os.path.join(path, "plugin.json"))
     return has_skills and has_pkg_or_manifest
 
+
+_UVX_EPHEMERAL_SEGMENTS = (
+    "/uv/archive-v",
+    "/uv/builds-v",
+    "/uv/environments-v",
+    "/uv/cache/",
+    "/uv-cache/",
+    "/caches/uv/",
+)
+
+
+def is_ephemeral_uvx_path(path: Optional[str]) -> bool:
+    """Return True when path resides inside an ephemeral `uvx` / `uv` cache directory."""
+    if not path:
+        return False
+
+    raw = str(path).strip()
+    if not raw:
+        return False
+
+    candidates = []
+    try:
+        abs_p = os.path.abspath(raw)
+        candidates.append(abs_p)
+        real_p = os.path.realpath(abs_p)
+        if real_p != abs_p:
+            candidates.append(real_p)
+    except OSError:
+        candidates.append(raw)
+
+    uv_cache_dir = str(os.environ.get("UV_CACHE_DIR") or "").strip()
+    cache_norm = ""
+    if uv_cache_dir:
+        try:
+            cache_norm = os.path.normcase(os.path.realpath(os.path.abspath(uv_cache_dir)))
+        except OSError:
+            cache_norm = os.path.normcase(os.path.abspath(uv_cache_dir))
+
+    for cand in candidates:
+        posix_low = cand.replace("\\", "/").lower().rstrip("/")
+        if any(seg in posix_low for seg in _UVX_EPHEMERAL_SEGMENTS) or posix_low.endswith(
+            ("/uv/cache", "/uv-cache", "/caches/uv")
+        ):
+            return True
+        if cache_norm:
+            cand_norm = os.path.normcase(cand)
+            try:
+                if os.path.commonpath([cache_norm, cand_norm]) == cache_norm:
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
+def is_ephemeral_uvx_runtime(framework_root: Optional[str] = None) -> bool:
+    """Return True when the active NGPowers CLI/framework is running from an ephemeral `uvx` cache."""
+    fw_root = framework_root or get_framework_root()
+    return (
+        is_ephemeral_uvx_path(fw_root)
+        or is_ephemeral_uvx_path(sys.prefix)
+        or is_ephemeral_uvx_path(sys.executable)
+    )
+
 def get_framework_root():
     """
     Returns the canonical root directory of the NGPowers framework repository (FRAMEWORK_ROOT).

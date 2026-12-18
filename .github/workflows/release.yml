@@ -1,0 +1,180 @@
+name: Release to PyPI
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      publish_target:
+        description: "Publish target after clean-room smoke tests pass"
+        required: true
+        type: choice
+        default: "none"
+        options:
+          - none
+          - testpypi
+          - pypi
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-build:
+    name: Validate Tag & Build Dist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches VERSION and belongs to master
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          FILE_VER="$(tr -d '\r\n' < VERSION)"
+          if [ "$TAG_VER" != "$FILE_VER" ]; then
+            echo "Error: tag '${GITHUB_REF_NAME}' does not match VERSION '${FILE_VER}'" >&2
+            exit 1
+          fi
+          git fetch origin master
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "Error: release tag '${GITHUB_REF_NAME}' must point to a commit on master" >&2
+            exit 1
+          fi
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Validate PyPI metadata with twine
+        run: uvx twine check dist/*
+
+      - name: Upload release distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: ngpowers-release-dist
+          path: dist/
+          retention-days: 14
+
+  smoke-test:
+    name: Clean-Room Wheel Smoke (${{ matrix.os }})
+    needs: validate-and-build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download release distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: ngpowers-release-dist
+          path: dist
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+          python-version: "3.12"
+
+      - name: Run clean-room wheel and uvx smoke test
+        run: uv run --no-project python tests/wheel_smoke.py --dist-dir dist
+
+  test-suite:
+    name: Full Test Suite & Docs Parity
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Verify EN/RU documentation parity and anti-slop
+        run: uv run --no-project --with pyyaml python -m ngpowers check-doc-slop --parity
+
+      - name: Run full NGPowers test suite
+        run: uv run --no-project --with pyyaml python -m ngpowers test --all --parallel 2
+
+  publish-pypi:
+    name: Publish to PyPI (OIDC)
+    needs: [validate-and-build, smoke-test, test-suite]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_target == 'pypi')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/ngpowers
+    permissions:
+      id-token: write
+    steps:
+      - name: Download release distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: ngpowers-release-dist
+          path: dist
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Publish via PyPI Trusted Publishing (OIDC)
+        run: uv publish
+
+  publish-testpypi:
+    name: Publish to TestPyPI (OIDC)
+    needs: [validate-and-build, smoke-test, test-suite]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_target == 'testpypi'
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/ngpowers
+    permissions:
+      id-token: write
+    steps:
+      - name: Download release distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: ngpowers-release-dist
+          path: dist
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Publish to TestPyPI via OIDC
+        run: uv publish --publish-url https://test.pypi.org/legacy/
+
+  github-release:
+    name: Create GitHub Release
+    needs: [validate-and-build, publish-pypi]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: ngpowers-release-dist
+          path: dist
+
+      - name: Create GitHub Release with dist artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --generate-notes

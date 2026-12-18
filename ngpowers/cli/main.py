@@ -36,6 +36,8 @@ from ngpowers.core.config import (
     get_framework_root,
     get_framework_version,
     get_project_root,
+    is_ephemeral_uvx_path,
+    is_ephemeral_uvx_runtime,
     load_config,
 )
 
@@ -54,13 +56,18 @@ def discover_all_modules(framework_root: Optional[str] = None) -> Dict[str, str]
         framework_root = get_framework_root()
 
     pkg_dir = os.path.join(framework_root, "ngpowers")
+    rel_base = framework_root
+    if not os.path.isdir(pkg_dir):
+        pkg_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        rel_base = os.path.dirname(pkg_dir)
+
     registry: Dict[str, str] = {}
     if not os.path.isdir(pkg_dir):
         return registry
 
     for dirpath, dirnames, filenames in os.walk(pkg_dir):
         dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
-        rel_dir = os.path.relpath(dirpath, framework_root).replace("\\", "/")
+        rel_dir = os.path.relpath(dirpath, rel_base).replace("\\", "/")
         pkg_prefix = rel_dir.replace("/", ".")
         for fname in sorted(filenames):
             if not fname.endswith(".py") or fname.startswith("__"):
@@ -144,16 +151,35 @@ def run_doctor(
         except Exception:
             pass
 
-    # 1. Framework Root Check
-    fw_ok = os.path.isdir(os.path.join(framework_root, "ngpowers")) and os.path.isdir(
-        os.path.join(framework_root, "skills")
+    # 1. Framework Root Check (supports repo/editable checkout and wheel share/ngpowers installs)
+    has_skills = os.path.isdir(os.path.join(framework_root, "skills"))
+    has_pkg_or_manifest = os.path.isdir(os.path.join(framework_root, "ngpowers")) or os.path.isfile(
+        os.path.join(framework_root, "plugin.json")
+    )
+    fw_ok = has_skills and has_pkg_or_manifest
+    ephemeral_fw = is_ephemeral_uvx_runtime(framework_root)
+    fw_status = "error" if not fw_ok else ("warning" if ephemeral_fw else "ok")
+    fw_detail = (
+        "NGPowers assets located inside an ephemeral uvx cache; install persistently via 'uv tool install ngpowers'"
+        if fw_ok and ephemeral_fw
+        else (
+            "NGPowers package/manifest and skills directories located"
+            if fw_ok
+            else "NGPowers skills or package/plugin.json missing under framework_root"
+        )
     )
     checks.append({
         "check": "framework_root",
-        "status": "ok" if fw_ok else "error",
+        "status": fw_status,
         "path": framework_root,
-        "detail": "NGPowers package and skills directories located",
+        "ephemeral_uvx": ephemeral_fw,
+        "detail": fw_detail,
     })
+    if fw_ok and ephemeral_fw:
+        agent_actions_required.append(
+            "Active CLI runtime is inside an ephemeral 'uvx' cache. Run 'uv tool install ngpowers' "
+            "and 'ngpowers update' for persistent CLI, Git hooks, and asset links."
+        )
 
     # 2. Project Root & Isolation Check
     checks.append({
@@ -186,45 +212,61 @@ def run_doctor(
         "config_project_name": cfg.get("project", {}).get("name"),
     })
 
-    # 4. Check Directory Junctions / Links in Target Project
-    linked_status = {}
-    supported_folders = (
-        ".ngpowers", ".agents", ".cursor", ".claude",
-        ".windsurf", ".qwen", ".vscode", ".gigacode", ".opencode",
-    )
-    for folder in supported_folders:
-        f_path = os.path.join(project_root, folder)
-        if os.path.exists(f_path):
-            sub_info = {}
-            for sub in ("skills", "templates", "rules"):
-                s_path = os.path.join(f_path, sub)
-                if os.path.exists(s_path):
-                    if _is_junction_or_symlink(s_path):
-                        sub_info[sub] = "junction/symlink"
-                    elif sub == "skills" and os.path.isdir(s_path):
-                        children = [os.path.join(s_path, child) for child in os.listdir(s_path)]
-                        has_managed_copy = any(
-                            os.path.isdir(child_p)
-                            and not _is_junction_or_symlink(child_p)
-                            and os.path.isfile(os.path.join(child_p, ".ngpowers_managed"))
-                            for child_p in children
-                        )
-                        has_linked_child = any(_is_junction_or_symlink(child_p) for child_p in children)
-                        if has_managed_copy:
-                            sub_info[sub] = "materialized_copies"
-                        elif has_linked_child:
-                            sub_info[sub] = "selective_junctions"
-                        else:
-                            sub_info[sub] = "directory"
-                    else:
-                        sub_info[sub] = "directory"
-            linked_status[folder] = sub_info
+    # 4. Check Directory Junctions / Links / Ephemeral uvx references in Target Project
+    from ngpowers.cli.installer_links import inspect_env_links
 
-    checks.append({
+    link_report = inspect_env_links(project_root)
+    linked_status = link_report["environments"]
+    broken_links = link_report["broken_links"]
+    ephemeral_links = link_report["ephemeral_links"]
+
+    cfg_fw_path = str((cfg.get("paths") or {}).get("framework_root") or "").strip()
+    ephemeral_cfg_fw = cfg_fw_path if is_ephemeral_uvx_path(cfg_fw_path) else ""
+    ephemeral_manifest = False
+    manifest_path = os.path.join(project_root, ".ngpowers", ".installed_manifest.json")
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                ephemeral_manifest = bool((json.load(mf) or {}).get("ephemeral_uvx", False))
+        except Exception:
+            ephemeral_manifest = False
+
+    if broken_links:
+        env_links_status = "error"
+    elif (not linked_status) or ephemeral_links or ephemeral_cfg_fw or ephemeral_manifest:
+        env_links_status = "warning"
+    else:
+        env_links_status = "ok"
+
+    env_links_check = {
         "check": "environment_links",
-        "status": "ok" if linked_status else "warning",
+        "status": env_links_status,
         "environments": linked_status,
-    })
+        "broken_links": broken_links,
+        "ephemeral_links": ephemeral_links,
+    }
+    if ephemeral_cfg_fw:
+        env_links_check["ephemeral_config_framework_root"] = ephemeral_cfg_fw
+    if ephemeral_manifest:
+        env_links_check["ephemeral_uvx_manifest"] = True
+    checks.append(env_links_check)
+
+    if broken_links:
+        sample = ", ".join(item["path"] for item in broken_links[:5])
+        agent_actions_required.append(
+            f"Detected {len(broken_links)} broken/dangling link(s) ({sample}). "
+            "Run 'uv tool install ngpowers && ngpowers update --dir .' to repair environment links."
+        )
+    if ephemeral_links or ephemeral_cfg_fw:
+        agent_actions_required.append(
+            "Workspace contains links or config pointing to an ephemeral 'uvx' cache. "
+            "Run 'uv tool install ngpowers && ngpowers update --dir .' for persistent asset links."
+        )
+    elif ephemeral_manifest:
+        agent_actions_required.append(
+            "Workspace assets were copied via ephemeral 'uvx'. Install persistently with "
+            "'uv tool install ngpowers' when ready for automatic updates and Git hooks."
+        )
 
     # 5. Optional AI-PSLC Readiness Check (advisory when lifecycle_scope is pslc or e2e)
     pslc_summary = None
@@ -462,6 +504,16 @@ def run_doctor(
                 print(f"    - {env_name:12s} -> {subs_str}")
         else:
             print("  [!] No agent environment folders (.ngpowers / .agents) found in project root.")
+        if broken_links:
+            print("-" * 65)
+            print(f"  [ERROR] Broken / Dangling Links ({len(broken_links)}):")
+            for item in broken_links[:10]:
+                print(f"    - {item['path']} -> {item.get('target') or '(missing target)'}")
+        if ephemeral_links:
+            print("-" * 65)
+            print(f"  [WARN] Ephemeral uvx Cache Links ({len(ephemeral_links)}):")
+            for item in ephemeral_links[:10]:
+                print(f"    - {item['path']} -> {item.get('target') or ''}")
         if pslc_summary is not None:
             print("-" * 65)
             print(f"  AI-PSLC Readiness : {pslc_summary.get('status', 'unknown').upper()} (runtime={pslc_summary.get('runtime_mode')}, gaps={pslc_summary.get('gaps_count', 0)})")

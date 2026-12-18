@@ -120,7 +120,7 @@ flowchart LR
   * SQLite в [state_db.py](../ngpowers/core/state_db.py) работает в режиме `WAL` с `timeout=30.0`, `PRAGMA busy_timeout=30000`, `PRAGMA user_version` (кэширование схемы в [state_db_schema.py](../ngpowers/core/state_db_schema.py)) и реентрантным контекстным менеджером (`with StateDB(...) as db:`), а события и курсоры вынесены в [state_db_events.py](../ngpowers/core/state_db_events.py) (`task_events` outbox, `event_cursors`, оптимистичная блокировка `tasks.version` и `idempotency_key`).
   * Все `subprocess.run(..., text=True)` явно задают `encoding="utf-8", errors="replace"` (защита от сбоев CP1251/CP1252 на Windows).
   * `get_project_root()` игнорирует `$HOME/.ngpowers` и `$NGPOWERS_HOME` при поиске корня вложенного Git-репозитория.
-  * Пакет ставится как в editable-режиме (`pip install -e .`), так и как полноценный wheel (`uv tool install ngpowers` / `pip install .` через [setup.py](../setup.py) с ресурсами в `share/ngpowers/`).
+  * Пакет ставится как в editable-режиме (`pip install -e .`), так и как полноценный wheel (`uv tool install ngpowers` / `pip install .` через [setup.py](../setup.py) с ресурсами в `share/ngpowers/`). При эфемерном запуске через `uvx` инсталлятор автоматически копирует ассеты локально вместо создания симлинков в кэш `uv`, а `ngpowers doctor` выявляет битые ссылки и эфемерные пути.
   * Инсталлятор [ngpowers/cli/installer.py](../ngpowers/cli/installer.py) пишет двойную схему `.vscode/mcp.json` (`mcpServers` + `servers`) и управляет изолированным блоком `.gitignore` без потери пользовательских записей.
 
 ---

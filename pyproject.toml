@@ -13,9 +13,51 @@ authors = [
     { name = "Roman Davydov", email = "roman@ngpowers.dev" },
 ]
 requires-python = ">=3.9"
+keywords = [
+    "ai",
+    "agents",
+    "cli",
+    "pdlc",
+    "pslc",
+    "sdlc",
+    "sdd",
+    "mcp",
+    "cursor",
+    "claude-code",
+    "antigravity",
+    "worktrees",
+    "devtools",
+    "sre",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: System :: Systems Administration",
+]
 dependencies = [
     "PyYAML>=6.0",
 ]
+
+[project.urls]
+Homepage = "https://ngpowers.dev"
+Documentation = "https://docs.ngpowers.dev"
+Repository = "https://github.com/romandavydov/ngpowers"
+Issues = "https://github.com/romandavydov/ngpowers/issues"
+Changelog = "https://github.com/romandavydov/ngpowers/releases"
 
 [project.optional-dependencies]
 mcp = [

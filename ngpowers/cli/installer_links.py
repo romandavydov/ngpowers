@@ -13,6 +13,7 @@ from ngpowers.cli.profile_manager import resolve_skill_dependencies
 from ngpowers.core.config import (
     discover_split_workspace_roots,
     get_framework_root,
+    is_ephemeral_uvx_path,
     is_junction_or_symlink,
 )
 
@@ -160,12 +161,15 @@ def _has_non_framework_entries(dst_dir: str, src_dir: str) -> bool:
                 kept_dirs.append(d)
         dirs[:] = kept_dirs
         for fn in files:
+            if fn == MANAGED_SKILL_MARKER:
+                continue
             if not os.path.isfile(os.path.join(src_root, fn)):
                 return True
     return False
 
-def _safe_replace_dir_with_junction(src_path: str, dst_path: str) -> None:
-    """Safely remove an unlinked framework directory (unlinking nested junctions first) and mount a junction."""
+
+def _remove_dir_with_nested_links(dst_path: str) -> None:
+    """Safely unlink nested junctions/symlinks before removing a directory tree."""
     if os.path.isdir(dst_path) and not is_junction_or_symlink(dst_path):
         for root_walk, dirs_walk, _ in os.walk(dst_path):
             kept: List[str] = []
@@ -177,14 +181,58 @@ def _safe_replace_dir_with_junction(src_path: str, dst_path: str) -> None:
                     kept.append(d_name)
             dirs_walk[:] = kept
         shutil.rmtree(dst_path, ignore_errors=True)
+
+
+def _safe_replace_dir_with_junction(src_path: str, dst_path: str) -> None:
+    """Safely remove an unlinked framework directory (unlinking nested junctions first) and mount a junction."""
+    _remove_dir_with_nested_links(dst_path)
     create_symlink(src_path, dst_path, is_dir=True)
 
-def _sync_shared_subdir(src_path: str, dst_path: str) -> None:
+
+def _copy_managed_dir(src_path: str, dst_path: str, kind: str) -> None:
+    """Materialize a framework asset directory as a real local copy without symlinks/junctions."""
+    if is_junction_or_symlink(dst_path) or os.path.isfile(dst_path):
+        remove_single_link(dst_path)
+    if os.path.isdir(dst_path):
+        if _is_managed_skill_copy(dst_path) or not _has_non_framework_entries(dst_path, src_path):
+            _remove_dir_with_nested_links(dst_path)
+            shutil.copytree(
+                src_path,
+                dst_path,
+                ignore=shutil.ignore_patterns(".ngpowers", "__pycache__", "*.pyc"),
+            )
+            with open(os.path.join(dst_path, MANAGED_SKILL_MARKER), "w", encoding="utf-8") as mf:
+                json.dump({"managed_by": "ngpowers", "kind": kind, "name": os.path.basename(src_path)}, mf)
+        else:
+            # Preserve custom user files while refreshing framework files inside the directory
+            shutil.copytree(
+                src_path,
+                dst_path,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(".ngpowers", "__pycache__", "*.pyc"),
+            )
+        return
+
+    os.makedirs(os.path.dirname(os.path.abspath(dst_path)), exist_ok=True)
+    shutil.copytree(
+        src_path,
+        dst_path,
+        ignore=shutil.ignore_patterns(".ngpowers", "__pycache__", "*.pyc"),
+    )
+    with open(os.path.join(dst_path, MANAGED_SKILL_MARKER), "w", encoding="utf-8") as mf:
+        json.dump({"managed_by": "ngpowers", "kind": kind, "name": os.path.basename(src_path)}, mf)
+
+
+def _sync_shared_subdir(src_path: str, dst_path: str, materialize_copies: bool = False) -> None:
     """
-    Syncs a framework shared directory (`templates`, `rules`) as a Directory Junction / symlink.
+    Syncs a framework shared directory (`templates`, `rules`) as a Directory Junction / symlink,
+    or as a real materialized copy when `materialize_copies=True` (e.g. ephemeral `uvx` runtime).
     Cleanly replaces legacy v1.0 unlinked directory copies that hold no user-custom files.
     """
     if not os.path.exists(src_path):
+        return
+    if materialize_copies:
+        _copy_managed_dir(src_path, dst_path, kind="shared_subdir")
         return
     if os.path.isdir(dst_path) and not is_junction_or_symlink(dst_path):
         if not _has_non_framework_entries(dst_path, src_path):
@@ -343,7 +391,19 @@ def _verify_and_repair_env_integrity(
             if os.path.isfile(os.path.join(src_tpl, tpl)) and not os.path.isfile(os.path.join(dst_tpl, tpl))
         ]
         if (not sec_ok and os.path.isdir(src_sec)) or missing_tpls:
-            if os.path.isdir(dst_tpl) and not is_junction_or_symlink(dst_tpl) and not _has_non_framework_entries(dst_tpl, src_tpl):
+            if materialize_copies:
+                if os.path.isdir(dst_tpl) and not is_junction_or_symlink(dst_tpl) and _has_non_framework_entries(dst_tpl, src_tpl):
+                    if not sec_ok and os.path.isdir(src_sec):
+                        _copy_managed_dir(src_sec, dst_sec, kind="shared_subdir")
+                        repaired.append(f"copy:{dst_sec}")
+                    for tpl in missing_tpls:
+                        os.makedirs(dst_tpl, exist_ok=True)
+                        shutil.copy2(os.path.join(src_tpl, tpl), os.path.join(dst_tpl, tpl))
+                        repaired.append(f"template:{tpl} -> {os.path.join(dst_tpl, tpl)}")
+                else:
+                    _copy_managed_dir(src_tpl, dst_tpl, kind="shared_subdir")
+                    repaired.append(f"copy:{dst_tpl}")
+            elif os.path.isdir(dst_tpl) and not is_junction_or_symlink(dst_tpl) and not _has_non_framework_entries(dst_tpl, src_tpl):
                 _safe_replace_dir_with_junction(src_tpl, dst_tpl)
                 repaired.append(f"{dst_tpl} -> {src_tpl}")
             else:
@@ -365,7 +425,11 @@ def _verify_and_repair_env_integrity(
 
     return {"repaired": repaired, "warnings": warnings, "repaired_skills": missing_deps}
 
-def _repair_split_workspace_roots(target_dir: str, ngpowers_root: str) -> Dict[str, Any]:
+def _repair_split_workspace_roots(
+    target_dir: str,
+    ngpowers_root: str,
+    force_copy: bool = False,
+) -> Dict[str, Any]:
     """
     Inspect sibling code roots referenced by `*.code-workspace` or `components` outside `target_dir`.
     Repairs missing `templates/security` junctions and missing dependent skills when NGPowers skills
@@ -396,7 +460,7 @@ def _repair_split_workspace_roots(target_dir: str, ngpowers_root: str) -> Dict[s
                 rep = _verify_and_repair_env_integrity(
                     env_dir,
                     ngpowers_root,
-                    materialize_copies=use_copies,
+                    materialize_copies=(force_copy or use_copies),
                     check_templates=True,
                 )
                 sib_repairs.extend(rep["repaired"])
@@ -569,8 +633,15 @@ def remove_ngpowers_links(link_path: str, src_path: str, managed_names: Optional
         return
 
     if _is_managed_skill_copy(link_path):
-        shutil.rmtree(link_path, ignore_errors=True)
-        return
+        if os.path.basename(link_path).startswith("ngpowers-") or not _has_non_framework_entries(link_path, src_path):
+            shutil.rmtree(link_path, ignore_errors=True)
+            return
+        marker_file = os.path.join(link_path, MANAGED_SKILL_MARKER)
+        if os.path.isfile(marker_file):
+            try:
+                os.unlink(marker_file)
+            except OSError:
+                pass
 
     if os.path.isfile(link_path):
         remove_single_link(link_path)
@@ -596,6 +667,135 @@ def remove_ngpowers_links(link_path: str, src_path: str, managed_names: Optional
             if item.startswith("ngpowers-") or item in ng_items:
                 item_src = os.path.join(src_path, item)
                 remove_ngpowers_links(item_path, item_src, managed_names=managed_names)
+
+
+def read_link_target(path: str) -> Optional[str]:
+    """Read the target of a symlink or Windows junction, stripping extended `\\\\?\\` prefix."""
+    if not is_junction_or_symlink(path):
+        return None
+    try:
+        raw_target = os.readlink(path)
+    except OSError:
+        return None
+    if raw_target.startswith("\\\\?\\"):
+        raw_target = raw_target[4:]
+    if not os.path.isabs(raw_target):
+        return os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(path)), raw_target))
+    return os.path.abspath(raw_target)
+
+
+def _classify_link_entry(path: str) -> Tuple[str, Optional[str]]:
+    """Classify a junction/symlink path into ('ok' | 'broken' | 'ephemeral', resolved_target)."""
+    target = read_link_target(path)
+    target_exists = os.path.exists(path) and (target is None or os.path.exists(target))
+    if not target_exists:
+        return "broken", target
+    if target and is_ephemeral_uvx_path(target):
+        return "ephemeral", target
+    return "ok", target
+
+
+def inspect_env_links(project_root: str) -> Dict[str, Any]:
+    """
+    Inspect `.ngpowers` and all supported IDE directories for asset mounting mode,
+    dangling junctions/symlinks (`broken_links`), and links pointing to ephemeral `uvx` caches (`ephemeral_links`).
+    """
+    linked_status: Dict[str, Dict[str, str]] = {}
+    broken_links: List[Dict[str, str]] = []
+    ephemeral_links: List[Dict[str, str]] = []
+
+    folders = (".ngpowers",) + tuple(
+        info["dir"] for info in SUPPORTED_ENVS.values() if info.get("dir")
+    )
+    seen_folders = set()
+    for folder in folders:
+        if folder in seen_folders:
+            continue
+        seen_folders.add(folder)
+        f_path = os.path.join(project_root, folder)
+        if not (os.path.lexists(f_path) or is_junction_or_symlink(f_path)):
+            continue
+        sub_info: Dict[str, str] = {}
+        for sub in ("skills", "templates", "rules"):
+            s_path = os.path.join(f_path, sub)
+            if not (os.path.lexists(s_path) or is_junction_or_symlink(s_path)):
+                continue
+
+            if is_junction_or_symlink(s_path):
+                link_state, target = _classify_link_entry(s_path)
+                rel_p = os.path.relpath(s_path, project_root).replace("\\", "/")
+                if link_state == "broken":
+                    sub_info[sub] = "broken_link"
+                    broken_links.append({"path": rel_p, "target": target or ""})
+                elif link_state == "ephemeral":
+                    sub_info[sub] = "ephemeral_uvx_link"
+                    ephemeral_links.append({"path": rel_p, "target": target or ""})
+                else:
+                    sub_info[sub] = "junction/symlink"
+                continue
+
+            if not os.path.isdir(s_path):
+                continue
+
+            if sub == "skills":
+                children = [os.path.join(s_path, child) for child in sorted(os.listdir(s_path))]
+                has_managed_copy = False
+                has_linked_child = False
+                child_broken = False
+                child_ephemeral = False
+                for child_p in children:
+                    if is_junction_or_symlink(child_p):
+                        has_linked_child = True
+                        link_state, target = _classify_link_entry(child_p)
+                        rel_p = os.path.relpath(child_p, project_root).replace("\\", "/")
+                        if link_state == "broken":
+                            child_broken = True
+                            broken_links.append({"path": rel_p, "target": target or ""})
+                        elif link_state == "ephemeral":
+                            child_ephemeral = True
+                            ephemeral_links.append({"path": rel_p, "target": target or ""})
+                    elif os.path.isdir(child_p) and os.path.isfile(os.path.join(child_p, MANAGED_SKILL_MARKER)):
+                        has_managed_copy = True
+
+                if child_broken:
+                    sub_info[sub] = "broken_links"
+                elif child_ephemeral:
+                    sub_info[sub] = "ephemeral_uvx_links"
+                elif has_managed_copy and not has_linked_child:
+                    sub_info[sub] = "materialized_copies"
+                elif has_linked_child:
+                    sub_info[sub] = "selective_junctions"
+                else:
+                    sub_info[sub] = "directory"
+            else:
+                nested_name = "ngpowers" if sub == "rules" else "security"
+                nested_path = os.path.join(s_path, nested_name)
+                if os.path.lexists(nested_path) or is_junction_or_symlink(nested_path):
+                    if is_junction_or_symlink(nested_path):
+                        link_state, target = _classify_link_entry(nested_path)
+                        rel_p = os.path.relpath(nested_path, project_root).replace("\\", "/")
+                        if link_state == "broken":
+                            sub_info[sub] = "broken_link"
+                            broken_links.append({"path": rel_p, "target": target or ""})
+                        elif link_state == "ephemeral":
+                            sub_info[sub] = "ephemeral_uvx_link"
+                            ephemeral_links.append({"path": rel_p, "target": target or ""})
+                        else:
+                            sub_info[sub] = "directory_with_link"
+                        continue
+                if os.path.isfile(os.path.join(s_path, MANAGED_SKILL_MARKER)) or (
+                    os.path.isdir(nested_path) and os.path.isfile(os.path.join(nested_path, MANAGED_SKILL_MARKER))
+                ):
+                    sub_info[sub] = "materialized_copies"
+                else:
+                    sub_info[sub] = "directory"
+        linked_status[folder] = sub_info
+
+    return {
+        "environments": linked_status,
+        "broken_links": broken_links,
+        "ephemeral_links": ephemeral_links,
+    }
 
 def _sync_managed_gitignore(target_dir: str, selected_envs: List[str]) -> None:
     """Append or refresh a managed NGPowers ignore block in target_dir/.gitignore."""

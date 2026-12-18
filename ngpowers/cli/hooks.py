@@ -9,7 +9,7 @@ import os
 import sys
 import stat
 
-from ngpowers.core.config import AGENT_ENV_DIRS, get_project_root, get_framework_root
+from ngpowers.core.config import AGENT_ENV_DIRS, get_project_root, get_framework_root, is_ephemeral_uvx_runtime
 
 HOOK_TEMPLATE = """#!/bin/sh
 # NGPowers Git Hook: {hook_name}
@@ -38,16 +38,35 @@ fi
 PYTHONPATH="{framework_root}${{PYTHONPATH:+:$PYTHONPATH}}" "$PYTHON_EXEC" -m {target_module} "$@"
 """
 
+EPHEMERAL_HOOK_TEMPLATE = """#!/bin/sh
+# NGPowers Git Hook: {hook_name} (ephemeral uvx fallback-safe mode)
+
+if command -v ngpowers >/dev/null 2>&1; then
+    ngpowers {cli_cmd} "$@"
+    exit $?
+fi
+
+echo "[NGPowers Hook] 'ngpowers' CLI not found on PATH (project was initialized via ephemeral uvx)." >&2
+echo "[NGPowers Hook] Run 'uv tool install ngpowers && ngpowers update' for persistent Git hooks." >&2
+exit 0
+"""
+
 
 def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_root=""):
     hook_path = os.path.join(hooks_dir, hook_name)
     fw_root = (framework_root or get_framework_root()).replace("\\", "/")
-    content = HOOK_TEMPLATE.format(
-        hook_name=hook_name,
-        cli_cmd=cli_cmd,
-        target_module=target_module,
-        framework_root=fw_root,
-    )
+    if is_ephemeral_uvx_runtime(fw_root):
+        content = EPHEMERAL_HOOK_TEMPLATE.format(
+            hook_name=hook_name,
+            cli_cmd=cli_cmd,
+        )
+    else:
+        content = HOOK_TEMPLATE.format(
+            hook_name=hook_name,
+            cli_cmd=cli_cmd,
+            target_module=target_module,
+            framework_root=fw_root,
+        )
 
     try:
         with open(hook_path, 'w', newline='\n', encoding='utf-8') as f:

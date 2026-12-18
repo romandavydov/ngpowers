@@ -98,6 +98,8 @@ from ngpowers.core.config import (
     get_framework_version,
     get_project_root,
     inspect_testing_tier_path,
+    is_ephemeral_uvx_path,
+    is_ephemeral_uvx_runtime,
     load_config,
     load_profile,
     resolve_config_path,
@@ -434,10 +436,21 @@ def install_ngpowers(
         if not quiet:
             print(msg)
 
+    ephemeral_uvx = is_ephemeral_uvx_runtime(ngpowers_root)
+    warnings_list: List[str] = []
+
     log(f"[NGPowers Installer] Framework Root : {ngpowers_root}")
     log(f"[NGPowers Installer] Target Project : {target_dir}")
     log(f"[NGPowers Installer] Profile        : scope={effective_scope}, lifecycle={resolved_profile.get('lifecycle_scope')}, depth={resolved_profile.get('pdlc_depth')}, skills={len(enabled_skills)}")
     log(f"[NGPowers Installer] Target IDEs    : {', '.join(selected_envs)}")
+    if ephemeral_uvx:
+        uvx_warn = (
+            "Ephemeral 'uvx' cache detected. Copying skills, templates, and rules locally so "
+            "'uv cache clean' will not break links. Recommended: run 'uv tool install ngpowers' "
+            "for persistent CLI, Git hooks, and updates."
+        )
+        warnings_list.append(uvx_warn)
+        log(f"[WARN] {uvx_warn}")
 
     if install_cli:
         if ensure_editable_cli(ngpowers_root):
@@ -449,11 +462,11 @@ def install_ngpowers(
     except Exception as e:
         print(f"Warning initializing state.db: {e}")
 
-    # Link shared subdirs & selective skills inside .ngpowers/
+    # Link (or copy under ephemeral uvx) shared subdirs & selective skills inside .ngpowers/
     for sdir in SHARED_SUBDIRS:
         src_path = os.path.join(ngpowers_root, sdir)
         dst_path = os.path.join(ngpowers_dir, sdir)
-        _sync_shared_subdir(src_path, dst_path)
+        _sync_shared_subdir(src_path, dst_path, materialize_copies=ephemeral_uvx)
     cleanup_legacy_scripts_link(ngpowers_dir, ngpowers_root)
 
     mounted_skills = _sync_selective_skills(
@@ -461,11 +474,12 @@ def install_ngpowers(
         enabled_skills,
         prev_managed_skills,
         ngpowers_root,
+        materialize_copies=ephemeral_uvx,
     )
     integrity_repairs: List[str] = []
     integrity_warnings: List[str] = []
     ngp_integrity = _verify_and_repair_env_integrity(
-        ngpowers_dir, ngpowers_root, materialize_copies=False, check_templates=True
+        ngpowers_dir, ngpowers_root, materialize_copies=ephemeral_uvx, check_templates=True
     )
     integrity_repairs.extend(ngp_integrity["repaired"])
     integrity_warnings.extend(ngp_integrity["warnings"])
@@ -505,10 +519,19 @@ def install_ngpowers(
                 proj_meta["primary_language"] = stack_lang_map[st]
                 break
 
-    cfg_data["paths"] = {
-        "framework_root": ngpowers_root.replace("\\", "/"),
-        "project_root": target_dir.replace("\\", "/"),
-    }
+    prev_fw_cfg = str((cfg_data.get("paths") or {}).get("framework_root") or "").strip()
+    if ephemeral_uvx:
+        safe_fw_cfg = prev_fw_cfg if (prev_fw_cfg and not is_ephemeral_uvx_path(prev_fw_cfg)) else ""
+        cfg_data["paths"] = {
+            "framework_root": safe_fw_cfg,
+            "project_root": target_dir.replace("\\", "/"),
+            "install_mode": "ephemeral_uvx_copy",
+        }
+    else:
+        cfg_data["paths"] = {
+            "framework_root": ngpowers_root.replace("\\", "/"),
+            "project_root": target_dir.replace("\\", "/"),
+        }
     git_cfg = cfg_data.setdefault("git", {})
     explicit_branch = (profile or {}).get("target_branch")
     if explicit_branch:
@@ -662,9 +685,15 @@ def install_ngpowers(
         os.makedirs(ng_home, exist_ok=True)
         for sdir in SHARED_SUBDIRS:
             src_path = os.path.join(ngpowers_root, sdir)
-            _sync_shared_subdir(src_path, os.path.join(ng_home, sdir))
+            _sync_shared_subdir(src_path, os.path.join(ng_home, sdir), materialize_copies=ephemeral_uvx)
         cleanup_legacy_scripts_link(ng_home, ngpowers_root)
-        _sync_selective_skills(os.path.join(ng_home, "skills"), enabled_skills, prev_managed_skills, ngpowers_root)
+        _sync_selective_skills(
+            os.path.join(ng_home, "skills"),
+            enabled_skills,
+            prev_managed_skills,
+            ngpowers_root,
+            materialize_copies=ephemeral_uvx,
+        )
         _sync_managed_agents(
             os.path.join(ng_home, AGENTS_SUBDIR),
             ngpowers_root,
@@ -672,7 +701,7 @@ def install_ngpowers(
             agent_files=ng_agents,
         )
         ng_home_integrity = _verify_and_repair_env_integrity(
-            ng_home, ngpowers_root, materialize_copies=False, check_templates=True
+            ng_home, ngpowers_root, materialize_copies=ephemeral_uvx, check_templates=True
         )
         integrity_repairs.extend(ng_home_integrity["repaired"])
         integrity_warnings.extend(ng_home_integrity["warnings"])
@@ -681,7 +710,7 @@ def install_ngpowers(
             if os.path.basename(ng_home).lower() == ".ngpowers"
             else os.path.join(ng_home, ".agents")
         )
-        materialize_global_copies = "antigravity" in selected_envs and sys.platform == "win32"
+        materialize_global_copies = ephemeral_uvx or ("antigravity" in selected_envs and sys.platform == "win32")
         _sync_selective_skills(
             os.path.join(agents_global_root, "skills"),
             enabled_skills,
@@ -729,6 +758,7 @@ def install_ngpowers(
                         ngpowers_root,
                         ensure_ngpowers_link=True,
                         prev_template_sha256=cursor_mdc_hash,
+                        materialize_copies=ephemeral_uvx,
                     )
                     continue
                 if env_key == "antigravity" and sdir == "rules":
@@ -736,12 +766,13 @@ def install_ngpowers(
                         env_dir,
                         ngpowers_root,
                         include_cursor_mdc=("cursor" in selected_envs),
+                        materialize_copies=ephemeral_uvx,
                     )
                     continue
                 src_path = os.path.join(ngpowers_root, sdir)
-                _sync_shared_subdir(src_path, os.path.join(env_dir, sdir))
+                _sync_shared_subdir(src_path, os.path.join(env_dir, sdir), materialize_copies=ephemeral_uvx)
 
-            materialize_copies = env_key == "antigravity" and sys.platform == "win32"
+            materialize_copies = ephemeral_uvx or (env_key == "antigravity" and sys.platform == "win32")
             _sync_selective_skills(
                 os.path.join(env_dir, "skills"),
                 enabled_skills,
@@ -790,6 +821,7 @@ def install_ngpowers(
                     mounted_skills,
                     mcp_profile,
                     mcp_mode=mcp_mode,
+                    ephemeral_uvx=ephemeral_uvx,
                 )
             elif env_key == "claude":
                 _sync_claude_hooks(env_dir, target_dir, ngpowers_root)
@@ -797,15 +829,19 @@ def install_ngpowers(
                 _sync_cursor_hooks(env_dir, target_dir, ngpowers_root)
 
             mode_label = (
-                "Materialized Skill Copies + Role Profiles + MCP Plugin"
-                if materialize_copies
+                "Materialized Asset Copies (uvx-safe)"
+                if ephemeral_uvx
                 else (
-                    "Selective Skill Junctions + Role Profiles + MCP Plugin"
-                    if env_key == "antigravity"
+                    "Materialized Skill Copies + Role Profiles + MCP Plugin"
+                    if materialize_copies
                     else (
-                        "Selective Skill Junctions + Role Profiles"
-                        if env_key in NATIVE_AGENT_ENVS
-                        else "Selective Skill Junctions"
+                        "Selective Skill Junctions + Role Profiles + MCP Plugin"
+                        if env_key == "antigravity"
+                        else (
+                            "Selective Skill Junctions + Role Profiles"
+                            if env_key in NATIVE_AGENT_ENVS
+                            else "Selective Skill Junctions"
+                        )
                     )
                 )
             )
@@ -825,6 +861,7 @@ def install_ngpowers(
                 ngpowers_root,
                 ensure_ngpowers_link=False,
                 prev_template_sha256=cursor_mdc_hash,
+                materialize_copies=ephemeral_uvx,
             )
         doc_abs = os.path.join(target_dir, doc_rel)
         upsert_entry_doc(doc_abs, entry_block)
@@ -872,6 +909,8 @@ def install_ngpowers(
     mounted_agents = sorted(mounted_agents_set)
     manifest_payload = {
         "install_scope": effective_scope,
+        "asset_mode": "copy" if ephemeral_uvx else "link",
+        "ephemeral_uvx": ephemeral_uvx,
         "managed_envs": list(selected_envs),
         "managed_skills": mounted_skills,
         "managed_agents": mounted_agents,
@@ -931,8 +970,20 @@ def install_ngpowers(
             mcp_config["mcpServers"] = {}
         if not isinstance(mcp_config.get("servers"), dict):
             mcp_config["servers"] = {}
-        mcp_config["mcpServers"]["ngpowers-triage"] = _mcp_server_entry(ngpowers_root, target_dir, include_stdio_type=False, mcp_mode=mcp_mode)
-        mcp_config["servers"]["ngpowers-triage"] = _mcp_server_entry(ngpowers_root, target_dir, include_stdio_type=True, mcp_mode=mcp_mode)
+        mcp_config["mcpServers"]["ngpowers-triage"] = _mcp_server_entry(
+            ngpowers_root,
+            target_dir,
+            include_stdio_type=False,
+            mcp_mode=mcp_mode,
+            ephemeral_uvx=ephemeral_uvx,
+        )
+        mcp_config["servers"]["ngpowers-triage"] = _mcp_server_entry(
+            ngpowers_root,
+            target_dir,
+            include_stdio_type=True,
+            mcp_mode=mcp_mode,
+            ephemeral_uvx=ephemeral_uvx,
+        )
         with open(mcp_json_path, "w", encoding="utf-8") as f:
             json.dump(mcp_config, f, indent=2)
         log(f"[OK] MCP 2.0 config generated at .vscode/mcp.json (--mode {mcp_mode})")
@@ -954,7 +1005,7 @@ def install_ngpowers(
         except Exception:
             pass
 
-    split_integrity = _repair_split_workspace_roots(target_dir, ngpowers_root)
+    split_integrity = _repair_split_workspace_roots(target_dir, ngpowers_root, force_copy=ephemeral_uvx)
     for sib_res in split_integrity.get("checked_roots", []):
         for rep_item in sib_res.get("repaired", []):
             log(f"[OK] Repaired split-workspace link in {sib_res['root']}: {rep_item}")
@@ -966,6 +1017,8 @@ def install_ngpowers(
         "framework_root": ngpowers_root,
         "target_dir": target_dir,
         "install_scope": effective_scope,
+        "asset_mode": "copy" if ephemeral_uvx else "link",
+        "ephemeral_uvx": ephemeral_uvx,
         "mcp_profile": mcp_profile,
         "mcp_mode": mcp_mode,
         "enabled_skills": mounted_skills,
@@ -975,6 +1028,8 @@ def install_ngpowers(
         "integrity_warnings": integrity_warnings,
         "split_workspace_integrity": split_integrity,
     }
+    if warnings_list:
+        out_res["warnings"] = warnings_list
     if pslc_onboard_res is not None:
         out_res["pslc_onboard"] = pslc_onboard_res
     if tiers_verification:

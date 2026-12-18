@@ -120,7 +120,7 @@ Since `v2.0.0`, NGPowers has enforced defense-in-depth across its own runtime su
   * SQLite in [state_db.py](../ngpowers/core/state_db.py) uses `WAL`, `timeout=30.0`, `PRAGMA busy_timeout=30000`, `PRAGMA user_version` schema caching in [state_db_schema.py](../ngpowers/core/state_db_schema.py), and re-entrant context management (`with StateDB(...) as db:`), with outbox/cursor primitives in [state_db_events.py](../ngpowers/core/state_db_events.py) (`task_events`, `event_cursors`, optimistic `tasks.version` locking, `idempotency_key`).
   * `subprocess.run(..., text=True)` sets `encoding="utf-8", errors="replace"` to prevent Windows CP1251/CP1252 crashes.
   * `get_project_root()` skips `$HOME/.ngpowers` and `$NGPOWERS_HOME` inside nested Git repositories.
-  * Installs cleanly via editable mode (`pip install -e .`) or standalone wheel (`uv tool install ngpowers` / `pip install .` via [setup.py](../setup.py) assets in `share/ngpowers/`).
+  * Installs cleanly via editable mode (`pip install -e .`) or standalone wheel (`uv tool install ngpowers` / `pip install .` via [setup.py](../setup.py) assets in `share/ngpowers/`). Ephemeral `uvx` runs automatically copy assets locally instead of symlinking into `uv` cache, and `ngpowers doctor` flags dangling links or ephemeral paths.
   * [ngpowers/cli/installer.py](../ngpowers/cli/installer.py) writes dual-schema `.vscode/mcp.json` (`mcpServers` + `servers`) and manages isolated `.gitignore` blocks without touching user entries.
 
 ---

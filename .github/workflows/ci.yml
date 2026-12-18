@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Test Suite & Docs Parity (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Verify EN/RU documentation parity and anti-slop
+        run: uv run --no-project --with pyyaml python -m ngpowers check-doc-slop --parity
+
+      - name: Run full NGPowers test suite
+        run: uv run --no-project --with pyyaml python -m ngpowers test --all --parallel 2
+
+  build-dist:
+    name: Build sdist & wheel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Build distribution archives
+        run: uv build
+
+      - name: Validate PyPI metadata with twine
+        run: uvx twine check dist/*
+
+      - name: Upload built distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: ngpowers-dist
+          path: dist/
+          retention-days: 7
+
+  wheel-smoke-test:
+    name: Wheel & uvx Smoke Test (${{ matrix.os }})
+    needs: build-dist
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: ngpowers-dist
+          path: dist
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+          python-version: "3.12"
+
+      - name: Run clean-room wheel and uvx smoke test
+        run: uv run --no-project python tests/wheel_smoke.py --dist-dir dist
