@@ -2,7 +2,7 @@
 
 # NGPowers (`v2.3.0`)
 
-[![GitHub](https://img.shields.io/badge/GitHub-romandavydov%2FNGPowers-181717?logo=github)](https://github.com/romandavydov/NGPowers)
+[![GitHub](https://img.shields.io/badge/GitHub-romandavydov%2Fngpowers-181717?logo=github)](https://github.com/romandavydov/ngpowers)
 [![PyPI](https://img.shields.io/badge/PyPI-ngpowers-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/ngpowers/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python >= 3.9](https://img.shields.io/badge/Python-%3E%3D3.9-blue.svg)](pyproject.toml)
@@ -53,8 +53,8 @@ ngpowers init --preset pdlc-lite
 uv tool install "ngpowers[mcp,audit]"
 
 # Или editable-установка из GitHub (ветка `master`)
-git clone -b master https://github.com/romandavydov/NGPowers.git
-cd NGPowers && pip install -e ".[mcp]"
+git clone -b master https://github.com/romandavydov/ngpowers.git
+cd ngpowers && pip install -e ".[mcp]"
 
 # Проверка версии CLI (`ngpowers` или короткий алиас `ngp`)
 ngpowers --version
@@ -89,7 +89,7 @@ ngpowers --version
 | **Тесты и безопасность** | Пропущенные ассерты, проглоченные ошибки, формальное ревью | **Test Honesty (`<0.5s` скан)**, матрица `traceability`, AST diff-`mutate`, Risk-Adaptive CISO v3.0 и `Circuit Breaker` (`5` попыток) |
 
 > [!TIP]
-> **Документация и сайты ([`docs.ngpowers.dev`](https://docs.ngpowers.dev) · [`ngpowers.dev/llms.txt`](https://ngpowers.dev/llms.txt) · [`ngpowers.ru`](https://ngpowers.ru)):**
+> **Документация и сайты ([`docs.ngpowers.dev`](https://docs.ngpowers.dev) · [`ngpowers.dev/llms.txt`](https://ngpowers.dev/llms.txt) · [`ngpowers.ru`](https://ngpowers.ru) зеркало):**
 > * [docs/README.ru.md](docs/README.ru.md) — главный навигатор документации и карта сценариев
 > * [docs/benefits-and-architecture.ru.md](docs/benefits-and-architecture.ru.md) — 9 инженерных механизмов и замеры экономии контекста
 > * [docs/adoption-modes.ru.md](docs/adoption-modes.ru.md) — частичное (`PDLC` / `PSLC`) vs полное (`E2E`) внедрение и все 10 пресетов
@@ -190,8 +190,8 @@ uv tool install ngpowers
 uv tool install "ngpowers[mcp,audit]"
 
 # Или editable-клон из GitHub (ветка master)
-git clone -b master https://github.com/romandavydov/NGPowers.git
-cd NGPowers && pip install -e ".[mcp]"
+git clone -b master https://github.com/romandavydov/ngpowers.git
+cd ngpowers && pip install -e ".[mcp]"
 
 # Проверка версии CLI
 ngpowers --version
@@ -337,7 +337,7 @@ flowchart TD
 
 ## 5. Справочник команд CLI (`ngpowers` / `ngp`)
 
-Все `108` канонических команд в `9` группах вызываются через `ngpowers <команда>` (или `ngp <команда>`) с едиными флагами `--dir`/`--project-root`, `--json` и поиском (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
+Все `109` канонических команд в `9` группах вызываются через `ngpowers <команда>` (или `ngp <команда>`) с едиными флагами `--dir`/`--project-root`, `--json` и поиском (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
 
 <details>
 <summary>Полный справочник команд CLI по группам (Профили, SDD 2.0, Flow/Policy/ACP, AI-PSLC, Окружение, Worktrees, Контекст, Качество и Безопасность)</summary>
@@ -374,6 +374,7 @@ flowchart TD
 | `ngpowers update [--dir <path>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Безопасное обновление ссылок, хуков, очистка старых `scripts`-линков и MCP без перезаписи `.ngpowers/config.yml` |
 | `ngpowers uninstall [--dir <path>]` | Чистое удаление ссылок и хуков NGPowers с сохранением пользовательских конфигов и `state.db` |
 | `ngpowers doctor [--dir <path>] [--fix] [--json]` | Проверка изоляции `FRAMEWORK_ROOT`/`PROJECT_ROOT`, `state.db`, схемы конфига, сканеров и ссылок |
+| `ngpowers network <status\|resolve\|probe\|reset\|flush> [--json]` | Проверка авто-фоллбэка зеркал (`.dev` -> `.ru`), sticky-кэша (`~/.config/ngpowers/`) и переопределений эндпоинтов |
 | `ngpowers diagnose [--fix-all]` | Поиск и автоисправление рассинхронизаций worktrees/`state.db`/архива, `TASK_ID_COLLISION` и polyrepo orphans |
 | `ngpowers setup-hooks [--with-pre-push]` | Установка Git `pre-commit`, `post-checkout`, `post-merge` и опционального `pre-push` (`skill-audit` + diff-mutation) |
 | `ngpowers agy-hooks --format <antigravity\|claude\|cursor> --event <SessionStart\|PreToolUse\|PostToolUse\|Stop>` | Детерминистичный обработчик хуков и аппаратный Scope Guard для Antigravity, Claude Code и Cursor |

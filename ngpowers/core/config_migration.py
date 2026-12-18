@@ -174,6 +174,27 @@ def _build_fallback_default_config() -> Dict[str, Any]:
         "telemetry": {
             "mandatory": False,
             "export": ["html", "jsonl"],
+            "remote_enabled": True,
+        },
+        "network": {
+            "mirror": "auto",
+            "connect_timeout_ms": 800,
+            "read_timeout_ms": 1200,
+            "attempt_deadline_ms": 1500,
+            "sticky_ttl_hours": 12,
+            "probe_interval_minutes": 60,
+            "offline_backoff_seconds": 300,
+            "ca_bundle": "",
+            "proxy_url": "",
+            "endpoints": {
+                "telemetry": "",
+                "updates": "",
+                "docs": "",
+            },
+        },
+        "updates": {
+            "notifier_enabled": True,
+            "check_interval_hours": 24,
         },
         "verify": {
             "min_test_coverage": 80.0,

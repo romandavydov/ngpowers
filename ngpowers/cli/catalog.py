@@ -181,6 +181,20 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         examples=("ngpowers config --help",),
     ),
     CommandSpec(
+        name="network",
+        group="setup",
+        summary="Inspect mirror failover state, resolve endpoints, and probe health",
+        module="ngpowers.cli.network_cli",
+        aliases=("mirror",),
+        usage="ngpowers network <status|resolve|probe|reset|flush> [--json]",
+        examples=(
+            "ngpowers network status --json",
+            "ngpowers network resolve --service telemetry --json",
+            "ngpowers network probe --json",
+        ),
+        common=False,
+    ),
+    CommandSpec(
         name="hooks",
         group="setup",
         summary="Install or update managed Git hooks in a repository",

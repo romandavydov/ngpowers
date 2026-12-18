@@ -25,9 +25,7 @@ import os
 import re
 import subprocess
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 from email.header import decode_header
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -36,6 +34,7 @@ from ngpowers.events.config import _split_argv
 from ngpowers.events.store import EventStore, fmt_dt, parse_dt, utc_now
 from ngpowers.core.execution_backend import GuardrailsMiddleware
 from ngpowers.core.config import bootstrap_framework_paths, ensure_within_root, get_pslc_config
+from ngpowers.core.network import http_get_json_direct
 from ngpowers.ops.ops_triage import validate_readonly_command
 
 bootstrap_framework_paths()
@@ -51,27 +50,16 @@ def _http_get_json(
     extra_headers: Optional[Dict[str, str]] = None,
     timeout: int = 15,
 ) -> Tuple[Optional[Any], Optional[str]]:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return None, f"Invalid URL: {url}"
     headers = {"Accept": "application/json", "User-Agent": "NGPowers-Events/2.0"}
     if extra_headers:
         headers.update(extra_headers)
-    if token_env:
-        tok = os.environ.get(token_env, "").strip()
-        if tok:
-            headers["Authorization"] = f"{auth_scheme} {tok}" if auth_scheme else tok
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=max(1, int(timeout))) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw), None
-    except urllib.error.HTTPError as exc:
-        return None, f"HTTP {exc.code}: {exc.reason}"
-    except urllib.error.URLError as exc:
-        return None, f"URL error: {exc.reason}"
-    except (TimeoutError, OSError, json.JSONDecodeError) as exc:
-        return None, f"Request failed: {exc}"
+    return http_get_json_direct(
+        url,
+        token_env=token_env,
+        auth_scheme=auth_scheme,
+        headers=headers,
+        timeout=timeout,
+    )
 
 
 def _decode_mime_header(raw_val: Optional[str]) -> str:

@@ -2,7 +2,7 @@
 
 # NGPowers (`v2.3.0`)
 
-[![GitHub](https://img.shields.io/badge/GitHub-romandavydov%2FNGPowers-181717?logo=github)](https://github.com/romandavydov/NGPowers)
+[![GitHub](https://img.shields.io/badge/GitHub-romandavydov%2Fngpowers-181717?logo=github)](https://github.com/romandavydov/ngpowers)
 [![PyPI](https://img.shields.io/badge/PyPI-ngpowers-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/ngpowers/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python >= 3.9](https://img.shields.io/badge/Python-%3E%3D3.9-blue.svg)](pyproject.toml)
@@ -53,8 +53,8 @@ ngpowers init --preset pdlc-lite
 uv tool install "ngpowers[mcp,audit]"
 
 # Or editable install from GitHub (`master` branch)
-git clone -b master https://github.com/romandavydov/NGPowers.git
-cd NGPowers && pip install -e ".[mcp]"
+git clone -b master https://github.com/romandavydov/ngpowers.git
+cd ngpowers && pip install -e ".[mcp]"
 
 # Verify CLI installation (`ngpowers` or short alias `ngp`)
 ngpowers --version
@@ -89,7 +89,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 | **Tests & Security** | Skipped assertions, swallowed errors, rubber-stamp reviews | **Test Honesty (`<0.5s` scan)**, `traceability` matrix, AST diff-`mutate`, Risk-Adaptive CISO v3.0, and `Circuit Breaker` (`5` attempts) |
 
 > [!TIP]
-> **Full Documentation & Sites ([`docs.ngpowers.dev`](https://docs.ngpowers.dev) · [`ngpowers.dev/llms.txt`](https://ngpowers.dev/llms.txt) · [`ngpowers.ru`](https://ngpowers.ru)):**
+> **Full Documentation & Sites ([`docs.ngpowers.dev`](https://docs.ngpowers.dev) · [`ngpowers.dev/llms.txt`](https://ngpowers.dev/llms.txt) · [`ngpowers.ru`](https://ngpowers.ru) mirror):**
 > * [docs/README.md](docs/README.md) — documentation hub and scenario map
 > * [docs/benefits-and-architecture.md](docs/benefits-and-architecture.md) — 9 engineering mechanisms and measured token savings
 > * [docs/adoption-modes.md](docs/adoption-modes.md) — partial (`PDLC` / `PSLC`) vs. full (`E2E`) adoption across all 10 presets
@@ -190,8 +190,8 @@ uv tool install ngpowers
 uv tool install "ngpowers[mcp,audit]"
 
 # Or editable clone from GitHub (master branch)
-git clone -b master https://github.com/romandavydov/NGPowers.git
-cd NGPowers && pip install -e ".[mcp]"
+git clone -b master https://github.com/romandavydov/ngpowers.git
+cd ngpowers && pip install -e ".[mcp]"
 
 # Verify CLI
 ngpowers --version
@@ -337,7 +337,7 @@ See all 10 step-by-step workflows in [docs/README.md#real-world-use-cases](docs/
 
 ## 5. CLI Reference (`ngpowers` / `ngp`)
 
-All `108` canonical commands across `9` groups run via `ngpowers <command>` (or `ngp <command>`) with unified `--dir`/`--project-root`, `--json`, and typo recovery (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
+All `109` canonical commands across `9` groups run via `ngpowers <command>` (or `ngp <command>`) with unified `--dir`/`--project-root`, `--json`, and typo recovery (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
 
 <details>
 <summary>Browse CLI Commands by Group (Profiles, SDD 2.0, Flow/Policy/ACP, AI-PSLC, Environment, Worktrees, Context, Quality & Security)</summary>
@@ -374,6 +374,7 @@ All `108` canonical commands across `9` groups run via `ngpowers <command>` (or 
 | `ngpowers update [--dir <path>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Non-destructively refresh links, hooks, stale `scripts` links, and MCP config without overwriting `.ngpowers/config.yml` |
 | `ngpowers uninstall [--dir <path>]` | Remove NGPowers links and managed hooks cleanly while keeping user configs and `state.db` |
 | `ngpowers doctor [--dir <path>] [--fix] [--json]` | Check `FRAMEWORK_ROOT`/`PROJECT_ROOT` isolation, `state.db`, config schema sync, scanners, and links |
+| `ngpowers network <status\|resolve\|probe\|reset\|flush> [--json]` | Inspect `.dev` -> `.ru` mirror failover, sticky negative-cache (`~/.config/ngpowers/`), and endpoint overrides |
 | `ngpowers diagnose [--fix-all]` | Detect and repair worktree/`state.db`/archive drift, `TASK_ID_COLLISION`, and polyrepo orphans |
 | `ngpowers setup-hooks [--with-pre-push]` | Install Git `pre-commit`, `post-checkout`, `post-merge`, and optional `pre-push` (`skill-audit` + diff-mutation) |
 | `ngpowers agy-hooks --format <antigravity\|claude\|cursor> --event <SessionStart\|PreToolUse\|PostToolUse\|Stop>` | Deterministic hook handler and hardware Scope Guard for Antigravity, Claude Code, and Cursor |

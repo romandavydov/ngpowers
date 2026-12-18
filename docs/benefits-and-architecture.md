@@ -122,6 +122,7 @@ Since `v2.0.0`, NGPowers has enforced defense-in-depth across its own runtime su
   * `get_project_root()` skips `$HOME/.ngpowers` and `$NGPOWERS_HOME` inside nested Git repositories.
   * Installs cleanly via editable mode (`pip install -e .`) or standalone wheel (`uv tool install ngpowers` / `pip install .` via [setup.py](../setup.py) assets in `share/ngpowers/`). Ephemeral `uvx` runs automatically copy assets locally instead of symlinking into `uv` cache, and `ngpowers doctor` flags dangling links or ephemeral paths.
   * [ngpowers/cli/installer.py](../ngpowers/cli/installer.py) writes dual-schema `.vscode/mcp.json` (`mcpServers` + `servers`) and manages isolated `.gitignore` blocks without touching user entries.
+  * [network.py](../ngpowers/core/network.py) and [mirror_state.py](../ngpowers/core/mirror_state.py) provide bounded stdlib HTTP (`800ms` connect / `1200ms` read / `1500ms` deadline), DNS sinkhole and DPI block detection, `.dev` -> `.ru` sticky failover (`12h` TTL in `~/.config/ngpowers/`), non-blocking detached telemetry spooling ([telemetry_remote.py](../ngpowers/core/telemetry_remote.py)), and TTY-only `stderr` Update Notifier ([update_notifier.py](../ngpowers/core/update_notifier.py)) without affecting exit codes or `--json` stdout.
 
 ---
 

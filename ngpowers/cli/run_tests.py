@@ -69,6 +69,7 @@ def _run_single_module(
     env.pop("NGPOWERS_PROJECT_ROOT", None)
     env["FRAMEWORK_ROOT"] = framework_root
     env["NGPOWERS_DISABLE_TELEMETRY"] = "1"
+    env.setdefault("NGPOWERS_DISABLE_UPDATE_NOTIFIER", "1")
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{framework_root}{os.pathsep}{existing_pp}" if existing_pp else framework_root
     proc = subprocess.run(

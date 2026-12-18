@@ -122,6 +122,7 @@ flowchart LR
   * `get_project_root()` игнорирует `$HOME/.ngpowers` и `$NGPOWERS_HOME` при поиске корня вложенного Git-репозитория.
   * Пакет ставится как в editable-режиме (`pip install -e .`), так и как полноценный wheel (`uv tool install ngpowers` / `pip install .` через [setup.py](../setup.py) с ресурсами в `share/ngpowers/`). При эфемерном запуске через `uvx` инсталлятор автоматически копирует ассеты локально вместо создания симлинков в кэш `uv`, а `ngpowers doctor` выявляет битые ссылки и эфемерные пути.
   * Инсталлятор [ngpowers/cli/installer.py](../ngpowers/cli/installer.py) пишет двойную схему `.vscode/mcp.json` (`mcpServers` + `servers`) и управляет изолированным блоком `.gitignore` без потери пользовательских записей.
+  * Модули [network.py](../ngpowers/core/network.py) и [mirror_state.py](../ngpowers/core/mirror_state.py) обеспечивают ограниченный по дедлайну stdlib HTTP (`800ms` connect / `1200ms` read / `1500ms` deadline), детект DNS-подмены и DPI-блокировок, sticky-фоллбэк `.dev` -> `.ru` (`TTL 12h` в `~/.config/ngpowers/`), фоновую очередь телеметрии ([telemetry_remote.py](../ngpowers/core/telemetry_remote.py)) и TTY-уведомления об обновлениях в `stderr` ([update_notifier.py](../ngpowers/core/update_notifier.py)) без влияния на exit-коды и `--json` вывод в `stdout`.
 
 ---
 

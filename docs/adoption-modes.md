@@ -91,6 +91,9 @@ See the hands-on walkthrough in [Case 10: Lean Harness](cases/10-lean-harness-co
 | **Root isolation guard** | Operates at current repository root | `ngpowers.core.config.get_project_root()` ignores `$HOME/.ngpowers` inside nested Git repositories |
 | **When to pick** | Different repos pin different NGPowers versions/presets and version IDE integration per project | An organization shares one standard across many services without adding skill directories to every repo |
 
+### Mirror Failover, Corporate Proxies & Offline Mode
+NGPowers defaults to `ngpowers.dev` with automatic failover to `ngpowers.ru` (`network.mirror: auto` with `12h` sticky cache under `~/.config/ngpowers/`). Corporate, air-gapped, and self-hosted environments can override routing via `.ngpowers/config.yml` (`network:` / `telemetry.remote_enabled`) or environment variables (`NGPOWERS_MIRROR=auto|dev|ru|off`, `NGPOWERS_OFFLINE=1`, `NGPOWERS_TELEMETRY_ENDPOINT`, `NGPOWERS_CA_BUNDLE`), and verify effective resolution with `ngpowers network status --json`.
+
 ---
 
 ## 5. Switching Modes & Clean Uninstall

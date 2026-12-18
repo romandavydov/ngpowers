@@ -59,7 +59,7 @@ flowchart LR
   4. Deterministic quality gates (`Test Honesty`, `Traceability`, `Code Review`, `OWASP`, Circuit Breaker).
   5. `Flow Engine` + declarative `Policy Engine` + `Agent Control Plane (ACP R0–R5)`.
   6. Closed-loop `PDLC <-> AI-PSLC` contract and skill atrophy prevention (`No-AI Drills`).
-  7. Internal framework hardening (Guardrails, Kill-Switch, Path Traversal and Command Injection guards, SQLite `WAL`, non-editable wheel).
+  7. Internal framework hardening (Guardrails, Kill-Switch, Path Traversal and Command Injection guards, SQLite `WAL`, bounded `.dev` -> `.ru` mirror failover via `ngpowers network`, non-editable wheel).
   8. Observability (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, `Delegation ROI`, `CLI Friction`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
   9. Lean Harness & CLI-First: `mcp_mode: off` (`0` MCP tools by default, plus `resources` with `5` read-only URIs and `bridge` with `1` `ngpowers_cli` bridge), `agent_roster: lean`, multi-IDE hooks `ngpowers agy-hooks` (Antigravity, Claude Code, Cursor) + GigaCode support, hardware and post-hoc `git diff` Scope Guard (`in_scope_files` / `out_of_scope_files`), `max_parallel_dev_subagents`, self-evals, and `ngpowers test`.
 * **[adoption-modes.md](adoption-modes.md)** — practical guide to choosing integration depth: matrix of all `10` presets (`10–32` base skills with `include_admin_skills: false`, up to `37` with `admin`, and `54` total with stacks/events), `--scope project` vs. `--scope global`, MCP 2.0 modes (`off`: `0`, `resources`: `0` tools / `5` read-only URIs, `bridge`: `1` tool `ngpowers_cli` / `5` URIs), `agent_roster: lean | full`, multi-IDE targets (`antigravity`, `claude`, `cursor`, `opencode`, `gigacode`), upgrade paths, and clean uninstall.

@@ -357,6 +357,66 @@ def load_profile(project_root=None):
             pass
     return profile
 
+def get_user_config_dir() -> str:
+    """Resolve the user-global config/cache directory (`NGPOWERS_CACHE_DIR` -> `$XDG_CONFIG_HOME/ngpowers` -> `~/.config/ngpowers`)."""
+    override = str(os.environ.get("NGPOWERS_CACHE_DIR") or "").strip()
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    xdg = str(os.environ.get("XDG_CONFIG_HOME") or "").strip()
+    if xdg:
+        return os.path.abspath(os.path.join(os.path.expanduser(xdg), "ngpowers"))
+    return os.path.abspath(os.path.join(os.path.expanduser("~"), ".config", "ngpowers"))
+
+def load_user_config() -> Dict[str, Any]:
+    """Load optional user-global YAML config from `<user_config_dir>/config.yml` (fail-open)."""
+    cfg_path = os.path.join(get_user_config_dir(), "config.yml")
+    if not os.path.isfile(cfg_path):
+        return {}
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            loaded = yaml.safe_load(f)
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+def load_user_network_config() -> Dict[str, Any]:
+    """Return the `network` block from user-global `<user_config_dir>/config.yml`."""
+    net = load_user_config().get("network")
+    return net if isinstance(net, dict) else {}
+
+def _read_raw_project_config(project_root=None) -> Dict[str, Any]:
+    """Read raw project config.yml without merged defaults so explicit overrides can be distinguished."""
+    root = project_root or get_project_root()
+    cfg_path = resolve_config_path(root)
+    if not os.path.isfile(cfg_path):
+        return {}
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            loaded = yaml.safe_load(f)
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+def _merge_explicit_section(section_name: str, project_root=None) -> Dict[str, Any]:
+    """Merge default section <- user-global config <- explicitly configured project section."""
+    defaults = get_default_config().get(section_name)
+    base = copy.deepcopy(defaults) if isinstance(defaults, dict) else {}
+    user_sec = load_user_config().get(section_name)
+    if isinstance(user_sec, dict):
+        base = _deep_merge(base, user_sec)
+    proj_sec = _read_raw_project_config(project_root).get(section_name)
+    if isinstance(proj_sec, dict):
+        base = _deep_merge(base, proj_sec)
+    return base
+
+def get_network_config(project_root=None) -> Dict[str, Any]:
+    """Return resolved `network` settings preserving user-global values when project keys are omitted."""
+    return _merge_explicit_section("network", project_root=project_root)
+
+def get_updates_config(project_root=None) -> Dict[str, Any]:
+    """Return resolved `updates` settings merging user-global and explicit project overrides."""
+    return _merge_explicit_section("updates", project_root=project_root)
+
 def get_governance_config(project_root=None):
     return load_config(project_root).get("governance", {})
 

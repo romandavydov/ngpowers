@@ -18,14 +18,13 @@ import json
 import os
 import re
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.core.execution_backend import GuardrailsMiddleware, get_execution_backend
+from ngpowers.core.network import http_get_json_direct
 from ngpowers.core.config import (
     bootstrap_framework_paths,
     ensure_within_root,
@@ -88,28 +87,13 @@ def _make_signal(
 
 
 def _http_get_json(url: str, token_env: str = "", timeout: int = 10) -> Tuple[Optional[Any], Optional[str]]:
-    """Executes a strict read-only HTTP GET returning parsed JSON or an error string."""
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return None, f"Invalid URL scheme or host: {url}"
-
-    headers = {"Accept": "application/json", "User-Agent": "NGPowers-Observability/2.0"}
-    if token_env:
-        token_val = os.environ.get(token_env, "").strip()
-        if token_val:
-            headers["Authorization"] = f"Bearer {token_val}"
-
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=max(1, int(timeout))) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw), None
-    except urllib.error.HTTPError as exc:
-        return None, f"HTTP {exc.code}: {exc.reason}"
-    except urllib.error.URLError as exc:
-        return None, f"URL error: {exc.reason}"
-    except (TimeoutError, OSError, json.JSONDecodeError) as exc:
-        return None, f"Request failed: {exc}"
+    """Executes a strict read-only bounded HTTP GET returning parsed JSON or an error string."""
+    return http_get_json_direct(
+        url,
+        token_env=token_env,
+        headers={"Accept": "application/json", "User-Agent": "NGPowers-Observability/2.0"},
+        timeout=timeout,
+    )
 
 
 def _infer_category_from_name(name: str, default: str = "quality") -> str:

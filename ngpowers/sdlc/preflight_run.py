@@ -31,6 +31,7 @@ from ngpowers.core.config import (
     get_docs_path,
     get_project_root,
     load_config,
+    normalize_rel_path,
     parse_delta_tag_line,
     resolve_component_paths,
 )
@@ -140,7 +141,7 @@ def _infer_dispatch_role(task_item: Dict[str, Any]) -> str:
 
 
 def _norm_posix(path_str: str) -> str:
-    return path_str.replace("\\", "/").lstrip("./")
+    return normalize_rel_path(path_str)
 
 
 def _clean_md_cell(raw: str) -> str:
@@ -331,7 +332,7 @@ def _extract_dep_ids(raw_text: str, self_id: str) -> List[str]:
     return found
 
 
-def _normalize_repo_rel(raw_ref: str, project_root: str) -> Optional[str]:
+def _normalize_repo_rel(raw_ref: str, project_root: str, base_dir: Optional[str] = None) -> Optional[str]:
     """Normalize a file:/// URI or relative path to a POSIX path within project_root."""
     ref = unquote(raw_ref.strip())
     if not ref or ref.startswith(("http://", "https://", "#")):
@@ -343,28 +344,38 @@ def _normalize_repo_rel(raw_ref: str, project_root: str) -> Optional[str]:
     if not ref:
         return None
 
+    proj_abs = os.path.abspath(project_root)
     if ref.lower().startswith("file:///"):
         fs_path = ref[8:]
         # Handle Windows drive path `/d:/...` or `d:/...` vs relative `file:///docs/...`
         if len(fs_path) >= 2 and fs_path[1] == ":":
             cand = os.path.abspath(fs_path)
         else:
-            cand = os.path.abspath(os.path.join(project_root, fs_path.lstrip("/")))
+            cand = os.path.abspath(os.path.join(proj_abs, fs_path.lstrip("/")))
         try:
-            common = os.path.commonpath([os.path.abspath(project_root), cand])
-            if common != os.path.abspath(project_root):
+            common = os.path.commonpath([proj_abs, cand])
+            if common != proj_abs:
                 return None
-            rel = _norm_posix(os.path.relpath(cand, project_root))
+            rel = _norm_posix(os.path.relpath(cand, proj_abs))
         except ValueError:
             return None
     else:
         rel = _norm_posix(ref)
         if os.path.isabs(ref):
             try:
-                common = os.path.commonpath([os.path.abspath(project_root), os.path.abspath(ref)])
-                if common != os.path.abspath(project_root):
+                common = os.path.commonpath([proj_abs, os.path.abspath(ref)])
+                if common != proj_abs:
                     return None
-                rel = _norm_posix(os.path.relpath(ref, project_root))
+                rel = _norm_posix(os.path.relpath(ref, proj_abs))
+            except ValueError:
+                return None
+        elif base_dir and (ref.startswith("../") or ref.startswith("./") or ref.startswith("..\\") or ref.startswith(".\\")):
+            cand = os.path.abspath(os.path.join(base_dir, ref))
+            try:
+                common = os.path.commonpath([proj_abs, cand])
+                if common != proj_abs:
+                    return None
+                rel = _norm_posix(os.path.relpath(cand, proj_abs))
             except ValueError:
                 return None
 
@@ -578,8 +589,9 @@ def parse_subtask_spec(
             and any(hint in low_line for hint in TEST_CREATION_HINTS)
         )
 
+        spec_dir = os.path.dirname(os.path.abspath(spec_path))
         for raw_ref, is_link in candidates:
-            rel = _normalize_repo_rel(raw_ref, project_root)
+            rel = _normalize_repo_rel(raw_ref, project_root, base_dir=spec_dir)
             if not rel:
                 continue
             if not _looks_like_repo_file(rel, comp_prefixes, project_root, is_explicit_link=is_link):

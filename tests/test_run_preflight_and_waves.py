@@ -468,6 +468,26 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         self.assertIn("TASK-3", rq_ids)
         self.assertNotIn("TASK-4", rq_ids)
 
+    def test_dotfile_and_relative_parent_links_not_mangled(self):
+        tasks_dir = self.epic_dir / "tasks"
+        spec_file = tasks_dir / "TASK-6_dotfile_check.md"
+        spec_file.write_text(
+            "# TASK-6 — Dotfile preservation\n\n"
+            "* **Волна и Зависимости:** `Wave 1` | **Depends On:** `TASK-1`\n"
+            "* **Стек и Тип задачи:** `Python` (`sdk`)\n\n"
+            "## Delta Specs\n"
+            "- **[MODIFIED]** `.ngpowers/config.yml` — dotfile path should stay ignored\n"
+            "- **[MODIFIED]** [lib.py](../../../../sdk/lib.py) — relative link from tasks dir\n",
+            encoding="utf-8",
+        )
+        parsed = preflight_run.parse_subtask_spec(
+            str(spec_file),
+            str(self.tmp),
+            [{"name": "sdk", "raw_path": "sdk"}],
+        )
+        self.assertNotIn("ngpowers/config.yml", parsed["referenced_files"])
+        self.assertIn("sdk/lib.py", parsed["referenced_files"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -161,6 +161,9 @@ ngpowers test --all --parallel 2
 # Экспорт DORA + SDD + context_health + cli_telemetry (Friction Rate) + delegation ROI (scope_violations_total)
 ngpowers metrics export --format html --output .ngpowers/reports/dora.html
 ngpowers dispatch metrics --json
+
+# Проверка кэша зеркал .dev/.ru и переопределений без блокировки хуков и шума в --json stdout
+ngpowers network status --json
 ```
 
 ---

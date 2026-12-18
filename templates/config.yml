@@ -112,6 +112,28 @@ harness:
 telemetry:
   mandatory: false # true requires telemetry spans for verify/metrics gates
   export: ["html", "jsonl"] # Supported export formats (html, jsonl, otel)
+  remote_enabled: true # Send anonymous CLI usage/friction pings asynchronously (opt-out via false or NGPOWERS_DISABLE_TELEMETRY=1)
+
+# --- Mirror Failover & Endpoint Resolution ---
+network:
+  mirror: "auto" # auto (.dev primary with .ru fallback) | dev | ru | off
+  connect_timeout_ms: 800 # Bounded TCP/TLS connect timeout per mirror attempt
+  read_timeout_ms: 1200 # Bounded HTTP response read timeout
+  attempt_deadline_ms: 1500 # Hard wall-clock deadline per mirror attempt (DNS + TCP + TLS + read)
+  sticky_ttl_hours: 12 # Negative-cache TTL (6..24h recommended) when .dev falls back to .ru
+  probe_interval_minutes: 60 # Periodic background revalidation interval back to .dev
+  offline_backoff_seconds: 300 # Short cooldown when both .dev and .ru are unreachable
+  ca_bundle: "" # Optional custom CA PEM path for corporate TLS inspection proxies
+  proxy_url: "" # Optional explicit HTTP(S) proxy URL (defaults to HTTPS_PROXY/HTTP_PROXY/NO_PROXY)
+  endpoints:
+    telemetry: "" # Explicit self-hosted telemetry endpoint (disables public mirror fallback)
+    updates: "" # Explicit self-hosted update manifest URL
+    docs: "" # Explicit internal docs URL
+
+# --- Non-Blocking Update Notifier ---
+updates:
+  notifier_enabled: true # Check for new versions in background and print 1-line notice only to interactive TTY stderr
+  check_interval_hours: 24 # Minimum interval between background version manifest checks
 
 # --- Phase 4 Verification & Testing Tiers ---
 verify:

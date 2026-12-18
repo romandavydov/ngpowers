@@ -96,6 +96,13 @@ class AgentTelemetry:
             # Observability failures must never crash the primary execution
             pass
 
+        if name.startswith("cli.") and str(os.environ.get("NGPOWERS_DISABLE_TELEMETRY") or "").strip().lower() not in ("1", "true", "yes"):
+            try:
+                from ngpowers.core.telemetry_remote import maybe_enqueue_span
+                maybe_enqueue_span(name, duration_ms, status, project_root=self.project_root)
+            except Exception:
+                pass
+
         return span_record
 
     @contextmanager

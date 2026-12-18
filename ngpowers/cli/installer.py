@@ -1307,6 +1307,7 @@ def main() -> None:
     parser.add_argument("--interactive", action="store_true", help="Launch 7-step interactive setup wizard")
     parser.add_argument("--non-interactive", action="store_true", help="Disable prompts for CI/automation")
     parser.add_argument("--quiet", action="store_true", help="Minimal installer output")
+    parser.add_argument("--check-update", action="store_true", help="Check remote version manifest via mirror failover during update")
     parser.add_argument("--init", action="store_true", help="Alias for action=init")
     parser.add_argument("--reconfigure", action="store_true", help="Alias for action=reconfigure")
     parser.add_argument("--update", action="store_true", help="Alias for action=update")
@@ -1402,6 +1403,18 @@ def main() -> None:
             mcp_mode=args.mcp_mode,
             interactive=(sys.stdin.isatty() and not args.non_interactive and not args.quiet),
         )
+        if args.check_update:
+            try:
+                from ngpowers.core.update_notifier import check_updates_now
+                upd_res = check_updates_now(force=True, project_root=target_dir)
+                res["update_check"] = upd_res
+                if not args.quiet and not args.json and upd_res.get("update_available"):
+                    print(
+                        f"[NGPowers] New version available: {upd_res['current_version']} -> "
+                        f"{upd_res['latest_version']} (mirror={upd_res.get('mirror') or '-'})"
+                    )
+            except Exception as exc:
+                res["update_check"] = {"status": "error", "error": str(exc)}
     else:
         res = uninstall_ngpowers(target_dir)
 

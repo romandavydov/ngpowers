@@ -455,6 +455,24 @@ def run_doctor(
     except Exception:
         pass
 
+    # 10. Offline Network & Mirror State Readiness (zero network I/O)
+    network_summary = None
+    try:
+        from ngpowers.cli.network_cli import get_network_status
+        net_st = get_network_status(project_root=project_root)
+        network_summary = {
+            "check": "network_mirror_readiness",
+            "status": "ok",
+            "mirror_mode": net_st.get("mirror_mode"),
+            "effective_mirror": net_st.get("effective_mirror"),
+            "sticky_active": bool(net_st.get("sticky_active")),
+            "offline_cooldown_active": bool(net_st.get("offline_cooldown_active")),
+            "cache_dir": net_st.get("cache_dir"),
+        }
+        checks.append(network_summary)
+    except Exception:
+        pass
+
     all_ok = all(c["status"] != "error" for c in checks)
     report = {
         "status": "healthy" if all_ok else "unhealthy",
@@ -519,6 +537,13 @@ def run_doctor(
             print(f"  AI-PSLC Readiness : {pslc_summary.get('status', 'unknown').upper()} (runtime={pslc_summary.get('runtime_mode')}, gaps={pslc_summary.get('gaps_count', 0)})")
             for g in pslc_summary.get("gaps", []):
                 print(f"    - [{g['code']}] {g['message']}")
+        if network_summary is not None:
+            print("-" * 65)
+            print(
+                f"  Network Mirror    : mode={network_summary.get('mirror_mode')} | "
+                f"effective={network_summary.get('effective_mirror')} "
+                f"(sticky={network_summary.get('sticky_active')})"
+            )
         if agent_actions_required:
             print("-" * 65)
             print("  Recommended Sync / Readiness Actions:")
@@ -767,10 +792,11 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                         orig_stderr.write(err_text)
         telemetry_disabled = str(os.environ.get("NGPOWERS_DISABLE_TELEMETRY") or "").strip().lower() in ("1", "true", "yes")
         if not is_help_call and not telemetry_disabled:
+            duration_ms = round((time.perf_counter() - t0) * 1000)
+            recorded_local = False
             try:
                 if os.path.isdir(os.path.join(project_root, ".ngpowers")):
                     from ngpowers.core.telemetry import AgentTelemetry
-                    duration_ms = round((time.perf_counter() - t0) * 1000)
                     AgentTelemetry(project_root).record_span(
                         name=f"cli.{leaf}",
                         duration_ms=duration_ms,
@@ -778,6 +804,24 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                         attributes={"args": [str(a) for a in forwarded_args[:5]]},
                         error_message=err_msg or None,
                     )
+                    recorded_local = True
+            except Exception:
+                pass
+            if not recorded_local and leaf not in ("agy_hooks", "server", "run_compact"):
+                try:
+                    from ngpowers.core.telemetry_remote import enqueue_cli_event
+                    enqueue_cli_event(
+                        command=leaf,
+                        status=status,
+                        duration_ms=duration_ms,
+                        project_root=project_root,
+                    )
+                except Exception:
+                    pass
+        if not is_help_call and leaf not in ("agy_hooks", "server", "run_compact", "network_cli"):
+            try:
+                from ngpowers.core.update_notifier import maybe_notify_and_refresh
+                maybe_notify_and_refresh(sys.argv[1:], project_root=project_root)
             except Exception:
                 pass
 
@@ -946,6 +990,18 @@ def main() -> None:
             if arg in ("--target", "--dir") and i + 1 < len(rest):
                 target_dir = rest[i + 1]
         rc = run_doctor(target_dir=target_dir, as_json=as_json, fix=do_fix, qa_only=qa_only)
+        if str(os.environ.get("NGPOWERS_DISABLE_TELEMETRY") or "").strip().lower() not in ("1", "true", "yes"):
+            try:
+                from ngpowers.core.telemetry_remote import enqueue_cli_event
+                enqueue_cli_event("doctor", status="OK" if rc == 0 else "ERROR", project_root=get_project_root(target_dir))
+            except Exception:
+                pass
+        if not as_json:
+            try:
+                from ngpowers.core.update_notifier import maybe_notify_and_refresh
+                maybe_notify_and_refresh(args, project_root=get_project_root(target_dir))
+            except Exception:
+                pass
         sys.exit(rc)
 
     if cmd == "list":
