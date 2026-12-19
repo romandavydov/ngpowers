@@ -25,10 +25,10 @@ from setup import _build_pypi_readme
 
 class TestPyPIReadme(unittest.TestCase):
     def render(self, markdown, ref=""):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GITHUB_REF": ref}):
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "README.md"
             path.write_text(markdown, encoding="utf-8")
-            result = _build_pypi_readme(path)
+            result = _build_pypi_readme(path, github_ref=ref)
             self.assertEqual(path.read_text(encoding="utf-8"), markdown)
             return result
 

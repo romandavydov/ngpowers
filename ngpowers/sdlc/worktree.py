@@ -370,6 +370,8 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
                     target_pkg_dir=target_pkg_dir,
                     mode=effective_nm_mode,
                 )
+                if prep_strategy == "symlink":
+                    _ensure_git_info_exclude(workspace_dir, os.path.relpath(target_node_modules, workspace_dir))
                 print(f"Prepared node_modules at {rel_path} using strategy: {prep_strategy}")
 
             # Copy and apply cross-platform collision-free port offsets to .env files

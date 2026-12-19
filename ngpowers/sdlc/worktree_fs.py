@@ -536,7 +536,11 @@ def _ensure_git_info_exclude(workspace_dir, rel_path):
         return
     ex_raw = ex_out.strip()
     ex_abs = ex_raw if os.path.isabs(ex_raw) else os.path.join(workspace_dir, ex_raw)
-    pattern = f"/{rel_clean}/" if "/" in rel_clean else f"{rel_clean}/"
+    # Git treats a symlink as a file, even when it points to a directory.
+    # Anchor the exclusion so sibling projects can still track the same basename.
+    pattern = f"/{rel_clean}"
+    if not os.path.islink(os.path.join(workspace_dir, rel_clean)):
+        pattern += "/"
     try:
         os.makedirs(os.path.dirname(ex_abs), exist_ok=True)
         existing = ""

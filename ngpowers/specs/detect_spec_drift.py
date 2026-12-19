@@ -417,9 +417,17 @@ def check_spec_drift_for_component(spec_path, project_root, diff_only=False, bas
 
     broken_pointers = []
     # Match markdown links: [text](file:///path) or [text](path)
-    link_matches = re.findall(r'\[([^\]]+)\]\((?:file:///)?([^\)#]+)(?:#[^\)]*)?\)', spec_content)
+    link_matches = re.findall(r'\[([^\]]+)\]\(([^\)#]+)(?:#[^\)]*)?\)', spec_content)
     for link_text, raw_target in link_matches:
-        target = unquote(raw_target.strip())
+        raw_target = raw_target.strip()
+        # Specs also use file:/// for repository- and component-relative paths.
+        if raw_target.startswith("file:///"):
+            from urllib.request import url2pathname
+
+            if os.path.exists(url2pathname(raw_target[7:])):
+                continue
+            raw_target = raw_target[8:]
+        target = unquote(raw_target)
         if target.startswith("http://") or target.startswith("https://") or target.startswith("mailto:") or not target:
             continue
         if "<" in target or ">" in target or "path/to" in target:

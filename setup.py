@@ -33,14 +33,14 @@ def _rewrite_link(match, ref):
     return f"{match['open']}{base}{path}{match['end']}"
 
 
-def _build_pypi_readme(readme_path: Path = ROOT / "README.md") -> str:
+def _build_pypi_readme(readme_path: Path = ROOT / "README.md", *, github_ref: str = "") -> str:
     """Rewrite relative Markdown images/links in README.md to GitHub URLs for PyPI."""
     if not readme_path.is_file():
         return ""
     lines = readme_path.read_text(encoding="utf-8").splitlines(keepends=True)
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     tag = f"v{version}"
-    ref = tag if os.getenv("GITHUB_REF") == f"refs/tags/{tag}" else "master"
+    ref = tag if github_ref == f"refs/tags/{tag}" else "master"
     fence = ""
     out = []
     for line in lines:
@@ -88,6 +88,6 @@ if __name__ == "__main__":
 
     setup(
         data_files=_collect_framework_data_files(),
-        long_description=_build_pypi_readme(),
+        long_description=_build_pypi_readme(github_ref=os.getenv("GITHUB_REF", "")),
         long_description_content_type="text/markdown",
     )

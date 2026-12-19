@@ -106,11 +106,18 @@ jobs:
           enable-cache: true
           python-version: "3.12"
 
+      # Installer tests require a stable interpreter outside the temporary uv cache.
+      - name: Prepare test environment
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/ngpowers-tests"
+          uv pip install --python "$RUNNER_TEMP/ngpowers-tests/bin/python" pyyaml
+          echo "$RUNNER_TEMP/ngpowers-tests/bin" >> "$GITHUB_PATH"
+
       - name: Verify EN/RU documentation parity and anti-slop
-        run: uv run --no-project --with pyyaml python -m ngpowers check-doc-slop --parity
+        run: python -m ngpowers check-doc-slop --parity
 
       - name: Run full NGPowers test suite
-        run: uv run --no-project --with pyyaml python -m ngpowers test --all --parallel 2
+        run: python -m ngpowers test --all --parallel 2
 
   publish-pypi:
     name: Publish to PyPI (OIDC)

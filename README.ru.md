@@ -221,6 +221,8 @@ ngpowers reconfigure --dir /path/to/your/project --preset pdlc-standard --env cu
 3. Обновляет управляемый блок маршрутизации `Requirement -> Implementation -> Verify` в точке входа IDE (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md` и др.) и `# >>> NGPowers managed ignores` в `.gitignore`.
 4. Настраивает хуки Antigravity (`.agents/plugins/ngpowers-mcp/plugin.json` + `hooks.json`), Claude Code (`.claude/settings.json`) и Cursor (`.cursor/hooks.json`) (`SessionStart` + `PreToolUse`, управляется `hooks.enabled`), сохраняет пользовательские MCP-серверы и ставит Git-хуки (`pre-commit`, `post-checkout`, `post-merge`). При `--mcp-mode resources|bridge` генерируются `.vscode/mcp.json` и `.agents/plugins/ngpowers-mcp/mcp_config.json`.
 
+При постоянной установке Git-хуки по очереди ищут `ngpowers`, Python активного виртуального окружения, интерпретатор, которым установили хуки, и Python из `PATH`. После переноса окружения обновите хуки командой `ngpowers setup-hooks` из нового окружения.
+
 ### Шаг 3. Первичная инициализация спецификаций (`/ngpowers-bootstrap`)
 
 Вызовите `/ngpowers-bootstrap` в чате с ИИ-агентом (или выполните `ngpowers reverse-spec --dir .`). Агент просканирует структуру репозитория, определит команды сборки/тестов и ветки Git, сгенерирует базовые живые спеки (`service_spec.md`) и активирует Git-хуки (`ngpowers setup-hooks`).

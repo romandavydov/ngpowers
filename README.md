@@ -221,6 +221,8 @@ During installation, the installer:
 3. Updates the managed `Requirement -> Implementation -> Verify` routing block in the target IDE entry document (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, etc.) and `# >>> NGPowers managed ignores` in `.gitignore`.
 4. Configures Antigravity (`.agents/plugins/ngpowers-mcp/plugin.json` + `hooks.json`), Claude Code (`.claude/settings.json`), and Cursor (`.cursor/hooks.json`) hooks (`SessionStart` + `PreToolUse`, controlled by `hooks.enabled`), preserves user MCP servers, and installs Git hooks (`pre-commit`, `post-checkout`, `post-merge`). With `--mcp-mode resources|bridge`, it also generates `.vscode/mcp.json` and `.agents/plugins/ngpowers-mcp/mcp_config.json`.
 
+For persistent installations, Git hooks try `ngpowers`, the active virtual environment, the Python interpreter used to install the hooks, then Python on `PATH`. To refresh existing hooks after moving the environment, run `ngpowers setup-hooks` from the new environment.
+
 ### Step 3. Bootstrap Project Specs (`/ngpowers-bootstrap`)
 
 Invoke `/ngpowers-bootstrap` in your AI chat (or run `ngpowers reverse-spec --dir .`). The agent scans the repository layout, detects build/test commands and Git branches, generates baseline living specs (`service_spec.md`), and installs Git hooks (`ngpowers setup-hooks`).

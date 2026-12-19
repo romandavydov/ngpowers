@@ -6,6 +6,7 @@ Enables automatic state hydration and SDLC quality gates across team workflow.
 """
 
 import os
+import shlex
 import sys
 import stat
 
@@ -24,6 +25,8 @@ if [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/bin/python" ]; then
     PYTHON_EXEC="$VIRTUAL_ENV/bin/python"
 elif [ -n "$VIRTUAL_ENV" ] && [ -f "$VIRTUAL_ENV/Scripts/python.exe" ]; then
     PYTHON_EXEC="$VIRTUAL_ENV/Scripts/python.exe"
+elif [ -x {installer_python} ]; then
+    PYTHON_EXEC={installer_python}
 elif command -v python3 >/dev/null 2>&1; then
     PYTHON_EXEC="python3"
 elif command -v python >/dev/null 2>&1; then
@@ -62,6 +65,8 @@ def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_ro
         )
     else:
         content = HOOK_TEMPLATE.format(
+            # Windows may expose a nonfunctional python3 app alias on PATH.
+            installer_python=shlex.quote(sys.executable.replace("\\", "/")),
             hook_name=hook_name,
             cli_cmd=cli_cmd,
             target_module=target_module,

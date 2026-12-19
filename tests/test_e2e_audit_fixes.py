@@ -12,11 +12,13 @@ Regression tests for all 9 defects discovered during E2E validation (DEF-01 .. D
 """
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,7 +26,7 @@ CLI = [sys.executable, "-m", "ngpowers"]
 
 sys.path.insert(0, str(ROOT))
 import ngpowers.mcp.server as mcp_server
-from ngpowers.cli import profile_manager
+from ngpowers.cli import hooks, profile_manager
 from ngpowers.specs import reverse_spec_gen
 from ngpowers.core import state_db
 from ngpowers.specs import sync_delta_spec
@@ -46,6 +48,8 @@ def _cli_env() -> dict:
     env.pop("PROJECT_ROOT", None)
     env.pop("NGPOWERS_PROJECT_ROOT", None)
     env["FRAMEWORK_ROOT"] = str(ROOT)
+    # Child processes start in temporary repositories outside this checkout.
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT), env.get("PYTHONPATH"))))
     env["PYTHONUTF8"] = "1"
     return env
 
@@ -56,6 +60,17 @@ class TestE2EAuditRegressions(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_persistent_hook_prefers_installer_python_over_path_alias(self):
+        executable = "C:/Dev Tools/Team's env/Scripts/python.exe"
+        with mock.patch.object(hooks, "is_ephemeral_uvx_runtime", return_value=False), \
+                mock.patch.object(sys, "executable", executable):
+            self.assertTrue(hooks.install_hook_file(str(self.tmp), "post-checkout",
+                                                   "ngpowers.sdlc.hydrate_state", "hydrate-state", str(ROOT)))
+        script = (self.tmp / "post-checkout").read_text(encoding="utf-8")
+        installer = script.index("PYTHON_EXEC=" + shlex.quote(executable))
+        self.assertLess(script.index("$VIRTUAL_ENV/Scripts/python.exe"), installer)
+        self.assertLess(installer, script.index("command -v python3"))
 
     def test_def01_worktree_merge_returns_nonzero_when_phase4_gate_blocks(self):
         repo = self.tmp / "def01_repo"

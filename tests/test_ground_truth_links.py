@@ -4,6 +4,7 @@ import sys
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 
 _test_dir = os.path.dirname(os.path.abspath(__file__))
 from ngpowers.specs.detect_spec_drift import check_spec_drift_for_component
@@ -22,6 +23,14 @@ class TestGroundTruthLinks(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_absolute_uri_with_spaces_and_component_relative_link(self):
+        spec = Path(self.svc_dir) / "service_spec.md"
+        doc = Path(self.temp_dir) / "shared notes.md"
+        doc.touch()
+        spec.write_text(f"[notes]({doc.as_uri()}#intro) [code](file:///billing.go)", encoding="utf-8")
+        result = check_spec_drift_for_component(str(spec), self.temp_dir)
+        self.assertEqual(result["broken_pointers"], [])
 
     def test_broken_pointer_detection(self):
         spec_path = os.path.join(self.svc_dir, "service_spec.md")
