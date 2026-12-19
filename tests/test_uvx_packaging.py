@@ -20,6 +20,41 @@ if str(ROOT) not in sys.path:
 
 from ngpowers.cli import installer, installer_links, main as cli_main
 from ngpowers.core import config as core_config
+from setup import _build_pypi_readme
+
+
+class TestPyPIReadme(unittest.TestCase):
+    def render(self, markdown, ref=""):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GITHUB_REF": ref}):
+            path = Path(tmp) / "README.md"
+            path.write_text(markdown, encoding="utf-8")
+            result = _build_pypi_readme(path)
+            self.assertEqual(path.read_text(encoding="utf-8"), markdown)
+            return result
+
+    def test_release_links_and_nested_image(self):
+        tag = "v" + (ROOT / "VERSION").read_text().strip()
+        self.assertEqual(
+            self.render('[![demo](./demo.svg)](<docs/intro page.md#start>)', f"refs/tags/{tag}"),
+            f"[![demo](https://raw.githubusercontent.com/romandavydov/ngpowers/{tag}/demo.svg)]"
+            f"(https://github.com/romandavydov/ngpowers/blob/{tag}/docs/intro%20page.md#start)",
+        )
+
+    def test_non_release_links(self):
+        for ref in ("", "refs/heads/master", "refs/tags/v0.0.0-invalid"):
+            with self.subTest(ref=ref):
+                self.assertEqual(
+                    self.render('[doc](a b.md "Title")', ref),
+                    '[doc](https://github.com/romandavydov/ngpowers/blob/master/a%20b.md "Title")',
+                )
+
+    def test_absolute_urls_and_code_are_preserved(self):
+        markdown = (
+            "[a](https://example.org) ![b](//example.org/i) [c](#part) [d](mailto:a@example.org)\n"
+            "`[example](file)` and ``![code](file)``\n"
+            "````md\n```\n[a](file)\n````\n~~~\n![b](file)\n~~~\n"
+        )
+        self.assertEqual(self.render(markdown), markdown)
 
 
 def _build_minimal_wheel_share(target_share: Path) -> None:

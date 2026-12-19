@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions
+    url: https://github.com/romandavydov/ngpowers/discussions
+    about: Questions, usage help, and general ideas
+  - name: Security Advisories
+    url: https://github.com/romandavydov/ngpowers/security/advisories/new
+    about: Privately report security vulnerabilities — do not open public issues

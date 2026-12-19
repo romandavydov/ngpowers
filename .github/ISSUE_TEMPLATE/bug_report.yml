@@ -1,0 +1,75 @@
+name: Bug Report
+description: Report a bug in NGPowers CLI, skills, hooks, or MCP server
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please check existing issues before opening a new one, and redact any tokens or private paths before submitting.
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: Clear and concise summary of what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact CLI commands or workflow steps that trigger the issue.
+      placeholder: |
+        1. Run `ngpowers ...`
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NGPowers version
+      description: Output of `ngpowers --version`.
+      placeholder: "2.3.0"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment (OS & Python version)
+      description: Output of `python --version` and your operating system.
+      placeholder: |
+        - OS: Windows 11 / Ubuntu 24.04 / macOS 15
+        - Python: 3.12.x
+    validations:
+      required: true
+  - type: dropdown
+    id: ide
+    attributes:
+      label: Coding Agent / IDE
+      options:
+        - Cursor
+        - Claude Code
+        - Google Antigravity
+        - Windsurf
+        - OpenCode / Codex CLI
+        - Qwen
+        - VS Code
+        - GigaCode
+        - CLI only / Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or command output
+      description: Please redact secrets, tokens, or sensitive paths before pasting.
+      render: shell
+    validations:
+      required: false
