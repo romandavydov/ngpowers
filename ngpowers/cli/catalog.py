@@ -681,9 +681,9 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="test",
         group="quality",
-        summary="Run fast unit or parallel integration test suites with clean buffered output",
+        summary="Run the framework test suite from an NGPowers source checkout",
         module="ngpowers.cli.run_tests",
-        usage="ngpowers test [--fast | --integration | --all] [--parallel [N]] [--list] [--json]",
+        usage="ngpowers test [--fast | --integration | --all] [--parallel [N]] [-v | --verbose] [--list] [--json]",
         examples=(
             "ngpowers test --fast",
             "ngpowers test --all --parallel 4",

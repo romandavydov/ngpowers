@@ -333,7 +333,7 @@ flowchart TD
 * **Сверхлёгкий Turn-0 профиль (`mcp_mode: off`, `agent_roster: lean`, `include_admin_skills: false`):** `0` MCP-инструментов в Turn-0 промптах (опциональны `resources` и `bridge`), `<= 5` стековых профилей субагентов и скрытие `5` редких `admin`-навыков.
 * **Мульти-IDE хуки и двухуровневый Scope Guard (`ngpowers agy-hooks`, `ngpowers dispatch`):** `ngpowers agy-hooks --format <antigravity|claude|cursor>` формирует сводку `SessionStart` (`<= 12` строк), а в `PreToolUse` включает аппаратный Scope Guard по `.ngpowers_handoff.json` (`in_scope_files` / `out_of_scope_files`), защиту от правок мимо worktree, гард под `run-compact` и блокировку опасных команд. В любой IDE (включая GigaCode без хуков) `ngpowers dispatch complete` выполняет post-hoc `git diff` Scope Audit.
 * **Параллелизм и гигиена (`code-map`, `run-compact`, `context-audit`, `hygiene`):** `circuit_breaker.max_parallel_dev_subagents` держит лимит `5`, `code-map` кэширует сигнатуры в `.ngpowers/code_map/`, `run-compact` архивирует полные логи и выводит последние `30` строк ошибок, а `context-audit` / `prune-context` / `hygiene` сжимают `.jsonl` (`5.0 MB` по умолчанию) и чистят пустые директории.
-* **Автопроверка харнеса (`harness-selftest` / `harness-eval`, `ngpowers test`):** проверяет `8` встроенных контрактов и `.ngpowers/evals/*.yml`, запускает `ngpowers test --fast | --all --parallel 2` и экспортирует `context_health`, `cli_telemetry` и `delegation` ROI через `ngpowers metrics export`. Подробнее — в [Кейсе 10](docs/cases/10-lean-harness-context-budget-and-hooks.ru.md).
+* **Автопроверка харнеса (`harness-selftest` / `harness-eval`, `ngpowers test`):** проверяет `8` встроенных контрактов и `.ngpowers/evals/*.yml`, в репозитории NGPowers запускает `ngpowers test --fast | --all --parallel 2` и экспортирует `context_health`, `cli_telemetry` и `delegation` ROI через `ngpowers metrics export`. Подробнее — в [Кейсе 10](docs/cases/10-lean-harness-context-budget-and-hooks.ru.md).
 
 ---
 
@@ -386,7 +386,7 @@ flowchart TD
 | `ngpowers skill-audit [--since <ref>\|--all] [--scanners auto\|native\|all] [--verify-lock\|--update-lock] [--fail-on low\|medium\|high] [--prune-baseline] [--fail-on-stale-baseline]` | Гибридный аудит безопасности и качества навыков (`SPEC/ERR/HON/SEC` + внешние сканеры + SHA-256 lockfile; алиас `audit-skills`) |
 | `ngpowers quick-validate <skill_dir> [--strict]` | Строгая валидация структуры, бюджета байтов и guardrails в `SKILL.md` |
 | `ngpowers harness-selftest` / `ngpowers harness-eval [--json]` | Самопроверка `8` контрактов харнеса (`mcp_v2_contract`, Turn-0, хуки) и сценариев `.ngpowers/evals/*.yml` |
-| `ngpowers test [--fast \| --all] [--parallel N]` | Быстрый или полный параллельный запуск тестов фреймворка с буферизацией вывода |
+| `ngpowers test [--fast \| --integration \| --all] [--parallel N]` | Тесты исходного кода NGPowers. Без тестовых модулей команда возвращает код `1` |
 | `ngpowers --version` / `-V` / `ngpowers version --bump X.Y.Z` / `ngpowers mcp [--mode off\|resources\|bridge]` | Версия CLI (`2.3.0`), SSOT-релизные бамп-обновления и опциональный сервер MCP 2.0 |
 
 ### Управление задачами, памятью и изолированными воркспейсами
@@ -467,7 +467,11 @@ NGPowers придерживается принципа **CLI-First без дуб
   - `ngpowers://events/inbox` — очередь инцидентов и групп ошибок аддона `events`.
 - **`mcp_mode: bridge` (`--mode bridge`):** те же **`5` ресурсов** плюс **`1` динамический CLI-мост `ngpowers_cli(command, args)`** (резолвит команды каталога [`ngpowers/cli/catalog.py`](ngpowers/cli/catalog.py) и read-only `doctor`, `version`, `list`, `help`, запрещая `run` и `mcp`, для клиентов без доступа к терминалу).
 
-Вызовы `ngpowers_cli` в режиме `bridge` и `ngpowers` CLI используют единый `GuardrailsMiddleware` и ACP Kill-Switch (`acp revoke --scope all`). Для быстрого прогона тестов используйте `ngpowers test --fast`, для полного параллельного — `ngpowers test --all --parallel 2`.
+Вызовы `ngpowers_cli` в режиме `bridge` и `ngpowers` CLI используют единый `GuardrailsMiddleware` и ACP Kill-Switch (`acp revoke --scope all`). В репозитории NGPowers для быстрого прогона тестов используйте `ngpowers test --fast`, для полного параллельного — `ngpowers test --all --parallel 2`.
+
+Пакеты wheel и sdist не включают тесты фреймворка. В установленном проекте используйте `ngpowers doctor` и `ngpowers harness-selftest`. При отсутствии тестов `ngpowers test --json` возвращает `passed: false` и код `1`.
+
+При ручном запуске Release собирает и проверяет пакеты без публикации. При отправке релизного тега, например `v2.3.0`, на коммите из `master` проверенные wheel и sdist публикуются в TestPyPI. После проверки контрольных сумм и установки назначенный ревьюер должен одобрить публикацию в окружении `pypi` в GitHub Actions. Затем те же файлы публикуются в PyPI, проходят повторную проверку и прикрепляются к релизу на GitHub.
 
 ---
 
@@ -488,7 +492,7 @@ NGPowers/
 ├── templates/                   # Шаблоны спек, product-context/OST/backlog, events_config.yml, security/, 9 YAML flows, политики, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git-хуки (pre-commit, post-checkout, post-merge, опциональный pre-push: skill-audit + diff-mutation)
 ├── docs/                        # Двуязычная документация EN/RU, режимы внедрения, skill-audit-report.md, демо за 25s (demo/), 10 кейсов (cases/)
-└── tests/                       # Набор модульных и регрессионных тестов (528 тестов в 83 модулях)
+└── tests/                       # Список тестовых модулей фреймворка — ngpowers test --list
 ```
 
 ### Директория `.ngpowers/` в целевом проекте (`PROJECT_ROOT`)

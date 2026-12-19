@@ -333,7 +333,7 @@ See all 10 step-by-step workflows in [docs/README.md#real-world-use-cases](docs/
 * **Ultra-Lean Turn-0 Profile (`mcp_mode: off`, `agent_roster: lean`, `include_admin_skills: false`):** Leaves `0` MCP tools in Turn-0 prompts (`resources` and `bridge` opt-in), mounts `<= 5` stack-matched subagents, and hides `5` rare `admin` skills.
 * **Multi-IDE Hooks & Two-Layer Scope Guard (`ngpowers agy-hooks`, `ngpowers dispatch`):** `ngpowers agy-hooks --format <antigravity|claude|cursor>` renders `<= 12`-line `SessionStart` summaries and enforces `.ngpowers_handoff.json` Scope Guard (`in_scope_files` / `out_of_scope_files`), worktree write protection, `run-compact` wrapping, and destructive command blocking in `PreToolUse`. Independently of IDE hooks (including GigaCode), `ngpowers dispatch complete` runs post-hoc `git diff` Scope Audit.
 * **Concurrency & Hygiene (`code-map`, `run-compact`, `context-audit`, `hygiene`):** `circuit_breaker.max_parallel_dev_subagents` caps fan-out at `5`, `code-map` caches AST symbols in `.ngpowers/code_map/`, `run-compact` stores full logs and prints the last `30` error lines, and `context-audit` / `prune-context` / `hygiene` rotate `.jsonl` logs (`5.0 MB` default) and clean stale worktrees.
-* **Automated Harness Self-Tests (`harness-selftest` / `harness-eval`, `ngpowers test`):** Verifies `8` built-in harness invariants plus custom `.ngpowers/evals/*.yml` cases, runs `ngpowers test --fast | --all --parallel 2`, and exports `context_health`, `cli_telemetry`, and `delegation` ROI via `ngpowers metrics export`. See [Case 10](docs/cases/10-lean-harness-context-budget-and-hooks.md).
+* **Automated Harness Self-Tests (`harness-selftest` / `harness-eval`, `ngpowers test`):** Verifies `8` built-in harness invariants plus custom `.ngpowers/evals/*.yml` cases, in a source checkout runs `ngpowers test --fast | --all --parallel 2`, and exports `context_health`, `cli_telemetry`, and `delegation` ROI via `ngpowers metrics export`. See [Case 10](docs/cases/10-lean-harness-context-budget-and-hooks.md).
 
 ---
 
@@ -386,7 +386,7 @@ All `109` canonical commands across `9` groups run via `ngpowers <command>` (or 
 | `ngpowers skill-audit [--since <ref>\|--all] [--scanners auto\|native\|all] [--verify-lock\|--update-lock] [--fail-on low\|medium\|high] [--prune-baseline] [--fail-on-stale-baseline]` | Hybrid skill security/quality audit (`SPEC/ERR/HON/SEC` + external scanners + SHA-256 lockfile; alias `audit-skills`) |
 | `ngpowers quick-validate <skill_dir> [--strict]` | Strict `SKILL.md` metadata, byte-budget, and guardrail validator |
 | `ngpowers harness-selftest` / `ngpowers harness-eval [--json]` | Self-test `8` core harness contracts (`mcp_v2_contract`, Turn-0, hooks) and `.ngpowers/evals/*.yml` |
-| `ngpowers test [--fast \| --all] [--parallel N]` | Fast or full parallel framework test runner with buffered output |
+| `ngpowers test [--fast \| --integration \| --all] [--parallel N]` | Run tests from an NGPowers source checkout. An empty suite returns exit code `1` |
 | `ngpowers --version` / `-V` / `ngpowers version --bump X.Y.Z` / `ngpowers mcp [--mode off\|resources\|bridge]` | CLI version (`2.3.0`), SSOT version bumps, and optional MCP 2.0 server |
 
 ### Tasks, Memory & Isolated Worktrees
@@ -467,7 +467,11 @@ NGPowers enforces **CLI-First with zero duplicated MCP wrappers** (`ngpowers mcp
   - `ngpowers://events/inbox` — incident and error-group queue from the `events` addon.
 - **`mcp_mode: bridge` (`--mode bridge`):** the same **`5` resources** plus **`1` dynamic CLI bridge `ngpowers_cli(command, args)`** (resolves commands from [`ngpowers/cli/catalog.py`](ngpowers/cli/catalog.py) plus read-only `doctor`, `version`, `list`, `help`, blocking `run` and `mcp` for shell-less clients).
 
-Both `ngpowers_cli` in `bridge` mode and the `ngpowers` CLI share `GuardrailsMiddleware` and ACP Kill-Switch (`acp revoke --scope all`). Run `ngpowers test --fast` for quick inner-loop verification or `ngpowers test --all --parallel 2` for full parallel execution.
+Both `ngpowers_cli` in `bridge` mode and the `ngpowers` CLI share `GuardrailsMiddleware` and ACP Kill-Switch (`acp revoke --scope all`). From an NGPowers source checkout, run `ngpowers test --fast` for quick inner-loop verification or `ngpowers test --all --parallel 2` for full parallel execution.
+
+The wheel and sdist omit framework tests. In an installed project, use `ngpowers doctor` and `ngpowers harness-selftest`. If no tests are found, `ngpowers test --json` reports `passed: false` and exits with code `1`.
+
+The Release workflow builds and tests packages on manual runs without publishing. Pushing a release tag such as `v2.3.0` on a commit from `master` publishes the tested wheel and sdist to TestPyPI. After checksum and installation checks, a required reviewer must approve the `pypi` deployment in GitHub Actions. The workflow publishes the same files to PyPI, verifies them again and creates the GitHub Release.
 
 ---
 
@@ -488,7 +492,7 @@ NGPowers/
 ├── templates/                   # Spec templates, product-context/OST/backlog, events_config.yml, security/, 9 YAML flows, policies, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git hooks (pre-commit, post-checkout, post-merge, optional 2-stage pre-push: skill-audit + diff-mutation)
 ├── docs/                        # Bilingual EN/RU docs, adoption modes, benefits, skill-audit-report.md, 25s demo (demo/), 10 cases (cases/)
-└── tests/                       # Unit and regression suite (528 tests across 83 modules)
+└── tests/                       # List framework test modules with ngpowers test --list
 ```
 
 ### `.ngpowers/` Inside Target Project (`PROJECT_ROOT`)

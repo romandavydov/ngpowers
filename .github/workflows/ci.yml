@@ -75,7 +75,7 @@ jobs:
         run: uv build
 
       - name: Validate PyPI metadata with twine
-        run: uvx twine check dist/*
+        run: uvx twine check --strict dist/*
 
       # GitVerse cloud runners are Linux-only. Test the local wheel in this job.
       - name: Smoke test on the mirror

@@ -92,6 +92,12 @@ def _run_single_module(
     }
 
 
+NO_TESTS = (
+    "No framework tests found for this selection. Run ngpowers test from an NGPowers "
+    "source checkout. For an installed project, use ngpowers doctor or ngpowers harness-selftest."
+)
+
+
 def run_suite(
     suite: str = "all",
     parallel: int = 1,
@@ -140,14 +146,18 @@ def run_suite(
         "passed_modules": sum(1 for r in results if r["passed"]),
         "failed_modules": len(failures),
         "duration_s": total_dur,
-        "passed": len(failures) == 0,
+        "passed": bool(results) and not failures,
+        **({"error": NO_TESTS} if not results else {}),
         "modules": results if verbose else [{"module": r["module"], "passed": r["passed"], "duration_s": r["duration_s"]} for r in results],
         "failures": failures,
     }
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="NGPowers Fast & Parallel Test Runner")
+    parser = argparse.ArgumentParser(
+        description="Run framework tests from an NGPowers source checkout.",
+        epilog="Package installations omit the test suite. Use ngpowers doctor or ngpowers harness-selftest.",
+    )
     grp = parser.add_mutually_exclusive_group()
     grp.add_argument("--fast", action="store_true", help="Run only fast unit/AST/schema test modules")
     grp.add_argument("--integration", action="store_true", help="Run only git/worktree/subprocess integration modules")
@@ -167,6 +177,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             "total_modules": len(classified["fast"]) + len(classified["integration"]),
             **classified,
         }
+        if not payload["total_modules"]:
+            payload.update(passed=False, error=NO_TESTS)
+            if args.json:
+                print(json.dumps(payload))
+            else:
+                print(NO_TESTS, file=sys.stderr)
+            return 1
         if args.json:
             print(json.dumps(payload, indent=2, ensure_ascii=False))
         else:
@@ -184,6 +201,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.json:
         print(json.dumps(rep, indent=2, ensure_ascii=False))
         return 0 if rep["passed"] else 1
+    if not rep["total_modules"]:
+        print(NO_TESTS, file=sys.stderr)
+        return 1
 
     print(
         f"[ngpowers test] suite={rep['suite']} parallel={rep['parallel']} "

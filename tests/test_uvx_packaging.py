@@ -8,7 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -18,9 +18,87 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ngpowers.cli import installer, installer_links, main as cli_main
+from ngpowers.cli import installer, installer_links, main as cli_main, run_tests
 from ngpowers.core import config as core_config
 from setup import _build_pypi_readme
+from tests import wheel_smoke
+
+
+class TestDistributionChecks(unittest.TestCase):
+    def test_release_promotes_one_build_only_after_approval(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+        triggers = workflow.get("on", workflow.get(True))  # PyYAML treats "on" as true.
+        self.assertIsNone(triggers["workflow_dispatch"])
+        self.assertEqual(set(triggers["push"]), {"tags"})
+        jobs = workflow["jobs"]
+        self.assertEqual(set(jobs["publish-testpypi"]["needs"]),
+                         {"validate-and-build", "smoke-test", "test-suite"})
+        self.assertEqual(jobs["publish-pypi"]["needs"], "verify-testpypi")
+        self.assertEqual(jobs["github-release"]["needs"], "verify-pypi")
+        for index in ("testpypi", "pypi"):
+            publish = jobs[f"publish-{index}"]
+            self.assertIn("github.event_name == 'push'", publish["if"])
+            self.assertIn("refs/tags/v", publish["if"])
+            self.assertEqual(publish["environment"]["name"], index)
+            self.assertIn("uv publish --trusted-publishing always", publish["steps"][-1]["run"])
+            verify = jobs[f"verify-{index}"]
+            self.assertEqual(verify["needs"], f"publish-{index}")
+            self.assertTrue(verify["steps"][-1]["run"].endswith(f"--published {index}"))
+            for job in (publish, verify, jobs["github-release"]):
+                downloads = [step["with"]["name"] for step in job["steps"]
+                             if step.get("uses", "").startswith("actions/download-artifact@")]
+                self.assertEqual(downloads, ["ngpowers-release-dist"])
+        approval = jobs["publish-pypi"]["steps"][0]["run"]
+        self.assertIn("$GITHUB_RUN_ID/approvals", approval)
+        self.assertIn('.state == "approved"', approval)
+        self.assertIn('.name == "pypi"', approval)
+
+    def test_empty_suite_fails_in_text_and_json(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(run_tests, "get_framework_root", return_value=root):
+            for args in ([], ["--list"], ["--fast"], ["--integration"], ["--all"]):
+                with self.subTest(args=args):
+                    out, err = io.StringIO(), io.StringIO()
+                    with redirect_stdout(out), redirect_stderr(err):
+                        self.assertEqual(run_tests.main(args), 1)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn("source checkout", err.getvalue())
+                    with redirect_stdout(out):
+                        self.assertEqual(run_tests.main(args + ["--json"]), 1)
+                    data = json.loads(out.getvalue())
+                    self.assertFalse(data["passed"])
+                    self.assertEqual(data["total_modules"], 0)
+                    self.assertIn("ngpowers doctor", data["error"])
+
+    def test_disallowed_members_in_both_formats(self):
+        for prefix in ("", "ngpowers-2.3.0/"):
+            for name in ("tests/test_cli.py", "pkg/__pycache__/x.pyc", ".git/config",
+                         "share/ngpowers/.env", "nested/.venv/bin/python", "../outside"):
+                with self.subTest(name=name), self.assertRaises(AssertionError):
+                    wheel_smoke._check_members([prefix + name])
+        wheel_smoke._check_members(["ngpowers/cli/run_tests.py", "share/ngpowers/.githooks/pre-commit"])
+
+    def test_download_checks_both_files_and_rejects_mismatches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "download"
+            target.mkdir()
+            names = ["ngpowers-1.tar.gz", "ngpowers-1-py3-none-any.whl"]
+            for name in names:
+                (root / name).write_bytes(name.encode())
+            metadata = {"urls": [{"filename": n, "url": "https://example.org/" + n} for n in names]}
+
+            def response(url, timeout):
+                if url == "https://test.pypi.org/pypi/ngpowers/1/json":
+                    return io.BytesIO(json.dumps(metadata).encode())
+                return io.BytesIO(url.rsplit("/", 1)[1].encode())
+
+            with mock.patch.object(wheel_smoke.urllib.request, "urlopen", side_effect=response):
+                wheel_smoke._download_published("testpypi", "1", root, target)
+                for name in names:
+                    self.assertEqual((target / name).read_bytes(), name.encode())
+                (root / names[1]).write_bytes(b"changed")
+                with self.assertRaisesRegex(AssertionError, "SHA256 mismatch"):
+                    wheel_smoke._download_published("testpypi", "1", root, target)
 
 
 class TestPyPIReadme(unittest.TestCase):

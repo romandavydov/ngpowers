@@ -10,6 +10,7 @@ Validates:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -17,6 +18,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Dict, List
@@ -78,19 +82,27 @@ def _is_link(path: Path) -> bool:
     return False
 
 
-def _verify_archives(dist_dir: Path, expected_version: str) -> Path:
-    wheels = sorted(dist_dir.glob("ngpowers-*.whl"))
-    sdists = sorted(dist_dir.glob("ngpowers-*.tar.gz"))
-    if not wheels:
-        raise AssertionError(f"No .whl archive found in {dist_dir}")
-    if not sdists:
-        raise AssertionError(f"No .tar.gz sdist archive found in {dist_dir}")
+def _check_members(names):
+    forbidden = {"tests", ".git", ".github", ".venv", "__pycache__", ".pytest_cache",
+                 ".ngpowers", ".env", "node_modules", ".idea", ".vscode", ".cursor"}
+    for name in names:
+        parts = name.replace("\\", "/").lower().split("/")
+        if (forbidden.intersection(parts) or ".." in parts or parts[0] == ""
+                or parts[-1].endswith((".pyc", ".pyo", ".pem", ".key", ".sqlite", ".db"))
+                or parts[-1].startswith(".env.")):
+            raise AssertionError(f"Unexpected distribution member: {name}")
 
-    wheel_path = wheels[-1]
-    sdist_path = sdists[-1]
+
+def _verify_archives(dist_dir: Path, expected_version: str) -> Path:
+    wheel_path = dist_dir / f"ngpowers-{expected_version}-py3-none-any.whl"
+    sdist_path = dist_dir / f"ngpowers-{expected_version}.tar.gz"
+    files = {p for p in dist_dir.iterdir() if p.name != ".gitignore"}
+    if files != {wheel_path, sdist_path}:
+        raise AssertionError(f"Expected only the wheel and sdist for {expected_version}: {files}")
 
     with zipfile.ZipFile(wheel_path, "r") as zf:
         names = zf.namelist()
+        _check_members(names)
         if not any(n.startswith("ngpowers/cli/main.py") for n in names):
             raise AssertionError("Wheel is missing ngpowers/cli/main.py")
         for req in REQUIRED_WHEEL_ASSETS:
@@ -99,12 +111,60 @@ def _verify_archives(dist_dir: Path, expected_version: str) -> Path:
 
     with tarfile.open(sdist_path, "r:gz") as tf:
         s_names = [m.name for m in tf.getmembers()]
+        _check_members(s_names)
         for suffix in REQUIRED_SDIST_SUFFIXES:
             if not any(n.endswith(suffix) for n in s_names):
                 raise AssertionError(f"Sdist is missing required file suffix: {suffix}")
 
     print(f"[OK] Verified wheel ({wheel_path.name}) & sdist ({sdist_path.name}) for v{expected_version}")
     return wheel_path
+
+
+def _download_published(index, version, dist_dir, target):
+    """Fetch exact archives from one index. Never resolve dependencies there."""
+    host = {"testpypi": "test.pypi.org", "pypi": "pypi.org"}[index]
+    url = f"https://{host}/pypi/ngpowers/{version}/json"
+    for attempt in range(12):
+        try:
+            with urllib.request.urlopen(url, timeout=20) as response:
+                urls = {item["filename"]: item["url"] for item in json.load(response)["urls"]}
+            for archive in dist_dir.glob("ngpowers-*"):
+                if archive.name not in urls:
+                    break
+                with urllib.request.urlopen(urls[archive.name], timeout=30) as response:
+                    data = response.read()
+                if hashlib.sha256(data).digest() != hashlib.sha256(archive.read_bytes()).digest():
+                    raise AssertionError(f"Published SHA256 mismatch: {archive.name}")
+                (target / archive.name).write_bytes(data)
+            else:
+                return
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404 and exc.code < 500:
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        if attempt < 11:
+            time.sleep(10)
+    raise RuntimeError(f"Could not retrieve both ngpowers {version} archives from {host}")
+
+
+def _check_install(archive, version, work_dir, env):
+    # A separate environment for each format catches missing build inputs in the sdist.
+    prefix = work_dir / ("wheel" if archive.suffix == ".whl" else "source")
+    scripts = prefix / ("Scripts" if os.name == "nt" else "bin")
+    _run(["uv", "venv", str(prefix)], work_dir, env)
+    _run(["uv", "pip", "install", "--python", str(prefix), str(archive)], work_dir, env)
+    for name in ("ngpowers", "ngp"):
+        cli = str(scripts / (name + (".exe" if os.name == "nt" else "")))
+        if _run([cli, "--version"], work_dir, env).stdout.strip() != f"ngpowers {version}":
+            raise AssertionError(f"Unexpected {name} version from {archive.name}")
+    _run([cli, "help", "test"], work_dir, env)
+    _run([cli, "test", "--help"], work_dir, env)
+    result = _run([cli, "test", "--all", "--json"], work_dir, env, check=False)
+    report = json.loads(result.stdout)
+    if result.returncode != 1 or report["passed"] or report["total_modules"] or not report["error"]:
+        raise AssertionError(f"Unexpected installed test result: {report}")
+    print(f"[OK] Installed and checked {archive.name}")
 
 
 def _clean_env(tool_dir: Path, bin_dir: Path, cache_dir: Path) -> Dict[str, str]:
@@ -122,16 +182,19 @@ def _clean_env(tool_dir: Path, bin_dir: Path, cache_dir: Path) -> Dict[str, str]
 def run_smoke(dist_dir: Path, expected_version: str) -> None:
     wheel_path = _verify_archives(dist_dir, expected_version)
 
-    tmp_root = Path(tempfile.mkdtemp(prefix="ngp_wheel_smoke_"))
+    # Keep uv's nested sdist build paths below MAX_PATH on Windows.
+    tmp_root = Path(tempfile.mkdtemp(prefix="n"))
     try:
         tool_dir = tmp_root / "uv_tools"
         bin_dir = tmp_root / "uv_bin"
-        cache_dir = tmp_root / "uv_cache"
+        cache_dir = tmp_root / "c"
         work_dir = tmp_root / "workspace"
         for d in (tool_dir, bin_dir, cache_dir, work_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         env = _clean_env(tool_dir, bin_dir, cache_dir)
+        _check_install(wheel_path, expected_version, work_dir, env)
+        _check_install(dist_dir / f"ngpowers-{expected_version}.tar.gz", expected_version, work_dir, env)
         exe_name = "ngpowers.exe" if sys.platform == "win32" else "ngpowers"
         ngp_bin = bin_dir / exe_name
 
@@ -266,8 +329,18 @@ def main() -> int:
         default=Path(__file__).resolve().parent.parent.joinpath("VERSION").read_text(encoding="utf-8").strip(),
         help="Expected package version",
     )
+    parser.add_argument("--published", choices=("testpypi", "pypi"),
+                        help="Verify published archives against the build before installing them")
     args = parser.parse_args()
-    run_smoke(Path(args.dist_dir).resolve(), args.version.strip())
+    dist = Path(args.dist_dir).resolve()
+    version = args.version.strip()
+    if args.published:
+        _verify_archives(dist, version)
+        with tempfile.TemporaryDirectory() as tmp:
+            _download_published(args.published, version, dist, Path(tmp))
+            run_smoke(Path(tmp), version)
+    else:
+        run_smoke(dist, version)
     return 0
 
 

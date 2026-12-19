@@ -5,16 +5,7 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
-    inputs:
-      publish_target:
-        description: "Publish target after smoke tests (PyPI requires a release tag)"
-        required: true
-        type: choice
-        default: "none"
-        options:
-          - none
-          - testpypi
-          - pypi
+    # Manual runs only build and test.
 
 permissions:
   contents: read
@@ -37,7 +28,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify tag matches VERSION and belongs to master
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           set -euo pipefail
@@ -64,7 +55,7 @@ jobs:
         run: uv build
 
       - name: Validate PyPI metadata with twine
-        run: uvx twine check dist/*
+        run: uvx twine check --strict dist/*
 
       - name: Upload release distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -75,7 +66,7 @@ jobs:
           retention-days: 14
 
   smoke-test:
-    name: Clean-Room Wheel Smoke (${{ matrix.os }})
+    name: Wheel & sdist smoke (${{ matrix.os }})
     needs: validate-and-build
     runs-on: ${{ matrix.os }}
     strategy:
@@ -102,7 +93,7 @@ jobs:
           python-version: "3.12"
           activate-environment: false
 
-      - name: Run clean-room wheel and uvx smoke test
+      - name: Run wheel, sdist and uvx smoke test
         run: uv run --no-project python tests/wheel_smoke.py --dist-dir dist
 
   test-suite:
@@ -142,38 +133,10 @@ jobs:
       - name: Run full NGPowers test suite
         run: python -m ngpowers test --all --parallel 2
 
-  publish-pypi:
-    name: Publish to PyPI (OIDC)
-    needs: [validate-and-build, smoke-test, test-suite]
-    if: >-
-      startsWith(github.ref, 'refs/tags/v') &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_target == 'pypi'))
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/p/ngpowers
-    permissions:
-      id-token: write
-    steps:
-      - name: Download release distributions
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ngpowers-release-dist
-          path: dist
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: false
-
-      - name: Publish via PyPI Trusted Publishing (OIDC)
-        run: uv publish
-
   publish-testpypi:
     name: Publish to TestPyPI (OIDC)
     needs: [validate-and-build, smoke-test, test-suite]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_target == 'testpypi'
+    if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -194,12 +157,97 @@ jobs:
           enable-cache: false
 
       - name: Publish to TestPyPI via OIDC
-        run: uv publish --publish-url https://test.pypi.org/legacy/
+        run: uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/
+
+  verify-testpypi:
+    name: Verify testpypi archives and clean installs
+    needs: publish-testpypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ngpowers-release-dist
+          path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+          python-version: "3.12"
+          activate-environment: false
+      - name: Compare both SHA256 digests and install downloaded packages
+        run: uv run --no-project python tests/wheel_smoke.py --dist-dir dist --published testpypi
+
+  publish-pypi:
+    name: Publish approved distributions to PyPI (OIDC)
+    needs: verify-testpypi
+    if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/ngpowers
+    permissions:
+      id-token: write
+      actions: read
+    steps:
+      # Fail closed if the environment's required reviewers are missing or bypassed.
+      - name: Require explicit PyPI approval for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[]; .state == "approved" and any(.environments[]; .name == "pypi"))' >/dev/null || {
+              echo "::error::Approval missing. Configure required reviewers on the pypi environment and approve this deployment."
+              exit 1
+            }
+
+      - name: Download release distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ngpowers-release-dist
+          path: dist
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: Publish via PyPI Trusted Publishing (OIDC)
+        run: uv publish --trusted-publishing always
+
+  verify-pypi:
+    name: Verify pypi archives and clean installs
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ngpowers-release-dist
+          path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+          python-version: "3.12"
+          activate-environment: false
+      - name: Compare both SHA256 digests and install downloaded packages
+        run: uv run --no-project python tests/wheel_smoke.py --dist-dir dist --published pypi
 
   github-release:
     name: Create GitHub Release
-    needs: [validate-and-build, publish-pypi]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify-pypi
+    if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write

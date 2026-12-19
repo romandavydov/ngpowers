@@ -349,7 +349,6 @@ class TestMutationRunner(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            import time as _time
             report_json = root / "report.json"
             rc = mutation_runner.main(
                 [
@@ -369,14 +368,26 @@ class TestMutationRunner(unittest.TestCase):
             data = json.loads(report_json.read_text(encoding="utf-8"))
             self.assertEqual(data["targets"], [])
 
-            # Also verify partial mutant loop termination keeps totals consistent
-            summary_partial = mutation_runner.run_mutations_for_file(
-                project_root=str(root),
-                target_rel="slow.py",
-                test_files=["tests/test_slow.py"],
-                min_timeout=5.0,
-                deadline=_time.monotonic() + 1.5,
-            )
+            # Expire the budget after one real mutant, independent of Python startup time.
+            run_tests = mutation_runner._run_test_suite
+            with mock.patch.object(mutation_runner, "time", wraps=mutation_runner.time) as clock:
+                clock.monotonic.return_value = 0.0
+
+                def run_and_advance(*args, **kwargs):
+                    result = run_tests(*args, **kwargs)
+                    if target.read_text(encoding="utf-8") != original:
+                        clock.monotonic.return_value = 10.0
+                    return result
+
+                with mock.patch.object(mutation_runner, "_run_test_suite", run_and_advance):
+                    summary_partial = mutation_runner.run_mutations_for_file(
+                        project_root=str(root),
+                        target_rel="slow.py",
+                        test_files=["tests/test_slow.py"],
+                        min_timeout=5.0,
+                        deadline=10.0,
+                    )
+            self.assertEqual(summary_partial.total, 1)
             self.assertEqual(target.read_text(encoding="utf-8"), original)
             self.assertEqual(
                 summary_partial.total,

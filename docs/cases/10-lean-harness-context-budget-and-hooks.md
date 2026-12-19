@@ -28,7 +28,7 @@ ngpowers update --dir .
 ngpowers reconfigure --dir . --preset pdlc-standard --mcp-mode resources --agent-roster lean --no-include-admin-skills --org-mode small_team
 ```
 
-**How CLI-First + MCP 2.0 execution works:** 100% of imperative orchestration runs through the unified CLI (`ngpowers begin-task`, `ngpowers checkpoint`, `ngpowers worktree spawn`, `ngpowers dispatch`, `ngpowers db`, `ngpowers test --fast`):
+**How CLI-First + MCP 2.0 execution works:** 100% of imperative orchestration runs through the unified CLI (`ngpowers begin-task`, `ngpowers checkpoint`, `ngpowers worktree spawn`, `ngpowers dispatch`, `ngpowers db`):
 
 ```bash
 ngpowers begin-task --task TASK-301 --title "Payment retries" --service backend --json
@@ -154,6 +154,7 @@ ngpowers harness-selftest
 ngpowers harness-eval --json
 
 # Fast/full parallel framework test runner with buffered output
+# Only in an NGPowers source checkout
 ngpowers test --fast --parallel 2
 ngpowers test --all --parallel 2
 
