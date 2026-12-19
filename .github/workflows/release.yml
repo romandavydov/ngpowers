@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_target:
-        description: "Publish target after clean-room smoke tests pass"
+        description: "Publish target after smoke tests (PyPI requires a release tag)"
         required: true
         type: choice
         default: "none"
@@ -19,15 +19,22 @@ on:
 permissions:
   contents: read
 
+env:
+  NGPOWERS_DISABLE_TELEMETRY: "1"
+  NGPOWERS_DISABLE_UPDATE_NOTIFIER: "1"
+  UV_VERSION: "0.14.0"
+
 jobs:
   validate-and-build:
+    if: github.server_url == 'https://github.com' && github.repository == 'romandavydov/ngpowers'
     name: Validate Tag & Build Dist
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Verify tag matches VERSION and belongs to master
         if: startsWith(github.ref, 'refs/tags/v')
@@ -40,17 +47,18 @@ jobs:
             echo "Error: tag '${GITHUB_REF_NAME}' does not match VERSION '${FILE_VER}'" >&2
             exit 1
           fi
-          git fetch origin master
           if ! git merge-base --is-ancestor HEAD origin/master; then
             echo "Error: release tag '${GITHUB_REF_NAME}' must point to a commit on master" >&2
             exit 1
           fi
 
       - name: Set up uv and Python
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          enable-cache: true
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
           python-version: "3.12"
+          activate-environment: false
 
       - name: Build sdist and wheel
         run: uv build
@@ -59,10 +67,11 @@ jobs:
         run: uvx twine check dist/*
 
       - name: Upload release distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ngpowers-release-dist
           path: dist/
+          if-no-files-found: error
           retention-days: 14
 
   smoke-test:
@@ -75,19 +84,23 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Download release distributions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ngpowers-release-dist
           path: dist
 
       - name: Set up uv and Python
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: false
           python-version: "3.12"
+          activate-environment: false
 
       - name: Run clean-room wheel and uvx smoke test
         run: uv run --no-project python tests/wheel_smoke.py --dist-dir dist
@@ -98,20 +111,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up uv and Python
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          enable-cache: true
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
           python-version: "3.12"
+          activate-environment: false
 
-      # Installer tests require a stable interpreter outside the temporary uv cache.
+      # The tests and their Git hooks must use the same persistent environment.
       - name: Prepare test environment
         run: |
           uv venv --python 3.12 "$RUNNER_TEMP/ngpowers-tests"
           uv pip install --python "$RUNNER_TEMP/ngpowers-tests/bin/python" pyyaml
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/ngpowers-tests" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/ngpowers-tests/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the test interpreter and hook dependencies
+        run: |
+          python -c 'import os, sys, yaml; assert os.path.samefile(sys.prefix, os.environ["VIRTUAL_ENV"])'
+          "$VIRTUAL_ENV/bin/python" -c 'import yaml'
 
       - name: Verify EN/RU documentation parity and anti-slop
         run: python -m ngpowers check-doc-slop --parity
@@ -122,7 +145,9 @@ jobs:
   publish-pypi:
     name: Publish to PyPI (OIDC)
     needs: [validate-and-build, smoke-test, test-suite]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_target == 'pypi')
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_target == 'pypi'))
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -131,13 +156,16 @@ jobs:
       id-token: write
     steps:
       - name: Download release distributions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ngpowers-release-dist
           path: dist
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
 
       - name: Publish via PyPI Trusted Publishing (OIDC)
         run: uv publish
@@ -154,13 +182,16 @@ jobs:
       id-token: write
     steps:
       - name: Download release distributions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ngpowers-release-dist
           path: dist
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
 
       - name: Publish to TestPyPI via OIDC
         run: uv publish --publish-url https://test.pypi.org/legacy/
@@ -174,7 +205,7 @@ jobs:
       contents: write
     steps:
       - name: Download release distributions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ngpowers-release-dist
           path: dist
@@ -182,6 +213,4 @@ jobs:
       - name: Create GitHub Release with dist artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/* --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
