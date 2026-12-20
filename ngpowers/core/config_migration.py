@@ -109,10 +109,12 @@ def _build_fallback_default_config() -> Dict[str, Any]:
             "mcp_mode": "off",
             "agent_roster": "lean",
             "include_admin_skills": False,
+            "language": "en",
             "stacks": [],
             "addons": [],
             "ides": [],
         },
+        "templates": {"pack": "en"},
         "context_overlays": [],
         "specs": {
             "topology": "capability",
@@ -496,7 +498,7 @@ def migrate_project_config(project_root=None):
     os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
     merged = _cfg().load_config(project_root)
     with open(cfg_path, "w", encoding="utf-8") as f:
-        yaml.dump(merged, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        f.write(_cfg().dump_project_config_yaml(merged))
     return {
         "status": "migrated" if before["missing_keys"] or not before["config_exists"] else "up_to_date",
         "config_path": cfg_path,

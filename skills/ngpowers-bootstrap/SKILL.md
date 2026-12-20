@@ -23,7 +23,7 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
 2. **Topology Confirmation & Bootstrap Interview:**
    - Ask the user in their language (via [ngpowers-grill-me](../ngpowers-grill-me/SKILL.md) or direct dialog):
      1. **Generate live specs now?**
-        - `Yes` (Recommended) — spawn subagents for deep codebase audit and live PSDD specs (written in Russian).
+        - `Yes` (Recommended) — spawn subagents for deep codebase audit and live PSDD specs (in `profile.language`, English by default).
         - `No` — create `.ngpowers/config.yml`, rules, and Git hooks only (defer spec generation).
      2. **Spec granularity (if generating):**
         - `Capability-based` (Recommended) — split into `<service>/specs/<capability>.spec.md` per [specs_topology.md](../../templates/specs_topology.md).
@@ -49,11 +49,11 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
 3. **Parallel Component Audit (Fan-Out Subagents):**
    - *Skip if step 2 chose not to generate specs.*
    - Spawn subagents via `invoke_subagent` in parallel batches of up to 5 components per turn.
-   - Each subagent recursively traverses `<service_path>`, inspects shared workspace packages (`pkg/*`, `internal/common/*`), generates `<service_path>/service_spec.md` (in Russian), and — if `Capability-based` — creates `<service_path>/specs/<capability>.spec.md` using [templates/capability_spec.md](../../templates/capability_spec.md).
+   - Each subagent recursively traverses `<service_path>`, inspects shared workspace packages (`pkg/*`, `internal/common/*`), generates `<service_path>/service_spec.md` (in `profile.language`, English by default), and — if `Capability-based` — creates `<service_path>/specs/<capability>.spec.md` using [templates/capability_spec.md](../../templates/capability_spec.md).
    - Each subagent returns the factual JSON contract (stack, capabilities, dependencies, build/lint/test commands).
 
 4. **Aggregation & Visual Graph (Fan-In):**
-   - Parent generates root `service_spec.md` (in Russian, based on `templates/workspace_master_spec.md`) with a **Mermaid architecture diagram** linking services and databases (if specs were generated).
+   - Parent generates root `service_spec.md` (in `profile.language`, English by default, based on `templates/workspace_master_spec.md`) with a **Mermaid architecture diagram** linking services and databases (if specs were generated).
    - Parent writes `.ngpowers/config.yml` with exact topology (`specs.topology`, `specs.granularity`), doc paths, and verified build/test commands.
 
 5. **Rules, Hooks & AI-PSLC / Product Owner Day 0 Onboarding:**

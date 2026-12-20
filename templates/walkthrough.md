@@ -1,39 +1,39 @@
-# Итоговый отчёт верификации: <Feature ID / Название задачи>
+# Verification Walkthrough: <Feature ID / Task Name>
 
-* **Задача:** `<Feature ID>`
-* **Ветка / Коммит:** `<branch>` (`<commit_sha>`)
-* **Ответственный владелец (Accountable Human):** <Имя / Роль>
-* **Дата:** `<YYYY-MM-DD>`
+* **Task:** `<Feature ID>`
+* **Branch / Commit:** `<branch>` (`<commit_sha>`)
+* **Accountable Human:** <Name / Role>
+* **Date:** `<YYYY-MM-DD>`
 
-## 1. Сводка изменений
+## 1. Change Summary
 
-Опишите за 2–4 предложения суть реализованных изменений, ключевые затронутые модули и измеримый эффект (например, снижение p95 latency или закрытие уязвимости).
+Summarize implemented changes, affected modules, and measured impact (e.g., p95 latency reduction or closed vulnerability) in 2-4 sentences.
 
-## 2. Изменённые компоненты и файлы
+## 2. Modified Components & Files
 
-- `[путь/к/файлу.go](file:///path/to/file.go)` — краткое назначение изменения в модуле.
-- `[путь/к/тесту_test.go](file:///path/to/file_test.go)` — добавленные или обновлённые сценарии проверки.
+- `[path/to/file.go](file:///path/to/file.go)` — short description of the module change.
+- `[path/to/file_test.go](file:///path/to/file_test.go)` — added or updated test scenarios.
 
-## 3. Результаты проверок и тестов
+## 3. Checks & Test Results
 
-| Проверка | Команда | Покрытие / Детали | Результат |
+| Check | Command | Coverage / Details | Result |
 | :--- | :--- | :--- | :--- |
-| Сборка и линтер | `<build / lint command>` | Без предупреждений | PASSED |
-| Модульные тесты | `<unit test command>` | `<N>` тестов, покрытие `<X>%` | PASSED |
-| E2E / Интеграционные тесты | `<e2e command или N/A>` | `<N>` сценариев | PASSED / N/A |
-| Честность тестов | `ngpowers test-honesty` | Антипаттерны не обнаружены | PASSED |
-| Профиль и E2E-гигиена | `L1_PR` / `L3_RELEASE` | `E2E: +<N> new, <M> extended, <K> regression, <P> push_down` | PASSED / N/A |
-| Мутации и дифф-покрытие | `ngpowers mutate --diff` | Mutation `<X>%`, diff coverage `<Y>%` (`measured`) | PASSED / N/A |
-| Охват сервисов | `ngpowers traceability` | `Direct: <services>` \| `Transitive-only: <services или нет>` | PASSED |
+| Build & lint | `<build / lint command>` | Zero warnings | PASSED |
+| Unit tests | `<unit test command>` | `<N>` tests, `<X>%` coverage | PASSED |
+| E2E / Integration tests | `<e2e command or N/A>` | `<N>` scenarios | PASSED / N/A |
+| Test honesty | `ngpowers test-honesty` | No anti-patterns detected | PASSED |
+| Profile & E2E hygiene | `L1_PR` / `L3_RELEASE` | `E2E: +<N> new, <M> extended, <K> regression, <P> push_down` | PASSED / N/A |
+| Mutation & diff coverage | `ngpowers mutate --diff` | Mutation `<X>%`, diff coverage `<Y>%` (`measured`) | PASSED / N/A |
+| Service coverage | `ngpowers traceability` | `Direct: <services>` \| `Transitive-only: <services or none>` | PASSED |
 
-## 4. Безопасность и архитектура (CISO / STRIDE)
+## 4. Security & Architecture (CISO / STRIDE)
 
-- **OWASP и секреты:** `ngpowers owasp-scan` — критических и высоких находок нет.
-- **Негативные сценарии `[SCN-SEC-*]`:** проверены и подтверждены автотестами (перечислите ID или `N/A`).
-- **Архитектурный дрейф:** `ngpowers detect-spec-drift` — расхождений со спецификацией нет.
+- **OWASP & secrets:** `ngpowers owasp-scan` — no critical or high findings.
+- **Negative scenarios `[SCN-SEC-*]`:** verified by automated tests (list IDs or `N/A`).
+- **Architecture drift:** `ngpowers detect-spec-drift` — no drift against living specs.
 
-## 5. Синхронизация спецификаций и остаточные риски
+## 5. Spec Sync & Residual Risks
 
-- **Обновлённые спецификации:** `<service>/service_spec.md`, корневой `service_spec.md`.
-- **Сильные стороны и отложенные проверки:** `<1–2 факта, например: граничные случаи закрыты юнитами; полный UI-регресс отложен до L3 Release Gate>`.
-- **Известные ограничения / откат:** перечислите остаточные риски или способ отката (`git revert` / откат миграции).
+- **Updated specs:** `<service>/service_spec.md`, root `service_spec.md`.
+- **Strengths & deferred checks:** `<1-2 facts, e.g., boundary cases covered by unit tests; full UI regression deferred to L3 Release Gate>`.
+- **Known limits / rollback:** list residual risks and rollback method (`git revert` / migration rollback).

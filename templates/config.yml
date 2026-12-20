@@ -21,9 +21,22 @@ profile:
   mcp_mode: "off" # off (CLI-first default, 0 MCP tools) | resources (read-only MCP resources) | bridge (resources + dynamic CLI bridge)
   agent_roster: "lean" # lean (<= 4 stack-relevant subagent profiles) | full (all 9 roles)
   include_admin_skills: false # true mounts 5 meta/admin skills (bootstrap, skill-creator, update, etc.)
+  language: "en" # en (default) | ru | custom locale code — controls artifact language, CLI generators, and default template pack
   stacks: [] # Enabled stack skill packs, e.g. ["go", "rust", "csharp", "frontend", "python", "sql"]
   addons: [] # Optional orthogonal addons, e.g. ["events"]
   ides: [] # Target IDE integrations mounted by installer (antigravity, cursor, claude, vscode, opencode)
+
+# --- Template Packs (Built-in EN/RU & Custom Project/Global Packs) ---
+templates:
+  # Active template pack name (matches folder basename):
+  #   - Built-in : "en" (default) | "ru"
+  #   - Project  : create/copy folder ".ngpowers/template-packs/<custom_name>/" (highest precedence)
+  #   - Global   : create/copy folder "~/.ngpowers/template-packs/<custom_name>/" (or "$NGPOWERS_HOME/template-packs/<custom_name>/")
+  # Quick start: run `ngpowers templates fork en custom_name --scope project|global` (or copy & rename a pack folder),
+  # then set `pack: "custom_name"` below (or run `ngpowers templates use custom_name`).
+  pack: "en"
+  # Example custom pack:
+  # pack: "custom_name" # resolves .ngpowers/template-packs/custom_name/ -> ~/.ngpowers/template-packs/custom_name/
 
 # Extra repo-relative markdown docs audited for broken file:/// links by context-audit and loaded as context overlays
 context_overlays: [] # e.g. ["PLAYBOOK.md", "docs/architecture.md"]

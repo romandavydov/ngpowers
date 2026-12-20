@@ -25,7 +25,7 @@ Detailed heuristics for zero-touch architecture detection and multi-agent spec g
 
 ## Step 2: Spec Template Matrix
 
-*(Generated spec documents MUST be written in Russian.)*
+*(Generated spec documents follow `profile.language` — English by default.)*
 
 - `templates/workspace_master_spec.md` — **only** for the monorepo root master index (`<PROJECT_ROOT>/service_spec.md`).
 - `templates/frontend_spec.md` — web/mobile frontends (`src/app`, `src/pages`, `src/widgets`, `src/features`).

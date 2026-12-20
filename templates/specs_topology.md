@@ -1,48 +1,48 @@
-# Стандарт топологии спецификаций NGPowers (Specs Topology Standard)
+# NGPowers Specs Topology Standard
 
 > [!IMPORTANT]
-> Данный документ определяет канонический стандарт хранения, именования и иерархии спецификаций в NGPowers для одиночных сервисов и мультисервисных монорепозиториев.
-> Следование стандарту исключает разночтения между ИИ-агентами, разработчиками и CI/CD пайплайнами.
+> Defines canonical storage, naming, and hierarchy for specifications in single-service and multi-service repositories.
+> Prevents ambiguity between AI agents, developers, and CI/CD pipelines.
 
 ---
 
-## 1. Иерархия спецификаций (Пирамида спецификаций)
+## 1. Specification Hierarchy (4 Levels)
 
-Спецификации в NGPowers разделены на 4 четких уровня ответственности:
+NGPowers splits specifications across 4 clear ownership levels:
 
 ```text
-Уровень 0: Workspace Master Index (service_spec.md в корне)
-           └─ Архитектурная карта всех сервисов воркспейса, Mermaid-диаграмма связей.
+Level 0: Workspace Master Index (service_spec.md at root)
+         └─ Architectural map of all services, Mermaid dependency diagram.
 
-Уровень 1: Service Overview (service_spec.md внутри сервиса)
-           └─ Архитектурный обзор сервиса, схемы БД, FSM, реестр Capabilities.
+Level 1: Service Overview (service_spec.md inside service)
+         └─ Service architecture overview, DB schemas, FSMs, capability registry.
 
-Уровень 2: Capability Spec (specs/<capability>.spec.md)
-           └─ Границы бизнес-возможности, Use Cases, Living BDD Baseline сценарии.
+Level 2: Capability Spec (specs/<capability>.spec.md)
+         └─ Business capability boundaries, use cases, Living BDD Baseline scenarios.
 
-Уровень 3: Task Delta Spec (docs/active/<task_id>/<capability>.delta.md)
-           └─ Директивы мутации базовой спеки (ADD/MOD/REM/DEP) для конкретной задачи (не запись в ченджлог).
+Level 3: Task Delta Spec (docs/active/<task_id>/<capability>.delta.md)
+         └─ Mutation directives (ADD/MOD/REM/DEP) for a single task (not a changelog).
 ```
 
 ---
 
-## 2. Монорепозиторий / Мультисервисный проект
+## 2. Monorepo / Multi-Service Project
 
-### 2.1. Рекомендуемый стандарт: Co-located (Распределенный)
-Спецификации возможностей хранятся непосредственно рядом с кодом сервиса. Это обеспечивает автономность команд и предотвращает конфликты слияния в Git.
+### 2.1. Recommended: Co-located
+Capability specs live directly next to service code, keeping teams autonomous and avoiding Git merge conflicts.
 
 ```text
 <PROJECT_ROOT>/
-├── service_spec.md                      # [Уровень 0] Мастер-индекс монорепозитория
+├── service_spec.md                      # [Level 0] Monorepo master index
 ├── services/
 │   ├── identity-svc/
-│   │   ├── service_spec.md              # [Уровень 1] Обзор сервиса identity-svc
-│   │   └── specs/                       # [Уровень 2] Capabilities данного сервиса
+│   │   ├── service_spec.md              # [Level 1] identity-svc overview
+│   │   └── specs/                       # [Level 2] Capabilities of identity-svc
 │   │       ├── session_auth.spec.md     # SPEC-ID: SPEC-IDENTITY-SESSION
 │   │       └── oauth_providers.spec.md  # SPEC-ID: SPEC-IDENTITY-OAUTH
 │   │
 │   └── billing-svc/
-│       ├── service_spec.md              # [Уровень 1] Обзор сервиса billing-svc
+│       ├── service_spec.md              # [Level 1] billing-svc overview
 │       └── specs/
 │           ├── payments.spec.md         # SPEC-ID: SPEC-BILLING-PAYMENTS
 │           └── subscriptions.spec.md    # SPEC-ID: SPEC-BILLING-SUBSCRIPTIONS
@@ -50,11 +50,11 @@
 └── docs/
     └── active/
         └── TASK-105/
-            └── session_auth.delta.md    # [Уровень 3] Дельта задачи
+            └── session_auth.delta.md    # [Level 3] Task delta
 ```
 
-#### Правило связывания дельты:
-В дельта-спецификации `docs/active/<task_id>/session_auth.delta.md` в YAML frontmatter ОБЯЗАТЕЛЬНО указывается путь к целевой спецификации:
+#### Delta Linking Rule:
+Every delta spec `docs/active/<task_id>/session_auth.delta.md` MUST declare `target_spec` in YAML frontmatter:
 ```yaml
 ---
 id: SPEC-IDENTITY-SESSION
@@ -68,70 +68,70 @@ target_spec: services/identity-svc/specs/session_auth.spec.md
 
 ---
 
-### 2.2. Альтернативный стандарт: Centralized (Централизованный)
-Используется, если документация ведется техническими писателями в обособленной папке или синхронизируется с отдельным Git-репозиторием.
+### 2.2. Alternative: Centralized
+Used when docs are maintained by technical writers in a dedicated directory or synced with a separate Git repository.
 
 ```text
 <PROJECT_ROOT>/
 ├── specs/
-│   ├── service_spec.md                  # [Уровень 0] Мастер-индекс воркспейса
+│   ├── service_spec.md                  # [Level 0] Workspace master index
 │   ├── identity-svc/
-│   │   ├── service_spec.md              # [Уровень 1] Обзор identity-svc
-│   │   ├── session_auth.spec.md         # [Уровень 2] Capability: session_auth
-│   │   └── oauth_providers.spec.md      # [Уровень 2] Capability: oauth_providers
+│   │   ├── service_spec.md              # [Level 1] identity-svc overview
+│   │   ├── session_auth.spec.md         # [Level 2] Capability: session_auth
+│   │   └── oauth_providers.spec.md      # [Level 2] Capability: oauth_providers
 │   └── billing-svc/
-│       ├── service_spec.md              # [Уровень 1] Обзор billing-svc
-│       └── payments.spec.md             # [Уровень 2] Capability: payments
+│       ├── service_spec.md              # [Level 1] billing-svc overview
+│       └── payments.spec.md             # [Level 2] Capability: payments
 └── services/
-    ├── identity-svc/                    # Только исходный код
-    └── billing-svc/                     # Только исходный код
+    ├── identity-svc/                    # Source code only
+    └── billing-svc/                     # Source code only
 ```
 
 ---
 
-## 3. Одиночный сервис (Single-Service Repository)
+## 3. Single-Service Repository
 
-Для репозиториев с одним сервисом, библиотекой или CLI-утилитой:
+For repositories containing a single service, library, or CLI tool:
 
-### 3.1. Для сервисов с несколькими возможностями (Рекомендуется):
+### 3.1. Multi-Capability Service (Recommended):
 ```text
 <PROJECT_ROOT>/
-├── service_spec.md                      # [Уровень 1] Обзор сервиса и реестр возможностей
-└── specs/                               # [Уровень 2] Спецификации функциональных модулей
+├── service_spec.md                      # [Level 1] Service overview & capability registry
+└── specs/                               # [Level 2] Capability specs
     ├── core_engine.spec.md              # SPEC-ID: SPEC-CORE-ENGINE
     └── export_import.spec.md            # SPEC-ID: SPEC-CORE-EXPORT
 ```
 
-### 3.2. Для простых микросервисов (Service Monolith):
-Если сервис выполняет ровно одну функцию (до 5 ключевых файлов):
+### 3.2. Simple Single-Purpose Service (Service Monolith):
+For services with one cohesive responsibility (<= 5 key files):
 ```text
 <PROJECT_ROOT>/
-└── service_spec.md                      # Единая спецификация (обзор + сценарии в секции 6)
+└── service_spec.md                      # Unified spec (overview + scenarios in section 6)
 ```
 
 ---
 
-## 4. Соглашение об идентификаторах (ID Conventions)
+## 4. ID Conventions
 
-1. **Спецификации (`SPEC-ID`):**
-   - Формат: `SPEC-<SERVICE_UPPER>-<CAPABILITY_UPPER>`
-   - Примеры: `SPEC-IDENTITY-SESSION`, `SPEC-BILLING-PAYMENTS`, `SPEC-CORE-IMPORT`.
-2. **Сценарии (`SCN-ID`):**
-   - Формат: `SCN-<CAPABILITY_PREFIX>-<NUMBER>`
-   - Примеры: `SCN-AUTH-001`, `SCN-PAY-002`, `SCN-EXPORT-003`.
-3. **Версионирование (`Revision`):**
-   - Используется SemVer: `1.0.0`, `1.1.0`. Инкрементируется при статусе `[MODIFIED]`.
+1. **Specifications (`SPEC-ID`):**
+   - Format: `SPEC-<SERVICE_UPPER>-<CAPABILITY_UPPER>`
+   - Examples: `SPEC-IDENTITY-SESSION`, `SPEC-BILLING-PAYMENTS`, `SPEC-CORE-IMPORT`.
+2. **Scenarios (`SCN-ID`):**
+   - Format: `SCN-<CAPABILITY_PREFIX>-<NUMBER>`
+   - Examples: `SCN-AUTH-001`, `SCN-PAY-002`, `SCN-EXPORT-003`.
+3. **Versioning (`Revision`):**
+   - SemVer: `1.0.0`, `1.1.0`. Bump on `[MODIFIED]`.
 
 ---
 
-## 5. Конфигурация в `.ngpowers/config.yml`
+## 5. Configuration in `.ngpowers/config.yml`
 
-Топология декларируется в конфигурационном файле проекта:
+Declare topology in project config:
 
 ```yaml
 specs:
-  topology: "co-located"       # "co-located" (в сервисах) или "centralized" (в specs/)
-  granularity: "capability"    # "capability" (модули) или "service_monolith" (один файл)
-  root_dir: "specs"            # Используется при centralized топологии
+  topology: "co-located"       # "co-located" (inside services) or "centralized" (under specs/)
+  granularity: "capability"    # "capability" (modules) or "service_monolith" (single file)
+  root_dir: "specs"            # Used when topology is centralized
   active_docs_dir: "docs/active"
 ```

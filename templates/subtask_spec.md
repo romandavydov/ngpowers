@@ -1,96 +1,96 @@
-# Спецификация подзадачи: [TASK-ID] — [Название вертикального PR-среза]
+# Subtask Spec: [TASK-ID] — [Vertical PR Slice Title]
 
 > [!NOTE]
-> **Самодостаточная спецификация PR-среза (All-in-One Subtask Spec):**
-> Заменяет бюрократическую тройку `{proposal, prd, tasks}.md` одним плотным, готовым к разработке документом.
-> Содержит 100% бизнес-контекста, контрактов, границ файлов и чек-листов, необходимых для автономной реализации и тестирования данного PR в изолированном Git Worktree.
+> **Self-Contained PR Slice Specification:**
+> Replaces `{proposal, prd, tasks}.md` with a single implementation-ready document.
+> Holds 100% of the business context, contracts, file boundaries, and checklists needed to build and verify this PR in an isolated Git Worktree.
 
 ---
 
-## 1. Паспорт и Бизнес-цель среза (PO & Team Lead Context)
-* **Родительский Эпик:** `[EPIC-ID]` ([epic_decomposition.md](../epic_decomposition.md))
-* **Волна и Зависимости:** `Wave [0|1|2]` | **Depends On:** `[Нет | TASK-100]` | **Режим:** `[Sequential | Parallel Subagent]`
-* **Стек и Тип задачи:** `[Foundation | Backend Slice | Frontend Slice | Fullstack Slice]` | **Оценка размера:** `[S | M]`
-* **Бизнес-суть инкремента (Зачем этот PR):** [2–3 предложения: какую законченную часть ценности или контракта доставляет конкретно эта подзадача]
+## 1. Slice Passport & Business Goal (PO & Team Lead Context)
+* **Parent Epic:** `[EPIC-ID]` ([epic_decomposition.md](../epic_decomposition.md))
+* **Wave & Dependencies:** `Wave [0|1|2]` | **Depends On:** `[None | TASK-100]` | **Mode:** `[Sequential | Parallel Subagent]`
+* **Stack & Type:** `[Foundation | Backend Slice | Frontend Slice | Fullstack Slice]` | **Size:** `[S | M]`
+* **Business Outcome:** [2-3 sentences explaining the concrete user or contract value delivered by this PR]
 
 ---
 
-## 2. Технический дизайн, Контракты и Логика (SA + Back/Front Lens)
+## 2. Technical Design, Contracts & Logic (SA + Back/Front Lens)
 
-### 2.1. Контракты интерфейса (API / DB / Events / UI Props)
-> *Заполните только применимые к данной подзадаче подразделы (для чистого бэкенда UI = `N/A`, для чистого фронтенда SQL = `N/A`). Не дублируйте сотни строк сырого кода — давайте точные схемы и ссылки на файлы.*
+### 2.1. Interface Contracts (API / DB / Events / UI Props)
+> *Fill only applicable subsections (mark UI = `N/A` for pure backend, SQL = `N/A` for pure frontend). Link to existing schemas instead of pasting large dumps.*
 
-* **Входные данные (Request DTO / Params / Event Payload / UI Props):**
+* **Input (Request DTO / Params / Event Payload / UI Props):**
   ```json
   {
     "field_name": "string (required, max=128)"
   }
   ```
-* **Выходные данные и Коды статусов (Response DTO / State Changes):**
-  - `200 OK / 201 Created`: структура успешного ответа.
-  - `400 Bad Request`: ошибки валидации входных параметров.
-  - `401 / 403 / 404 / 409 / 422`: доменные и транспортные ошибки.
-* **Запросы к БД / Стейт и UI-состояния:**
-  - *Для Backend:* используемые таблицы, индексы, транзакционность (`BEGIN/COMMIT`), идемпотентность.
-  - *Для Frontend:* хранилище (Zustand / TanStack Query), роутинг, проработка **4 состояний экрана** (`Loading Skeleton`, `Empty State`, `Error State + Retry`, `Success View`).
+* **Output & Status Codes (Response DTO / State Changes):**
+  - `200 OK / 201 Created`: success response shape.
+  - `400 Bad Request`: input validation errors.
+  - `401 / 403 / 404 / 409 / 422`: domain and transport errors.
+* **DB Queries / State & UI Views:**
+  - *Backend:* tables, indexes, transaction boundaries (`BEGIN/COMMIT`), idempotency.
+  - *Frontend:* store (Zustand / TanStack Query), routing, **4 UI states** (`Loading Skeleton`, `Empty State`, `Error State + Retry`, `Success View`).
 
-### 2.2. Алгоритм работы и Краевые случаи (Edge Cases & Invariants)
-1. [Шаг 1 логики: например, валидация входного DTO и проверка прав доступа пользователя к ресурсу]
-2. [Шаг 2 логики: вызов доменного метода / транзакции репозитория с обработкой конфликта уникальности]
-3. [Шаг 3 логики: маппинг доменных ошибок в транспортные коды / обновление клиентского стора]
-
----
-
-## 3. Границы изменений и Изоляция ворктри (Delta Specs & Scope Guard)
-
-### 3.1. IN-SCOPE: Разрешенные к созданию и изменению файлы (`Delta Specs`)
-> *Используется гейтом `ngpowers validate-delta` для защиты от Scope Creep и merge-конфликтов.*
-- **[ADDED]** `[путь/к/новому_файлу.go](file:///path/to/new_file.go)` — [Назначение создаваемого модуля/компонента]
-- **[MODIFIED]** `[путь/к/существующему_файлу.go](file:///path/to/existing_file.go)` — [Какие конкретно функции/структуры модифицируются]
-
-### 3.2. Потоки исполнения (Execution Streams — Фаза 3)
-- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[файлы backend/SQL; N/A если не применимо]`
-- **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[файлы frontend; N/A если не применимо]`
-- **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[файлы контрактных/E2E/[SCN-SEC-*] тестов для M/L или кросс-стек срезов]`
-
-### 3.3. OUT-OF-SCOPE: Жесткие ограничения и запреты
-- **ЗАПРЕЩЕНО** реализовывать или менять эндпоинты/компоненты из соседних подзадач (`[перечислить соседние TASK-ID]`).
-- **ЗАПРЕЩЕНО** модифицировать миграции БД и базовые контракты вне рамок `Task 0 (Foundation)`.
-- **ЗАПРЕЩЕНО** создавать монолитные God-файлы (>300–500 строк) или оставлять закомментированный/мертвый код.
+### 2.2. Algorithm & Edge Cases
+1. [Step 1: validate input DTO and check caller authorization]
+2. [Step 2: invoke domain use case / repository transaction and handle uniqueness conflicts]
+3. [Step 3: map domain errors to transport status codes / update client store]
 
 ---
 
-## 4. Пошаговый чек-лист разработки и Верификация (Implementation & QA Plan)
+## 3. Change Boundaries & Worktree Isolation (Delta Specs & Scope Guard)
 
-### 4.1. План реализации (Phase 3 Coder Checklist)
-- [ ] **Слой данных / API-клиент:** Реализовать `[конкретный файл и метод репозитория / сетевого клиента]`
-- [ ] **Слой бизнес-логики / Стейта:** Реализовать `[конкретный файл и метод UseCase / хук или стор]`
-- [ ] **Транспортный слой / UI-компонент:** Реализовать `[конкретный хэндлер / UI-виджет или форму]`
-- [ ] **Модульные и интеграционные тесты:** Покрыть тестами позитивный путь и ошибки в `[путь к файлу тестов]`
+### 3.1. IN-SCOPE: Allowed Files (`Delta Specs`)
+> *Enforced by `ngpowers validate-delta` to prevent scope creep and merge conflicts.*
+- **[ADDED]** `[path/to/new_file.go](file:///path/to/new_file.go)` — [Module or component purpose]
+- **[MODIFIED]** `[path/to/existing_file.go](file:///path/to/existing_file.go)` — [Functions or structs updated]
 
-### 4.2. Сценарии приёмки (BDD QA Invariants — Given / When / Then)
-| SCN-ID | Слой | Действие | Цель / Существующий тест | Техника |
+### 3.2. Execution Streams (Phase 3)
+- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[backend/SQL files; N/A if unused]`
+- **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; N/A if unused]`
+- **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[contract/E2E/[SCN-SEC-*] tests for M/L or cross-stack slices]`
+
+### 3.3. OUT-OF-SCOPE: Hard Prohibitions
+- **FORBIDDEN** to implement or modify endpoints/components owned by sibling subtasks (`[list sibling TASK-IDs]`).
+- **FORBIDDEN** to change DB migrations or base contracts outside `Task 0 (Foundation)`.
+- **FORBIDDEN** to create monolithic God-files (>300-500 lines) or leave dead/commented code.
+
+---
+
+## 4. Implementation Checklist & Verification (Implementation & QA Plan)
+
+### 4.1. Implementation Plan (Phase 3 Coder Checklist)
+- [ ] **Data / API client layer:** Implement `[specific repository file & method / HTTP client]`
+- [ ] **Domain / state layer:** Implement `[specific use case file & method / hook or store]`
+- [ ] **Transport / UI layer:** Implement `[specific handler / UI widget or form]`
+- [ ] **Unit & integration tests:** Cover happy path and error branches in `[test file path]`
+
+### 4.2. Acceptance Scenarios (BDD QA Invariants — Given / When / Then)
+| SCN-ID | Layer | Action | Target / Existing Test | Technique |
 | :--- | :--- | :--- | :--- | :--- |
 | `SCN-01` | `API` | `new` | `tests/api/orders.spec.ts` | Happy Path + FSM |
 | `SCN-02` | `Unit` | `push_down` | `internal/usecase/orders_test.go` | BVA + Negative |
 
-### [SCN-01] Успешный сценарий (Happy Path)
+### [SCN-01] Successful operation (Happy Path)
 - **Type:** API
 - **Action:** new
-- **Given:** [Исходное состояние БД / стейта и авторизованный пользователь]
-- **When:** [Вызов метода / действие в UI]
-- **Then:** [Ожидаемый код ответа, состояние БД / UI]
+- **Given:** [Initial DB/state and authorized caller]
+- **When:** [API call / UI action]
+- **Then:** [Expected status code, DB / UI state]
 
-### [SCN-02] Обработка ошибки / Краевой случай
+### [SCN-02] Error handling / Edge case
 - **Type:** Unit
 - **Action:** push_down
-- **Given:** [Невалидные данные / дубликат / отсутствие прав]
-- **When:** [Вызов метода / отправка формы]
-- **Then:** [Отклонение операции с кодом `4xx`, состояние системы не повреждено]
+- **Given:** [Invalid input / duplicate / missing permission]
+- **When:** [API call / form submission]
+- **Then:** [Rejected with `4xx`; state remains consistent]
 
-### 4.3. Команды самопроверки и Стратегия отката
-* **Команды сборки, линтера и тестов:**
+### 4.3. Verification Commands & Rollback Strategy
+* **Build, lint, and test commands:**
   ```bash
-  # Пример: go test -v ./internal/... && golangci-lint run
+  # Example: go test -v ./internal/... && golangci-lint run
   ```
-* **Стратегия отката (Rollback):** [Как безопасно откатить данный PR при сбое]
+* **Rollback Strategy:** [How to revert this PR safely if a regression occurs]

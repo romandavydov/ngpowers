@@ -498,6 +498,12 @@ class SDLCDiagnosticEngine:
         now = datetime.now(timezone.utc)
         stale_threshold = now - timedelta(days=self.stale_days)
 
+        from ngpowers.core.config import resolve_project_language
+        lang = resolve_project_language(self.project_root)
+
+        def _loc(en_txt: str, ru_txt: str) -> str:
+            return ru_txt if lang == "ru" else en_txt
+
         # 1. Analyze Database Tasks vs File System & Git Worktrees
         for task_id, task in db_tasks.items():
             if filter_task_id and task_id != filter_task_id:
@@ -556,10 +562,17 @@ class SDLCDiagnosticEngine:
                     "type": "ARCHIVED_WORKTREE_DIRTY",
                     "severity": "CRITICAL",
                     "category": "BLOCKING_ERROR",
-                    "title_ru": "Артефакты задачи заархивированы, но Worktree остался на диске",
+                    "title": _loc(
+                        "Task archived, but worktree remains on disk",
+                        "Артефакты задачи заархивированы, но Worktree остался на диске",
+                    ),
                     "description_en": "Task is marked archived/completed, but physical worktree directory was not removed.",
-                    "explanation_ru": f"Артефакты задачи {task_id} заархивированы в docs/archive/, однако git worktree по пути {wt['path']} не удалился. "
-                                     f"Причина: незакоммиченные локальные файлы ({uncommitted_total}) или блокировка процесса Windows.",
+                    "explanation": _loc(
+                        f"Task {task_id} artifacts are archived in docs/archive/, but git worktree at {wt['path']} was not removed. "
+                        f"Possible reason: uncommitted local files ({uncommitted_total}) or a file lock.",
+                        f"Артефакты задачи {task_id} заархивированы в docs/archive/, однако git worktree по пути {wt['path']} не удалился. "
+                        f"Причина: незакоммиченные локальные файлы ({uncommitted_total}) или блокировка процесса Windows.",
+                    ),
                     "details": {
                         "worktree_path": wt["path"],
                         "worktree_paths": [w["path"] for w in task_wts],
@@ -584,9 +597,15 @@ class SDLCDiagnosticEngine:
                         "type": "ORPHAN_DRAFT_ITEM",
                         "severity": "WARNING",
                         "category": "HYGIENE",
-                        "title_ru": "Осиротевший черновик задачи без спецификации",
+                        "title": _loc(
+                            "Orphan draft task without specification",
+                            "Осиротевший черновик задачи без спецификации",
+                        ),
                         "description_en": f"Draft item '{task_id}' has no spec_path and is older than 24h.",
-                        "explanation_ru": f"Зарезервированный черновик '{task_id}' в статусе draft не привязан к spec_path более 24 часов.",
+                        "explanation": _loc(
+                            f"Reserved draft '{task_id}' has remained in draft status without a spec_path for over 24 hours.",
+                            f"Зарезервированный черновик '{task_id}' в статусе draft не привязан к spec_path более 24 часов.",
+                        ),
                         "details": {"updated_at": task.get("updated_at")},
                         "recommended_fix": f"ngpowers state cancel-item --task {task_id}",
                     })
@@ -599,9 +618,15 @@ class SDLCDiagnosticEngine:
                     "type": "ORPHAN_DB_RECORD",
                     "severity": "WARNING",
                     "category": "DESYNC",
-                    "title_ru": "Сиротская запись в БД state.db (папка worktree удалена)",
+                    "title": _loc(
+                        "Orphan state.db record (worktree directory missing)",
+                        "Сиротская запись в БД state.db (папка worktree удалена)",
+                    ),
                     "description_en": "Task status is active in DB, but worktree directory does not exist.",
-                    "explanation_ru": f"Запись задачи {task_id} в SQLite DB числится в активном статусе '{db_status}', но директория воркспейса по пути {expected_wt_path} была удалена вручную.",
+                    "explanation": _loc(
+                        f"Task {task_id} is marked '{db_status}' in state.db, but workspace directory {expected_wt_path} does not exist.",
+                        f"Запись задачи {task_id} в SQLite DB числится в активном статусе '{db_status}', но директория воркспейса по пути {expected_wt_path} была удалена вручную.",
+                    ),
                     "details": {
                         "expected_path": expected_wt_path,
                         "db_status": db_status,
@@ -623,9 +648,15 @@ class SDLCDiagnosticEngine:
                     "type": "MERGED_BRANCH_ORPHAN",
                     "severity": "CRITICAL",
                     "category": "BLOCKING_ERROR",
-                    "title_ru": "Ветка замерджена в Git, но задача не завершена в NGPowers",
+                    "title": _loc(
+                        "Branch merged in Git, but task still open in NGPowers",
+                        "Ветка замерджена в Git, но задача не завершена в NGPowers",
+                    ),
                     "description_en": "Feature branch was merged into target branch outside of NGPowers CLI.",
-                    "explanation_ru": f"Ветка {branch} была напрямую слита в {self.target_branch} (например, через Git CLI или GitHub PR), но процедура ngpowers_merge_worktree не была выполнена.",
+                    "explanation": _loc(
+                        f"Branch {branch} was merged directly into {self.target_branch} without running ngpowers worktree merge.",
+                        f"Ветка {branch} была напрямую слита в {self.target_branch} (например, через Git CLI или GitHub PR), но процедура ngpowers_merge_worktree не была выполнена.",
+                    ),
                     "details": {
                         "branch": branch,
                         "target_branch": self.target_branch,
@@ -642,10 +673,17 @@ class SDLCDiagnosticEngine:
                     "type": "CIRCUIT_BREAKER_TRIPPED",
                     "severity": "WARNING",
                     "category": "BLOCKING_ERROR",
-                    "title_ru": "Зависание на фазе из-за дефектов или уязвимостей безопасности",
+                    "title": _loc(
+                        "Blocked on phase due to open defects or security findings",
+                        "Зависание на фазе из-за дефектов или уязвимостей безопасности",
+                    ),
                     "description_en": "Task is stuck in current phase due to open defects or security findings.",
-                    "explanation_ru": f"Задача {task_id} застряла на фазе {task.get('current_phase')}. "
-                                     f"Обнаружено неисправленных дефектов: {task.get('open_defects', 0)}, уязвимостей OWASP: {task.get('open_vulnerabilities', 0)}.",
+                    "explanation": _loc(
+                        f"Task {task_id} is stuck in phase {task.get('current_phase')}. "
+                        f"Open defects: {task.get('open_defects', 0)}, open OWASP findings: {task.get('open_vulnerabilities', 0)}.",
+                        f"Задача {task_id} застряла на фазе {task.get('current_phase')}. "
+                        f"Обнаружено неисправленных дефектов: {task.get('open_defects', 0)}, уязвимостей OWASP: {task.get('open_vulnerabilities', 0)}.",
+                    ),
                     "details": {
                         "current_phase": task.get("current_phase"),
                         "open_defects": task.get("open_defects", 0),
@@ -676,18 +714,32 @@ class SDLCDiagnosticEngine:
                         "",
                     )
                     anomaly_type = "STALE_UNCOMMITTED" if any_dirty else "STALE_INACTIVE"
-                    title_ru = "Заброшена пользователем (есть незакоммиченные файлы)" if any_dirty else "Заброшена пользователем (нет активности > 7 дней)"
+                    stale_title = (
+                        _loc(
+                            "Abandoned (uncommitted changes present)",
+                            "Заброшена пользователем (есть незакоммиченные файлы)",
+                        )
+                        if any_dirty
+                        else _loc(
+                            f"Abandoned (no activity > {self.stale_days} days)",
+                            "Заброшена пользователем (нет активности > 7 дней)",
+                        )
+                    )
                     anomalies.append({
                         "task_id": task_id,
                         "branch": branch,
                         "type": anomaly_type,
                         "severity": "INFO",
                         "category": "ABANDONED_USER",
-                        "title_ru": title_ru,
+                        "title": stale_title,
                         "description_en": f"Worktree has no commit activity for more than {self.stale_days} days.",
-                        "explanation_ru": f"Задача {task_id} в ветке {branch} простаивает с {stale_dt_str}. "
-                                         f"Пользователь, вероятно, забросил задачу или переключился на другой приоритет. "
-                                         f"Незакоммиченных файлов: {uncommitted_count}.",
+                        "explanation": _loc(
+                            f"Task {task_id} on branch {branch} has been inactive since {stale_dt_str}. "
+                            f"Uncommitted files: {uncommitted_count}.",
+                            f"Задача {task_id} в ветке {branch} простаивает с {stale_dt_str}. "
+                            f"Пользователь, вероятно, забросил задачу или переключился на другой приоритет. "
+                            f"Незакоммиченных файлов: {uncommitted_count}.",
+                        ),
                         "details": {
                             "worktree_path": wt["path"],
                             "worktree_paths": [w["path"] for w in task_wts],
@@ -725,9 +777,15 @@ class SDLCDiagnosticEngine:
                     "type": "ORPHAN_WORKTREE_DIR",
                     "severity": "WARNING",
                     "category": "DESYNC",
-                    "title_ru": "Воркспейс существует на диске, но отсутствует в state.db",
+                    "title": _loc(
+                        "Workspace exists on disk, missing from state.db",
+                        "Воркспейс существует на диске, но отсутствует в state.db",
+                    ),
                     "description_en": f"Worktree folder exists in {rel_ws_root}/ but missing from SQLite state DB.",
-                    "explanation_ru": f"Директория воркспейса {entry_abs} существует, но задача '{entry_label}' не зарегистрирована в SQLite state.db.",
+                    "explanation": _loc(
+                        f"Workspace directory {entry_abs} exists, but task '{entry_label}' is not registered in state.db.",
+                        f"Директория воркспейса {entry_abs} существует, но задача '{entry_label}' не зарегистрирована в SQLite state.db.",
+                    ),
                     "details": details,
                     "recommended_fix": f"ngpowers worktree remove {entry_label} --force",
                 })
@@ -805,16 +863,21 @@ class SDLCDiagnosticEngine:
                     "type": "TASK_ID_COLLISION",
                     "severity": "CRITICAL",
                     "category": "BLOCKING_ERROR",
-                    "title_ru": "Обнаружена коллизия идентификатора задачи",
+                    "title": _loc(
+                        "Duplicate task ID collision detected",
+                        "Обнаружена коллизия идентификатора задачи",
+                    ),
                     "description_en": f"Duplicate task ID {col['task_id']} ({col['kind']}) found in multiple locations.",
-                    "explanation_ru": (
+                    "explanation": _loc(
+                        f"Task ID {col['task_id']} ({col['kind']}) appears in multiple directories/specs: {', '.join(col['locations'])}.",
                         f"Идентификатор задачи {col['task_id']} ({col['kind']}) встречается сразу в нескольких "
-                        f"директориях/спеках: {', '.join(col['locations'])}."
+                        f"директориях/спеках: {', '.join(col['locations'])}.",
                     ),
                     "details": {"kind": col["kind"], "locations": col["locations"]},
-                    "recommended_fix": (
+                    "recommended_fix": _loc(
+                        "Renumber the duplicate spec via ngpowers state get-next-task-id and verify with ngpowers state check-id-collisions",
                         "Перенумеруйте дублирующуюся спецификацию через ngpowers state get-next-task-id "
-                        "и проверьте ngpowers state check-id-collisions"
+                        "и проверьте ngpowers state check-id-collisions",
                     ),
                 })
         except Exception:
@@ -822,6 +885,7 @@ class SDLCDiagnosticEngine:
 
         report = {
             "timestamp": now.isoformat(),
+            "language": lang,
             "target_branch": self.target_branch,
             "stale_days_threshold": self.stale_days,
             "total_tasks_in_db": len(db_tasks),
@@ -943,24 +1007,48 @@ def print_cli_report(report):
     print("-" * 80)
 
     anomalies = report.get("anomalies", [])
+    is_ru = report.get("language") == "ru"
     if not anomalies:
-        print(" 🎉 Система полностью здорова! Нет зависших задач или осиротевших worktree.")
+        print(
+            " 🎉 Система полностью здорова! Нет зависших задач или осиротевших worktree."
+            if is_ru
+            else " System healthy. No stuck tasks or orphaned worktrees."
+        )
     else:
-        severity_icons = {
-            "CRITICAL": "🚨 [ОШИБКА/БЛОКЕР]",
-            "WARNING": "⚠️  [ПРЕДУПРЕЖДЕНИЕ]",
-            "INFO": "💡 [ЗАБРОШЕНО/ИНФО]"
-        }
+        severity_icons = (
+            {
+                "CRITICAL": "🚨 [ОШИБКА/БЛОКЕР]",
+                "WARNING": "⚠️  [ПРЕДУПРЕЖДЕНИЕ]",
+                "INFO": "💡 [ЗАБРОШЕНО/ИНФО]",
+            }
+            if is_ru
+            else {
+                "CRITICAL": "[CRITICAL]",
+                "WARNING": "[WARNING]",
+                "INFO": "[INFO]",
+            }
+        )
 
         for idx, a in enumerate(anomalies, 1):
-            icon = severity_icons.get(a.get("severity"), "❓")
+            icon = severity_icons.get(a.get("severity"), "[?]")
+            title_txt = a.get("title") or a.get("description_en", "")
+            expl_txt = a.get("explanation") or a.get("description_en", "")
             print(f"\n#{idx} {icon} Task: {a['task_id']} | Branch: {a.get('branch', 'N/A')}")
-            print(f" 📌 Тип проблемы : {a['type']} ({a['title_ru']})")
-            print(f" 🔍 Объяснение   : {a['explanation_ru']}")
-            print(f" 🛠️ Рекомендация : {a['recommended_fix']}")
+            if is_ru:
+                print(f" 📌 Тип проблемы : {a['type']} ({title_txt})")
+                print(f" 🔍 Объяснение   : {expl_txt}")
+                print(f" 🛠️ Рекомендация : {a['recommended_fix']}")
+            else:
+                print(f" Issue       : {a['type']} ({title_txt})")
+                print(f" Explanation : {expl_txt}")
+                print(f" Fix         : {a['recommended_fix']}")
 
         print("\n" + "=" * 80)
-        print(" Для автоматического устранения осиротевших записей запустите:")
+        print(
+            " Для автоматического устранения осиротевших записей запустите:"
+            if is_ru
+            else " To auto-resolve safe orphaned entries, run:"
+        )
         print(" ngpowers diagnose --fix-all")
 
     pslc_rd = report.get("pslc_readiness")

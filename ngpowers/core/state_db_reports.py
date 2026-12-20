@@ -16,11 +16,95 @@ def _safe_script_json(serialized: str) -> str:
     return serialized.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
+_I18N = {
+    "en": {
+        "task_info": "Task Details",
+        "current_phase": "Current SDLC Phase:",
+        "artifacts": "Artifacts:",
+        "handoff_timeline": "Handoff Timeline",
+        "total_tasks": "Total SDLC Tasks",
+        "completed_tasks": "Completed Tasks",
+        "qa_defects": "QA Defects (Open / Resolved)",
+        "ciso_vulns": "CISO Vulnerabilities (Open / Mitigated)",
+        "handoffs": "Handoffs",
+        "search_placeholder": "Search by task ID or branch...",
+        "all_phases": "All phases (Phase 0-4)",
+        "all_statuses": "All statuses",
+        "status_active": "Active",
+        "status_completed": "Completed",
+        "tasks_heading": "SDLC Task Registry (Click for details)",
+        "col_phase": "Current Phase",
+        "col_status": "Status",
+        "col_defects": "QA Defects",
+        "col_vulns": "CISO Vulnerabilities",
+        "col_actions": "Actions",
+        "hotspot_heading": "Hotspot File Radar",
+        "col_file": "Codebase File",
+        "col_issues": "Total QA & CISO Findings",
+        "modal_title": "Task Details",
+        "issues_unit": "vulns/defects",
+        "modal_timeline_h": "Agent Handoff Timeline",
+        "modal_ciso_h": "CISO Security Vulnerabilities",
+        "modal_ciso_empty": "No vulnerabilities detected.",
+        "modal_qa_h": "QA Defects Registry",
+        "modal_qa_empty": "No defects found.",
+        "modal_art_h": "Task Artifacts",
+        "modal_art_dir": "Artifact directory:",
+    },
+    "ru": {
+        "task_info": "Сведения о задаче",
+        "current_phase": "Текущая Фаза SDLC:",
+        "artifacts": "Артефакты:",
+        "handoff_timeline": "Handoff Timeline (Передача ответственности)",
+        "total_tasks": "Всего задач SDLC",
+        "completed_tasks": "Завершено задач",
+        "qa_defects": "Дефекты QA (Открытые / Закрытые)",
+        "ciso_vulns": "CISO Уязвимости (Открытые / Смягченные)",
+        "handoffs": "Передачи Handoffs",
+        "search_placeholder": "Поиск по ID задачи или ветке...",
+        "all_phases": "Все фазы (Phase 0-4)",
+        "all_statuses": "Все статусы",
+        "status_active": "Active (В работе)",
+        "status_completed": "Completed (Завершено)",
+        "tasks_heading": "Реестр задач SDLC (Кликните для деталей)",
+        "col_phase": "Текущая Фаза",
+        "col_status": "Статус",
+        "col_defects": "Дефекты QA",
+        "col_vulns": "CISO Уязвимости",
+        "col_actions": "Действия",
+        "hotspot_heading": "Hotspot File Radar (Проблемные файлы кодовой базы)",
+        "col_file": "Файл кодовой базы",
+        "col_issues": "Всего находок QA & CISO",
+        "modal_title": "Детали задачи",
+        "issues_unit": "уязвимостей/багов",
+        "modal_timeline_h": "Лента передачи контекста между ИИ-агентами (Handoff Timeline)",
+        "modal_ciso_h": "Статус CISO Уязвимостей Безопасности",
+        "modal_ciso_empty": "Уязвимостей не обнаружено.",
+        "modal_qa_h": "Реестр дефектов QA",
+        "modal_qa_empty": "Дефектов не найдено.",
+        "modal_art_h": "Артефакты задачи",
+        "modal_art_dir": "Директория артефактов:",
+    },
+}
+
+
 class StateDBReportsMixin:
     """Mixin providing standalone HTML report exporters for StateDB."""
 
-    def export_feature_html_report(self, task_id, output_path=None):
+    def _resolve_report_lang(self, lang=None) -> str:
+        if lang:
+            return "ru" if str(lang).lower().startswith("ru") else "en"
+        try:
+            from ngpowers.core.config import resolve_project_language, resolve_project_root_from_db
+            proj_root = resolve_project_root_from_db(db_path=self.db_path)
+            return "ru" if resolve_project_language(proj_root) == "ru" else "en"
+        except Exception:
+            return "en"
+
+    def export_feature_html_report(self, task_id, output_path=None, lang=None):
         """Generate focused Single-Feature HTML Report for a specific task_id (sdlc_report_<task_id>.html)."""
+        eff_lang = self._resolve_report_lang(lang)
+        t = _I18N[eff_lang]
         rep = self.get_feature_report(task_id)
         if rep.get("status") == "error":
             return rep
@@ -42,7 +126,7 @@ class StateDBReportsMixin:
         e_art = _esc(f["artifact_dir"])
 
         html_content = f"""<!DOCTYPE html>
-<html lang="ru">
+<html lang="{eff_lang}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -87,11 +171,11 @@ class StateDBReportsMixin:
     </div>
 
     <div class="card">
-        <h3>📋 Сведения о задаче</h3>
+        <h3>{t['task_info']}</h3>
         <p><strong>Feature ID:</strong> {e_fid}</p>
         <p><strong>Git Branch:</strong> <code>{e_branch}</code></p>
-        <p><strong>Текущая Фаза SDLC:</strong> Phase {e_phase}</p>
-        <p><strong>Артефакты:</strong> <code>{e_art}</code></p>
+        <p><strong>{t['current_phase']}</strong> Phase {e_phase}</p>
+        <p><strong>{t['artifacts']}</strong> <code>{e_art}</code></p>
     </div>
 
     <div class="card">
@@ -133,7 +217,7 @@ class StateDBReportsMixin:
     </div>
 
     <div class="card">
-        <h3>⏳ Handoff Timeline (Передача ответственности)</h3>
+        <h3>{t['handoff_timeline']}</h3>
         <ul>
 """
         for h in f["handoff_timeline"]:
@@ -150,8 +234,10 @@ class StateDBReportsMixin:
 
         return {"status": "success", "message": f"Single Feature HTML report exported to: {output_path}", "output_path": output_path}
 
-    def export_html_dashboard(self, output_path=None):
+    def export_html_dashboard(self, output_path=None, lang=None):
         """Generate interactive Enterprise SDLC Analytics Dashboard with Drill-Down Explorer & Chart.js."""
+        eff_lang = self._resolve_report_lang(lang)
+        t = _I18N[eff_lang]
         stats = self.get_analytics_stats()["sdlc_analytics"]
 
         # Fetch full tasks with defect and vuln counters
@@ -211,7 +297,7 @@ class StateDBReportsMixin:
             print(f"Warning: Could not compute dashboard metrics: {exc}", file=sys.stderr)
 
         html_content = f"""<!DOCTYPE html>
-<html lang="ru">
+<html lang="{eff_lang}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -371,23 +457,23 @@ class StateDBReportsMixin:
 
     <div class="metrics-grid">
         <div class="card">
-            <div class="card-title">Всего задач SDLC</div>
+            <div class="card-title">{t['total_tasks']}</div>
             <div class="card-value val-blue">{stats['total_tasks']}</div>
         </div>
         <div class="card">
-            <div class="card-title">Завершено задач</div>
+            <div class="card-title">{t['completed_tasks']}</div>
             <div class="card-value val-green">{stats['completed_tasks']} ({stats['completion_rate_percent']}%)</div>
         </div>
         <div class="card">
-            <div class="card-title">Дефекты QA (Открытые / Закрытые)</div>
+            <div class="card-title">{t['qa_defects']}</div>
             <div class="card-value val-red">{stats['open_defects']} <span style="font-size: 20px; color: var(--accent-green);">/ {stats['resolved_defects']}</span></div>
         </div>
         <div class="card">
-            <div class="card-title">CISO Уязвимости (Открытые / Смягченные)</div>
+            <div class="card-title">{t['ciso_vulns']}</div>
             <div class="card-value val-purple">{stats['open_vulnerabilities']} <span style="font-size: 20px; color: var(--accent-green);">/ {stats['mitigated_vulnerabilities']}</span></div>
         </div>
         <div class="card">
-            <div class="card-title">Передачи Handoffs</div>
+            <div class="card-title">{t['handoffs']}</div>
             <div class="card-value val-yellow">{stats['total_agent_handoffs']}</div>
         </div>
         <div class="card">
@@ -405,9 +491,9 @@ class StateDBReportsMixin:
     </div>
 
     <div class="controls-bar">
-        <input type="text" id="searchInput" placeholder="🔍 Поиск по ID задачи или ветке..." style="flex: 1;" onkeyup="filterTasks()">
+        <input type="text" id="searchInput" placeholder="{t['search_placeholder']}" style="flex: 1;" onkeyup="filterTasks()">
         <select id="phaseFilter" onchange="filterTasks()">
-            <option value="all">Все фазы (Phase 0-4)</option>
+            <option value="all">{t['all_phases']}</option>
             <option value="0">Phase 0 (Purpose)</option>
             <option value="1">Phase 1 (PRD / Design)</option>
             <option value="2">Phase 2 (Plan)</option>
@@ -415,23 +501,23 @@ class StateDBReportsMixin:
             <option value="4">Phase 4 (Verify / QA)</option>
         </select>
         <select id="statusFilter" onchange="filterTasks()">
-            <option value="all">Все статусы</option>
-            <option value="active">Active (В работе)</option>
-            <option value="completed">Completed (Завершено)</option>
+            <option value="all">{t['all_statuses']}</option>
+            <option value="active">{t['status_active']}</option>
+            <option value="completed">{t['status_completed']}</option>
         </select>
     </div>
 
-    <h2>📋 Реестр задач SDLC (Кликните для деталей)</h2>
+    <h2>{t['tasks_heading']}</h2>
     <table id="tasksTable">
         <thead>
             <tr>
                 <th>Feature ID</th>
                 <th>Git Branch</th>
-                <th>Текущая Фаза</th>
-                <th>Статус</th>
-                <th>Дефекты QA</th>
-                <th>CISO Уязвимости</th>
-                <th>Действия</th>
+                <th>{t['col_phase']}</th>
+                <th>{t['col_status']}</th>
+                <th>{t['col_defects']}</th>
+                <th>{t['col_vulns']}</th>
+                <th>{t['col_actions']}</th>
             </tr>
         </thead>
         <tbody id="tasksTableBody">
@@ -440,12 +526,12 @@ class StateDBReportsMixin:
     </table>
 
     <div style="margin-top: 32px;">
-        <h2>🔥 Hotspot File Radar (Проблемные файлы кодовой базы)</h2>
+        <h2>{t['hotspot_heading']}</h2>
         <table>
             <thead>
                 <tr>
-                    <th>Файл кодовой базы</th>
-                    <th>Всего найдов QA & CISO</th>
+                    <th>{t['col_file']}</th>
+                    <th>{t['col_issues']}</th>
                 </tr>
             </thead>
             <tbody id="hotspotsTableBody">
@@ -458,7 +544,7 @@ class StateDBReportsMixin:
     <div class="modal-backdrop" id="modalBackdrop">
         <div class="modal">
             <div class="modal-header">
-                <h2 id="modalTitle" style="margin:0; font-size: 18px;">Детали задачи</h2>
+                <h2 id="modalTitle" style="margin:0; font-size: 18px;">{t['modal_title']}</h2>
                 <span class="close-btn" onclick="closeModal()">&times;</span>
             </div>
             <div class="modal-body">
@@ -514,7 +600,7 @@ class StateDBReportsMixin:
             tbody.innerHTML = '';
             hotspots.forEach(h => {{
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td><code>${{escapeHtml(h.file)}}</code></td><td><strong style="color:#f87171;">${{Number(h.issues) || 0}} уязвимостей/багов</strong></td>`;
+                tr.innerHTML = `<td><code>${{escapeHtml(h.file)}}</code></td><td><strong style="color:#f87171;">${{Number(h.issues) || 0}} {t['issues_unit']}</strong></td>`;
                 tbody.appendChild(tr);
             }});
         }}
@@ -536,7 +622,7 @@ class StateDBReportsMixin:
 
         function openModal(task) {{
             currentModalTask = task;
-            document.getElementById('modalTitle').innerText = `Детали задачи: ${{task.task_id}} (${{task.branch_name}})`;
+            document.getElementById('modalTitle').innerText = `{t['modal_title']}: ${{task.task_id}} (${{task.branch_name}})`;
             document.getElementById('modalBackdrop').style.display = 'flex';
             switchTab('timeline');
         }}
@@ -555,16 +641,16 @@ class StateDBReportsMixin:
             if (!currentModalTask) return;
 
             if (tabName === 'timeline') {{
-                let html = '<h4>Лента передачи контекста между ИИ-агентами (Handoff Timeline)</h4><ul>';
+                let html = '<h4>{t['modal_timeline_h']}</h4><ul>';
                 currentModalTask.handoffs_list.forEach(h => {{
                     html += `<li><strong>${{escapeHtml(h.timestamp)}}</strong>: <code>${{escapeHtml(h.sender)}}</code> ➔ <code>${{escapeHtml(h.recipient)}}</code> (Action: <i>${{escapeHtml(h.action)}}</i>)</li>`;
                 }});
                 html += '</ul>';
                 content.innerHTML = html;
             }} else if (tabName === 'ciso') {{
-                let html = '<h4>Статус CISO Уязвимостей Безопасности</h4>';
+                let html = '<h4>{t['modal_ciso_h']}</h4>';
                 if (currentModalTask.vulns_list.length === 0) {{
-                    html += '<p style="color:#86efac;">Уязвимостей не обнаружено.</p>';
+                    html += '<p style="color:#86efac;">{t['modal_ciso_empty']}</p>';
                 }} else {{
                     html += '<ul>';
                     currentModalTask.vulns_list.forEach(v => {{
@@ -574,9 +660,9 @@ class StateDBReportsMixin:
                 }}
                 content.innerHTML = html;
             }} else if (tabName === 'qa') {{
-                let html = '<h4>Реестр дефектов QA</h4>';
+                let html = '<h4>{t['modal_qa_h']}</h4>';
                 if (currentModalTask.defects_list.length === 0) {{
-                    html += '<p style="color:#86efac;">Дефектов не найдено.</p>';
+                    html += '<p style="color:#86efac;">{t['modal_qa_empty']}</p>';
                 }} else {{
                     html += '<ul>';
                     currentModalTask.defects_list.forEach(d => {{
@@ -586,7 +672,7 @@ class StateDBReportsMixin:
                 }}
                 content.innerHTML = html;
             }} else if (tabName === 'artifacts') {{
-                content.innerHTML = `<h4>Артефакты задачи</h4><p>Директория артефактов: <code>${{escapeHtml(currentModalTask.artifact_dir)}}</code></p>`;
+                content.innerHTML = `<h4>{t['modal_art_h']}</h4><p>{t['modal_art_dir']} <code>${{escapeHtml(currentModalTask.artifact_dir)}}</code></p>`;
             }}
         }}
 

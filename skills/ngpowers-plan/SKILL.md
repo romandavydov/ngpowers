@@ -8,7 +8,7 @@ metadata:
 
 # Phase 2: Technical Implementation Plan (`task.md`)
 
-Produces a step-by-step implementation checklist in `task.md` (written in Russian).
+Produces a step-by-step implementation checklist in `task.md` (language follows `profile.language` — English by default).
 
 ## Phase 2 Pipeline
 
@@ -32,10 +32,10 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
      ```
 .
 
-4. **Generate `task.md` Checklist & Execution Streams (in Russian):**
+4. **Generate `task.md` Checklist & Execution Streams (in `profile.language` — English by default):**
    - Use [templates/task.md](../../templates/task.md).
    - For Phase 3 subtasks, MUST specify **exact target files and symbols** (e.g., `internal/transport/http/user_handler.go:GetUserProfile`).
-   - Group Phase 3 items into explicit **Execution Streams** (`Потоки исполнения`, profile-scoped — launch any unmounted role via `define_subagent`) with disjoint file ownership:
+   - Group Phase 3 items into explicit **Execution Streams** (profile-scoped — launch any unmounted role via `define_subagent`) with disjoint file ownership:
      - `Stream A [ngpowers-backend-dev | --stream backend]`: backend/SQL files *(when enabled in profile or via `define_subagent`)*.
      - `Stream B [ngpowers-frontend-dev | --stream frontend]`: frontend UI/state/API files *(when enabled in profile or via `define_subagent`)*.
      - `Stream C [ngpowers-qa | --stream tests | Red-TDD]`: for `M/L/XL` and cross-stack tasks once contracts are frozen, contract/integration/Playwright E2E/`[SCN-SEC-*]` test files *(when enabled in profile or via `define_subagent`)*.
@@ -44,7 +44,7 @@ Produces a step-by-step implementation checklist in `task.md` (written in Russia
    - Save as `<project_root>/<artifact_dir>/task.md`.
 
 5. **Quality Gate:**
-   - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (crisp Russian task phrasing; check via `ngpowers check-doc-slop --file <artifact_dir>/task.md`).
+   - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (crisp task phrasing in the configured `profile.language`; check via `ngpowers check-doc-slop --file <artifact_dir>/task.md`).
    - Validate plan structure and file paths:
      ```bash
      ngpowers validate-plan --file <artifact_dir>/task.md

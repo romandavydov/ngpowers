@@ -13,20 +13,26 @@ from ngpowers.core.config import (
 from ngpowers.core.state_db import StateDB, resolve_db_path
 
 REQUIRED_KEYWORDS = {
-    "Preparation": [r"подготовка к реализации", r"затронутые сервисы"],
-    "Rollback Strategy": [r"стратегия отката"],
-    "SDLC Phase 0": [r"фаза 0"],
-    "SDLC Phase 1": [r"фаза 1"],
-    "SDLC Phase 2": [r"фаза 2"],
-    "SDLC Phase 3": [r"фаза 3"],
-    "SDLC Phase 4": [r"фаза 4"]
+    "Preparation": [
+        r"подготовка к реализации", r"затронутые сервисы",
+        r"implementation\s+prep(?:aration)?", r"affected\s+services",
+    ],
+    "Rollback Strategy": [r"стратегия отката", r"rollback\s+strategy"],
+    "SDLC Phase 0": [r"фаза\s*0", r"phase\s*0"],
+    "SDLC Phase 1": [r"фаза\s*1", r"phase\s*1"],
+    "SDLC Phase 2": [r"фаза\s*2", r"phase\s*2"],
+    "SDLC Phase 3": [r"фаза\s*3", r"phase\s*3"],
+    "SDLC Phase 4": [r"фаза\s*4", r"phase\s*4"],
 }
 
 FORBIDDEN_PLACEHOLDERS = [
     r"\[Feature ID / Название фичи\]",
     r"\[Укажите каталоги.*\]",
     r"\[Краткое описание проблематики\]",
-    r"\[Кратко опишите, как вернуть.*\]"
+    r"\[Кратко опишите, как вернуть.*\]",
+    r"\[Feature ID / Feature Name\]",
+    r"\[Specify directories.*\]",
+    r"\[Brief rollback.*\]",
 ]
 
 PATH_PATTERNS = [
@@ -111,16 +117,21 @@ def validate_plan(file_path, project_root=None, task_id=None, resolved_db=None):
     if len(content.strip()) < 150:
         return {"status": "error", "message": "task.md content is too short (< 150 bytes)", "passed": False}
 
+    from ngpowers.core.template_packs import apply_pack_validation_rules
+    eff_keywords, eff_placeholders = apply_pack_validation_rules(
+        REQUIRED_KEYWORDS, FORBIDDEN_PLACEHOLDERS, "plan", project_root=eff_root
+    )
+
     missing_sections = []
     content_lower = content.lower()
 
-    for sec_name, patterns in REQUIRED_KEYWORDS.items():
+    for sec_name, patterns in eff_keywords.items():
         found = any(re.search(pat, content_lower) for pat in patterns)
         if not found:
             missing_sections.append(sec_name)
 
     found_placeholders = []
-    for ph in FORBIDDEN_PLACEHOLDERS:
+    for ph in eff_placeholders:
         if re.search(ph, content, re.IGNORECASE):
             found_placeholders.append(ph)
 

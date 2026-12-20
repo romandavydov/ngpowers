@@ -27,10 +27,10 @@ Facilitates a focused developer/product interview to eliminate ambiguity in requ
 - **Format:**
   - **Concrete & choice-based:** Provide explicit options (A/B/C) whenever possible, with a recommended default.
   - **No obvious questions:** You MUST NOT ask anything already discoverable from the codebase or `git log`.
-- **Example (Russian user):**
-  > *"В проекте не найден файл `CODESTYLE.md`. Какой формат именования коммитов принят у вас в команде?*
-  > 1. `PROJ-123: Описание на русском` (Ticket-prefixed)
-  > 2. `feat(scope): Description in English` (Conventional Commits)"
+- **Example:**
+  > *"No `CODESTYLE.md` was found in this repo. Which commit format does your team use?*
+  > 1. `feat(scope): Concise summary` (Conventional Commits)
+  > 2. `PROJ-123: Concise summary` (Ticket-prefixed)"
 
 ---
 
@@ -38,4 +38,4 @@ Facilitates a focused developer/product interview to eliminate ambiguity in requ
 
 Persist decisions into:
 - Project rules: `.ngpowers/config.yml` and `CODESTYLE.md`.
-- Business requirements: `<active_dir>/<feature_id>_<short_desc>/purpose.md` (path from `.ngpowers/config.yml`, written in Russian).
+- Business requirements: `<active_dir>/<feature_id>_<short_desc>/purpose.md` (path from `.ngpowers/config.yml`, language follows `profile.language` — English by default).

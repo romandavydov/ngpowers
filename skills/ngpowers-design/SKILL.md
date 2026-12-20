@@ -8,7 +8,7 @@ metadata:
 
 # Phase 1: Technical Architecture & PRD Design
 
-Designs technical architecture, data models, FSM, and API contracts in `prd.md` (written in Russian).
+Designs technical architecture, data models, FSM, and API contracts in `prd.md` (language follows `profile.language` — English by default).
 
 ## Phase 1 Pipeline
 
@@ -31,7 +31,7 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
    - **Mandatory Negative Security Scenarios (`[SCN-SEC-*]`):** For every `CRITICAL`/`HIGH` STRIDE threat (IDOR/BOLA, auth bypass, SSRF, race condition, injection), define an explicit verifiable negative BDD scenario `[SCN-SEC-*]` in `prd.md` so Coder and QA implement automated proof tests.
    - Design resilience controls (Circuit Breaker, Retries, Rate Limiting) per `ngpowers-architecture-resilience-audit` (when enabled by profile).
 
-4. **Generate `prd.md` (Zero Spec Drift — in Russian):**
+4. **Generate `prd.md` (Zero Spec Drift — in `profile.language`, English by default):**
    - Use [templates/prd.md](../../templates/prd.md).
    - **MUST NOT** duplicate raw source code, DDL, or Protobuf definitions inside `prd.md`.
    - MUST include **Ground Truth Markdown links** using `file:///<abs-path-to-file>` pointing to real codebase files.

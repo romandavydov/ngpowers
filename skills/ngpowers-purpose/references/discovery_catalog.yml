@@ -1,5 +1,5 @@
 # Discovery interview prompts for Phase 0 (ngpowers-purpose).
-# Note: Ask user-facing questions in the user's language (Russian by default for Russian-speaking users).
+# Note: Ask user-facing questions in the user's active language (English by default, or configured profile.language).
 version: "1.0"
 discovery_catalog:
   product_feature:

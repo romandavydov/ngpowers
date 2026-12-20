@@ -773,6 +773,10 @@ def apply_preset(preset_name: str, base_profile: Optional[Dict[str, Any]] = None
     ):
         if key in preset:
             prof[key] = preset[key]
+    if base_profile:
+        for preserve_key in ("language", "template_pack"):
+            if preserve_key in base_profile and base_profile[preserve_key] is not None:
+                prof[preserve_key] = base_profile[preserve_key]
     return prof
 
 
@@ -1199,9 +1203,10 @@ def save_profile(
         if "telemetry_mandatory" in preset:
             cfg.setdefault("telemetry", {})["mandatory"] = preset["telemetry_mandatory"]
 
+    from ngpowers.core.config import dump_project_config_yaml
     cfg_path = os.path.join(ng_dir, "config.yml")
     with open(cfg_path, "w", encoding="utf-8") as f:
-        yaml.dump(cfg, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        f.write(dump_project_config_yaml(cfg))
 
     return {"profile_path": profile_path, "config_path": cfg_path, "profile": profile}
 

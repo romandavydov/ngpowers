@@ -239,6 +239,8 @@ def render_entry_doc_block(project_root: str, cfg: Dict[str, Any], profile: Dict
     depth = profile.get("pdlc_depth", "standard")
     autonomy = profile.get("pslc_autonomy", "R2")
     org_mode = profile.get("org_mode", "small_team")
+    language = profile.get("language", "en")
+    tpl_pack = ((cfg.get("templates") or {}).get("pack") if isinstance(cfg.get("templates"), dict) else None) or ("ru" if str(language).lower().startswith("ru") else "en")
     rules_ref = ".ngpowers/rules/ngpowers/RULES.md"
     team_skill_ref = ".ngpowers/skills/ngpowers-agent-team/SKILL.md"
     agents_ref = ".ngpowers/agents/"
@@ -254,7 +256,7 @@ def render_entry_doc_block(project_root: str, cfg: Dict[str, Any], profile: Dict
         MARKER_START,
         "## NGPowers Governing Framework Active",
         "",
-        f"- **Profile:** `lifecycle_scope={scope}` | `pdlc_depth={depth}` | `pslc_autonomy={autonomy}` | `org_mode={org_mode}`",
+        f"- **Profile:** `lifecycle_scope={scope}` | `pdlc_depth={depth}` | `pslc_autonomy={autonomy}` | `org_mode={org_mode}` | `language={language}` | `template_pack={tpl_pack}`",
         f"- **Rules & Gates:** [{rules_ref}]({rules_uri})",
         "",
         "### Multi-Role & Parallel Execution Policy (Always-On)",

@@ -1389,11 +1389,12 @@ class TraceabilityEngine:
 # Report Formatters
 # ----------------------------------------------------------------------
 
-def generate_markdown_report(report: MatrixReport) -> str:
+def generate_markdown_report(report: MatrixReport, lang: str = "en") -> str:
     """Renders the matrix report into a GitHub-flavored Markdown document."""
     s = report.summary
     status_icon = "🟢 PASSED" if s["passed"] else "🔴 FAILED / DRIFT DETECTED"
 
+    cov_heading = "## 1. Матрица покрытия сценариев (Scenario Coverage)" if lang == "ru" else "## 1. Scenario Coverage Matrix"
     lines = [
         "# 🧭 NGPowers Traceability Matrix",
         "",
@@ -1402,7 +1403,7 @@ def generate_markdown_report(report: MatrixReport) -> str:
         "",
         "---",
         "",
-        "## 1. Матрица покрытия сценариев (Scenario Coverage)",
+        cov_heading,
         "",
         "| Scenario ID | Spec ID | Service / Capability | Type | Spec Status | Test Status | Revision | Test Location(s) |",
         "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |"
@@ -1441,7 +1442,7 @@ def generate_markdown_report(report: MatrixReport) -> str:
             "",
             "---",
             "",
-            "## 2. Замечания и детекция дрейфа (Drift & Warnings)",
+            "## 2. Замечания и детекция дрейфа (Drift & Warnings)" if lang == "ru" else "## 2. Drift & Warnings",
             ""
         ])
         for item in report.items:
@@ -1455,9 +1456,13 @@ def generate_markdown_report(report: MatrixReport) -> str:
             "",
             "---",
             "",
-            "## 3. Несвязанные тесты (Orphan Tests)",
+            "## 3. Несвязанные тесты (Orphan Tests)" if lang == "ru" else "## 3. Orphan Tests",
             "",
-            "> Тесты, содержащие аннотации `@scenario:`, для которых не найдено описание в спецификациях:",
+            (
+                "> Тесты, содержащие аннотации `@scenario:`, для которых не найдено описание в спецификациях:"
+                if lang == "ru"
+                else "> Tests carrying `@scenario:` annotations with no matching specification scenario:"
+            ),
             "",
             "| Scenario ID | Test Name | File | Line | Framework |",
             "| :--- | :--- | :--- | :---: | :---: |"
@@ -1564,7 +1569,8 @@ def main():
     )
 
     if args.output:
-        md_content = generate_markdown_report(report)
+        from ngpowers.core.config import resolve_project_language
+        md_content = generate_markdown_report(report, lang=resolve_project_language(engine.project_root))
         with open(args.output, "w", encoding="utf-8") as f:
             f.write(md_content)
 

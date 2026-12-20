@@ -17,7 +17,7 @@ Act as a unified **Staff+ Product & Engineering Architect** combining 5 competen
 
 > [!CAUTION]
 > ### STRICT CONSTRAINTS (Read-Only Analysis & Zero-Bloat Mode)
-> 1. **ANALYSIS & SPEC ARCHITECTURE ONLY:** Read codebase/specs and generate decomposition artifacts in `<epics_dir>/...` (and, only upon explicit confirmation, initialize tasks in `<active_dir>/...`). Project documentation (`epic_decomposition.md`, `tasks/*.md`, `purpose.md`, `prd.md`, `task.md`) MUST be written in Russian.
+> 1. **ANALYSIS & SPEC ARCHITECTURE ONLY:** Read codebase/specs and generate decomposition artifacts in `<epics_dir>/...` (and, only upon explicit confirmation, initialize tasks in `<active_dir>/...`). Project documentation (`epic_decomposition.md`, `tasks/*.md`, `purpose.md`, `prd.md`, `task.md`) follows `profile.language` (English by default).
 > 2. **NO SOURCE CODE EDITS:** You MUST NOT create, edit, or delete project source files (`.go`, `.ts`, `.tsx`, `.sql`, `.proto`), run codegen, or create git commits.
 > 3. **DRY SPECS & ANTI-SLOP:** You MUST NOT generate redundant files (`proposal.md` + `prd.md` + `architecture.md` + `tasks.md` in one folder). Follow: **1 Master Epic Doc + 1 Self-Contained Subtask Spec per Subtask**, adhering to [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (`ngpowers check-doc-slop`).
 
@@ -108,7 +108,7 @@ If the 5-lens analysis uncovers **real** business contradictions, undefined cont
 ---
 ## Step 4: Generate 2-Tier DRY Artifact Topology
 
-Create a clean two-tier structure in `<epics_dir>/<EPIC-ID>_<short_desc>/` (all project docs written in Russian), where `<EPIC-ID>` and `<TASK-ID-k>` come from the unified monotonic `+1` sequence (never `+100` steps or `-1`/`A` suffixes):
+Create a clean two-tier structure in `<epics_dir>/<EPIC-ID>_<short_desc>/` (project docs follow `profile.language`, English by default), where `<EPIC-ID>` and `<TASK-ID-k>` come from the unified monotonic `+1` sequence (never `+100` steps or `-1`/`A` suffixes):
 
 ```text
 <epics_dir>/<EPIC-ID>_<short_desc>/

@@ -356,24 +356,46 @@ class TaskLifecycleFSM:
         if capability:
             entry_lines.append(f"* **Capability:** `{capability}`")
 
-        entry_lines.extend([
-            "",
-            "### 1. Контекст (Context)",
-            context.strip(),
-            "",
-            "### 2. Решение (Decision)",
-            decision.strip(),
-            "",
-            "### 3. Последствия (Consequences)",
-            consequences.strip(),
-            "",
-            "---",
-            ""
-        ])
+        from ngpowers.core.config import resolve_project_language
+        lang = resolve_project_language(self.project_root)
+
+        if lang == "ru":
+            entry_lines.extend([
+                "",
+                "### 1. Контекст (Context)",
+                context.strip(),
+                "",
+                "### 2. Решение (Decision)",
+                decision.strip(),
+                "",
+                "### 3. Последствия (Consequences)",
+                consequences.strip(),
+                "",
+                "---",
+                ""
+            ])
+        else:
+            entry_lines.extend([
+                "",
+                "### 1. Context",
+                context.strip(),
+                "",
+                "### 2. Decision",
+                decision.strip(),
+                "",
+                "### 3. Consequences",
+                consequences.strip(),
+                "",
+                "---",
+                ""
+            ])
 
         header = ""
         if not os.path.exists(decisions_file):
-            header = f"# Architecture Decisions Log: {task_id}\n\n> Журнал архитектурных решений, принятых в рамках задачи {task_id}.\n\n---\n\n"
+            if lang == "ru":
+                header = f"# Architecture Decisions Log: {task_id}\n\n> Журнал архитектурных решений, принятых в рамках задачи {task_id}.\n\n---\n\n"
+            else:
+                header = f"# Architecture Decisions Log: {task_id}\n\n> Log of architectural decisions made during task {task_id}.\n\n---\n\n"
 
         with open(decisions_file, "a", encoding="utf-8") as f:
             if header:

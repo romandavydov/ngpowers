@@ -1,41 +1,41 @@
-# Продуктовый контекст (Product Context): [Название продукта]
+# Product Context: [Product Name]
 
-* **Владелец продукта (Accountable Human):** [Имя / Роль]
-* **Последнее обновление:** [YYYY-MM-DD]
-* **Стадия продукта:** [MVP / Growth / Scale / Optimization]
+* **Product Owner (Accountable Human):** [Name / Role]
+* **Last Updated:** [YYYY-MM-DD]
+* **Stage:** [MVP / Growth / Scale / Optimization]
 
 > [!NOTE]
-> Этот документ — единый источник продуктовой правды для агента `ngpowers-product-owner` и цикла Continuous Product Discovery (`Phase -1`). Обновляйте его при смене стратегических приоритетов или по итогам Post-Release Outcome Review.
+> Single source of product truth for `ngpowers-product-owner` and Continuous Product Discovery (`Phase -1`). Update whenever strategic priorities shift or after a Post-Release Outcome Review.
 
 ---
 
-## 1. Миссия и North Star Metric
-* **Ценностное предложение:** [Какую ключевую проблему и для кого решает продукт в 1–2 предложениях]
-* **North Star Metric (NSM):** [Главная метрика ценности, например: Weekly Active Teams completing >= 3 workflows]
-* **Текущее значение → Цель квартала:** [Baseline → Target]
+## 1. Mission & North Star Metric
+* **Value Proposition:** [Core problem solved and for whom in 1-2 sentences]
+* **North Star Metric (NSM):** [Primary value metric, e.g., Weekly Active Teams completing >= 3 workflows]
+* **Baseline -> Quarterly Target:** [Baseline -> Target]
 
-## 2. Целевые сегменты и Jobs-to-be-Done (JTBD)
-| Сегмент / Роль | Ключевая задача (JTBD) | Главная текущая боль | Критерий успеха пользователя |
+## 2. Target Segments & Jobs-to-be-Done (JTBD)
+| Segment / Role | Core Job (JTBD) | Current Pain | User Success Criterion |
 | :--- | :--- | :--- | :--- |
-| [Сегмент 1] | Когда [ситуация], я хочу [действие], чтобы [результат] | [Подтверждённая боль] | [Измеримый эффект] |
-| [Сегмент 2] | Когда [ситуация], я хочу [действие], чтобы [результат] | [Подтверждённая боль] | [Измеримый эффект] |
+| [Segment 1] | When [situation], I want [action], so that [outcome] | [Verified pain] | [Measurable effect] |
+| [Segment 2] | When [situation], I want [action], so that [outcome] | [Verified pain] | [Measurable effect] |
 
-## 3. Ключевые метрики продукта (Value, Engagement, Quality)
-| Ось | Метрика | Текущее значение | Цель | Источник / PromQL / Дашборд |
+## 3. Core Product Metrics (Value, Engagement, Quality)
+| Axis | Metric | Current | Target | Source / PromQL / Dashboard |
 | :--- | :--- | :--- | :--- | :--- |
-| **Value** | [Например: Activation Rate / Конверсия] | [%] | [%] | [Grafana / Prometheus / CSV] |
-| **Engagement** | [Например: D7 Retention / WAU/MAU] | [%] | [%] | [Источник] |
-| **Quality / Reliability** | [Например: SLO Availability / p99 / Error Rate] | [%] | [%] | [Prometheus / PSLC Service Passport] |
+| **Value** | [e.g., Activation Rate / Conversion] | [%] | [%] | [Grafana / Prometheus / CSV] |
+| **Engagement** | [e.g., D7 Retention / WAU/MAU] | [%] | [%] | [Source] |
+| **Quality / Reliability** | [e.g., SLO Availability / p99 / Error Rate] | [%] | [%] | [Prometheus / PSLC Service Passport] |
 
-## 4. Стратегические ставки текущего квартала (Strategic Bets)
-1. **[Ставка 1]:** [Описание фокуса и ожидаемого влияния на NSM]
-2. **[Ставка 2]:** [Описание фокуса и ожидаемого влияния на NSM]
+## 4. Current Quarter Strategic Bets
+1. **[Bet 1]:** [Focus area and expected NSM impact]
+2. **[Bet 2]:** [Focus area and expected NSM impact]
 
-## 5. Жёсткие Anti-Goals (Чего продукт НЕ делает)
-* [Исключение 1 — чтобы отсекать расфокус и нецелевые фичи]
-* [Исключение 2]
+## 5. Hard Anti-Goals (What This Product Will NOT Do)
+* [Exclusion 1 — prevents scope drift and off-strategy requests]
+* [Exclusion 2]
 
-## 6. Карта ключевых возможностей (As-Is Links)
-* [Общая спецификация / Карта системы](../../SYSTEM_MAP.md)
-* [Спецификация сервиса](../../service_spec.md)
-* [Папка локальных сигналов и фидбэка](../signals/)
+## 6. Key Capability Map (As-Is Links)
+* [System Map](../../SYSTEM_MAP.md)
+* [Service Spec](../../service_spec.md)
+* [Local Signals & Feedback](../signals/)

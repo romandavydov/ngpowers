@@ -1,35 +1,34 @@
-# Бизнес-цели и концепт: [Feature ID / Название фичи]
+# Business Goals & Concept: [Feature ID / Feature Name]
 
-* **Ответственный владелец (Accountable Human):** [Имя / Роль]
+* **Accountable Human:** [Name / Role]
 
 > [!NOTE]
-> **Инструкция для ИИ-аналитика (`agent-analyst`):**
-> Заполняйте этот документ исключительно на основе ответов пользователя во время опроса `/ngpowers-grill-me` или постановки задачи из трекера.
-> **НЕ ДОБАВЛЯЙТЕ** сюда технический код, названия SQL-таблиц, DDL или структуры API. Документ должен содержать только бизнес-смысл, пользовательские истории и UX.
+> **Instructions for Analyst Agent (`ngpowers-analyst`):**
+> Populate this document from user answers during `/ngpowers-grill-me` or tracker ticket inputs.
+> **DO NOT** add source code, SQL table names, DDL, or API schemas. Keep this artifact focused on business intent, user stories, and UX.
 
-## 1. Цели (Зачем и Для кого)
-* **Проблематика:** Какую боль пользователя или проблему решает эта фича?
-* **Целевая аудитория:** Кто является основным пользователем этой фичи?
-* **Бизнес-ценность:** Как эта фича повлияет на бизнес-метрики или развитие проекта?
+## 1. Goals (Why & For Whom)
+* **Problem Statement:** What user pain or business bottleneck does this feature solve?
+* **Target Audience:** Who is the primary user of this feature?
+* **Business Value:** Which business metric or product capability improves?
 
-### 1.1. Явные ограничения (Out-of-Scope)
-* **Что ЗАПРЕЩЕНО изменять:** [Укажите модули, функции или API, которые ИИ-ассистенту категорически запрещено рефакторить или изменять в рамках данной задачи]
-* **Исключенный функционал:** [Что явно вынесено за рамки текущей задачи и не должно реализовываться]
+### 1.1. Explicit Exclusions (Out-of-Scope)
+* **Forbidden to modify:** [Specify modules, functions, or APIs that agents must not refactor or change in this task]
+* **Excluded functionality:** [Specify capabilities explicitly deferred outside this task]
 
-## 2. Пользовательские сценарии (User Stories)
-* **Сценарий А:** Как [роль пользователя], я хочу [действие], чтобы [результат].
-* **Сценарий Б:** Как [роль пользователя], я хочу [действие], чтобы [результат].
+## 2. User Stories
+* **Story A:** As a [user role], I want [action], so that [outcome].
+* **Story B:** As a [user role], I want [action], so that [outcome].
 
-## 3. Пользовательский опыт (UX) и нефункциональные требования
-* **UX-сценарий:** Опишите пошаговый процесс взаимодействия пользователя с интерфейсом.
-* **UI-оформление и доступность:** Укажите требования к адаптивности, теме оформления и дизайн-токенам проекта.
-* **Ожидаемая производительность:** Целевое время загрузки страниц или задержка (latency).
+## 3. User Experience (UX) & Non-Functional Requirements
+* **UX Flow:** Step-by-step user interaction with the interface.
+* **UI & Accessibility:** Responsiveness, theme, keyboard navigation, and design-token constraints.
+* **Expected Performance:** Target page load time or API latency.
 
-## 4. Метрики успеха и аналитика
-* **Ключевые метрики (KPI):** Какая метрика подтвердит успех фичи? (например, конверсия, скорость загрузки страниц, доступность API).
-* **События аналитики:** Список действий пользователя или системных событий, которые необходимо логировать.
+## 4. Success Metrics & Analytics
+* **Key Metrics (KPIs):** Measurable signal confirming success (conversion, p95 latency, error rate, availability).
+* **Analytics Events:** User actions or system events to emit.
 
-## 5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)
-* **Критерий 1:** Дано [контекст/состояние], Когда [действие пользователя], Тогда [ожидаемый бизнес-результат].
-* **Критерий 2:** Дано [контекст/состояние], Когда [действие пользователя], Тогда [ожидаемый бизнес-результат].
-
+## 5. Business Acceptance Criteria / Definition of Done
+* **Criterion 1:** Given [context/state], When [user action], Then [expected business outcome].
+* **Criterion 2:** Given [context/state], When [user action], Then [expected business outcome].

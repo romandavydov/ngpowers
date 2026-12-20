@@ -9,12 +9,30 @@ from ngpowers.core.config import resolve_project_root_from_db
 from ngpowers.core.state_db import StateDB, resolve_db_path
 
 REQUIRED_KEYWORDS = {
-    "Goals": [r"1\.\s*цели", r"цели\s*\(зачем", r"проблематика", r"бизнес-ценность"],
-    "Out-of-Scope": [r"1\.1\.\s*.*out-of-scope", r"явные ограничения", r"out-of-scope", r"запрещено изменять"],
-    "User Stories": [r"2\.\s*пользовательские сценарии", r"user stories", r"как\s+.*,\s*я хочу"],
-    "UX & Non-Functional": [r"3\.\s*пользовательский опыт", r"ux", r"производительность"],
-    "Metrics & KPI": [r"4\.\s*метрики успеха", r"kpi", r"события аналитики"],
-    "Acceptance Criteria": [r"5\.\s*критерии приёмки", r"acceptance criteria", r"definition of done", r"дод", r"критерии успеха"]
+    "Goals": [
+        r"1\.\s*цели", r"цели\s*\(зачем", r"проблематика", r"бизнес-ценность",
+        r"1\.\s*goals", r"problem\s+statement", r"business\s+value", r"target\s+audience",
+    ],
+    "Out-of-Scope": [
+        r"1\.1\.\s*.*out-of-scope", r"явные ограничения", r"out-of-scope", r"запрещено изменять",
+        r"explicit\s+exclusions", r"forbidden\s+to\s+modify", r"excluded\s+functionality",
+    ],
+    "User Stories": [
+        r"2\.\s*пользовательские сценарии", r"user stories", r"как\s+.*,\s*я хочу",
+        r"as\s+a\s+.*,\s*i\s+want",
+    ],
+    "UX & Non-Functional": [
+        r"3\.\s*пользовательский опыт", r"ux", r"производительность",
+        r"3\.\s*(?:user\s+experience|ux)", r"non-functional", r"performance",
+    ],
+    "Metrics & KPI": [
+        r"4\.\s*метрики успеха", r"kpi", r"события аналитики",
+        r"4\.\s*(?:success\s+metrics|metrics)", r"analytics\s+events",
+    ],
+    "Acceptance Criteria": [
+        r"5\.\s*критерии приёмки", r"acceptance criteria", r"definition of done", r"дод", r"критерии успеха",
+        r"5\.\s*(?:business\s+)?acceptance\s+criteria",
+    ],
 }
 
 FORBIDDEN_PLACEHOLDERS = [
@@ -23,7 +41,13 @@ FORBIDDEN_PLACEHOLDERS = [
     r"\[действие\]",
     r"\[результат\]",
     r"\[Краткое описание проблематики\]",
-    r"\[Укажите роль\]"
+    r"\[Укажите роль\]",
+    r"\[Feature ID / Feature Name\]",
+    r"\[user role\]",
+    r"\[action\]",
+    r"\[outcome\]",
+    r"\[Name / Role\]",
+    r"\[Specify role\]",
 ]
 
 def _run_doc_gates(file_path, project_root=None):
@@ -53,16 +77,21 @@ def validate_purpose(file_path, project_root=None):
     if len(content.strip()) < 100:
         return {"status": "error", "message": "purpose.md content is too short (< 100 bytes)", "passed": False}
 
+    from ngpowers.core.template_packs import apply_pack_validation_rules
+    eff_keywords, eff_placeholders = apply_pack_validation_rules(
+        REQUIRED_KEYWORDS, FORBIDDEN_PLACEHOLDERS, "purpose", project_root=project_root
+    )
+
     missing_sections = []
     content_lower = content.lower()
 
-    for sec_name, patterns in REQUIRED_KEYWORDS.items():
+    for sec_name, patterns in eff_keywords.items():
         found = any(re.search(pat, content_lower) for pat in patterns)
         if not found:
             missing_sections.append(sec_name)
 
     found_placeholders = []
-    for ph in FORBIDDEN_PLACEHOLDERS:
+    for ph in eff_placeholders:
         if re.search(ph, content, re.IGNORECASE):
             found_placeholders.append(ph)
 
@@ -106,7 +135,11 @@ def validate_product_intent(file_path, project_root=None):
 
     issues = []
     lower = content.lower()
-    has_owner = ("accountable human" in lower or "ответственный владелец" in lower) and "[имя / роль]" not in lower
+    has_owner = (
+        ("accountable human" in lower or "ответственный владелец" in lower)
+        and "[имя / роль]" not in lower
+        and "[name / role]" not in lower
+    )
     if not has_owner:
         issues.append("Missing non-placeholder Accountable Human owner.")
     if not any(k in lower for k in ("гипотез", "проблем", "hypothesis", "problem")):

@@ -49,5 +49,5 @@ graph TD
 
 ## 🧭 5. Developer & Agent Guidelines
 1. **Never duplicate code signatures in specs:** Always reference code via clickable links `[Entity](file:///path/to/file.go#L15-L35)`.
-2. **Isolate workspaces:** Always spawn worktrees via `ngpowers_spawn_worktree(branch, service="<target-svc>")`.
-3. **Verify contracts:** On contract modification, always run `ngpowers_impact_analysis` to check affected downstream services.
+2. **Isolate workspaces:** Always spawn worktrees via `ngpowers worktree spawn <branch> --service <target-svc>`.
+3. **Verify contracts:** On contract modification, run `ngpowers validate-api` and `ngpowers check-refactor-impact` to check affected downstream services.

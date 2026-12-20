@@ -205,11 +205,15 @@ Both `ngpowers` and the short alias `ngp` become available on your `PATH`.
 ### Step 2. Connect NGPowers to a Target Repository
 
 ```bash
-# 7-step interactive wizard (contour, depth, scope/team, stacks/addons, IDEs, testing, PO/observability)
+# 7-step interactive wizard (contour, depth, scope/language/template pack, stacks/addons, IDEs, testing, PO/observability)
 ngpowers init --dir /path/to/your/project
 
-# Non-interactive preset install (project or global scope under ~/.ngpowers / NGPOWERS_HOME)
-ngpowers install --dir /path/to/your/project --preset e2e-standard --scope global --env cursor antigravity --non-interactive
+# Non-interactive preset install (default language: en; switch to Russian with --lang ru)
+ngpowers install --dir /path/to/your/project --preset e2e-standard --scope global --env cursor antigravity --lang en --non-interactive
+
+# Fork and customize a reusable template pack (copy/rename folder in .ngpowers/template-packs/ or ~/.ngpowers/template-packs/)
+ngpowers templates fork en acme-team --scope global
+ngpowers init --dir /path/to/your/project --template-pack acme-team --non-interactive
 
 # Switch presets or IDEs cleanly while keeping config.yml and state.db intact
 ngpowers reconfigure --dir /path/to/your/project --preset pdlc-standard --env cursor vscode
@@ -339,7 +343,7 @@ See all 10 step-by-step workflows in [docs/README.md#real-world-use-cases](docs/
 
 ## 5. CLI Reference (`ngpowers` / `ngp`)
 
-All `109` canonical commands across `9` groups run via `ngpowers <command>` (or `ngp <command>`) with unified `--dir`/`--project-root`, `--json`, and typo recovery (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
+All `110` canonical commands across `9` groups run via `ngpowers <command>` (or `ngp <command>`) with unified `--dir`/`--project-root`, `--json`, and typo recovery (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
 
 <details>
 <summary>Browse CLI Commands by Group (Profiles, SDD 2.0, Flow/Policy/ACP, AI-PSLC, Environment, Worktrees, Context, Quality & Security)</summary>
@@ -370,9 +374,10 @@ All `109` canonical commands across `9` groups run via `ngpowers <command>` (or 
 ### Environment, Hooks, Hygiene & Diagnostics
 | Command | Description |
 | :--- | :--- |
-| `ngpowers init [--dir <path>]` | 7-step interactive wizard (contour, preset, scope, stacks, IDEs, testing tiers, PO/observability) |
-| `ngpowers install [--dir <path>] [--preset <name>] [--scope <project\|global>] [--env <ides...>] [--mcp-mode <off\|resources\|bridge>] [--org-mode <solo\|small_team\|platform_enabling>] [--agent-roster <lean\|full>] [--include-admin-skills\|--no-include-admin-skills]` | Install NGPowers into a project (selective skill junctions/symlinks, IDE rules, `.gitignore`, `state.db`, optional `.vscode/mcp.json`) |
-| `ngpowers reconfigure [--dir <path>] [--preset <name>] [--env <ides...>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Switch preset, IDE targets, or profile flags while cleaning deselected environments and preserving `config.yml`/`state.db` |
+| `ngpowers init [--dir <path>] [--lang <en\|ru>] [--template-pack <name>]` | 7-step interactive wizard (contour, preset, scope/language/template pack, stacks, IDEs, testing tiers, PO/observability) |
+| `ngpowers install [--dir <path>] [--preset <name>] [--scope <project\|global>] [--lang <en\|ru>] [--template-pack <name>] [--env <ides...>] [--mcp-mode <off\|resources\|bridge>] [--org-mode <solo\|small_team\|platform_enabling>] [--agent-roster <lean\|full>] [--include-admin-skills\|--no-include-admin-skills]` | Install NGPowers into a project (selective skill junctions/symlinks, language template pack, IDE rules, `.gitignore`, `state.db`, optional `.vscode/mcp.json`) |
+| `ngpowers reconfigure [--dir <path>] [--preset <name>] [--lang <en\|ru>] [--template-pack <name>] [--env <ides...>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Switch preset, language, template pack, IDE targets, or profile flags while cleaning deselected environments and preserving `config.yml`/`state.db` |
+| `ngpowers templates <list\|show\|fork\|use\|validate> [OPTIONS]` | Manage built-in `en`/`ru` and custom project (`.ngpowers/template-packs/`) or global (`~/.ngpowers/template-packs/`) template packs (folder basename = pack ID; supports copy/rename reuse and `extends`) |
 | `ngpowers update [--dir <path>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Non-destructively refresh links, hooks, stale `scripts` links, and MCP config without overwriting `.ngpowers/config.yml` |
 | `ngpowers uninstall [--dir <path>]` | Remove NGPowers links and managed hooks cleanly while keeping user configs and `state.db` |
 | `ngpowers doctor [--dir <path>] [--fix] [--json]` | Check `FRAMEWORK_ROOT`/`PROJECT_ROOT` isolation, `state.db`, config schema sync, scanners, and links |
@@ -489,7 +494,7 @@ NGPowers/
 ├── ngpowers/                    # Pure Python CLI-first package (cli, core, sdlc, specs, quality, security, ops, events, skills_tools, mcp)
 ├── skills/                      # 54 declarative skills (catalog.yml + SKILL.md + references/)
 ├── rules/                       # Framework rules and Language Policy (RULES.md, ngpowers.mdc)
-├── templates/                   # Spec templates, product-context/OST/backlog, events_config.yml, security/, 9 YAML flows, policies, runbooks, ONTOLOGY.yml
+├── templates/                   # Built-in EN templates (default) + packs/ru/, product-context/OST/backlog, events_config.yml, security/, 9 YAML flows, policies, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git hooks (pre-commit, post-checkout, post-merge, optional 2-stage pre-push: skill-audit + diff-mutation)
 ├── docs/                        # Bilingual EN/RU docs, adoption modes, benefits, skill-audit-report.md, 25s demo (demo/), 10 cases (cases/)
 └── tests/                       # List framework test modules with ngpowers test --list

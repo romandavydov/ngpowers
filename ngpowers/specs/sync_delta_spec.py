@@ -102,6 +102,7 @@ class DeltaSpecSyncer:
         self,
         baseline_content: str,
         delta_scenarios: List[Scenario],
+        lang: str = "en",
     ) -> Tuple[str, Dict[str, List[str]]]:
         """Applies delta scenario directives to baseline Markdown text in memory (Current State Only)."""
         added_ids: List[str] = []
@@ -110,7 +111,7 @@ class DeltaSpecSyncer:
         deprecated_ids: List[str] = []
 
         section_pattern = re.compile(
-            r"(##\s*[^\n]*(?:Сценарии поведения системы|Living BDD Baseline)[\s\S]*?)(##|\Z)",
+            r"(##\s*[^\n]*(?:Сценарии поведения системы|System Behavior Scenarios|Living BDD Baseline)[\s\S]*?)(##|\Z)",
             re.MULTILINE,
         )
         updated_baseline = baseline_content
@@ -119,12 +120,20 @@ class DeltaSpecSyncer:
             scn.status in ("ADDED", "ADD", "MODIFIED", "MOD") for scn in delta_scenarios
         )
         if needs_baseline_section and not section_pattern.search(updated_baseline):
-            updated_baseline = (
-                updated_baseline.rstrip()
-                + "\n\n---\n\n## 🧭 Сценарии поведения системы (Living BDD Baseline)\n"
-                + "> [!NOTE]\n"
-                + "> Автоматически консолидированные поведенческие сценарии.\n\n"
-            )
+            if lang == "ru":
+                updated_baseline = (
+                    updated_baseline.rstrip()
+                    + "\n\n---\n\n## 6. Сценарии поведения системы (Living BDD Baseline)\n"
+                    + "> [!NOTE]\n"
+                    + "> Автоматически консолидированные поведенческие сценарии.\n\n"
+                )
+            else:
+                updated_baseline = (
+                    updated_baseline.rstrip()
+                    + "\n\n---\n\n## 6. System Behavior Scenarios (Living BDD Baseline)\n"
+                    + "> [!NOTE]\n"
+                    + "> Automatically consolidated behavioral scenarios.\n\n"
+                )
 
         for scn in delta_scenarios:
             scn_block_re = re.compile(
@@ -243,7 +252,13 @@ class DeltaSpecSyncer:
         with open(resolved_baseline, "r", encoding="utf-8", errors="ignore") as f:
             baseline_content = f.read()
 
-        cleaned_md, changes = self.apply_scenarios_to_content(baseline_content, delta_scenarios)
+        from ngpowers.core.config import resolve_project_language
+        proj_root = getattr(self, "project_root", None)
+        cleaned_md, changes = self.apply_scenarios_to_content(
+            baseline_content,
+            delta_scenarios,
+            lang=resolve_project_language(proj_root),
+        )
         added_ids = changes["added"]
         modified_ids = changes["modified"]
         removed_ids = changes["removed"]

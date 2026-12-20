@@ -1,25 +1,25 @@
-# Техническое проектирование (PRD): [Feature ID / Название фичи]
+# Technical Design (PRD): [Feature ID / Feature Name]
 
-* **Ответственный владелец (Accountable Human):** [Имя / Роль]
+* **Accountable Human:** [Name / Role]
 
 > [!IMPORTANT]
-> **Принцип Zero Spec Drift:**
-> * **НЕ КОПИРУЙТЕ** сюда сотни строк сырого SQL DDL, Protobuf-определений или полные JSON-схемы.
-> * Описывайте только сущность изменений и используйте Markdown-ссылки на фактические файлы в коде (Ground Truth): e.g. `[Миграция DDL](file:///db/migrations/002_add_user_status.sql)`.
+> **Zero Spec Drift:**
+> * **DO NOT** paste hundreds of lines of raw SQL DDL, Protobuf definitions, or full JSON schemas.
+> * Summarize the delta and link to actual source files (Ground Truth), e.g., `[DDL Migration](file:///db/migrations/002_add_user_status.sql)`.
 
-## 1. Спецификации и требования
-* **Границы реализации (In-Scope):** Какие технические компоненты добавляются или изменяются?
-* **Вне рамок реализации (Out-of-Scope):** Что явно исключено из текущей задачи?
+## 1. Specifications & Scope
+* **In-Scope:** Technical components added or modified.
+* **Out-of-Scope:** Explicitly excluded work.
 
-### 1.1. Дельта-спецификация изменений (Delta Specs)
-> *Укажите строго **один файл на строку** (только функциональные изменения пакетов и ключевых файлов с ссылками `file:///` или backtick-путями; не включайте тесты и моки).*
-- **[ADDED]** `[относительный/путь/к/новому_файлу.go](file:///path/to/file.go)` — Краткое описание добавленного модуля или функции.
-- **[MODIFIED]** `[относительный/путь/к/измененному_файлу.go](file:///path/to/file.go)` — Сущность внесенных изменений в существующий модуль.
-- **[REMOVED]** `[относительный/путь/к/удаленному_файлу.go](file:///path/to/file.go)` — Описание причины удаления или устаревания модуля.
+### 1.1. Delta Specs
+> *List strictly **one file per line** (functional package and key source changes via `file:///` or backtick paths; omit tests and mocks).*
+- **[ADDED]** `[relative/path/to/new_file.go](file:///path/to/file.go)` — Short description of the added module or function.
+- **[MODIFIED]** `[relative/path/to/changed_file.go](file:///path/to/file.go)` — Summary of behavioral changes.
+- **[REMOVED]** `[relative/path/to/removed_file.go](file:///path/to/file.go)` — Reason for removal or deprecation.
 
-## 2. Архитектура системы и топология
-* **Взаимодействие компонентов:** Опишите схему взаимодействия сервисов (например, Frontend <-> Backend <-> База данных / Шина сообщений).
-* **Потоки данных (Data Flow):** Опишите путь запроса от клиента к базе данных и обратно.
+## 2. System Architecture & Topology
+* **Component Interaction:** Service boundaries and call graph (e.g., Frontend <-> Backend <-> Database / Message Bus).
+* **Data Flow:** Request path from caller to storage and back.
 
 ```mermaid
 flowchart LR
@@ -27,39 +27,39 @@ flowchart LR
     Service --> DB[("Database / Store")]
 ```
 
-## 3. API-контракты и схемы
-> *Опишите только новые или изменяемые методы API. Полные спецификации хранятся в [API Schemas](file:///api/)*
+## 3. API Contracts & Schemas
+> *Document only new or changed endpoints. Full schemas live in [API Schemas](file:///api/)*
 
 ### REST API
 * `POST /api/v1/...`
-  * Схема тела запроса (JSON)
-  * Схема тела ответа (JSON)
-  * Коды ответа (200, 400, 401, 500)
+  * Request body schema (JSON)
+  * Response body schema (JSON)
+  * Status codes (200, 400, 401, 500)
 
-### Protobuf / События шины сообщений
-* Спецификации событий и контрактов Event Bus / gRPC / REST.
+### Protobuf / Message Bus Events
+* Event payloads and gRPC / REST contract changes.
 
-## 4. Схема базы данных и индексы
-> *Опишите ключевые изменения колонок и индексов. Полные DDL-скрипты хранятся в [Папке миграций](file:///db/migrations/)*
+## 4. Database Schema & Indexes
+> *Summarize column and index changes. Full DDL scripts live in [Migrations](file:///db/migrations/)*
 
-* **Изменяемые/Новые таблицы:** Краткая структура и типы колонок.
-* **Индексы:** Создаваемые индексы для оптимизации и план выполнения запросов (EXPLAIN).
-* **Ограничения (Constraints):** Ограничения UNIQUE, Foreign Key, CHECK.
+* **Modified / New Tables:** Concise table and column overview.
+* **Indexes:** Indexes added for query patterns (`EXPLAIN`).
+* **Constraints:** `UNIQUE`, Foreign Key, and `CHECK` constraints.
 
-## 5. Конечный автомат (FSM)
-Опишите жизненный цикл сущности, триггеры переходов и недопустимые состояния:
-* **Состояния:** `Черновик (Draft)` -> `Активен (Active)` -> `Завершен (Completed)` / `Отменен (Cancelled)`
-* **Недопустимые переходы:** Например, переход из `Отменен` напрямую в `Активен` заблокирован.
+## 5. Finite State Machine (FSM)
+Entity lifecycle, allowed transitions, and forbidden states:
+* **States:** `Draft` -> `Active` -> `Completed` / `Cancelled`
+* **Forbidden transitions:** e.g., direct transition from `Cancelled` to `Active` is blocked.
 
-## 6. Безопасность и модель угроз
-* **Аутентификация и авторизация:** Кто имеет право вызывать данный API?
-* **Правила валидации:** Очистка строк, ограничения длины, лимиты запросов (rate limiting).
-* **Конфиденциальные данные:** Безопасное хранение паролей, токенов, PII (шифрование/хэширование).
+## 6. Security & Threat Model
+* **Authentication & Authorization:** Callers allowed to invoke each endpoint.
+* **Validation Rules:** Sanitization, length bounds, rate limiting.
+* **Sensitive Data:** Password hashing, token handling, PII protection.
 
-## 7. Инварианты тестирования (QA)
-> *Приоритет выбора тестов: `regression` (запуск существующего регресса) -> `extend` (дополнение существующего сценария) -> `push_down` (Unit/Component/API) -> `new` (новый E2E только для нового CUJ / межсервисного стыка / `[SCN-SEC-*]`). Держите таблицу компактной (<= 15 строк).*
+## 7. Testing Invariants (QA)
+> *Placement priority: `regression` (existing suite) -> `extend` (existing test) -> `push_down` (Unit/Component/API) -> `new` (new E2E only for new CUJ / cross-service seam / `[SCN-SEC-*]`). Keep table compact (<= 15 rows).*
 
-| SCN-ID | Слой | Действие | Цель / Существующий тест | Техника | Охват сервиса |
+| SCN-ID | Layer | Action | Target / Existing Test | Technique | Service Coverage |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCN-001` | `UI-E2E` | `extend` | `tests/e2e/checkout.spec.ts` | Happy Path + `422` | `DIRECT: web`, `TRANSITIVE: orders` |
 | `SCN-002` | `Unit` | `new` | `internal/domain/rules_test.go` | BVA + Decision Table | `DIRECT: orders` |

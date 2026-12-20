@@ -790,10 +790,11 @@ def run_pslc_onboard(
             orr_cfg["min_bus_factor"] = min_bf_default
         cc_cfg["local_commands"] = merged_cmds
 
+        from ngpowers.core.config import dump_project_config_yaml
         cfg_path = resolve_config_path(root)
         os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
         with open(cfg_path, "w", encoding="utf-8") as f:
-            yaml.dump(cfg, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+            f.write(dump_project_config_yaml(cfg))
 
     # 2. Ensure docs/runbooks/rollback.md exists
     rollback_rel = "docs/runbooks/rollback.md"

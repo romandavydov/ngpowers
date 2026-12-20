@@ -179,8 +179,26 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
     else:
         orr_enforcement = "strict_only"
 
-    print("\nStep 3 - Install Scope & Team Size:")
+    print("\nStep 3 - Install Scope, Language & Team Size:")
     inst_scope = {"1": "project", "2": "global"}.get(ask("  Install scope (1=project, 2=global)", "1"), "project")
+    raw_lang = ask("  Artifact & template language (en / ru / custom)", "en").strip().lower() or "en"
+    lang_code = "en" if raw_lang.startswith("en") else ("ru" if raw_lang.startswith("ru") else raw_lang.split("-", 1)[0])
+    default_pack = "ru" if lang_code == "ru" else "en"
+    template_pack = default_pack
+    try:
+        from ngpowers.core.template_packs import discover_template_packs
+        avail_packs = discover_template_packs(project_root=target_dir)
+        custom_packs = [n for n, m in sorted(avail_packs.items()) if m.get("scope") != "builtin"]
+        if custom_packs:
+            print(f"    Available custom template packs: {', '.join(custom_packs)}")
+        chosen_pack = ask(
+            f"  Template pack ({', '.join(sorted(avail_packs.keys()))})",
+            default_pack if default_pack in avail_packs else "en",
+        ).strip()
+        if chosen_pack in avail_packs:
+            template_pack = chosen_pack
+    except Exception:
+        template_pack = default_pack
     org_mode = {"1": "solo", "2": "small_team", "3": "platform_enabling"}.get(
         ask("  Org profile (1=solo, 2=small_team, 3=platform_enabling)", "2"), "small_team"
     )
@@ -288,6 +306,8 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
 
     return {
         "install_scope": inst_scope,
+        "language": lang_code,
+        "template_pack": template_pack,
         "org_mode": org_mode,
         "lifecycle_scope": lifecycle,
         "pdlc_subscope": pdlc_subscope,
@@ -343,17 +363,21 @@ def install_ngpowers(
     agent_roster: Optional[str] = None,
     include_admin_skills: Optional[bool] = None,
     mcp_mode: Optional[str] = None,
+    language: Optional[str] = None,
+    template_pack: Optional[str] = None,
 ) -> Dict[str, Any]:
     ngpowers_root = get_framework_root()
     target_dir = os.path.abspath(target_dir)
 
     existing_raw_tiers: Dict[str, Any] = {}
+    existing_raw_cfg: Dict[str, Any] = {}
     raw_cfg_path = resolve_config_path(target_dir)
     if os.path.isfile(raw_cfg_path):
         try:
             with open(raw_cfg_path, "r", encoding="utf-8") as f:
                 raw_cfg = yaml.safe_load(f) or {}
             if isinstance(raw_cfg, dict):
+                existing_raw_cfg = dict(raw_cfg)
                 raw_verify = raw_cfg.get("verify")
                 if isinstance(raw_verify, dict) and isinstance(raw_verify.get("testing_tiers"), dict):
                     existing_raw_tiers = dict(raw_verify["testing_tiers"])
@@ -407,6 +431,62 @@ def install_ngpowers(
     if explicit_mcp_mode is not None:
         resolved_profile["mcp_mode"] = str(explicit_mcp_mode).strip().lower()
 
+    # Resolve language & template pack (precedence: explicit flag > wizard/profile > existing config > 'en')
+    from ngpowers.core.template_packs import discover_template_packs, get_global_packs_dir, sync_templates_dir
+
+    available_packs = discover_template_packs(project_root=target_dir, framework_root=ngpowers_root)
+    explicit_lang = language if language is not None else (profile or {}).get("language")
+    explicit_pack = template_pack if template_pack is not None else (profile or {}).get("template_pack")
+
+    def _norm_lang(val: str) -> str:
+        clean = str(val or "").strip().lower().replace("_", "-")
+        if not clean:
+            return "en"
+        if clean == "en" or clean.startswith("en-"):
+            return "en"
+        if clean == "ru" or clean.startswith("ru-"):
+            return "ru"
+        return clean.split("-", 1)[0]
+
+    existing_tpl_section = existing_raw_cfg.get("templates") if isinstance(existing_raw_cfg.get("templates"), dict) else {}
+    existing_pack = str(existing_tpl_section.get("pack") or "").strip()
+    existing_prof_section = existing_raw_cfg.get("profile") if isinstance(existing_raw_cfg.get("profile"), dict) else {}
+    existing_lang = str(existing_prof_section.get("language") or "").strip()
+
+    if explicit_pack is not None:
+        eff_pack = str(explicit_pack).strip()
+        if eff_pack not in available_packs:
+            raise ValueError(
+                f"Unknown template pack '{eff_pack}'. Available: {', '.join(sorted(available_packs.keys()))}"
+            )
+        if explicit_lang is not None:
+            eff_lang = _norm_lang(explicit_lang)
+        else:
+            eff_lang = _norm_lang(available_packs[eff_pack].get("language") or existing_lang or "en")
+    elif explicit_lang is not None:
+        eff_lang = _norm_lang(explicit_lang)
+        if eff_lang in available_packs:
+            eff_pack = eff_lang
+        elif existing_pack and existing_pack in available_packs:
+            eff_pack = existing_pack
+        else:
+            eff_pack = "en"
+    else:
+        eff_lang = _norm_lang(existing_lang or resolved_profile.get("language") or "en")
+        if existing_pack:
+            if existing_pack not in available_packs:
+                raise ValueError(
+                    f"Unknown template pack '{existing_pack}' in config.yml. Available: {', '.join(sorted(available_packs.keys()))}"
+                )
+            eff_pack = existing_pack
+        elif eff_lang in available_packs:
+            eff_pack = eff_lang
+        else:
+            eff_pack = "en"
+
+    resolved_profile["language"] = eff_lang
+    resolved_profile.pop("template_pack", None)
+
     # Orthogonal ngpowers-events addon toggle (`--events on|off`)
     addons_list = [str(a).strip().lower() for a in (resolved_profile.get("addons") or []) if str(a).strip()]
     if events_toggle == "on":
@@ -441,7 +521,7 @@ def install_ngpowers(
 
     log(f"[NGPowers Installer] Framework Root : {ngpowers_root}")
     log(f"[NGPowers Installer] Target Project : {target_dir}")
-    log(f"[NGPowers Installer] Profile        : scope={effective_scope}, lifecycle={resolved_profile.get('lifecycle_scope')}, depth={resolved_profile.get('pdlc_depth')}, skills={len(enabled_skills)}")
+    log(f"[NGPowers Installer] Profile        : scope={effective_scope}, lifecycle={resolved_profile.get('lifecycle_scope')}, depth={resolved_profile.get('pdlc_depth')}, lang={eff_lang}, pack={eff_pack}, skills={len(enabled_skills)}")
     log(f"[NGPowers Installer] Target IDEs    : {', '.join(selected_envs)}")
     if ephemeral_uvx:
         uvx_warn = (
@@ -462,8 +542,17 @@ def install_ngpowers(
     except Exception as e:
         print(f"Warning initializing state.db: {e}")
 
-    # Link (or copy under ephemeral uvx) shared subdirs & selective skills inside .ngpowers/
+    # Link (or copy under ephemeral uvx) shared subdirs, active template pack & selective skills inside .ngpowers/
     for sdir in SHARED_SUBDIRS:
+        if sdir == "templates":
+            sync_templates_dir(
+                os.path.join(ngpowers_dir, "templates"),
+                eff_pack,
+                project_root=target_dir,
+                framework_root=ngpowers_root,
+                materialize_copies=ephemeral_uvx,
+            )
+            continue
         src_path = os.path.join(ngpowers_root, sdir)
         dst_path = os.path.join(ngpowers_dir, sdir)
         _sync_shared_subdir(src_path, dst_path, materialize_copies=ephemeral_uvx)
@@ -479,7 +568,12 @@ def install_ngpowers(
     integrity_repairs: List[str] = []
     integrity_warnings: List[str] = []
     ngp_integrity = _verify_and_repair_env_integrity(
-        ngpowers_dir, ngpowers_root, materialize_copies=ephemeral_uvx, check_templates=True
+        ngpowers_dir,
+        ngpowers_root,
+        materialize_copies=ephemeral_uvx,
+        check_templates=True,
+        active_pack=eff_pack,
+        project_root=target_dir,
     )
     integrity_repairs.extend(ngp_integrity["repaired"])
     integrity_warnings.extend(ngp_integrity["warnings"])
@@ -632,10 +726,12 @@ def install_ngpowers(
     resolved_profile.pop("observability_setup", None)
     resolved_profile.pop("init_product_context", None)
     cfg_data["profile"] = dict(resolved_profile)
+    cfg_data.setdefault("templates", {})["pack"] = eff_pack
 
     config_yml = os.path.join(ngpowers_dir, "config.yml")
+    from ngpowers.core.config import dump_project_config_yaml
     with open(config_yml, "w", encoding="utf-8") as f:
-        yaml.dump(cfg_data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        f.write(dump_project_config_yaml(cfg_data))
     log("[OK] Created/updated .ngpowers/config.yml and .ngpowers/profile.yml")
 
     tiers_verification = _collect_testing_tiers_verification(
@@ -683,7 +779,22 @@ def install_ngpowers(
     if effective_scope == "global":
         ng_home = get_ngpowers_home()
         os.makedirs(ng_home, exist_ok=True)
+        os.makedirs(get_global_packs_dir(), exist_ok=True)
+        global_pack = (
+            eff_pack
+            if available_packs[eff_pack].get("scope") in ("builtin", "global")
+            else ("ru" if eff_lang == "ru" else "en")
+        )
         for sdir in SHARED_SUBDIRS:
+            if sdir == "templates":
+                sync_templates_dir(
+                    os.path.join(ng_home, "templates"),
+                    global_pack,
+                    project_root=target_dir,
+                    framework_root=ngpowers_root,
+                    materialize_copies=ephemeral_uvx,
+                )
+                continue
             src_path = os.path.join(ngpowers_root, sdir)
             _sync_shared_subdir(src_path, os.path.join(ng_home, sdir), materialize_copies=ephemeral_uvx)
         cleanup_legacy_scripts_link(ng_home, ngpowers_root)
@@ -701,7 +812,12 @@ def install_ngpowers(
             agent_files=ng_agents,
         )
         ng_home_integrity = _verify_and_repair_env_integrity(
-            ng_home, ngpowers_root, materialize_copies=ephemeral_uvx, check_templates=True
+            ng_home,
+            ngpowers_root,
+            materialize_copies=ephemeral_uvx,
+            check_templates=True,
+            active_pack=global_pack,
+            project_root=target_dir,
         )
         integrity_repairs.extend(ng_home_integrity["repaired"])
         integrity_warnings.extend(ng_home_integrity["warnings"])
@@ -752,6 +868,15 @@ def install_ngpowers(
             os.makedirs(env_dir, exist_ok=True)
 
             for sdir in SHARED_SUBDIRS:
+                if sdir == "templates":
+                    sync_templates_dir(
+                        os.path.join(env_dir, "templates"),
+                        eff_pack,
+                        project_root=target_dir,
+                        framework_root=ngpowers_root,
+                        materialize_copies=ephemeral_uvx,
+                    )
+                    continue
                 if env_key == "cursor" and sdir == "rules":
                     cursor_mdc_hash = _sync_cursor_rules(
                         env_dir,
@@ -785,6 +910,8 @@ def install_ngpowers(
                 ngpowers_root,
                 materialize_copies=materialize_copies,
                 check_templates=True,
+                active_pack=eff_pack,
+                project_root=target_dir,
             )
             integrity_repairs.extend(env_integrity["repaired"])
             integrity_warnings.extend(env_integrity["warnings"])
@@ -917,6 +1044,8 @@ def install_ngpowers(
         "managed_docs": managed_docs,
         "mcp_profile": mcp_profile,
         "mcp_mode": mcp_mode,
+        "language": eff_lang,
+        "template_pack": eff_pack,
     }
     if cursor_mdc_hash:
         manifest_payload["cursor_mdc_template_sha256"] = cursor_mdc_hash
@@ -1005,7 +1134,9 @@ def install_ngpowers(
         except Exception:
             pass
 
-    split_integrity = _repair_split_workspace_roots(target_dir, ngpowers_root, force_copy=ephemeral_uvx)
+    split_integrity = _repair_split_workspace_roots(
+        target_dir, ngpowers_root, force_copy=ephemeral_uvx, active_pack=eff_pack
+    )
     for sib_res in split_integrity.get("checked_roots", []):
         for rep_item in sib_res.get("repaired", []):
             log(f"[OK] Repaired split-workspace link in {sib_res['root']}: {rep_item}")
@@ -1021,6 +1152,8 @@ def install_ngpowers(
         "ephemeral_uvx": ephemeral_uvx,
         "mcp_profile": mcp_profile,
         "mcp_mode": mcp_mode,
+        "language": eff_lang,
+        "template_pack": eff_pack,
         "enabled_skills": mounted_skills,
         "installed_agents": mounted_agents,
         "installed_envs": selected_envs,
@@ -1151,8 +1284,9 @@ def _prompt_verify_testing_tiers_on_update(target_dir: str, verification_items: 
             changed = True
 
     if changed:
+        from ngpowers.core.config import dump_project_config_yaml
         with open(cfg_path, "w", encoding="utf-8") as f:
-            yaml.dump(cfg_data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+            f.write(dump_project_config_yaml(cfg_data))
         print("[OK] Updated verify.testing_tiers in .ngpowers/config.yml")
     return changed
 
@@ -1167,6 +1301,8 @@ def update_ngpowers(
     agent_roster: Optional[str] = None,
     include_admin_skills: Optional[bool] = None,
     mcp_mode: Optional[str] = None,
+    language: Optional[str] = None,
+    template_pack: Optional[str] = None,
     interactive: bool = False,
 ) -> Dict[str, Any]:
     if not quiet:
@@ -1182,6 +1318,8 @@ def update_ngpowers(
         agent_roster=agent_roster,
         include_admin_skills=include_admin_skills,
         mcp_mode=mcp_mode,
+        language=language,
+        template_pack=template_pack,
     )
     if interactive and not quiet and res.get("testing_tiers_verification"):
         if _prompt_verify_testing_tiers_on_update(target_dir, res["testing_tiers_verification"]):
@@ -1347,6 +1485,17 @@ def main() -> None:
         default=None,
         help="Explicitly override profile mcp_mode (off | resources | bridge)",
     )
+    parser.add_argument(
+        "--lang",
+        default=None,
+        help="Artifact & template language (default: en; built-in: en, ru; or custom locale code)",
+    )
+    parser.add_argument(
+        "--template-pack", "--templates",
+        dest="template_pack",
+        default=None,
+        help="Active template pack name (built-in en|ru or custom folder in .ngpowers/template-packs/ or ~/.ngpowers/template-packs/)",
+    )
     parser.add_argument("--json", action="store_true", help="Output as JSON.")
     args = parser.parse_args()
 
@@ -1360,7 +1509,7 @@ def main() -> None:
     )
 
     has_explicit_override = any(
-        v is not None for v in (args.org_mode, args.agent_roster, args.include_admin_skills, args.mcp_mode)
+        v is not None for v in (args.org_mode, args.agent_roster, args.include_admin_skills, args.mcp_mode, args.lang, args.template_pack)
     )
     wizard_profile = None
     use_wizard = (
@@ -1388,6 +1537,8 @@ def main() -> None:
             agent_roster=args.agent_roster,
             include_admin_skills=args.include_admin_skills,
             mcp_mode=args.mcp_mode,
+            language=args.lang,
+            template_pack=args.template_pack,
         )
     elif action == "update":
         res = update_ngpowers(
@@ -1401,6 +1552,8 @@ def main() -> None:
             agent_roster=args.agent_roster,
             include_admin_skills=args.include_admin_skills,
             mcp_mode=args.mcp_mode,
+            language=args.lang,
+            template_pack=args.template_pack,
             interactive=(sys.stdin.isatty() and not args.non_interactive and not args.quiet),
         )
         if args.check_update:

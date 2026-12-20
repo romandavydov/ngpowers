@@ -357,6 +357,65 @@ def load_profile(project_root=None):
             pass
     return profile
 
+def resolve_project_language(project_root=None, cfg=None) -> str:
+    """Resolve normalized project artifact/CLI language ('en' default, 'ru', or custom code)."""
+    raw_lang = ""
+    if isinstance(cfg, dict):
+        prof = cfg.get("profile")
+        if isinstance(prof, dict):
+            raw_lang = str(prof.get("language") or "").strip()
+    if not raw_lang:
+        prof = load_profile(project_root)
+        if isinstance(prof, dict):
+            raw_lang = str(prof.get("language") or "").strip()
+    if not raw_lang:
+        return "en"
+    norm = raw_lang.lower().replace("_", "-")
+    if norm == "en" or norm.startswith("en-"):
+        return "en"
+    if norm == "ru" or norm.startswith("ru-"):
+        return "ru"
+    return norm.split("-", 1)[0]
+
+def resolve_template_pack_name(project_root=None, cfg=None) -> str:
+    """Resolve active template pack name from config.yml -> templates.pack, falling back to language."""
+    loaded_cfg = cfg if isinstance(cfg, dict) else load_config(project_root)
+    raw_pack = ""
+    raw_cfg = _read_raw_project_config(project_root)
+    raw_tpl = raw_cfg.get("templates") if isinstance(raw_cfg, dict) else None
+    if isinstance(raw_tpl, dict) and str(raw_tpl.get("pack") or "").strip():
+        raw_pack = str(raw_tpl["pack"]).strip()
+    if not raw_pack and isinstance(loaded_cfg, dict):
+        prof = loaded_cfg.get("profile") if isinstance(loaded_cfg.get("profile"), dict) else {}
+        if str(prof.get("template_pack") or "").strip():
+            raw_pack = str(prof["template_pack"]).strip()
+    if not raw_pack:
+        # Check explicit profile.language first so --lang ru or profile.language: ru defaults to 'ru' pack
+        lang = resolve_project_language(project_root=project_root, cfg=loaded_cfg)
+        if isinstance(raw_tpl, dict) and "pack" in raw_tpl and raw_tpl["pack"]:
+            raw_pack = str(raw_tpl["pack"]).strip()
+        elif lang == "ru":
+            return "ru"
+        elif isinstance(loaded_cfg, dict):
+            tpl_cfg = loaded_cfg.get("templates")
+            if isinstance(tpl_cfg, dict) and str(tpl_cfg.get("pack") or "").strip():
+                raw_pack = str(tpl_cfg["pack"]).strip()
+    return raw_pack or "en"
+
+
+def dump_project_config_yaml(cfg_data: Dict[str, Any]) -> str:
+    """Serialize project config.yml keeping concise inline guidance for `templates.pack`."""
+    raw = yaml.dump(cfg_data, default_flow_style=False, allow_unicode=True, sort_keys=False)
+    hint = (
+        "# Template packs: built-in (en | ru), project (.ngpowers/template-packs/<custom_name>/),\n"
+        "# or global (~/.ngpowers/template-packs/<custom_name>/). Copy & rename a pack folder or run\n"
+        "# `ngpowers templates fork en custom_name --scope project|global`, then set:\n"
+        "#   pack: \"custom_name\"\n"
+    )
+    if re.search(r"^templates:\s*$", raw, re.MULTILINE):
+        raw = re.sub(r"^(templates:\s*$)", hint + r"\1", raw, count=1, flags=re.MULTILINE)
+    return raw
+
 def get_user_config_dir() -> str:
     """Resolve the user-global config/cache directory (`NGPOWERS_CACHE_DIR` -> `$XDG_CONFIG_HOME/ngpowers` -> `~/.config/ngpowers`)."""
     override = str(os.environ.get("NGPOWERS_CACHE_DIR") or "").strip()

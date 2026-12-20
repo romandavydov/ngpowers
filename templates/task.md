@@ -1,46 +1,46 @@
-# Чек-лист задач: [Feature ID / Название фичи]
+# Task Checklist: [Feature ID / Feature Name]
 
 > [!NOTE]
-> **Инструкция для ИИ-разработчика (`agent-coder`):**
-> * На **Фазе 2** вы должны детализировать подзадачи **Фазы 3**, указав **конкретные целевые файлы и методы** (например: `- [ ] Создать обработчик internal/transport/http/user_handler.go:GetUserProfile`).
-> * **Параллельная разработка:** Для независимых подзадач добавляйте маркер `[Parallel Subagent]` (например: `- [ ] [Parallel Subagent] Разработать UI-компонент src/components/UserCard.tsx`), чтобы `agent-coder` мог распараллелить их выполнение субагентами.
-> * Прогресс выполнения отслеживается пре-коммит хуком (`ngpowers pre-commit-gate`). Отмечайте выполненные пункты `[x]`.
+> **Instructions for Coder Agent (`ngpowers-coder`):**
+> * In **Phase 2**, break **Phase 3** down to **concrete target files and methods** (e.g., `- [ ] Implement internal/transport/http/user_handler.go:GetUserProfile`).
+> * **Parallel development:** Mark independent subtasks with `[Parallel Subagent]` (e.g., `- [ ] [Parallel Subagent] Build UI component src/components/UserCard.tsx`) so work runs concurrently in isolated streams.
+> * Progress is enforced by `ngpowers pre-commit-gate`. Mark completed items `[x]`.
 
-## Подготовка к реализации
-* **Ответственный владелец (Accountable Human):** [Имя / Роль]
-* **Затронутые сервисы/папки:** [Укажите каталоги, например, services/catalog-svc, apps/web]
-* **Зависимости:** [Новые внешние библиотеки или пакеты, либо 'Нет']
-* **Стратегия отката:** [Кратко опишите, как вернуть кодовую базу и базу данных в исходное состояние при необходимости]
+## Implementation Preparation
+* **Accountable Human:** [Name / Role]
+* **Affected Services / Directories:** [Specify directories, e.g., services/catalog-svc, apps/web]
+* **Dependencies:** [New external packages or 'None']
+* **Rollback Strategy:** [Brief rollback steps for code and database changes]
 
-## Потоки исполнения (Execution Streams — Фаза 3)
-* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[файлы бэкенда/миграций; пусто если нет]`
-* **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[файлы фронтенда; пусто если нет]`
-* **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[контрактные, интеграционные, E2E и [SCN-SEC-*] тесты по замороженным контрактам для M/L/XL и кросс-стек задач]`
+## Execution Streams (Phase 3)
+* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[backend/migration files; empty if N/A]`
+* **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; empty if N/A]`
+* **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[contract, integration, E2E, and [SCN-SEC-*] tests against frozen contracts]`
 
 ---
 
-## Фазовые гейты SDLC
+## SDLC Phase Gates
 
-- `[/]` Фаза 0: Согласование бизнес-целей и концепта
-    - `[x]` Составить документ purpose.md
-    - `[x]` Получить подтверждение и согласовать цели с пользователем
-- `[/]` Фаза 1: Архитектура и технический дизайн
-    - `[ ]` Спроектировать миграции базы данных (схемы таблиц, индексы, ограничения)
-    - `[ ]` Спроектировать API-контракты (REST/gRPC запросы и ответы)
-    - `[ ]` Составить документ prd.md (технический проект)
-- `[ ]` Фаза 2: Составление плана реализации
-    - `[ ]` Составить список файлов для создания или модификации
-    - `[ ]` Определить внутренние зависимости и пакеты
-    - `[ ]` Расписать конкретные пошаговые задачи в разделе «Фаза 3» ниже
-- `[ ]` Фаза 3: Локальная разработка кода
-    - `[ ]` Написать DDL-скрипт миграции базы данных: `db/migrations/...sql`
-    - `[ ]` Реализовать бизнес-логику и репозитории бэкенда: `internal/...`
-    - `[ ]` Разработать HTTP/gRPC обработчики эндпоинтов: `internal/transport/...`
-    - `[ ]` Разработать UI-компоненты и верстку фронтенда: `src/components/...`
-    - `[ ]` Интегрировать фронтенд с эндпоинтами бэкенда: `src/api/...`
-- `[ ]` Фаза 4: Верификация и тестирование
-    - `[ ]` Проверить сборку, компиляцию и пройти линтинг
-    - `[ ]` Написать и запустить модульные (unit) тесты
-    - `[ ]` Выполнить проверку E2E-контуров согласно конфигу (`verify.testing_tiers`) и матрице Test Placement (если контур включён и затронут: регресс / дополнение существующего теста / новый тест)
-    - `[ ]` Провести аудит безопасности и уязвимостей (gosec, npm-audit)
-    - `[ ]` Сгенерировать отчет walkthrough.md по результатам верификации
+- `[/]` Phase 0: Business Goals & Concept
+    - `[x]` Draft `purpose.md`
+    - `[x]` Confirm goals with the user
+- `[/]` Phase 1: Architecture & Technical Design
+    - `[ ]` Design database migrations (tables, indexes, constraints)
+    - `[ ]` Design API contracts (REST/gRPC request and response schemas)
+    - `[ ]` Draft `prd.md`
+- `[ ]` Phase 2: Implementation Plan
+    - `[ ]` List files to create or modify
+    - `[ ]` Identify internal dependencies and packages
+    - `[ ]` Detail concrete steps under Phase 3 below
+- `[ ]` Phase 3: Local Implementation
+    - `[ ]` Write DB migration DDL: `db/migrations/...sql`
+    - `[ ]` Implement backend domain logic and repositories: `internal/...`
+    - `[ ]` Implement HTTP/gRPC handlers: `internal/transport/...`
+    - `[ ]` Build frontend UI components: `src/components/...`
+    - `[ ]` Wire frontend API integration: `src/api/...`
+- `[ ]` Phase 4: Verification & Testing
+    - `[ ]` Verify build, compilation, and lint checks
+    - `[ ]` Write and run unit tests
+    - `[ ]` Run E2E suites per `verify.testing_tiers` and Test Placement matrix (regression / extend / new as applicable)
+    - `[ ]` Run security and vulnerability checks (gosec, npm-audit, CISO triage)
+    - `[ ]` Generate verification report `walkthrough.md`

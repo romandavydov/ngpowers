@@ -8,7 +8,7 @@ metadata:
 
 # Phase 0: Business Purpose & Concept
 
-Formulates business goals, feature concept, and acceptance criteria in `purpose.md` (written in Russian). MUST NOT generate source code.
+Formulates business goals, feature concept, and acceptance criteria in `purpose.md` (language follows `profile.language` — English by default). MUST NOT generate source code.
 
 ## Task Identifier (`feature_id`) Requirements
 
@@ -42,13 +42,13 @@ Formulates business goals, feature concept, and acceptance criteria in `purpose.
    ngpowers state update-phase --task <feature_id> --phase 0
    ```
    *(Note: `init-task` is idempotent and defaults `--branch` to `git.target_branch` when omitted; run `ngpowers state set-artifact-dir --task <feature_id> --dir <artifact_dir>` if updating the artifact directory of an already-initialized task.)*
-5. **Generate `purpose.md` (in Russian):**
+5. **Generate `purpose.md` (in `profile.language` — English by default):**
    - Create `<project_root>/<artifact_dir>/` if missing.
    - Follow [templates/purpose.md](../../templates/purpose.md).
-   - **MUST NOT** leave raw template placeholders (`[роль пользователя]`, `[действие]`, `[результат]`, `[Название фичи]`). Populate every section with concrete content.
-   - MUST complete section **5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)**.
+   - **MUST NOT** leave raw template placeholders (`[user role]`, `[action]`, `[outcome]`, `[Feature ID / Feature Name]`, `[роль пользователя]`, `[действие]`, `[результат]`, `[Название фичи]`). Populate every section with concrete content.
+   - MUST complete section **5. Business Acceptance Criteria / Definition of Done** (or its localized equivalent in the active template pack).
 6. **Quality Gate:**
-   - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (no канцелярит, AI clichés, or unmeasured claims; verify via `ngpowers check-doc-slop --file <artifact_dir>/purpose.md`).
+   - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (no AI clichés, filler, or unmeasured claims; verify via `ngpowers check-doc-slop --file <artifact_dir>/purpose.md`).
    - Validate the generated artifact:
      ```bash
      ngpowers validate-purpose --file <artifact_dir>/purpose.md

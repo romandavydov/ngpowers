@@ -640,7 +640,7 @@ def promote_backlog_item(
     """
     Promotes an approved backlog item into active PDLC (Phase 0):
     - Enforces POL-PROD-001 Evidence Gate in standard/strict (advisory in lite)
-    - Allocates TASK-ID, registers in state.db, and generates a valid Russian purpose.md
+    - Allocates TASK-ID, registers in state.db, and generates a valid purpose.md
     """
     root = os.path.abspath(project_root or get_project_root())
     resolved_db = resolve_db_path(db_path, project_root=root)
@@ -729,44 +729,87 @@ def promote_backlog_item(
         status="active",
     )
 
-    evidence_md = "\n".join(f"* `{ref}`" for ref in refs) if refs else "* Экспериментальная гипотеза (`--allow-experiment`)"
-    kpi_text = row[10] or f"Измеримый рост по оси `{row[4]}` (проверяется через Outcome Review)"
-    out_scope = row[11] or "Не изменять несвязанные модули и контракты вне согласованного Appetite."
-    hypothesis_text = row[5] or f"Реализация '{row[3]}' устраняет подтверждённую проблему и повышает ценность/качество продукта."
+    from ngpowers.core.config import resolve_project_language
+    lang = resolve_project_language(root)
 
-    purpose_content = "\n".join([
-        f"# Бизнес-цели и концепт: {allocated_task_id} — {row[3]}",
-        "",
-        f"* **Ответственный владелец (Accountable Human):** {eff_approver}",
-        f"* **Источник бэклога:** `{item_id}` (OST: `{row[1] or 'N/A'}`, Appetite: `{row[6]}`, Сервис: `{row[2] or 'core'}`)",
-        "",
-        "## 1. Цели (Зачем и Для кого)",
-        f"* **Проблематика и гипотеза:** {hypothesis_text}",
-        f"* **Целевая аудитория:** Пользователи и операторы сервиса `{row[2] or 'core'}`.",
-        f"* **Бизнес-ценность и приоритет:** Категория `{row[4]}`. {row[9] or 'Приоритизировано на основе доказательного скоринга RICE/WSJF.'}",
-        "",
-        "### 1.1. Доказательная база (Evidence Trail)",
-        evidence_md,
-        "",
-        "### 1.2. Явные ограничения (Out-of-Scope)",
-        f"* **Исключенный функционал:** {out_scope}",
-        "",
-        "## 2. Пользовательские сценарии (User Stories)",
-        f"* **Сценарий А:** Как пользователь сервиса `{row[2] or 'core'}`, я хочу получить улучшение «{row[3]}», чтобы достичь целевого результата быстрее и надёжнее.",
-        "",
-        "## 3. Пользовательский опыт (UX) и нефункциональные требования",
-        f"* **Ограничение сложности (Shape Up Appetite):** `{row[6]}`.",
-        "* **Надёжность и наблюдаемость:** Изменение не должно ухудшать целевые SLO и должно эмитить события телеметрии для Outcome Review.",
-        "",
-        "## 4. Метрики успеха и аналитика",
-        f"* **Ключевые метрики (KPI):** {kpi_text}",
-        f"* **События аналитики:** Фиксация целевого KPI до и после выката для `ngpowers backlog outcome-review --task {allocated_task_id}`.",
-        "",
-        "## 5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)",
-        f"* **Критерий 1:** Дано текущее состояние сервиса `{row[2] or 'core'}`, Когда реализовано изменение «{row[3]}», Тогда подтверждённый сценарий проходит автоматическую верификацию без регрессий.",
-        f"* **Критерий 2:** Дано обновление выкачено в среду, Когда собираются метрики наблюдаемости, Тогда фиксируется прогресс по целевому KPI: {kpi_text}.",
-        "",
-    ])
+    if lang == "ru":
+        evidence_md = "\n".join(f"* `{ref}`" for ref in refs) if refs else "* Экспериментальная гипотеза (`--allow-experiment`)"
+        kpi_text = row[10] or f"Измеримый рост по оси `{row[4]}` (проверяется через Outcome Review)"
+        out_scope = row[11] or "Не изменять несвязанные модули и контракты вне согласованного Appetite."
+        hypothesis_text = row[5] or f"Реализация '{row[3]}' устраняет подтверждённую проблему и повышает ценность/качество продукта."
+
+        purpose_content = "\n".join([
+            f"# Бизнес-цели и концепт: {allocated_task_id} — {row[3]}",
+            "",
+            f"* **Ответственный владелец (Accountable Human):** {eff_approver}",
+            f"* **Источник бэклога:** `{item_id}` (OST: `{row[1] or 'N/A'}`, Appetite: `{row[6]}`, Сервис: `{row[2] or 'core'}`)",
+            "",
+            "## 1. Цели (Зачем и Для кого)",
+            f"* **Проблематика и гипотеза:** {hypothesis_text}",
+            f"* **Целевая аудитория:** Пользователи и операторы сервиса `{row[2] or 'core'}`.",
+            f"* **Бизнес-ценность и приоритет:** Категория `{row[4]}`. {row[9] or 'Приоритизировано на основе доказательного скоринга RICE/WSJF.'}",
+            "",
+            "### 1.1. Доказательная база (Evidence Trail)",
+            evidence_md,
+            "",
+            "### 1.2. Явные ограничения (Out-of-Scope)",
+            f"* **Исключенный функционал:** {out_scope}",
+            "",
+            "## 2. Пользовательские сценарии (User Stories)",
+            f"* **Сценарий А:** Как пользователь сервиса `{row[2] or 'core'}`, я хочу получить улучшение «{row[3]}», чтобы достичь целевого результата быстрее и надёжнее.",
+            "",
+            "## 3. Пользовательский опыт (UX) и нефункциональные требования",
+            f"* **Ограничение сложности (Shape Up Appetite):** `{row[6]}`.",
+            "* **Надёжность и наблюдаемость:** Изменение не должно ухудшать целевые SLO и должно эмитить события телеметрии для Outcome Review.",
+            "",
+            "## 4. Метрики успеха и аналитика",
+            f"* **Ключевые метрики (KPI):** {kpi_text}",
+            f"* **События аналитики:** Фиксация целевого KPI до и после выката для `ngpowers backlog outcome-review --task {allocated_task_id}`.",
+            "",
+            "## 5. Критерии приёмки бизнесом (Business Acceptance Criteria / Definition of Done)",
+            f"* **Критерий 1:** Дано текущее состояние сервиса `{row[2] or 'core'}`, Когда реализовано изменение «{row[3]}», Тогда подтверждённый сценарий проходит автоматическую верификацию без регрессий.",
+            f"* **Критерий 2:** Дано обновление выкачено в среду, Когда собираются метрики наблюдаемости, Тогда фиксируется прогресс по целевому KPI: {kpi_text}.",
+            "",
+        ])
+    else:
+        evidence_md = "\n".join(f"* `{ref}`" for ref in refs) if refs else "* Experimental hypothesis (`--allow-experiment`)"
+        kpi_text = row[10] or f"Measurable gain along `{row[4]}` (verified via Outcome Review)"
+        out_scope = row[11] or "Do not modify unrelated modules or contracts outside the agreed Appetite."
+        hypothesis_text = row[5] or f"Shipping '{row[3]}' resolves a verified issue and improves product value or quality."
+
+        purpose_content = "\n".join([
+            f"# Business Goals & Concept: {allocated_task_id} — {row[3]}",
+            "",
+            f"* **Accountable Human:** {eff_approver}",
+            f"* **Backlog Source:** `{item_id}` (OST: `{row[1] or 'N/A'}`, Appetite: `{row[6]}`, Service: `{row[2] or 'core'}`)",
+            "",
+            "## 1. Goals (Why & For Whom)",
+            f"* **Problem Statement & Hypothesis:** {hypothesis_text}",
+            f"* **Target Audience:** Users and operators of `{row[2] or 'core'}`.",
+            f"* **Business Value & Priority:** Category `{row[4]}`. {row[9] or 'Prioritized via evidence-based RICE/WSJF scoring.'}",
+            "",
+            "### 1.1. Evidence Trail",
+            evidence_md,
+            "",
+            "### 1.2. Explicit Exclusions (Out-of-Scope)",
+            f"* **Excluded functionality:** {out_scope}",
+            "",
+            "## 2. User Stories",
+            f"* **Story A:** As a user of `{row[2] or 'core'}`, I want '{row[3]}', so that I can achieve the target outcome faster and more reliably.",
+            "",
+            "## 3. User Experience (UX) & Non-Functional Requirements",
+            f"* **Scope constraint (Shape Up Appetite):** `{row[6]}`.",
+            "* **Reliability & Observability:** Change must not degrade target SLOs and should emit telemetry events for Outcome Review.",
+            "",
+            "## 4. Success Metrics & Analytics",
+            f"* **Key Metrics (KPIs):** {kpi_text}",
+            f"* **Analytics Events:** Capture target KPI before and after rollout for `ngpowers backlog outcome-review --task {allocated_task_id}`.",
+            "",
+            "## 5. Business Acceptance Criteria / Definition of Done",
+            f"* **Criterion 1:** Given the current state of `{row[2] or 'core'}`, When '{row[3]}' is implemented, Then verified scenarios pass automated checks with zero regressions.",
+            f"* **Criterion 2:** Given the update is rolled out, When observability metrics are collected, Then progress toward the target KPI is recorded: {kpi_text}.",
+            "",
+        ])
     purpose_path = os.path.join(artifact_abs, "purpose.md")
     with open(purpose_path, "w", encoding="utf-8") as f:
         f.write(purpose_content)
@@ -943,8 +986,10 @@ def export_product_markdown(
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Exports human-readable Russian backlog.md and opportunity_tree.md from state.db."""
+    """Exports human-readable backlog.md and opportunity_tree.md from state.db."""
+    from ngpowers.core.config import resolve_project_language
     root = os.path.abspath(project_root or get_project_root())
+    lang = resolve_project_language(root)
     prod_cfg = get_product_config(root)
     prio = prioritize_backlog(include_promoted=True, project_root=root, db_path=db_path)
     opps = list_opportunities(status="all", project_root=root, db_path=db_path)["opportunities"]
@@ -956,15 +1001,26 @@ def export_product_markdown(
     os.makedirs(os.path.dirname(backlog_abs), exist_ok=True)
     os.makedirs(os.path.dirname(ost_abs), exist_ok=True)
 
-    bl_lines = [
-        "# Продуктовый бэклог (Evidence-Based Backlog)",
-        "",
-        f"* **Модель скоринга:** `{prio['scoring_model']}` | **Веса:** `{prio['weights']}`",
-        f"* **Квадранты:** {prio['quadrant_summary']}",
-        "",
-        "| ID | Название | Сервис | Категория | Appetite | Квадрант | Composite | RICE | WSJF | Evidence | Статус |",
-        "| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
-    ]
+    if lang == "ru":
+        bl_lines = [
+            "# Продуктовый бэклог (Evidence-Based Backlog)",
+            "",
+            f"* **Модель скоринга:** `{prio['scoring_model']}` | **Веса:** `{prio['weights']}`",
+            f"* **Квадранты:** {prio['quadrant_summary']}",
+            "",
+            "| ID | Название | Сервис | Категория | Appetite | Квадрант | Composite | RICE | WSJF | Evidence | Статус |",
+            "| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ]
+    else:
+        bl_lines = [
+            "# Product Backlog (Evidence-Based)",
+            "",
+            f"* **Scoring Model:** `{prio['scoring_model']}` | **Weights:** `{prio['weights']}`",
+            f"* **Quadrants:** {prio['quadrant_summary']}",
+            "",
+            "| ID | Title | Service | Category | Appetite | Quadrant | Composite | RICE | WSJF | Evidence | Status |",
+            "| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ]
     for it in prio["ranked_backlog"]:
         ev_label = f"{it['evidence_count']}✅" if not it["unvalidated_hypothesis"] else "0⚠️"
         bl_lines.append(
@@ -973,29 +1029,47 @@ def export_product_markdown(
             f"{it['wsjf_score']} | {ev_label} | `{it['status']}` |"
         )
     if prio["pruning_candidates"]:
-        bl_lines.extend(["", "## Кандидаты на очистку (Pruning / Money Pits)"])
+        bl_lines.extend(["", "## Кандидаты на очистку (Pruning / Money Pits)" if lang == "ru" else "## Pruning Candidates (Money Pits)"])
         for p in prio["pruning_candidates"]:
             bl_lines.append(f"* `{p['item_id']}` — {p['title']}: {p['reason']}")
 
     with open(backlog_abs, "w", encoding="utf-8") as f:
         f.write("\n".join(bl_lines) + "\n")
 
-    ost_lines = [
-        "# Дерево возможностей (Opportunity Solution Tree — OST)",
-        "",
-        f"* **Всего возможностей:** {len(opps)}",
-        "",
-    ]
-    for op in opps:
-        ost_lines.extend([
-            f"## [{op['opportunity_id']}] {op['title']}",
-            f"* **Целевой Outcome:** {op['outcome_metric']}",
-            f"* **Сервис / Сегмент:** `{op['service_id'] or 'core'}` / {op['target_segment'] or 'Все пользователи'}",
-            f"* **Уверенность (Confidence):** `{op['confidence']}` | **Статус:** `{op['status']}`",
-            f"* **Связанные сигналы:** {', '.join(f'`{s}`' for s in op['linked_signal_ids']) or '_нет_'}",
-            f"* **Пробел в данных (`evidence_gap`):** {op['evidence_gap'] or '_нет_'}",
+    if lang == "ru":
+        ost_lines = [
+            "# Дерево возможностей (Opportunity Solution Tree — OST)",
             "",
-        ])
+            f"* **Всего возможностей:** {len(opps)}",
+            "",
+        ]
+        for op in opps:
+            ost_lines.extend([
+                f"## [{op['opportunity_id']}] {op['title']}",
+                f"* **Целевой Outcome:** {op['outcome_metric']}",
+                f"* **Сервис / Сегмент:** `{op['service_id'] or 'core'}` / {op['target_segment'] or 'Все пользователи'}",
+                f"* **Уверенность (Confidence):** `{op['confidence']}` | **Статус:** `{op['status']}`",
+                f"* **Связанные сигналы:** {', '.join(f'`{s}`' for s in op['linked_signal_ids']) or '_нет_'}",
+                f"* **Пробел в данных (`evidence_gap`):** {op['evidence_gap'] or '_нет_'}",
+                "",
+            ])
+    else:
+        ost_lines = [
+            "# Opportunity Solution Tree (OST)",
+            "",
+            f"* **Total Opportunities:** {len(opps)}",
+            "",
+        ]
+        for op in opps:
+            ost_lines.extend([
+                f"## [{op['opportunity_id']}] {op['title']}",
+                f"* **Target Outcome:** {op['outcome_metric']}",
+                f"* **Service / Segment:** `{op['service_id'] or 'core'}` / {op['target_segment'] or 'All users'}",
+                f"* **Confidence:** `{op['confidence']}` | **Status:** `{op['status']}`",
+                f"* **Linked Signals:** {', '.join(f'`{s}`' for s in op['linked_signal_ids']) or '_none_'}",
+                f"* **Evidence Gap (`evidence_gap`):** {op['evidence_gap'] or '_none_'}",
+                "",
+            ])
     with open(ost_abs, "w", encoding="utf-8") as f:
         f.write("\n".join(ost_lines) + "\n")
 
@@ -1056,15 +1130,23 @@ def setup_product_and_observability(
 
     created_context = False
     if not ctx_exists:
+        from ngpowers.core.config import resolve_project_language
+        lang = resolve_project_language(root)
         os.makedirs(os.path.dirname(ctx_abs), exist_ok=True)
         proj_name = (product_name or (cfg.get("project") or {}).get("name") or os.path.basename(root) or "Product").strip()
         eff_owner = (owner or "Accountable Human").strip()
         eff_nsm = (north_star or "Weekly Active Users completing core scenario without errors").strip()
-        eff_seg = (target_segment or "Основные пользователи и операторы продукта").strip()
-        ag_list = [a.strip() for a in (anti_goals or []) if a and a.strip()] or [
+        eff_seg = (
+            target_segment
+            or ("Основные пользователи и операторы продукта" if lang == "ru" else "Primary product users and operators")
+        ).strip()
+        default_anti_goal = (
             "Не добавлять спекулятивный функционал без подтверждённых сигналов или явного экспериментального Appetite"
-        ]
-        ag_md = "\n".join(f"* ❌ {a}" for a in ag_list)
+            if lang == "ru"
+            else "Do not build speculative features without verified signals or an explicit experimental Appetite"
+        )
+        ag_list = [a.strip() for a in (anti_goals or []) if a and a.strip()] or [default_anti_goal]
+        ag_md = "\n".join(f"* {a}" for a in ag_list)
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
         ctx_dir = os.path.dirname(ctx_abs)
@@ -1075,43 +1157,80 @@ def setup_product_and_observability(
                 rel_link = os.path.relpath(cand_abs, ctx_dir).replace("\\", "/")
                 spec_links.append(f"* [{cand}]({rel_link})")
         if not spec_links:
-            spec_links.append("* Спецификация сервиса: `service_spec.md` (создаётся через `/ngpowers-bootstrap`)")
+            spec_links.append(
+                "* Спецификация сервиса: `service_spec.md` (создаётся через `/ngpowers-bootstrap`)"
+                if lang == "ru"
+                else "* Service specification: `service_spec.md` (generated via `/ngpowers-bootstrap`)"
+            )
 
         sig_link = os.path.relpath(sig_abs, ctx_dir).replace("\\", "/")
         if not sig_link.endswith("/"):
             sig_link += "/"
 
-        ctx_md = "\n".join([
-            f"# Продуктовый контекст (Product Context): {proj_name}",
-            "",
-            f"* **Владелец продукта (Accountable Human):** {eff_owner}",
-            f"* **Последнее обновление:** {today}",
-            "* **Стадия продукта:** Growth / Active",
-            "",
-            "## 1. Миссия и North Star Metric",
-            f"* **Ценностное предложение:** Развитие продукта «{proj_name}» с фокусом на измеримую бизнес-ценность, качество и вовлечённость.",
-            f"* **North Star Metric (NSM):** {eff_nsm}",
-            "",
-            "## 2. Целевые сегменты и Jobs-to-be-Done (JTBD)",
-            "| Сегмент / Роль | Ключевая задача (JTBD) | Главная текущая боль | Критерий успеха пользователя |",
-            "| :--- | :--- | :--- | :--- |",
-            f"| {eff_seg} | Выполнять целевой сценарий быстро, предсказуемо и без ошибок | Уточняется из сигналов `docs/signals/`, метрик и AI-PSLC | Рост {eff_nsm} |",
-            "",
-            "## 3. Ключевые метрики продукта (Value, Engagement, Quality)",
-            "| Ось | Метрика | Источник |",
-            "| :--- | :--- | :--- |",
-            f"| **Value** | {eff_nsm} | Prometheus / `docs/signals/` |",
-            "| **Engagement** | Retention / Feature Adoption / UX Drop-off | Аналитика / `docs/signals/` |",
-            "| **Quality / Reliability** | SLO Availability, p99 Latency, Error Rate | Prometheus / Grafana / AI-PSLC |",
-            "",
-            "## 4. Жёсткие Anti-Goals (Чего продукт НЕ делает)",
-            ag_md,
-            "",
-            "## 5. Карта ключевых возможностей (As-Is Links)",
-            *spec_links,
-            f"* [Локальные сигналы и фидбэк]({sig_link})",
-            "",
-        ])
+        if lang == "ru":
+            ctx_md = "\n".join([
+                f"# Продуктовый контекст (Product Context): {proj_name}",
+                "",
+                f"* **Владелец продукта (Accountable Human):** {eff_owner}",
+                f"* **Последнее обновление:** {today}",
+                "* **Стадия продукта:** Growth / Active",
+                "",
+                "## 1. Миссия и North Star Metric",
+                f"* **Ценностное предложение:** Развитие продукта «{proj_name}» с фокусом на измеримую бизнес-ценность, качество и вовлечённость.",
+                f"* **North Star Metric (NSM):** {eff_nsm}",
+                "",
+                "## 2. Целевые сегменты и Jobs-to-be-Done (JTBD)",
+                "| Сегмент / Роль | Ключевая задача (JTBD) | Главная текущая боль | Критерий успеха пользователя |",
+                "| :--- | :--- | :--- | :--- |",
+                f"| {eff_seg} | Выполнять целевой сценарий быстро, предсказуемо и без ошибок | Уточняется из сигналов `docs/signals/`, метрик и AI-PSLC | Рост {eff_nsm} |",
+                "",
+                "## 3. Ключевые метрики продукта (Value, Engagement, Quality)",
+                "| Ось | Метрика | Источник |",
+                "| :--- | :--- | :--- |",
+                f"| **Value** | {eff_nsm} | Prometheus / `docs/signals/` |",
+                "| **Engagement** | Retention / Feature Adoption / UX Drop-off | Аналитика / `docs/signals/` |",
+                "| **Quality / Reliability** | SLO Availability, p99 Latency, Error Rate | Prometheus / Grafana / AI-PSLC |",
+                "",
+                "## 4. Жёсткие Anti-Goals (Чего продукт НЕ делает)",
+                ag_md,
+                "",
+                "## 5. Карта ключевых возможностей (As-Is Links)",
+                *spec_links,
+                f"* [Локальные сигналы и фидбэк]({sig_link})",
+                "",
+            ])
+        else:
+            ctx_md = "\n".join([
+                f"# Product Context: {proj_name}",
+                "",
+                f"* **Product Owner (Accountable Human):** {eff_owner}",
+                f"* **Last Updated:** {today}",
+                "* **Product Stage:** Growth / Active",
+                "",
+                "## 1. Mission & North Star Metric",
+                f"* **Value Proposition:** Evolve '{proj_name}' around measurable business value, quality, and engagement.",
+                f"* **North Star Metric (NSM):** {eff_nsm}",
+                "",
+                "## 2. Target Segments & Jobs-to-be-Done (JTBD)",
+                "| Segment / Role | Core Job (JTBD) | Current Pain | User Success Criterion |",
+                "| :--- | :--- | :--- | :--- |",
+                f"| {eff_seg} | Complete the core workflow quickly, predictably, and without errors | Refined from `docs/signals/`, metrics, and AI-PSLC | Improve {eff_nsm} |",
+                "",
+                "## 3. Core Product Metrics (Value, Engagement, Quality)",
+                "| Axis | Metric | Source |",
+                "| :--- | :--- | :--- |",
+                f"| **Value** | {eff_nsm} | Prometheus / `docs/signals/` |",
+                "| **Engagement** | Retention / Feature Adoption / UX Drop-off | Analytics / `docs/signals/` |",
+                "| **Quality / Reliability** | SLO Availability, p99 Latency, Error Rate | Prometheus / Grafana / AI-PSLC |",
+                "",
+                "## 4. Hard Anti-Goals (What This Product Will NOT Do)",
+                ag_md,
+                "",
+                "## 5. Key Capability Map (As-Is Links)",
+                *spec_links,
+                f"* [Local Signals & Feedback]({sig_link})",
+                "",
+            ])
         with open(ctx_abs, "w", encoding="utf-8") as f:
             f.write(ctx_md)
         created_context = True
@@ -1154,8 +1273,9 @@ def setup_product_and_observability(
     if prometheus_url or grafana_url or loki_url or skip_observability:
         obs_sec["configured"] = True
 
+    from ngpowers.core.config import dump_project_config_yaml
     with open(cfg_path, "w", encoding="utf-8") as f:
-        yaml.dump(raw_cfg, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        f.write(dump_project_config_yaml(raw_cfg))
 
     return {
         "status": "ok",
@@ -1264,7 +1384,7 @@ def main() -> None:
     p_or.add_argument("--create-followup", action="store_true")
     p_or.add_argument("--json", action="store_true")
 
-    p_ex = sub.add_parser("export-md", help="Export Russian backlog.md and opportunity_tree.md")
+    p_ex = sub.add_parser("export-md", help="Export backlog.md and opportunity_tree.md")
     p_ex.add_argument("--json", action="store_true")
 
     p_st = sub.add_parser("setup", help="Auto-detect and bootstrap product_context.md & observability connectors")

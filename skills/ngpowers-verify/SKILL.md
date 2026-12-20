@@ -58,7 +58,7 @@ Execute all 6 steps sequentially without skipping:
 ### Step 3. MANDATORY Spec Delta Sync (PSDD)
 
 > [!CRITICAL]
-> You MUST NOT close Phase 4 or archive the task without syncing local service specs and the Global Master Index! Project docs (`service_spec.md`, `walkthrough.md`) MUST be written in Russian.
+> You MUST NOT close Phase 4 or archive the task without syncing local service specs and the Global Master Index! Project docs (`service_spec.md`, `walkthrough.md`) follow `profile.language` (English by default).
 
 Inspect changed code and update:
 1. **Local Service Specs (`<service_dir>/service_spec.md`):**
@@ -72,7 +72,7 @@ Inspect changed code and update:
 ---
 
 ### Step 4. Generate `walkthrough.md`
-1. Write `<artifact_dir>/walkthrough.md` (in Russian) using [templates/walkthrough.md](../../templates/walkthrough.md) and [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (verify via `ngpowers check-doc-slop`), covering:
+1. **Write `<artifact_dir>/walkthrough.md`** (in `profile.language`, English by default) using [templates/walkthrough.md](../../templates/walkthrough.md) and [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (verify via `ngpowers check-doc-slop`), covering:
    - Component-by-component list of changes.
    - Test execution results.
    - CISO security assessment (STRIDE).

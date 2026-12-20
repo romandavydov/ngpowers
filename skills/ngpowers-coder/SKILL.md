@@ -82,8 +82,8 @@ Executes `task.md` items in compliance with coding standards, parallel subagent 
 6. **MANDATORY Spec Sync (PSDD Check):**
    > [!CRITICAL]
    > When new packages, services, or key architectural modules are created or modified, you MUST:
-   > 1. Update (or create) `<service_path>/service_spec.md` (in Russian).
-   > 2. Update `<PROJECT_ROOT>/service_spec.md` with new services/links (in Russian).
+   > 1. Update (or create) `<service_path>/service_spec.md` (in `profile.language`, English by default).
+   > 2. Update `<PROJECT_ROOT>/service_spec.md` with new services/links (in `profile.language`, English by default).
 
 7. **Quality Gate:**
    - Verify build and Phase 3 completion:

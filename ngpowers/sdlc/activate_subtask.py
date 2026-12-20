@@ -20,6 +20,7 @@ from ngpowers.core.config import (
     find_epic_subtask_spec_by_task_id,
     get_docs_path,
     get_project_root,
+    resolve_project_language,
 )
 
 from ngpowers.core.state_db import StateDB, resolve_db_path
@@ -32,7 +33,7 @@ class SubtaskSpecParser:
     TASK_ID_PATTERN = re.compile(r"([A-Z]+-\d+)", re.IGNORECASE)
 
     @classmethod
-    def parse_file(cls, spec_path: str) -> Dict[str, str]:
+    def parse_file(cls, spec_path: str, lang: str = "en") -> Dict[str, str]:
         with open(spec_path, "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -45,7 +46,7 @@ class SubtaskSpecParser:
         title_match = re.search(r"^#\s+.*?(?:—|-|:)\s*(.+)$", content, re.MULTILINE)
         title = title_match.group(1).strip() if title_match else stem
 
-        checklist_lines = cls._extract_checklist_lines(content)
+        checklist_lines = cls._extract_checklist_lines(content, lang=lang)
         rollback_line = cls._extract_rollback(content)
 
         fm = extract_task_frontmatter(spec_path)
@@ -71,22 +72,32 @@ class SubtaskSpecParser:
             "item_type": item_type or "task",
             "external_key": external_key,
             "checklist": "\n".join(checklist_lines),
-            "rollback": rollback_line or "Откат коммитов ветки подзадачи (git revert) и удаление изолированного Git Worktree.",
+            "rollback": rollback_line or (
+                "Откат коммитов ветки подзадачи (git revert) и удаление изолированного Git Worktree."
+                if lang == "ru"
+                else "Revert subtask branch commits (git revert) and remove the isolated Git Worktree."
+            ),
         }
 
     @staticmethod
-    def _extract_checklist_lines(content: str) -> List[str]:
+    def _extract_checklist_lines(content: str, lang: str = "en") -> List[str]:
         items = []
         for line in content.splitlines():
             stripped = line.strip()
             if stripped.startswith("- [ ]") or stripped.startswith("- `[ ]`"):
-                if "ЗАПРЕЩЕНО" not in stripped:
+                if "ЗАПРЕЩЕНО" not in stripped and "FORBIDDEN" not in stripped:
                     items.append(f"    {stripped}")
         if not items:
-            items = [
-                "    - `[ ]` Реализовать изменения согласно `source_spec` и `Delta Specs`",
-                "    - `[ ]` Покрыть изменения unit-тестами по сценариям приёмки",
-            ]
+            if lang == "ru":
+                items = [
+                    "    - `[ ]` Реализовать изменения согласно `source_spec` и `Delta Specs`",
+                    "    - `[ ]` Покрыть изменения unit-тестами по сценариям приёмки",
+                ]
+            else:
+                items = [
+                    "    - `[ ]` Implement changes per `source_spec` and `Delta Specs`",
+                    "    - `[ ]` Cover changes with unit tests matching acceptance scenarios",
+                ]
         return items
 
     @staticmethod
@@ -108,12 +119,14 @@ class SubtaskArtifactBuilder:
         parsed: Dict[str, str],
         epic_spec_rel: str,
         epic_spec_link: Optional[str] = None,
+        lang: str = "en",
     ) -> str:
         task_id = parsed["task_id"]
         title = parsed["title"]
         spec_name = os.path.basename(epic_spec_rel)
         link_target = epic_spec_link or epic_spec_rel
-        return f"""---
+        if lang == "ru":
+            return f"""---
 task_id: {task_id}
 track: epic_slice
 source_spec: {epic_spec_rel}
@@ -140,6 +153,33 @@ source_spec: {epic_spec_rel}
     - `[ ]` Написать и запустить модульные/интеграционные тесты по сценариям приёмки
     - `[ ]` Провести сканирование безопасности и сформировать отчёт `walkthrough.md`
 """
+        return f"""---
+task_id: {task_id}
+track: epic_slice
+source_spec: {epic_spec_rel}
+---
+# Task Checklist: {task_id} — {title}
+
+## Implementation Preparation
+* **Subtask Specification (SSOT):** [{spec_name}]({link_target})
+* **Affected Services / Directories:** Per `Delta Specs` in `source_spec` (`{epic_spec_rel}`).
+* **Dependencies:** Approved contracts from parent epic.
+* **Rollback Strategy:** {parsed['rollback']}
+
+---
+
+## SDLC Phase Gates
+
+- `[x]` Phase 0: Business Goals & Concept (delegated to `source_spec`)
+- `[x]` Phase 1: Architecture, Contracts & Delta Specs (delegated to `source_spec`)
+- `[x]` Phase 2: Implementation Plan created (`task.md`)
+- `[ ]` Phase 3: Local Implementation
+{parsed['checklist']}
+- `[ ]` Phase 4: Verification & Testing
+    - `[ ]` Verify build, compilation, and lint checks
+    - `[ ]` Write and run unit/integration tests for acceptance scenarios
+    - `[ ]` Run security scan and generate `walkthrough.md`
+"""
 
 
 def activate_subtask_spec(
@@ -160,7 +200,8 @@ def activate_subtask_spec(
     if not os.path.isfile(abs_spec):
         return {"status": "error", "message": f"Subtask specification not found: {abs_spec}"}
 
-    parsed = SubtaskSpecParser.parse_file(abs_spec)
+    lang = resolve_project_language(project_root)
+    parsed = SubtaskSpecParser.parse_file(abs_spec, lang=lang)
     task_id = parsed["task_id"]
     folder_name = parsed["folder_name"]
 
@@ -175,7 +216,7 @@ def activate_subtask_spec(
     created_files = []
     if overwrite or not os.path.exists(task_path):
         with open(task_path, "w", encoding="utf-8") as f:
-            f.write(SubtaskArtifactBuilder.build_task_md(parsed, rel_spec, epic_spec_link=task_spec_link))
+            f.write(SubtaskArtifactBuilder.build_task_md(parsed, rel_spec, epic_spec_link=task_spec_link, lang=lang))
         created_files.append(os.path.relpath(task_path, project_root).replace("\\", "/"))
 
     # Register in state.db & TaskLifecycleFSM at Phase 2 (SPEC_APPROVED, epic_slice track)

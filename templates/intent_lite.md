@@ -6,21 +6,21 @@ status: draft
 outcome_verified: false
 ---
 
-# Intent-Lite: [Feature ID / Название гипотезы]
+# Intent-Lite: [Feature ID / Hypothesis Name]
 
-* **Ответственный владелец (Accountable Human):** [Имя / Роль]
-* **Статус эффекта (Post-Release):** `outcome_verified: false`
+* **Accountable Human:** [Name / Role]
+* **Post-Release Outcome Status:** `outcome_verified: false`
 
-## 1. Проблема и гипотеза (Why)
+## 1. Problem & Hypothesis (Why)
 
-* **Проблематика:** [Какую пользовательскую или системную боль решаем?]
-* **Гипотеза:** Если мы реализуем `[изменение]`, то `[метрика]` изменится на `[цель]`.
+* **Problem Statement:** [What user or system pain does this solve?]
+* **Hypothesis:** If we ship `[change]`, then `[metric]` will move by `[target]`.
 
-## 2. Измеримая метрика успеха (Success Metric)
+## 2. Success Metric
 
-* **KPI / Сигнал:** [Например: Lead Time -20%, ошибки API < 0.1%]
+* **KPI / Signal:** [e.g., Lead Time -20%, API error rate < 0.1%]
 
-## 3. Границы (Out-of-Scope) и критерии готовности (Acceptance Criteria)
+## 3. Out-of-Scope & Acceptance Criteria
 
-* **Out-of-Scope:** [Что осознанно не делаем]
-* **Acceptance:** Дано `[состояние]`, Когда `[действие]`, Тогда `[измеримый результат]`.
+* **Out-of-Scope:** [What we explicitly will not do]
+* **Acceptance:** Given `[state]`, When `[action]`, Then `[measurable outcome]`.

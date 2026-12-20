@@ -261,7 +261,11 @@ def _inspect_single_repo(repo: Dict[str, Any], limit: int = 200) -> Dict[str, An
     }
 
 
-def detect_tracker_topology(project_root: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:
+def detect_tracker_topology(
+    project_root: Optional[str] = None,
+    limit: int = 200,
+    lang: Optional[str] = None,
+) -> Dict[str, Any]:
     """Scan workspace Git repos and docs to detect tracker mode, prefixes, and onboarding questions."""
     root_abs = os.path.abspath(project_root or get_project_root())
     cfg = load_config(root_abs)
@@ -361,55 +365,119 @@ def detect_tracker_topology(project_root: Optional[str] = None, limit: int = 200
             cname: {"tracker_prefix": pref} for cname, pref in sorted(comp_overrides.items())
         }
 
-    # Build onboarding confirmation questions
-    onboarding_questions: List[Dict[str, Any]] = []
-    if detected_mode == "local_ephemeral":
-        opts = [
-            "(Recommended) NGP — префикс NGPowers по умолчанию (NGP-1, NGP-2, ...)",
-        ]
-        if suggested_abbr != "NGP":
-            opts.append(f"{suggested_abbr} — аббревиатура проекта ({suggested_abbr}-1, {suggested_abbr}-2, ...)")
-        if docs_prefixes:
-            top_doc_pref = sorted(docs_prefixes.items(), key=lambda kv: -kv[1]["count"])[0][0]
-            if top_doc_pref not in ("NGP", suggested_abbr):
-                opts.append(f"{top_doc_pref} — найден в существующих docs/ ({top_doc_pref}-1, ...)")
-        opts.append("Указать внешний трекер / свой префикс вручную")
-        onboarding_questions.append({
-            "id": "tracker_prefix",
-            "question": "Внешний трекер в Git не обнаружен. Какой префикс задач использовать в NGPowers?",
-            "options": opts,
-        })
-        onboarding_questions.append({
-            "id": "commit_id_policy",
-            "question": "Как использовать локальный префикс (NGP-N) в Git-коммитах и ветках?",
-            "options": [
-                "(Recommended) optional — включать по желанию, но хранить external_key если появится внешний трекер",
-                "required — всегда добавлять ID (NGP-N: ...) в ветки и коммиты",
-                "none — только Conventional Commits в Git, ID NGP-N живёт только внутри docs/ и state.db",
-            ],
-        })
-    elif detected_mode == "external_single":
-        dom = distinct_dominant[0]
-        onboarding_questions.append({
-            "id": "confirm_detected_tracker",
-            "question": f"В Git обнаружен единый трекер '{dom}' (макс. номер {repos_with_active[0]['active_prefixes'][0]['max_number']}). Подтвердить этот формат для NGPowers?",
-            "options": [
-                f"(Recommended) Да, использовать '{dom}' (режим external_single)",
-                f"Гибридный режим: в NGPowers нумеровать как NGP-N, а '{dom}-...' писать в external_key",
-                "Использовать только локальный префикс NGP",
-            ],
-        })
-    elif detected_mode in ("polyrepo_per_component", "monorepo_multi_tracker", "hybrid"):
-        mapping_desc = ", ".join(f"{k}->{v}" for k, v in sorted(comp_overrides.items())) or ", ".join(distinct_dominant)
-        onboarding_questions.append({
-            "id": "confirm_multi_tracker",
-            "question": f"Обнаружена смешанная/мульти-трекерная структура ({detected_mode}): {mapping_desc}. Как настроить нумерацию?",
-            "options": [
-                f"(Recommended) Сохранить per-component префиксы ({mapping_desc}), а общие кросс-репо эпики вести под 'NGP'",
-                "Унифицировать всё под единый проектный префикс NGP (внешние ключи хранить в external_key)",
-                "Настроить соответствие вручную по каждому компоненту",
-            ],
-        })
+    def _build_onboarding_questions(
+        detected_mode: str,
+        suggested_abbr: str,
+        docs_prefixes: Dict[str, Any],
+        repos_with_active: List[Dict[str, Any]],
+        distinct_dominant: List[str],
+        comp_overrides: Dict[str, str],
+        lang: str,
+    ) -> List[Dict[str, Any]]:
+        qs: List[Dict[str, Any]] = []
+        if detected_mode == "local_ephemeral":
+            if lang == "ru":
+                opts = [f"(Recommended) NGP — префикс NGPowers по умолчанию (NGP-1, NGP-2, ...)"]
+                if suggested_abbr != "NGP":
+                    opts.append(f"{suggested_abbr} — аббревиатура проекта ({suggested_abbr}-1, {suggested_abbr}-2, ...)")
+                if docs_prefixes:
+                    top_doc_pref = sorted(docs_prefixes.items(), key=lambda kv: -kv[1]["count"])[0][0]
+                    if top_doc_pref not in ("NGP", suggested_abbr):
+                        opts.append(f"{top_doc_pref} — найден в существующих docs/ ({top_doc_pref}-1, ...)")
+                opts.append("Указать внешний трекер / свой префикс вручную")
+                qs.append({
+                    "id": "tracker_prefix",
+                    "question": "Внешний трекер в Git не обнаружен. Какой префикс задач использовать в NGPowers?",
+                    "options": opts,
+                })
+                qs.append({
+                    "id": "commit_id_policy",
+                    "question": "Как использовать локальный префикс (NGP-N) в Git-коммитах и ветках?",
+                    "options": [
+                        "(Recommended) optional — включать по желанию, но хранить external_key если появится внешний трекер",
+                        "required — всегда добавлять ID (NGP-N: ...) в ветки и коммиты",
+                        "none — только Conventional Commits в Git, ID NGP-N живёт только внутри docs/ и state.db",
+                    ],
+                })
+            else:
+                opts = ["(Recommended) NGP — default NGPowers prefix (NGP-1, NGP-2, ...)"]
+                if suggested_abbr != "NGP":
+                    opts.append(f"{suggested_abbr} — project abbreviation ({suggested_abbr}-1, {suggested_abbr}-2, ...)")
+                if docs_prefixes:
+                    top_doc_pref = sorted(docs_prefixes.items(), key=lambda kv: -kv[1]["count"])[0][0]
+                    if top_doc_pref not in ("NGP", suggested_abbr):
+                        opts.append(f"{top_doc_pref} — found in existing docs/ ({top_doc_pref}-1, ...)")
+                opts.append("Specify external tracker / custom prefix manually")
+                qs.append({
+                    "id": "tracker_prefix",
+                    "question": "No external tracker detected in Git. Which task ID prefix should NGPowers use?",
+                    "options": opts,
+                })
+                qs.append({
+                    "id": "commit_id_policy",
+                    "question": "How should local task IDs (NGP-N) be used in Git branches and commits?",
+                    "options": [
+                        "(Recommended) optional — include when useful; keep external_key for future trackers",
+                        "required — always prefix branches and commits with NGP-N",
+                        "none — Conventional Commits only in Git; NGP-N lives in docs/ and state.db",
+                    ],
+                })
+        elif detected_mode == "external_single":
+            dom = distinct_dominant[0]
+            max_num = repos_with_active[0]["active_prefixes"][0]["max_number"]
+            if lang == "ru":
+                qs.append({
+                    "id": "confirm_detected_tracker",
+                    "question": f"В Git обнаружен единый трекер '{dom}' (макс. номер {max_num}). Подтвердить этот формат для NGPowers?",
+                    "options": [
+                        f"(Recommended) Да, использовать '{dom}' (режим external_single)",
+                        f"Гибридный режим: в NGPowers нумеровать как NGP-N, а '{dom}-...' писать в external_key",
+                        "Использовать только локальный префикс NGP",
+                    ],
+                })
+            else:
+                qs.append({
+                    "id": "confirm_detected_tracker",
+                    "question": f"Single tracker '{dom}' detected in Git (max number {max_num}). Use it in NGPowers?",
+                    "options": [
+                        f"(Recommended) Yes, use '{dom}' (external_single mode)",
+                        f"Hybrid: allocate NGP-N in NGPowers and store '{dom}-...' in external_key",
+                        "Use local prefix NGP only",
+                    ],
+                })
+        elif detected_mode in ("polyrepo_per_component", "monorepo_multi_tracker", "hybrid"):
+            mapping_desc = ", ".join(f"{k}->{v}" for k, v in sorted(comp_overrides.items())) or ", ".join(distinct_dominant)
+            if lang == "ru":
+                qs.append({
+                    "id": "confirm_multi_tracker",
+                    "question": f"Обнаружена смешанная/мульти-трекерная структура ({detected_mode}): {mapping_desc}. Как настроить нумерацию?",
+                    "options": [
+                        f"(Recommended) Сохранить per-component префиксы ({mapping_desc}), а общие кросс-репо эпики вести под 'NGP'",
+                        "Унифицировать всё под единый проектный префикс NGP (внешние ключи хранить в external_key)",
+                        "Настроить соответствие вручную по каждому компоненту",
+                    ],
+                })
+            else:
+                qs.append({
+                    "id": "confirm_multi_tracker",
+                    "question": f"Mixed/multi-tracker layout detected ({detected_mode}): {mapping_desc}. How should numbering be configured?",
+                    "options": [
+                        f"(Recommended) Keep per-component prefixes ({mapping_desc}) and track cross-repo epics under 'NGP'",
+                        "Unify everything under NGP (store external keys in external_key)",
+                        "Configure per-component mapping manually",
+                    ],
+                })
+        return qs
+
+    from ngpowers.core.config import resolve_project_language
+    eff_lang = (
+        ("ru" if str(lang).lower().startswith("ru") else "en")
+        if lang
+        else resolve_project_language(root_abs)
+    )
+    onboarding_questions = _build_onboarding_questions(
+        detected_mode, suggested_abbr, docs_prefixes, repos_with_active, distinct_dominant, comp_overrides, eff_lang
+    )
 
     return {
         "status": "success",

@@ -205,11 +205,15 @@ ngpowers --version
 ### Шаг 2. Подключение NGPowers к целевому репозиторию
 
 ```bash
-# 7-шаговый интерактивный мастер (контур, глубина, scope/команда, стеки/аддоны, IDE, тестирование, PO/observability)
+# 7-шаговый интерактивный мастер (контур, глубина, scope/язык/пакет шаблонов, стеки/аддоны, IDE, тестирование, PO/observability)
 ngpowers init --dir /path/to/your/project
 
-# Неинтерактивная установка пресетом (project или global scope в ~/.ngpowers / NGPOWERS_HOME)
-ngpowers install --dir /path/to/your/project --preset e2e-standard --scope global --env cursor antigravity --non-interactive
+# Неинтерактивная установка пресетом (по умолчанию язык: en; для русского передайте --lang ru)
+ngpowers install --dir /path/to/your/project --preset e2e-standard --scope global --env cursor antigravity --lang en --non-interactive
+
+# Форк и кастомизация переиспользуемого пакета шаблонов (скопируйте и переименуйте папку в .ngpowers/template-packs/ или ~/.ngpowers/template-packs/)
+ngpowers templates fork en acme-team --scope global
+ngpowers init --dir /path/to/your/project --template-pack acme-team --non-interactive
 
 # Смена пресета или набора IDE без потери config.yml и state.db
 ngpowers reconfigure --dir /path/to/your/project --preset pdlc-standard --env cursor vscode
@@ -339,7 +343,7 @@ flowchart TD
 
 ## 5. Справочник команд CLI (`ngpowers` / `ngp`)
 
-Все `109` канонических команд в `9` группах вызываются через `ngpowers <команда>` (или `ngp <команда>`) с едиными флагами `--dir`/`--project-root`, `--json` и поиском (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
+Все `110` канонических команд в `9` группах вызываются через `ngpowers <команда>` (или `ngp <команда>`) с едиными флагами `--dir`/`--project-root`, `--json` и поиском (`ngpowers help --search <keyword>` / `ngpowers --help-all`).
 
 <details>
 <summary>Полный справочник команд CLI по группам (Профили, SDD 2.0, Flow/Policy/ACP, AI-PSLC, Окружение, Worktrees, Контекст, Качество и Безопасность)</summary>
@@ -370,9 +374,10 @@ flowchart TD
 ### Управление окружением, хуками, гигиеной и диагностикой
 | Команда | Описание |
 | :--- | :--- |
-| `ngpowers init [--dir <path>]` | 7-шаговый интерактивный мастер (контур, пресет, скоуп, стеки, IDE, тиры тестов, PO/observability) |
-| `ngpowers install [--dir <path>] [--preset <name>] [--scope <project\|global>] [--env <ides...>] [--mcp-mode <off\|resources\|bridge>] [--org-mode <solo\|small_team\|platform_enabling>] [--agent-roster <lean\|full>] [--include-admin-skills\|--no-include-admin-skills]` | Установка NGPowers в проект (селективные junctions/симлинки, правила IDE, `.gitignore`, `state.db`, опциональный `.vscode/mcp.json`) |
-| `ngpowers reconfigure [--dir <path>] [--preset <name>] [--env <ides...>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Смена пресета, состава IDE или параметров профиля с очисткой снятых сред без потери `config.yml`/`state.db` |
+| `ngpowers init [--dir <path>] [--lang <en\|ru>] [--template-pack <name>]` | 7-шаговый интерактивный мастер (контур, пресет, скоуп/язык/пакет шаблонов, стеки, IDE, тиры тестов, PO/observability) |
+| `ngpowers install [--dir <path>] [--preset <name>] [--scope <project\|global>] [--lang <en\|ru>] [--template-pack <name>] [--env <ides...>] [--mcp-mode <off\|resources\|bridge>] [--org-mode <solo\|small_team\|platform_enabling>] [--agent-roster <lean\|full>] [--include-admin-skills\|--no-include-admin-skills]` | Установка NGPowers в проект (селективные junctions/симлинки, языковой пакет шаблонов, правила IDE, `.gitignore`, `state.db`, опциональный `.vscode/mcp.json`) |
+| `ngpowers reconfigure [--dir <path>] [--preset <name>] [--lang <en\|ru>] [--template-pack <name>] [--env <ides...>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Смена пресета, языка, пакета шаблонов, состава IDE или параметров профиля с очисткой снятых сред без потери `config.yml`/`state.db` |
+| `ngpowers templates <list\|show\|fork\|use\|validate> [OPTIONS]` | Управление встроенными `en`/`ru` и пользовательскими пакетами шаблонов в `.ngpowers/template-packs/` или `~/.ngpowers/template-packs/` (имя папки = ID пакета; копирование/переименование и `extends`) |
 | `ngpowers update [--dir <path>] [--mcp-mode ...] [--org-mode ...] [--agent-roster ...] [--include-admin-skills\|--no-include-admin-skills]` | Безопасное обновление ссылок, хуков, очистка старых `scripts`-линков и MCP без перезаписи `.ngpowers/config.yml` |
 | `ngpowers uninstall [--dir <path>]` | Чистое удаление ссылок и хуков NGPowers с сохранением пользовательских конфигов и `state.db` |
 | `ngpowers doctor [--dir <path>] [--fix] [--json]` | Проверка изоляции `FRAMEWORK_ROOT`/`PROJECT_ROOT`, `state.db`, схемы конфига, сканеров и ссылок |
@@ -489,7 +494,7 @@ NGPowers/
 ├── ngpowers/                    # Единый Python-пакет CLI-first (cli, core, sdlc, specs, quality, security, ops, events, skills_tools, mcp)
 ├── skills/                      # Каталог 54 декларативных навыков (catalog.yml + SKILL.md + references/)
 ├── rules/                       # Базовые правила фреймворка и Language Policy (RULES.md, ngpowers.mdc)
-├── templates/                   # Шаблоны спек, product-context/OST/backlog, events_config.yml, security/, 9 YAML flows, политики, runbooks, ONTOLOGY.yml
+├── templates/                   # Встроенные EN-шаблоны (по умолчанию) + packs/ru/, product-context/OST/backlog, events_config.yml, security/, 9 YAML flows, политики, runbooks, ONTOLOGY.yml
 ├── .githooks/                   # Git-хуки (pre-commit, post-checkout, post-merge, опциональный pre-push: skill-audit + diff-mutation)
 ├── docs/                        # Двуязычная документация EN/RU, режимы внедрения, skill-audit-report.md, демо за 25s (demo/), 10 кейсов (cases/)
 └── tests/                       # Список тестовых модулей фреймворка — ngpowers test --list

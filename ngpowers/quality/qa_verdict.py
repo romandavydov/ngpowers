@@ -49,16 +49,20 @@ def _compact_handoff_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
-def _format_walkthrough_snippet(handoff: Dict[str, Any], diff_cov: Dict[str, Any], trace_sum: Dict[str, Any]) -> str:
+def _format_walkthrough_snippet(handoff: Dict[str, Any], diff_cov: Dict[str, Any], trace_sum: Dict[str, Any], lang: str = "en") -> str:
     hygiene = handoff.get("e2eHygiene") or {}
     metrics = handoff.get("metrics") or {}
     svc_cov = handoff.get("serviceCoverage") or {}
-    direct_svcs = ", ".join(svc_cov.get("directCovered") or []) or "нет"
-    trans_svcs = ", ".join(svc_cov.get("transitiveOnly") or []) or "нет"
+    none_lbl = "нет" if lang == "ru" else "none"
+    direct_svcs = ", ".join(svc_cov.get("directCovered") or []) or none_lbl
+    trans_svcs = ", ".join(svc_cov.get("transitiveOnly") or []) or none_lbl
 
     honesty_cnt = int(metrics.get("honestyViolations") or 0)
     honesty_status = "PASSED" if honesty_cnt == 0 else "BLOCKED"
-    honesty_detail = "Антипаттерны не обнаружены" if honesty_cnt == 0 else f"Нарушений: {honesty_cnt}"
+    if lang == "ru":
+        honesty_detail = "Антипаттерны не обнаружены" if honesty_cnt == 0 else f"Нарушений: {honesty_cnt}"
+    else:
+        honesty_detail = "No anti-patterns detected" if honesty_cnt == 0 else f"Violations: {honesty_cnt}"
 
     mut_pct = metrics.get("diffMutationScorePct")
     mut_str = f"{mut_pct}%" if mut_pct is not None else "N/A"
@@ -75,15 +79,26 @@ def _format_walkthrough_snippet(handoff: Dict[str, Any], diff_cov: Dict[str, Any
     )
     tier = handoff.get("executionTier", "L1_PR")
 
-    lines = [
-        f"| Честность тестов | `ngpowers test-honesty` | {honesty_detail} | {honesty_status} |",
-        f"| Профиль и E2E-гигиена | `{tier}` | `{hygiene_detail}` | {handoff.get('verdict', 'PASSED')} |",
-        f"| Мутации и дифф-покрытие | `ngpowers mutate --diff` | Mutation `{mut_str}`, diff coverage `{diff_str}` | {diff_status} |",
-        f"| Охват сервисов | `ngpowers traceability` | `Direct: {direct_svcs}` \\| `Transitive-only: {trans_svcs}` | {trace_status} |",
-    ]
-    flaky = handoff.get("flakyCandidates") or []
-    if flaky:
-        lines.append(f"\n- **Flaky-кандидаты:** {', '.join(flaky)}")
+    if lang == "ru":
+        lines = [
+            f"| Честность тестов | `ngpowers test-honesty` | {honesty_detail} | {honesty_status} |",
+            f"| Профиль и E2E-гигиена | `{tier}` | `{hygiene_detail}` | {handoff.get('verdict', 'PASSED')} |",
+            f"| Мутации и дифф-покрытие | `ngpowers mutate --diff` | Mutation `{mut_str}`, diff coverage `{diff_str}` | {diff_status} |",
+            f"| Охват сервисов | `ngpowers traceability` | `Direct: {direct_svcs}` \\| `Transitive-only: {trans_svcs}` | {trace_status} |",
+        ]
+        flaky = handoff.get("flakyCandidates") or []
+        if flaky:
+            lines.append(f"\n- **Flaky-кандидаты:** {', '.join(flaky)}")
+    else:
+        lines = [
+            f"| Test honesty | `ngpowers test-honesty` | {honesty_detail} | {honesty_status} |",
+            f"| Profile & E2E hygiene | `{tier}` | `{hygiene_detail}` | {handoff.get('verdict', 'PASSED')} |",
+            f"| Mutation & diff coverage | `ngpowers mutate --diff` | Mutation `{mut_str}`, diff coverage `{diff_str}` | {diff_status} |",
+            f"| Service coverage | `ngpowers traceability` | `Direct: {direct_svcs}` \\| `Transitive-only: {trans_svcs}` | {trace_status} |",
+        ]
+        flaky = handoff.get("flakyCandidates") or []
+        if flaky:
+            lines.append(f"\n- **Flaky candidates:** {', '.join(flaky)}")
     return "\n".join(lines)
 
 
@@ -270,7 +285,13 @@ def build_qa_verdict(
     if db is not None:
         db.close()
 
-    walkthrough_snippet = _format_walkthrough_snippet(handoff_payload, diff_cov, trace_sum)
+    from ngpowers.core.config import resolve_project_language
+    walkthrough_snippet = _format_walkthrough_snippet(
+        handoff_payload,
+        diff_cov,
+        trace_sum,
+        lang=resolve_project_language(root),
+    )
     return {
         "verdict": verdict,
         "passed": verdict != "BLOCKED",

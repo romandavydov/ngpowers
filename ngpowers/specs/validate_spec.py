@@ -223,7 +223,7 @@ def validate_spec_file(
 
     # 4. Section 6 Living BDD Baseline check for service_spec.md
     if is_service_spec and strict and not is_workspace_index:
-        has_bdd_section = bool(re.search(r"^##\s+[^\n]*(?:Living BDD Baseline|Сценарии поведения системы)", content, re.MULTILINE))
+        has_bdd_section = bool(re.search(r"^##\s+[^\n]*(?:Living BDD Baseline|System Behavior Scenarios|Сценарии поведения системы)", content, re.MULTILINE))
         if not has_bdd_section:
             issues.append(
                 _issue(
@@ -232,7 +232,7 @@ def validate_spec_file(
                     rel_path,
                     1,
                     "service_spec.md missing Section 6 'Living BDD Baseline'.",
-                    "Add '## 🧪 6. Сценарии поведения системы (Living BDD Baseline)' matching templates/service_spec.md.",
+                    "Add '## 6. System Behavior Scenarios (Living BDD Baseline)' matching templates/service_spec.md.",
                 )
             )
 

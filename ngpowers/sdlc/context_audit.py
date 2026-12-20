@@ -749,13 +749,15 @@ def _audit_split_workspace_and_junctions(
                 os.path.isfile(os.path.join(sec_dir, card)) for card in _REQUIRED_SECURITY_CARDS
             )
             is_tpl_unlinked = os.path.isdir(tpl_dir) and not is_junction_or_symlink(tpl_dir)
+            from ngpowers.core.template_packs import is_managed_templates_pack_dir
+            is_managed_pack = is_managed_templates_pack_dir(tpl_dir)
             missing_tpls = (
                 [tpl for tpl in _REQUIRED_TEMPLATES if not os.path.isfile(os.path.join(tpl_dir, tpl))]
                 if is_tpl_unlinked
                 else []
             )
             if not sec_ok or missing_tpls:
-                rule_name = "LEGACY_TEMPLATES_DRIFT" if is_tpl_unlinked else "MISSING_TEMPLATES_SECURITY"
+                rule_name = "LEGACY_TEMPLATES_DRIFT" if (is_tpl_unlinked and not is_managed_pack) else "MISSING_TEMPLATES_SECURITY"
                 if not sec_ok:
                     msg = (
                         f"{rel_env}/templates is an unlinked directory missing security/ cards"

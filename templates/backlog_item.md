@@ -1,34 +1,34 @@
-# Кандидат в бэклог: [BL-ID] [Название]
+# Backlog Item: [BL-ID] [Title]
 
-* **Статус:** `proposed` | `needs_validation` | `approved` | `promoted` | `pruned`
-* **Связанная возможность (OST):** `[OPP-ID]`
-* **Сервис / Компонент:** `[service_id]`
-* **Категория:** `value` | `engagement` | `quality` | `reliability` | `ux_friction` | `tech_debt`
+* **Status:** `proposed` | `needs_validation` | `approved` | `promoted` | `pruned`
+* **Linked Opportunity (OST):** `[OPP-ID]`
+* **Service / Component:** `[service_id]`
+* **Category:** `value` | `engagement` | `quality` | `reliability` | `ux_friction` | `tech_debt`
 * **Shape Up Appetite:** `XS` | `S` | `M` | `L`
-* **Квадрант портфеля:** `quick_win` | `big_bet` | `fill_in` | `money_pit`
-* **Ответственный за утверждение (Accountable Human):** [Имя]
+* **Portfolio Quadrant:** `quick_win` | `big_bet` | `fill_in` | `money_pit`
+* **Accountable Human:** [Name]
 
 ---
 
-## 1. Продуктовая гипотеза
-* **Если мы** [сделаем конкретное изменение],
-* **для** [целевого сегмента],
-* **то** [целевая метрика Value / Engagement / Quality] вырастет на [ожидаемый сдвиг],
-* **потому что** [механизм устранения боли].
+## 1. Product Hypothesis
+* **If we** [ship this concrete change],
+* **for** [target user segment],
+* **then** [target Value / Engagement / Quality metric] will improve by [expected delta],
+* **because** [causal mechanism addressing the pain point].
 
-## 2. Доказательная база (Evidence Trail)
+## 2. Evidence Trail
 > [!IMPORTANT]
-> Без реальных доказательств элемент помечается `unvalidated_hypothesis = true` и не допускается в `standard`/`strict` разработку без явного флага эксперимента (`--allow-experiment`).
+> Without concrete evidence, the item is flagged `unvalidated_hypothesis = true` and blocked from `standard`/`strict` delivery unless explicitly promoted with `--allow-experiment`.
 
-* `[SIG-...]` [Источник: Prometheus / Grafana / Loki / `docs/signals/...` / PSLC `INC-...` / `service_spec.md`]
+* `[SIG-...]` [Source: Prometheus / Grafana / Loki / `docs/signals/...` / PSLC `INC-...` / `service_spec.md`]
 
-## 3. Детерминированный скоринг (RICE / WSJF / Composite)
-* **Reach:** `[число]` | **Impact:** `[0.25–3.0]` | **Confidence:** `[0.1–1.0]` | **Effort:** `[чел-нед / очки]`
-* **Оси влияния (1–10):** Value=`[N]`, Engagement=`[N]`, Quality/Reliability=`[N]`
+## 3. Deterministic Scoring (RICE / WSJF / Composite)
+* **Reach:** `[number]` | **Impact:** `[0.25-3.0]` | **Confidence:** `[0.1-1.0]` | **Effort:** `[person-weeks / points]`
+* **Impact Axes (1-10):** Value=`[N]`, Engagement=`[N]`, Quality/Reliability=`[N]`
 * **RICE Score:** `[X]` | **WSJF Score:** `[Y]` | **Composite Score:** `[Z]`
-* **Обоснование приоритета (Chain-of-Thought):** [Почему этот элемент выше/ниже альтернатив]
+* **Priority Rationale:** [Why this ranks above or below alternatives]
 
-## 4. INVEST и границы (Out-of-Scope)
-* [ ] **Independent / Valuable / Estimable / Small (в пределах Appetite) / Testable**
-* **Не делаем (Out-of-Scope):** [Явные ограничения]
-* **Целевой KPI для Outcome Review (через 14 дней после релиза):** [Метрика + способ измерения]
+## 4. INVEST & Boundaries (Out-of-Scope)
+* [ ] **Independent / Valuable / Estimable / Small (within Appetite) / Testable**
+* **Out-of-Scope:** [Explicit exclusions]
+* **Target KPI for Outcome Review (14 days post-release):** [Metric + measurement method]

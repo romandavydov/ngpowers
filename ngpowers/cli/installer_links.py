@@ -370,6 +370,8 @@ def _verify_and_repair_env_integrity(
     ngpowers_root: str,
     materialize_copies: bool = False,
     check_templates: bool = True,
+    active_pack: str = "en",
+    project_root: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Verify integrity of `templates/security` junctions and dependent skills (e.g. `ngpowers-agent-team`),
@@ -379,6 +381,8 @@ def _verify_and_repair_env_integrity(
     warnings: List[str] = []
 
     if check_templates:
+        from ngpowers.core.template_packs import is_managed_templates_pack_dir, resolve_template_pack, sync_templates_dir
+
         src_tpl = os.path.join(ngpowers_root, "templates")
         dst_tpl = os.path.join(env_dir, "templates")
         src_sec = os.path.join(src_tpl, "security")
@@ -391,28 +395,57 @@ def _verify_and_repair_env_integrity(
             if os.path.isfile(os.path.join(src_tpl, tpl)) and not os.path.isfile(os.path.join(dst_tpl, tpl))
         ]
         if (not sec_ok and os.path.isdir(src_sec)) or missing_tpls:
-            if materialize_copies:
+            if is_managed_templates_pack_dir(dst_tpl):
+                sync_templates_dir(
+                    dst_tpl,
+                    active_pack,
+                    project_root=project_root,
+                    framework_root=ngpowers_root,
+                    materialize_copies=materialize_copies,
+                )
+                repaired.append(f"pack:{active_pack} -> {dst_tpl}")
+            elif materialize_copies:
                 if os.path.isdir(dst_tpl) and not is_junction_or_symlink(dst_tpl) and _has_non_framework_entries(dst_tpl, src_tpl):
                     if not sec_ok and os.path.isdir(src_sec):
                         _copy_managed_dir(src_sec, dst_sec, kind="shared_subdir")
                         repaired.append(f"copy:{dst_sec}")
+                    resolved_pack = resolve_template_pack(active_pack, project_root=project_root, framework_root=ngpowers_root)
                     for tpl in missing_tpls:
                         os.makedirs(dst_tpl, exist_ok=True)
-                        shutil.copy2(os.path.join(src_tpl, tpl), os.path.join(dst_tpl, tpl))
+                        tpl_src = resolved_pack["files"].get(tpl) or os.path.join(src_tpl, tpl)
+                        shutil.copy2(tpl_src, os.path.join(dst_tpl, tpl))
                         repaired.append(f"template:{tpl} -> {os.path.join(dst_tpl, tpl)}")
                 else:
-                    _copy_managed_dir(src_tpl, dst_tpl, kind="shared_subdir")
+                    sync_templates_dir(
+                        dst_tpl,
+                        active_pack,
+                        project_root=project_root,
+                        framework_root=ngpowers_root,
+                        materialize_copies=True,
+                    )
                     repaired.append(f"copy:{dst_tpl}")
             elif os.path.isdir(dst_tpl) and not is_junction_or_symlink(dst_tpl) and not _has_non_framework_entries(dst_tpl, src_tpl):
-                _safe_replace_dir_with_junction(src_tpl, dst_tpl)
-                repaired.append(f"{dst_tpl} -> {src_tpl}")
+                if active_pack == "en":
+                    _safe_replace_dir_with_junction(src_tpl, dst_tpl)
+                    repaired.append(f"{dst_tpl} -> {src_tpl}")
+                else:
+                    sync_templates_dir(
+                        dst_tpl,
+                        active_pack,
+                        project_root=project_root,
+                        framework_root=ngpowers_root,
+                        materialize_copies=False,
+                    )
+                    repaired.append(f"pack:{active_pack} -> {dst_tpl}")
             else:
                 if not sec_ok and os.path.isdir(src_sec):
                     create_symlink(src_sec, dst_sec, is_dir=True)
                     repaired.append(f"{dst_sec} -> {src_sec}")
+                resolved_pack = resolve_template_pack(active_pack, project_root=project_root, framework_root=ngpowers_root)
                 for tpl in missing_tpls:
                     os.makedirs(dst_tpl, exist_ok=True)
-                    shutil.copy2(os.path.join(src_tpl, tpl), os.path.join(dst_tpl, tpl))
+                    tpl_src = resolved_pack["files"].get(tpl) or os.path.join(src_tpl, tpl)
+                    shutil.copy2(tpl_src, os.path.join(dst_tpl, tpl))
                     repaired.append(f"template:{tpl} -> {os.path.join(dst_tpl, tpl)}")
 
     skills_dir = os.path.join(env_dir, "skills")
@@ -429,6 +462,7 @@ def _repair_split_workspace_roots(
     target_dir: str,
     ngpowers_root: str,
     force_copy: bool = False,
+    active_pack: str = "en",
 ) -> Dict[str, Any]:
     """
     Inspect sibling code roots referenced by `*.code-workspace` or `components` outside `target_dir`.
@@ -462,6 +496,8 @@ def _repair_split_workspace_roots(
                     ngpowers_root,
                     materialize_copies=(force_copy or use_copies),
                     check_templates=True,
+                    active_pack=active_pack,
+                    project_root=target_dir,
                 )
                 sib_repairs.extend(rep["repaired"])
                 sib_warnings.extend(rep["warnings"])
@@ -632,6 +668,11 @@ def remove_ngpowers_links(link_path: str, src_path: str, managed_names: Optional
         remove_single_link(link_path)
         return
 
+    from ngpowers.core.template_packs import is_managed_templates_pack_dir, remove_managed_templates_dir
+    if is_managed_templates_pack_dir(link_path):
+        remove_managed_templates_dir(link_path, src_path, keep_dir_if_nonempty=True)
+        return
+
     if _is_managed_skill_copy(link_path):
         if os.path.basename(link_path).startswith("ngpowers-") or not _has_non_framework_entries(link_path, src_path):
             shutil.rmtree(link_path, ignore_errors=True)
@@ -781,12 +822,22 @@ def inspect_env_links(project_root: str) -> Dict[str, Any]:
                             sub_info[sub] = "ephemeral_uvx_link"
                             ephemeral_links.append({"path": rel_p, "target": target or ""})
                         else:
-                            sub_info[sub] = "directory_with_link"
+                            from ngpowers.core.template_packs import is_managed_templates_pack_dir
+                            sub_info[sub] = (
+                                "template_pack"
+                                if sub == "templates" and is_managed_templates_pack_dir(s_path)
+                                else "directory_with_link"
+                            )
                         continue
                 if os.path.isfile(os.path.join(s_path, MANAGED_SKILL_MARKER)) or (
                     os.path.isdir(nested_path) and os.path.isfile(os.path.join(nested_path, MANAGED_SKILL_MARKER))
                 ):
-                    sub_info[sub] = "materialized_copies"
+                    from ngpowers.core.template_packs import is_managed_templates_pack_dir
+                    sub_info[sub] = (
+                        "template_pack"
+                        if sub == "templates" and is_managed_templates_pack_dir(s_path)
+                        else "materialized_copies"
+                    )
                 else:
                     sub_info[sub] = "directory"
         linked_status[folder] = sub_info

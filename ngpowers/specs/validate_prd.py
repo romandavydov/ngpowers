@@ -11,18 +11,39 @@ from ngpowers.core.state_db import StateDB, resolve_db_path
 
 REQUIRED_KEYWORDS = {
     "Delta Specs": [r"1\.1\.\s*.*delta", r"дельта-спецификация", r"delta specs", r"\[added\]", r"\[modified\]"],
-    "Architecture Topology & Mermaid": [r"2\.\s*архитектура", r"топология", r"взаимодействие компонентов"],
-    "API Contracts": [r"3\.\s*api", r"api-контракты", r"rest api", r"protobuf"],
-    "Database Schema": [r"4\.\s*схема базы данных", r"схема бд", r"индексы"],
-    "FSM / State Machine": [r"5\.\s*конечный автомат", r"fsm", r"состояния"],
-    "Security & Threat Model": [r"6\.\s*безопасность", r"модель угроз", r"аутентификация"],
-    "QA Invariants": [r"7\.\s*инварианты тестирования", r"qa", r"инварианты"]
+    "Architecture Topology & Mermaid": [
+        r"2\.\s*архитектура", r"топология", r"взаимодействие компонентов",
+        r"2\.\s*(?:system\s+)?architecture", r"topology", r"component\s+interaction",
+    ],
+    "API Contracts": [
+        r"3\.\s*api", r"api-контракты", r"rest api", r"protobuf",
+        r"3\.\s*api", r"api\s+contracts",
+    ],
+    "Database Schema": [
+        r"4\.\s*схема базы данных", r"схема бд", r"индексы",
+        r"4\.\s*(?:database|db)\s+schema", r"indexes",
+    ],
+    "FSM / State Machine": [
+        r"5\.\s*конечный автомат", r"fsm", r"состояния",
+        r"5\.\s*(?:finite\s+state\s+machine|state\s+machine|fsm)", r"states",
+    ],
+    "Security & Threat Model": [
+        r"6\.\s*безопасность", r"модель угроз", r"аутентификация",
+        r"6\.\s*security", r"threat\s+model", r"authentication",
+    ],
+    "QA Invariants": [
+        r"7\.\s*инварианты тестирования", r"qa", r"инварианты",
+        r"7\.\s*(?:testing|qa)\s+invariants",
+    ],
 }
 
 FORBIDDEN_PLACEHOLDERS = [
     r"\[Feature ID / Название фичи\]",
     r"\[Миграция DDL\]\(file:///db/migrations/002_add_user_status\.sql\)",
-    r"\[Укажите роль\]"
+    r"\[Укажите роль\]",
+    r"\[Feature ID / Feature Name\]",
+    r"\[DDL Migration\]\(file:///db/migrations/002_add_user_status\.sql\)",
+    r"\[Specify role\]",
 ]
 
 def check_file_link(link_str, project_root):
@@ -65,10 +86,15 @@ def validate_prd(file_path, project_root):
     if len(content.strip()) < 150:
         return {"status": "error", "message": "prd.md content is too short (< 150 bytes)", "passed": False}
 
+    from ngpowers.core.template_packs import apply_pack_validation_rules
+    eff_keywords, eff_placeholders = apply_pack_validation_rules(
+        REQUIRED_KEYWORDS, FORBIDDEN_PLACEHOLDERS, "prd", project_root=project_root
+    )
+
     missing_sections = []
     content_lower = content.lower()
 
-    for sec_name, patterns in REQUIRED_KEYWORDS.items():
+    for sec_name, patterns in eff_keywords.items():
         found = any(re.search(pat, content_lower) for pat in patterns)
         if not found:
             missing_sections.append(sec_name)
@@ -79,7 +105,7 @@ def validate_prd(file_path, project_root):
         missing_sections.append("Mermaid C4 Diagram (```mermaid ... ```)")
 
     found_placeholders = []
-    for ph in FORBIDDEN_PLACEHOLDERS:
+    for ph in eff_placeholders:
         if re.search(ph, content, re.IGNORECASE):
             found_placeholders.append(ph)
 

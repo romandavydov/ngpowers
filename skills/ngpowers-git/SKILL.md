@@ -21,17 +21,18 @@ Inspect `.ngpowers/config.yml` (if present) before any Git operation:
   - Default (Ticket-prefixed): `{issueKey}_{shortDescription}` / `TRACKER-ID_short_description` (e.g., `PROJ-123_user_validation_fix`, `TASK-987_add_order_events`).
   - Conventional/Feature-prefixed: `feature/{shortDescription}` or `fix/{shortDescription}`.
 - **Commit Format (`git.commitPattern` / `git.commit_template`):**
-  - Default: `{issueKey}: Краткое описание на русском языке`.
-  - Conventional Commits: `feat({scope}): Description in English`.
+  - Default: `{issueKey}: Concise description in project language (English by default)`.
+  - Conventional Commits: `feat({scope}): Concise description`.
+  - Override via `CODESTYLE.md` or `profile.language` in `.ngpowers/config.yml`.
 
 ---
 
 ## 2. Commit Format & One-Commit-Per-Gate Policy
 
 Format every commit (phase docs `purpose`, `prd`, `tasks`, `walkthrough`, and code) per project config:
-- **Default format:** `TRACKER-ID: Описание сделанных изменений на русском языке`
-  - Example: `JIRA-123: Добавлена валидация email на клиенте`
-  - Example: `TASK-987: Отрефакторен клиент брокера событий`
+- **Default format:** `TRACKER-ID: Concise summary of changes` (match `profile.language` / `CODESTYLE.md`; English by default)
+  - Example: `JIRA-123: Add client-side email validation`
+  - Example: `TASK-987: Refactor event broker client`
 
 ### One Commit per Completed SDLC Gate
 Make exactly one commit per passed phase gate for clean history and rollback:
@@ -42,14 +43,14 @@ Make exactly one commit per passed phase gate for clean history and rollback:
 5. **Phase 4 Commit (Final Release & PR Body):** Stage and commit `walkthrough.md`, `task.md` with all checkboxes closed, and updated `service_spec.md`.
    - **CRITICAL:** The Phase 4 commit message MUST include subject, blank line, Markdown `Changelog`, and `Verification` body (auto-used by GitLab / Bitbucket / GitHub for MR/PR descriptions):
      ```text
-     TRACKER-ID: Краткое описание реализованной фичи на русском языке
+     TRACKER-ID: Concise summary of the implemented feature
 
-     ### Changelog / Список изменений:
-     - [Изменение 1, например: Реализована клиентская валидация ввода]
-     - [Изменение 2, например: Отрефакторен API-эндпоинт авторизации]
+     ### Changelog:
+     - [Change 1, e.g., Implement client-side input validation]
+     - [Change 2, e.g., Refactor authorization API endpoint]
 
-     ### Verification / Результаты проверки:
-     - [Результат проверки, например: Пройдены линтинг и тесты сборки, статус: OK]
+     ### Verification:
+     - [Check result, e.g., Lint, build, and unit tests passed (status: OK)]
      ```
 
 ### Pre-Commit Hook Validation

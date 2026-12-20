@@ -105,7 +105,7 @@ def sync_service_spec(service_dir, deltas):
     with open(spec_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    topology_section = re.search(r"(##\s*🧭?\s*2\.\s*Топология[\s\S]*?)(##|\Z)", content)
+    topology_section = re.search(r"(##\s*[^\n]*2\.\s*(?:Топология|Topology|Codebase Topology|System Architecture|Architecture)[\s\S]*?)(##|\Z)", content, re.IGNORECASE)
     if not topology_section:
         return {
             "status": "warning",

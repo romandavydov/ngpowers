@@ -421,10 +421,11 @@ def run_events_init_wizard(
         addons.append("events")
     prof["addons"] = addons
 
+    from ngpowers.core.config import dump_project_config_yaml
     cfg_path = resolve_config_path(root)
     os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
     with open(cfg_path, "w", encoding="utf-8") as f:
-        yaml.dump(cfg, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        f.write(dump_project_config_yaml(cfg))
 
     # Also update .ngpowers/profile.yml if present
     prof_path = os.path.join(root, ".ngpowers", "profile.yml")
