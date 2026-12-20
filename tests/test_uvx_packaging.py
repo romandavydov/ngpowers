@@ -192,14 +192,14 @@ class TestUvxPackagingAndDoctor(unittest.TestCase):
             )
             urls = project.get("urls", {})
             self.assertEqual(urls.get("Homepage"), "https://ngpowers.dev")
-            self.assertEqual(urls.get("Documentation"), "https://docs.ngpowers.dev")
+            self.assertEqual(urls.get("Documentation"), "https://ngpowers.dev/docs")
             self.assertEqual(urls.get("Repository"), "https://github.com/romandavydov/ngpowers")
             self.assertEqual(urls.get("Issues"), "https://github.com/romandavydov/ngpowers/issues")
             self.assertEqual(urls.get("Changelog"), "https://github.com/romandavydov/ngpowers/releases")
         else:
             for token in (
                 'Homepage = "https://ngpowers.dev"',
-                'Documentation = "https://docs.ngpowers.dev"',
+                'Documentation = "https://ngpowers.dev/docs"',
                 'Repository = "https://github.com/romandavydov/ngpowers"',
                 'Issues = "https://github.com/romandavydov/ngpowers/issues"',
                 'Changelog = "https://github.com/romandavydov/ngpowers/releases"',

@@ -59,7 +59,7 @@ class TestNetworkCliIntegration(unittest.TestCase):
                 "schema_version": 1,
                 "checked_at": time.time(),
                 "latest_version": "9.9.0",
-                "release_url": "https://docs.ngpowers.ru/",
+                "release_url": "https://ngpowers.ru/changelog",
                 "last_notified_at": 0.0,
                 "mirror": "ru",
                 "error": "",

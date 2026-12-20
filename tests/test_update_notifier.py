@@ -30,7 +30,7 @@ from ngpowers.core.update_notifier import (
 class _UpdatesHandler(http.server.BaseHTTPRequestHandler):
     payload = {
         "latest_version": "9.9.0",
-        "release_url": "https://docs.ngpowers.dev/changelog#v9.9.0",
+        "release_url": "https://ngpowers.dev/changelog#v9.9.0",
     }
 
     def log_message(self, format, *args):
@@ -104,7 +104,7 @@ class TestUpdateNotifier(unittest.TestCase):
             self.assertEqual(res["status"], "ok")
             self.assertTrue(res["update_available"])
             self.assertEqual(res["mirror"], "ru")
-            self.assertEqual(res["release_url"], "https://docs.ngpowers.ru/changelog#v9.9.0")
+            self.assertEqual(res["release_url"], "https://ngpowers.ru/changelog#v9.9.0")
             self.assertTrue((self.cache_dir / "update_state.json").is_file())
         finally:
             dev_srv.shutdown()
@@ -160,7 +160,7 @@ class TestUpdateNotifier(unittest.TestCase):
                 "schema_version": 1,
                 "checked_at": now - 10,
                 "latest_version": "9.9.0",
-                "release_url": "https://docs.ngpowers.ru/",
+                "release_url": "https://ngpowers.ru/changelog",
                 "last_notified_at": 0.0,
                 "mirror": "ru",
                 "error": "",

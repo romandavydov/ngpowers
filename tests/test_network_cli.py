@@ -82,7 +82,7 @@ class TestNetworkCliAndConnectors(unittest.TestCase):
             rc2 = network_cli.main(["resolve", "--service", "docs", "--dir", str(self.proj_dir), "--json"])
         self.assertEqual(rc2, 0)
         res_doc = json.loads(buf2.getvalue())
-        self.assertEqual(res_doc["primary_url"], "https://docs.ngpowers.ru/")
+        self.assertEqual(res_doc["primary_url"], "https://ngpowers.ru/docs")
 
         buf3 = io.StringIO()
         with redirect_stdout(buf3):

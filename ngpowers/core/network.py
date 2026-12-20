@@ -87,8 +87,8 @@ SERVICE_SPECS: Dict[str, ServiceSpec] = {
     ),
     "docs": ServiceSpec(
         name="docs",
-        subdomain="docs",
-        default_path="/",
+        subdomain="",
+        default_path="/docs",
         env_override="NGPOWERS_DOCS_ENDPOINT",
     ),
     "updates": ServiceSpec(

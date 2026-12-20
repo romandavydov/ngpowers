@@ -53,7 +53,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://ngpowers.dev"
-Documentation = "https://docs.ngpowers.dev"
+Documentation = "https://ngpowers.dev/docs"
 Repository = "https://github.com/romandavydov/ngpowers"
 Issues = "https://github.com/romandavydov/ngpowers/issues"
 Changelog = "https://github.com/romandavydov/ngpowers/releases"

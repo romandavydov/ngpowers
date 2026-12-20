@@ -291,7 +291,7 @@ class TestMirrorResolverFoundation(unittest.TestCase):
             env={"NGPOWERS_CACHE_DIR": str(self.cache_dir), "NGPOWERS_MIRROR": "ru"},
         ).resolve("docs")
         self.assertEqual(t_env.mode, "ru")
-        self.assertEqual(t_env.primary_url, "https://docs.ngpowers.ru/")
+        self.assertEqual(t_env.primary_url, "https://ngpowers.ru/docs")
 
         # Offline ENV disables outbound calls
         t_off = EndpointResolver(
@@ -308,7 +308,7 @@ class TestMirrorResolverFoundation(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_http_url("ftp://ngpowers.dev/x")
 
-        self.assertEqual(rewrite_mirror_url("https://docs.ngpowers.dev/guide", "ru"), "https://docs.ngpowers.ru/guide")
+        self.assertEqual(rewrite_mirror_url("https://ngpowers.dev/docs/guide", "ru"), "https://ngpowers.ru/docs/guide")
         self.assertEqual(rewrite_mirror_url("https://custom.internal/docs", "ru"), "https://custom.internal/docs")
 
         # Corrupt mirror_state.json recovers gracefully
