@@ -65,8 +65,10 @@ class TestTelemetryRemote(unittest.TestCase):
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._old_cache = os.environ.get("NGPOWERS_CACHE_DIR")
         self._old_disable = os.environ.get("NGPOWERS_DISABLE_TELEMETRY")
+        self._old_remote = os.environ.get("NGPOWERS_REMOTE_TELEMETRY")
         os.environ["NGPOWERS_CACHE_DIR"] = str(self.cache_dir)
         os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
+        os.environ.pop("NGPOWERS_REMOTE_TELEMETRY", None)
 
     def tearDown(self):
         if self._old_cache is None:
@@ -77,6 +79,10 @@ class TestTelemetryRemote(unittest.TestCase):
             os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
         else:
             os.environ["NGPOWERS_DISABLE_TELEMETRY"] = self._old_disable
+        if self._old_remote is None:
+            os.environ.pop("NGPOWERS_REMOTE_TELEMETRY", None)
+        else:
+            os.environ["NGPOWERS_REMOTE_TELEMETRY"] = self._old_remote
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_allowlist_strips_paths_args_and_secrets(self):
@@ -88,8 +94,9 @@ class TestTelemetryRemote(unittest.TestCase):
             cache_dir=str(self.cache_dir),
             env={"NGPOWERS_CACHE_DIR": str(self.cache_dir)},
         )
-        self.assertEqual(set(ev.keys()), set(ALLOWED_EVENT_KEYS))
+        self.assertEqual(set(ev.keys()).issubset(set(ALLOWED_EVENT_KEYS)), True)
         self.assertEqual(ev["command"], "doctor")
+        self.assertEqual(ev["event_type"], "command_run")
         serialized = json.dumps(ev)
         self.assertNotIn("secret_repo_xyz", serialized)
         self.assertNotIn(str(self.proj_dir), serialized)
@@ -203,6 +210,230 @@ class TestTelemetryRemote(unittest.TestCase):
             rem_lines = [ln for ln in q_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
             self.assertEqual(len(rem_lines), 1)
             self.assertEqual(json.loads(rem_lines[0])["command"], "flush_cmd_2")
+        finally:
+            dev_srv.shutdown()
+            dev_srv.server_close()
+            ru_srv.shutdown()
+            ru_srv.server_close()
+
+    def test_empty_queue_deterministic_idempotency_and_both_mirrors_down(self):
+        from ngpowers.core.telemetry_remote import compute_idempotency_key
+
+        # Empty queue (and corrupt-only queue) -> 0 network calls.
+        _TelemetrySinkHandler.received_batches = []
+        _TelemetrySinkHandler.received_headers = []
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _TelemetrySinkHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        dead_dev = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DropHandler)
+        dead_ru = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DropHandler)
+        threading.Thread(target=dead_dev.serve_forever, daemon=True).start()
+        threading.Thread(target=dead_ru.serve_forever, daemon=True).start()
+        try:
+            env = {"NGPOWERS_CACHE_DIR": str(self.cache_dir)}
+            ok_client = MirrorHttpClient(
+                project_root=str(self.proj_dir),
+                cache_dir=str(self.cache_dir),
+                env=env,
+                mirror_bases={
+                    "dev": {"telemetry": f"http://127.0.0.1:{srv.server_address[1]}"},
+                    "ru": {"telemetry": f"http://127.0.0.1:{srv.server_address[1]}"},
+                },
+            )
+            res_empty = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=ok_client)
+            self.assertEqual(res_empty["status"], "empty")
+            self.assertEqual(len(_TelemetrySinkHandler.received_batches), 0)
+
+            q_file = self.cache_dir / "telemetry_queue.jsonl"
+            q_file.write_text("{not-json\n\n{\"event_id\":\"bad\"}\n", encoding="utf-8")
+            res_corrupt = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=ok_client)
+            self.assertEqual(res_corrupt["status"], "empty")
+            self.assertEqual(len(_TelemetrySinkHandler.received_batches), 0)
+
+            # Enqueue 1 event and verify deterministic Idempotency-Key across retry.
+            self.assertTrue(enqueue_cli_event("doctor", project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, spawn_worker=False))
+            k1 = compute_idempotency_key("550e8400-e29b-41d4-a716-446655440000", ["ev-b", "ev-a"])
+            k2 = compute_idempotency_key("550e8400-e29b-41d4-a716-446655440000", ["ev-a", "ev-b"])
+            self.assertEqual(k1, k2)
+
+            # Both mirrors down -> deferred, events preserved, offline backoff set, no exception.
+            down_client = MirrorHttpClient(
+                project_root=str(self.proj_dir),
+                cache_dir=str(self.cache_dir),
+                env=env,
+                mirror_bases={
+                    "dev": {"telemetry": f"http://127.0.0.1:{dead_dev.server_address[1]}"},
+                    "ru": {"telemetry": f"http://127.0.0.1:{dead_ru.server_address[1]}"},
+                },
+            )
+            res_down = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=down_client)
+            self.assertEqual(res_down["status"], "deferred")
+            self.assertEqual(res_down["remaining"], 1)
+            self.assertTrue(MirrorStateStore(str(self.cache_dir)).is_offline_cooldown())
+            rem = [ln for ln in q_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(rem), 1)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            dead_dev.shutdown()
+            dead_dev.server_close()
+            dead_ru.shutdown()
+            dead_ru.server_close()
+
+    def test_real_http_retry_sends_identical_idempotency_key_and_no_batch_id(self):
+        attempts = []
+
+        class _FlakyHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else "{}"
+                attempts.append({
+                    "headers": {k.lower(): v for k, v in self.headers.items()},
+                    "body": json.loads(raw),
+                })
+                if len(attempts) == 1:
+                    self.send_response(500)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _FlakyHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            env = {"NGPOWERS_CACHE_DIR": str(self.cache_dir)}
+            self.assertTrue(enqueue_cli_event("doctor", project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, spawn_worker=False))
+            client = MirrorHttpClient(
+                project_root=str(self.proj_dir),
+                cache_dir=str(self.cache_dir),
+                env=env,
+                mirror_bases={
+                    "dev": {"telemetry": f"http://127.0.0.1:{srv.server_address[1]}"},
+                    "ru": {"telemetry": f"http://127.0.0.1:{srv.server_address[1]}"},
+                },
+            )
+            # First flush fails on dev (500), tries ru (also fails with 202? no, reset state so 1st flush sees 500 only).
+            dev_only_client = MirrorHttpClient(
+                project_root=str(self.proj_dir),
+                cache_dir=str(self.cache_dir),
+                env={**env, "NGPOWERS_MIRROR": "dev"},
+                mirror_bases={
+                    "dev": {"telemetry": f"http://127.0.0.1:{srv.server_address[1]}"},
+                    "ru": {"telemetry": f"http://127.0.0.1:{srv.server_address[1]}"},
+                },
+            )
+            res1 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env={**env, "NGPOWERS_MIRROR": "dev"}, client=dev_only_client)
+            self.assertEqual(res1["status"], "deferred")
+            self.assertEqual(res1["remaining"], 1)
+
+            res2 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env={**env, "NGPOWERS_MIRROR": "dev"}, client=dev_only_client)
+            self.assertEqual(res2["status"], "flushed")
+            self.assertEqual(res2["sent"], 1)
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(attempts[0]["headers"]["idempotency-key"], attempts[1]["headers"]["idempotency-key"])
+            for att in attempts:
+                self.assertNotIn("batch_id", att["body"])
+                self.assertNotIn("mirror", att["body"])
+                self.assertNotIn("ingest_zone", att["body"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_full_failover_sticky_ttl_deferred_probe_and_recovery_to_dev(self):
+        import time
+
+        dev_state = {"alive": False, "post_ok": False, "posts": 0, "probes": 0}
+        ru_state = {"alive": True, "posts": 0}
+
+        class _DevSwitchHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_GET(self):
+                if not dev_state["alive"]:
+                    self.connection.close()
+                    return
+                dev_state["probes"] += 1
+                body = b'{"status":"ok"}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                if not dev_state["alive"]:
+                    self.connection.close()
+                    return
+                if not dev_state["post_ok"]:
+                    self.send_response(503)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                dev_state["posts"] += 1
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        class _RuSwitchHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_POST(self):
+                if not ru_state["alive"]:
+                    self.connection.close()
+                    return
+                ru_state["posts"] += 1
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        dev_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DevSwitchHandler)
+        ru_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _RuSwitchHandler)
+        threading.Thread(target=dev_srv.serve_forever, daemon=True).start()
+        threading.Thread(target=ru_srv.serve_forever, daemon=True).start()
+        try:
+            env = {"NGPOWERS_CACHE_DIR": str(self.cache_dir)}
+            bases = {
+                "dev": {"telemetry": f"http://127.0.0.1:{dev_srv.server_address[1]}", "updates": f"http://127.0.0.1:{dev_srv.server_address[1]}"},
+                "ru": {"telemetry": f"http://127.0.0.1:{ru_srv.server_address[1]}", "updates": f"http://127.0.0.1:{ru_srv.server_address[1]}"},
+            }
+            client = MirrorHttpClient(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, mirror_bases=bases)
+
+            # 1. .dev down -> failover to .ru with 12h sticky TTL and 60m probe interval.
+            self.assertTrue(enqueue_cli_event("doctor", project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, spawn_worker=False))
+            now_before = time.time()
+            res1 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=client)
+            self.assertEqual(res1["status"], "flushed")
+            self.assertEqual(res1["mirror_used"], "ru")
+            store = MirrorStateStore(str(self.cache_dir))
+            st = store.load()
+            self.assertEqual(st["active_mirror"], "ru")
+            self.assertGreater(float(st["expires_at"]), now_before + 11 * 3600)
+            self.assertGreater(float(st["next_probe_after"]), now_before + 55 * 60)
+
+            # 2. Age next_probe_after into the past, take .ru down, bring .dev back up.
+            # flush returns deferred on .ru, then probe_dev() restores active_mirror = "dev".
+            st["next_probe_after"] = time.time() - 10.0
+            store.save(st)
+            ru_state["alive"] = False
+            dev_state["alive"] = True
+            self.assertTrue(enqueue_cli_event("init", project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, spawn_worker=False))
+            res2 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=client)
+            self.assertEqual(res2["status"], "deferred")
+            self.assertGreaterEqual(dev_state["probes"], 1)
+            self.assertEqual(store.load()["active_mirror"], "dev")
+
+            # 3. Next flush routes straight back to recovered .dev.
+            dev_state["post_ok"] = True
+            res3 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=client)
+            self.assertEqual(res3["status"], "flushed")
+            self.assertEqual(res3["mirror_used"], "dev")
+            self.assertGreaterEqual(dev_state["posts"], 1)
         finally:
             dev_srv.shutdown()
             dev_srv.server_close()

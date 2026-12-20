@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "install_id": "550e8400-e29b-41d4-a716-446655440009",
+  "events": [
+    {
+      "event_id": "ev-bad-cat-0001",
+      "occurred_at": "2026-12-20T10:00:00Z",
+      "event_type": "task_close",
+      "command": "archive-task",
+      "task_outcome": "incomplete",
+      "error_category": "raw_python_traceback",
+      "error_code": "unclassified_error"
+    }
+  ]
+}

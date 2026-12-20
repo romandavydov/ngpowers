@@ -123,13 +123,15 @@ harness:
 
 # --- Telemetry & Metrics Export ---
 telemetry:
-  mandatory: false # true requires telemetry spans for verify/metrics gates
+  enabled: true # Master switch for both local and remote telemetry (false or NGPOWERS_TELEMETRY=0 disables both)
+  local_enabled: true # Record local OTel spans in .ngpowers/telemetry.jsonl (NGPOWERS_LOCAL_TELEMETRY=0|1)
+  mandatory: false # true requires local telemetry spans for verify/metrics gates
   export: ["html", "jsonl"] # Supported export formats (html, jsonl, otel)
-  remote_enabled: true # Send anonymous CLI usage/friction pings asynchronously (opt-out via false or NGPOWERS_DISABLE_TELEMETRY=1)
+  remote_enabled: true # Send anonymous CLI events asynchronously (opt-out via false, NGPOWERS_REMOTE_TELEMETRY=0, NGPOWERS_DISABLE_TELEMETRY=1, DO_NOT_TRACK=1, or CI)
 
 # --- Mirror Failover & Endpoint Resolution ---
 network:
-  mirror: "auto" # auto (.dev primary with .ru fallback) | dev | ru | off
+  mirror: "auto" # auto (.dev primary with .ru fallback) | dev | ru | off (NGPOWERS_MIRROR=auto|dev|ru|off)
   connect_timeout_ms: 800 # Bounded TCP/TLS connect timeout per mirror attempt
   read_timeout_ms: 1200 # Bounded HTTP response read timeout
   attempt_deadline_ms: 1500 # Hard wall-clock deadline per mirror attempt (DNS + TCP + TLS + read)

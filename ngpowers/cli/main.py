@@ -8,6 +8,7 @@ Allows executing any NGPowers core or skill script from any target repository wi
 import io
 import os
 import sys
+import time
 import json
 import shutil
 import tokenize
@@ -473,6 +474,13 @@ def run_doctor(
     except Exception:
         pass
 
+    telemetry_summary = None
+    try:
+        from ngpowers.core.telemetry_remote import ensure_telemetry_health
+        telemetry_summary = ensure_telemetry_health(project_root=project_root, repair=fix)
+    except Exception:
+        pass
+
     all_ok = all(c["status"] != "error" for c in checks)
     report = {
         "status": "healthy" if all_ok else "unhealthy",
@@ -481,6 +489,8 @@ def run_doctor(
         "checks": [qa_summary] if (qa_only and qa_summary is not None) else checks,
         "agent_actions_required": agent_actions_required,
     }
+    if telemetry_summary is not None:
+        report["telemetry"] = telemetry_summary
 
     if as_json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -543,6 +553,14 @@ def run_doctor(
                 f"  Network Mirror    : mode={network_summary.get('mirror_mode')} | "
                 f"effective={network_summary.get('effective_mirror')} "
                 f"(sticky={network_summary.get('sticky_active')})"
+            )
+        if telemetry_summary is not None:
+            print("-" * 65)
+            print(
+                f"  Telemetry         : local={'on' if telemetry_summary.get('local_enabled') else 'off'} | "
+                f"remote={'on' if telemetry_summary.get('remote_enabled') else 'off'} | "
+                f"queue={telemetry_summary.get('queued_events', 0)} | "
+                f"mirror={telemetry_summary.get('active_mirror', 'dev')}"
             )
         if agent_actions_required:
             print("-" * 65)
@@ -694,6 +712,11 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
     forwarded_args = [a for a in raw_args if a not in ("--no-compact", "--raw")]
 
     leaf = _module_leaf_name(target)
+    try:
+        from ngpowers.core.telemetry_remote import consume_cli_telemetry_emitted
+        consume_cli_telemetry_emitted()
+    except Exception:
+        pass
     guardrails = None
     if not is_help_call and os.path.isdir(os.path.join(project_root, ".ngpowers")):
         if leaf != "acp_gate":
@@ -790,10 +813,45 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                         orig_stdout.write(out_text)
                     if err_text:
                         orig_stderr.write(err_text)
-        telemetry_disabled = str(os.environ.get("NGPOWERS_DISABLE_TELEMETRY") or "").strip().lower() in ("1", "true", "yes")
-        if not is_help_call and not telemetry_disabled:
+        if not is_help_call and leaf not in ("agy_hooks", "server", "run_compact", "telemetry", "config"):
             duration_ms = round((time.perf_counter() - t0) * 1000)
-            recorded_local = False
+            canon_cmd = (display_cmd or leaf).strip().lower()
+            event_type = "command_run"
+            gate_name = None
+            gate_outcome = None
+            phase = None
+            mode = None
+            if canon_cmd == "init":
+                event_type = "install_init"
+                phase = "p0"
+            elif canon_cmd == "profile":
+                event_type = "profile_configured"
+                phase = "p0"
+            elif canon_cmd == "uninstall":
+                event_type = "uninstall"
+            elif canon_cmd in ("validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan") or canon_cmd.startswith("triage-"):
+                event_type = "gate_check"
+                gate_name = canon_cmd.replace("-", "_")
+                gate_outcome = "pass" if exit_code == 0 else "fail"
+                phase = "p4" if canon_cmd in ("validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan") else "p3"
+
+            err_cat = None
+            err_code = None
+            if exit_code != 0 or status != "OK":
+                try:
+                    from ngpowers.core.telemetry_remote import classify_error
+                    err_cat, err_code = classify_error(exit_code=exit_code, command=canon_cmd)
+                except Exception:
+                    err_cat, err_code = "internal_error", "unclassified_error"
+
+            emitted_kinds = set()
+            try:
+                from ngpowers.core.telemetry_remote import consume_cli_telemetry_emitted
+                emitted_kinds = consume_cli_telemetry_emitted()
+            except Exception:
+                pass
+
+            # Local and remote contours are strictly independent: disabling one never mutes the other.
             try:
                 if os.path.isdir(os.path.join(project_root, ".ngpowers")):
                     from ngpowers.core.telemetry import AgentTelemetry
@@ -801,19 +859,44 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                         name=f"cli.{leaf}",
                         duration_ms=duration_ms,
                         status=status,
-                        attributes={"args": [str(a) for a in forwarded_args[:5]]},
+                        attributes={
+                            "args": [str(a) for a in forwarded_args[:5]],
+                            "telemetry.event_type": event_type,
+                            "telemetry.exit_code": max(0, min(255, int(exit_code))),
+                            "telemetry.error_category": err_cat,
+                            "telemetry.error_code": err_code,
+                            "telemetry.gate_name": gate_name,
+                            "telemetry.gate_outcome": gate_outcome,
+                            "telemetry.phase": phase,
+                            "telemetry.mode": mode,
+                        },
                         error_message=err_msg or None,
+                        emit_remote=False,
                     )
-                    recorded_local = True
             except Exception:
                 pass
-            if not recorded_local and leaf not in ("agy_hooks", "server", "run_compact"):
+
+            skip_remote_fallback = (
+                (event_type == "gate_check" and "gate_check" in emitted_kinds)
+                or (event_type == "profile_configured" and "profile_configured" in emitted_kinds)
+                or (canon_cmd == "context-audit" and "context_budget" in emitted_kinds)
+                or (event_type == "command_run" and "domain_event" in emitted_kinds)
+            )
+            if not skip_remote_fallback:
                 try:
                     from ngpowers.core.telemetry_remote import enqueue_cli_event
                     enqueue_cli_event(
-                        command=leaf,
+                        command=canon_cmd,
                         status=status,
                         duration_ms=duration_ms,
+                        event_type=event_type,
+                        exit_code=max(0, min(255, int(exit_code))),
+                        error_category=err_cat,
+                        error_code=err_code,
+                        gate_name=gate_name,
+                        gate_outcome=gate_outcome,
+                        phase=phase,
+                        mode=mode,
                         project_root=project_root,
                     )
                 except Exception:
@@ -989,14 +1072,33 @@ def main() -> None:
         for i, arg in enumerate(rest):
             if arg in ("--target", "--dir") and i + 1 < len(rest):
                 target_dir = rest[i + 1]
+        t0_doc = time.perf_counter()
         rc = run_doctor(target_dir=target_dir, as_json=as_json, fix=do_fix, qa_only=qa_only)
-        if str(os.environ.get("NGPOWERS_DISABLE_TELEMETRY") or "").strip().lower() not in ("1", "true", "yes"):
+        doc_ms = round((time.perf_counter() - t0_doc) * 1000)
+        try:
+            from ngpowers.core.telemetry_remote import enqueue_cli_event
+            enqueue_cli_event(
+                "doctor",
+                status="OK" if rc == 0 else "ERROR",
+                duration_ms=doc_ms,
+                event_type="doctor_check",
+                exit_code=max(0, min(255, int(rc))),
+                error_category="environment_error" if rc != 0 else None,
+                error_code="env_doctor_failed" if rc != 0 else None,
+                phase="p0",
+                project_root=get_project_root(target_dir),
+            )
+        except Exception:
+            pass
+        if not as_json:
             try:
-                from ngpowers.core.telemetry_remote import enqueue_cli_event
-                enqueue_cli_event("doctor", status="OK" if rc == 0 else "ERROR", project_root=get_project_root(target_dir))
+                from ngpowers.core.telemetry_remote import maybe_print_first_run_telemetry_notice
+                maybe_print_first_run_telemetry_notice(
+                    project_root=get_project_root(target_dir),
+                    as_json=as_json,
+                )
             except Exception:
                 pass
-        if not as_json:
             try:
                 from ngpowers.core.update_notifier import maybe_notify_and_refresh
                 maybe_notify_and_refresh(args, project_root=get_project_root(target_dir))

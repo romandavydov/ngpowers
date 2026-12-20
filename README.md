@@ -454,7 +454,7 @@ All `110` canonical commands across `9` groups run via `ngpowers <command>` (or 
 | `ngpowers triage-qa <playwright\|go-test>` | Triage Playwright E2E and integration test suites |
 | `ngpowers triage-db <dir>` | Static analysis of SQL migrations for blocking DDL and idempotency |
 | `ngpowers triage-security <gosec\|govulncheck\|cargo-audit\|cargo-deny\|dotnet-vuln\|npm-audit\|trivy\|owasp-scan>` | Orchestrate security scanners and CVE reachability checks |
-| `ngpowers telemetry --summary [--task <ID>] [--json]` | Inspect OpenTelemetry-compatible phase spans and gate outcomes |
+| `ngpowers telemetry status\|preview\|disable\|enable [--scope local\|remote\|all] [--global]` | Inspect telemetry status, preview local payload, or toggle contours |
 
 </details>
 
@@ -530,20 +530,25 @@ NGPowers/
 
 ## 8. Privacy, Telemetry & License
 
-> **Draft notice (planned):** Anonymous product telemetry is **not active yet** — currently NGPowers writes only local OpenTelemetry spans to `.ngpowers/telemetry.jsonl`. The policy below is a template that will take effect once the telemetry epic ships.
-
-When enabled in a future release, NGPowers will follow an OpenSpec-style, privacy-first opt-out model collecting only anonymous command/preset/OS/IDE aggregates — **never** source code, file paths, repository names, prompts, secrets, or IP addresses (full schema at [`https://ngpowers.dev/privacy`](https://ngpowers.dev/privacy)):
+NGPowers separates **local** execution spans (`.ngpowers/telemetry.jsonl`, never sent anywhere) from **anonymous remote** CLI telemetry (`telemetry.ngpowers.dev` with automatic `.ru` failover, bounded FIFO spool `500` events / `512 KB`, sticky TTL `12h`, `.dev` re-probe every `60m`). Both follow a privacy-first opt-out model collecting only strict allowlisted metadata (commands, presets, OS, IDE, canonical error codes) — **never** source code, file paths, repository/branch/task names, prompts, raw tracebacks, secrets, or IP addresses (full policy at [`https://ngpowers.dev/privacy`](https://ngpowers.dev/privacy)):
 
 ```bash
-# Instant opt-out via environment variables (also auto-disabled when CI=true)
-export NGPOWERS_TELEMETRY=0
-export NGPOWERS_DISABLE_TELEMETRY=1
-export DO_NOT_TRACK=1
+# Instant opt-out via environment variables (also auto-disabled in CI: CI, GITHUB_ACTIONS, GITLAB_CI, JENKINS_URL, BUILDKITE, TF_BUILD)
+export NGPOWERS_TELEMETRY=0              # disables both contours (NGPOWERS_LOCAL_TELEMETRY=1 keeps local logs)
+export NGPOWERS_DISABLE_TELEMETRY=1      # disables both contours
+export NGPOWERS_REMOTE_TELEMETRY=0       # remote only (0|1)
+export NGPOWERS_OFFLINE=1                # disables remote network traffic
+export NGPOWERS_MIRROR=auto              # auto | dev | ru | off
+export DO_NOT_TRACK=1                    # disables remote telemetry
 
-# Permanent machine-level opt-out and payload inspection (planned CLI commands)
-ngpowers config set telemetry.enabled false
-ngpowers telemetry preview
+# Inspect status, preview outgoing payload locally (0 network), and persist opt-out (project or --global)
+ngpowers telemetry status --json
+ngpowers telemetry preview --json
+ngpowers telemetry disable --scope remote
+ngpowers telemetry disable --scope all --global
+ngpowers config set telemetry.local_enabled false
 ```
 
+* **Telemetry transparency:** A single-line notice is printed once per machine on first `ngpowers init` (or `ngpowers doctor` when not yet shown); errors or unreachable mirrors never affect CLI exit codes.
 * **License:** Released under the [MIT License](LICENSE).
 * **Community & Security:** See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

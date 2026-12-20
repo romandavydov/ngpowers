@@ -416,19 +416,20 @@ def dump_project_config_yaml(cfg_data: Dict[str, Any]) -> str:
         raw = re.sub(r"^(templates:\s*$)", hint + r"\1", raw, count=1, flags=re.MULTILINE)
     return raw
 
-def get_user_config_dir() -> str:
+def get_user_config_dir(env: Optional[Dict[str, str]] = None) -> str:
     """Resolve the user-global config/cache directory (`NGPOWERS_CACHE_DIR` -> `$XDG_CONFIG_HOME/ngpowers` -> `~/.config/ngpowers`)."""
-    override = str(os.environ.get("NGPOWERS_CACHE_DIR") or "").strip()
+    e = env if env is not None else os.environ
+    override = str(e.get("NGPOWERS_CACHE_DIR") or "").strip()
     if override:
         return os.path.abspath(os.path.expanduser(override))
-    xdg = str(os.environ.get("XDG_CONFIG_HOME") or "").strip()
+    xdg = str(e.get("XDG_CONFIG_HOME") or "").strip()
     if xdg:
         return os.path.abspath(os.path.join(os.path.expanduser(xdg), "ngpowers"))
     return os.path.abspath(os.path.join(os.path.expanduser("~"), ".config", "ngpowers"))
 
-def load_user_config() -> Dict[str, Any]:
+def load_user_config(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Load optional user-global YAML config from `<user_config_dir>/config.yml` (fail-open)."""
-    cfg_path = os.path.join(get_user_config_dir(), "config.yml")
+    cfg_path = os.path.join(get_user_config_dir(env=env), "config.yml")
     if not os.path.isfile(cfg_path):
         return {}
     try:
@@ -438,10 +439,15 @@ def load_user_config() -> Dict[str, Any]:
     except Exception:
         return {}
 
-def load_user_network_config() -> Dict[str, Any]:
+def load_user_network_config(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Return the `network` block from user-global `<user_config_dir>/config.yml`."""
-    net = load_user_config().get("network")
+    net = load_user_config(env=env).get("network")
     return net if isinstance(net, dict) else {}
+
+def load_user_telemetry_config(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Return the `telemetry` block from user-global `<user_config_dir>/config.yml`."""
+    tel = load_user_config(env=env).get("telemetry")
+    return tel if isinstance(tel, dict) else {}
 
 def _read_raw_project_config(project_root=None) -> Dict[str, Any]:
     """Read raw project config.yml without merged defaults so explicit overrides can be distinguished."""
@@ -456,11 +462,11 @@ def _read_raw_project_config(project_root=None) -> Dict[str, Any]:
     except Exception:
         return {}
 
-def _merge_explicit_section(section_name: str, project_root=None) -> Dict[str, Any]:
+def _merge_explicit_section(section_name: str, project_root=None, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Merge default section <- user-global config <- explicitly configured project section."""
     defaults = get_default_config().get(section_name)
     base = copy.deepcopy(defaults) if isinstance(defaults, dict) else {}
-    user_sec = load_user_config().get(section_name)
+    user_sec = load_user_config(env=env).get(section_name)
     if isinstance(user_sec, dict):
         base = _deep_merge(base, user_sec)
     proj_sec = _read_raw_project_config(project_root).get(section_name)
@@ -468,13 +474,22 @@ def _merge_explicit_section(section_name: str, project_root=None) -> Dict[str, A
         base = _deep_merge(base, proj_sec)
     return base
 
-def get_network_config(project_root=None) -> Dict[str, Any]:
+def get_network_config(project_root=None, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Return resolved `network` settings preserving user-global values when project keys are omitted."""
-    return _merge_explicit_section("network", project_root=project_root)
+    return _merge_explicit_section("network", project_root=project_root, env=env)
 
-def get_updates_config(project_root=None) -> Dict[str, Any]:
+def get_telemetry_config(project_root=None, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Return resolved `telemetry` settings where explicit machine-level opt-outs stay sticky."""
+    merged = _merge_explicit_section("telemetry", project_root=project_root, env=env)
+    user_tel = load_user_telemetry_config(env=env)
+    for opt_key in ("enabled", "local_enabled", "remote_enabled"):
+        if user_tel.get(opt_key) is False:
+            merged[opt_key] = False
+    return merged
+
+def get_updates_config(project_root=None, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Return resolved `updates` settings merging user-global and explicit project overrides."""
-    return _merge_explicit_section("updates", project_root=project_root)
+    return _merge_explicit_section("updates", project_root=project_root, env=env)
 
 def get_governance_config(project_root=None):
     return load_config(project_root).get("governance", {})
@@ -905,3 +920,203 @@ from ngpowers.core.workspace_discovery import (
     resolve_task_components_and_repos,
     resolve_testing_tiers,
 )
+
+
+_STRICT_BOOL_CONFIG_KEYS = frozenset({
+    "telemetry.enabled",
+    "telemetry.local_enabled",
+    "telemetry.remote_enabled",
+    "telemetry.mandatory",
+})
+_VALID_MIRROR_MODES = frozenset({"auto", "dev", "ru", "off"})
+
+
+def _parse_strict_bool(raw_value: Any, key_name: str) -> bool:
+    if isinstance(raw_value, bool):
+        return raw_value
+    norm = str(raw_value).strip().lower()
+    if norm in ("true", "yes", "on", "1"):
+        return True
+    if norm in ("false", "no", "off", "0"):
+        return False
+    raise ValueError(f"Invalid boolean value for '{key_name}': {raw_value!r}. Expected true|false.")
+
+
+def _parse_cli_config_value(raw_value: str):
+    norm = str(raw_value).strip().lower()
+    if norm in ("true", "yes", "on"):
+        return True
+    if norm in ("false", "no", "off"):
+        return False
+    if norm in ("null", "none"):
+        return None
+    try:
+        return int(raw_value)
+    except ValueError:
+        return str(raw_value)
+
+
+def _atomic_write_config_text(cfg_path: str, text: str, private: bool = False) -> None:
+    parent = os.path.dirname(os.path.abspath(cfg_path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{cfg_path}.{os.getpid()}.tmp"
+    if private:
+        fd = os.open(tmp_path, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+    else:
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    os.replace(tmp_path, cfg_path)
+
+
+def set_config_value(
+    key_path: str,
+    raw_value: str,
+    project_root: Optional[str] = None,
+    *,
+    global_scope: bool = False,
+    env: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Update a dotted key in project `.ngpowers/config.yml` or user-global `<user_config_dir>/config.yml`."""
+    parts = [p.strip() for p in str(key_path or "").split(".") if p.strip()]
+    if not parts:
+        raise ValueError("Config key path must not be empty.")
+    canonical_key = ".".join(parts)
+
+    if canonical_key == "network.mirror":
+        mode_val = str(raw_value).strip().lower()
+        if mode_val not in _VALID_MIRROR_MODES:
+            raise ValueError(
+                f"Invalid value for 'network.mirror': {raw_value!r}. Expected one of: auto, dev, ru, off."
+            )
+        parsed_val: Any = mode_val
+    elif canonical_key in _STRICT_BOOL_CONFIG_KEYS:
+        parsed_val = _parse_strict_bool(raw_value, canonical_key)
+    else:
+        parsed_val = _parse_cli_config_value(raw_value)
+
+    if global_scope:
+        cfg_path = os.path.join(get_user_config_dir(env=env), "config.yml")
+    else:
+        root = os.path.abspath(project_root or get_project_root())
+        cfg_path = os.path.join(root, ".ngpowers", "config.yml")
+
+    if not os.path.isfile(cfg_path):
+        raw_cfg: Dict[str, Any] = {}
+    else:
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                loaded = yaml.safe_load(f)
+            raw_cfg = loaded if isinstance(loaded, dict) else {}
+        except Exception:
+            raw_cfg = {}
+
+    cursor = raw_cfg
+    for part in parts[:-1]:
+        nxt = cursor.get(part)
+        if not isinstance(nxt, dict):
+            nxt = {}
+            cursor[part] = nxt
+        cursor = nxt
+    cursor[parts[-1]] = parsed_val
+
+    rendered = dump_project_config_yaml(raw_cfg)
+    _atomic_write_config_text(cfg_path, rendered, private=global_scope)
+    return {
+        "status": "ok",
+        "scope": "global" if global_scope else "project",
+        "key": canonical_key,
+        "value": parsed_val,
+        "path": cfg_path,
+    }
+
+
+def get_config_value(
+    key_path: str,
+    project_root: Optional[str] = None,
+    *,
+    global_scope: bool = False,
+    env: Optional[Dict[str, str]] = None,
+) -> Any:
+    """Resolve a dotted key from merged project config (or user-global config when global_scope=True)."""
+    parts = [p.strip() for p in str(key_path or "").split(".") if p.strip()]
+    if global_scope:
+        cfg: Any = load_user_config(env=env)
+    elif len(parts) >= 1 and parts[0] == "telemetry":
+        cfg = {"telemetry": get_telemetry_config(project_root or get_project_root(), env=env)}
+    elif len(parts) >= 1 and parts[0] == "network":
+        cfg = {"network": get_network_config(project_root or get_project_root(), env=env)}
+    else:
+        cfg = load_config(project_root or get_project_root())
+    cursor: Any = cfg
+    for part in parts:
+        if isinstance(cursor, dict) and part in cursor:
+            cursor = cursor[part]
+        else:
+            return None
+    return cursor
+
+
+def main() -> None:
+    import argparse
+    argv = sys.argv[1:]
+    subcmd = argv[0] if argv and not argv[0].startswith("-") else "show"
+
+    if subcmd == "set":
+        parser = argparse.ArgumentParser(prog="ngpowers config set")
+        parser.add_argument("key", help="Dotted config key (e.g. telemetry.remote_enabled)")
+        parser.add_argument("value", help="Value (true|false|auto|dev|ru|off|string|int)")
+        parser.add_argument("--global", dest="global_scope", action="store_true", help="Write to user-global config.yml")
+        parser.add_argument("--project-root", "--dir", dest="project_root", default=None)
+        parser.add_argument("--json", action="store_true")
+        args = parser.parse_args(argv[1:])
+        try:
+            res = set_config_value(
+                args.key,
+                args.value,
+                project_root=args.project_root,
+                global_scope=args.global_scope,
+            )
+        except ValueError as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+            sys.exit(2)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"Set {res['key']} = {res['value']} in {res['path']}")
+        return
+
+    if subcmd == "get":
+        parser = argparse.ArgumentParser(prog="ngpowers config get")
+        parser.add_argument("key", help="Dotted config key")
+        parser.add_argument("--global", dest="global_scope", action="store_true", help="Read from user-global config.yml")
+        parser.add_argument("--project-root", "--dir", dest="project_root", default=None)
+        parser.add_argument("--json", action="store_true")
+        args = parser.parse_args(argv[1:])
+        val = get_config_value(args.key, project_root=args.project_root, global_scope=args.global_scope)
+        if args.json:
+            print(json.dumps({"key": args.key, "value": val}, indent=2, ensure_ascii=False))
+        else:
+            print(val if val is not None else "")
+        return
+
+    parser = argparse.ArgumentParser(prog="ngpowers config", description="Inspect or update NGPowers config")
+    parser.add_argument("--global", dest="global_scope", action="store_true", help="Show user-global config.yml")
+    parser.add_argument("--project-root", "--dir", dest="project_root", default=None)
+    parser.add_argument("--json", action="store_true")
+    rest = argv[1:] if argv and argv[0] == "show" else argv
+    args = parser.parse_args(rest)
+    cfg = load_user_config() if args.global_scope else load_config(args.project_root or get_project_root())
+    print(json.dumps(cfg, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

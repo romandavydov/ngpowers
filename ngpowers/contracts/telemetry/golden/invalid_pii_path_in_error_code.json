@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "install_id": "550e8400-e29b-41d4-a716-446655440008",
+  "events": [
+    {
+      "event_id": "ev-bad-path-0001",
+      "occurred_at": "2026-12-20T10:00:00Z",
+      "event_type": "doctor_check",
+      "command": "doctor",
+      "error_category": "io_error",
+      "error_code": "../../Users/alice/secret",
+      "exit_code": 1
+    }
+  ]
+}

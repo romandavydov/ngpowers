@@ -365,6 +365,8 @@ def install_ngpowers(
     mcp_mode: Optional[str] = None,
     language: Optional[str] = None,
     template_pack: Optional[str] = None,
+    action_name: str = "install",
+    as_json: bool = False,
 ) -> Dict[str, Any]:
     ngpowers_root = get_framework_root()
     target_dir = os.path.abspath(target_dir)
@@ -1167,6 +1169,17 @@ def install_ngpowers(
         out_res["pslc_onboard"] = pslc_onboard_res
     if tiers_verification:
         out_res["testing_tiers_verification"] = tiers_verification
+    if action_name == "init":
+        try:
+            from ngpowers.core.telemetry_remote import maybe_print_first_run_telemetry_notice
+            maybe_print_first_run_telemetry_notice(
+                project_root=target_dir,
+                lang=eff_lang,
+                quiet=quiet,
+                as_json=as_json,
+            )
+        except Exception:
+            pass
     return out_res
 
 def _collect_testing_tiers_verification(
@@ -1539,6 +1552,8 @@ def main() -> None:
             mcp_mode=args.mcp_mode,
             language=args.lang,
             template_pack=args.template_pack,
+            action_name=action,
+            as_json=args.json,
         )
     elif action == "update":
         res = update_ngpowers(

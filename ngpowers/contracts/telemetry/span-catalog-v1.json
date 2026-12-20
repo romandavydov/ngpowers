@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "description": "Canonical lifecycle event and span catalog shared between NGPowers CLI and NGPowers-telemetry.",
+  "spans": [
+    {
+      "event_type": "install_init",
+      "commands": ["init"],
+      "description": "Project or global framework initialization. Anchors the 7-day init -> doctor activation funnel.",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["preset", "ide", "project_hash", "duration_ms", "exit_code", "error_category", "error_code", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "doctor_check",
+      "commands": ["doctor"],
+      "description": "Environment and configuration health check. Completes the 7-day init -> doctor activation funnel when exit_code == 0 and no error fields are set.",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "os", "python_minor", "app_version", "channel", "exit_code"],
+      "optional_fields": ["preset", "ide", "project_hash", "duration_ms", "error_category", "error_code", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "profile_configured",
+      "commands": ["profile"],
+      "description": "Selection or switch of preset, stack, or IDE profile.",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["preset", "previous_preset", "ide", "project_hash", "duration_ms", "exit_code", "error_category", "error_code", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "flow_start",
+      "commands": ["flow"],
+      "description": "Start of a declarative workflow run (full_sdd, lite, fast_track, epic_slice, hotfix, pslc).",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "mode", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["preset", "ide", "project_hash", "phase", "duration_ms", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "flow_complete",
+      "commands": ["flow"],
+      "description": "Declarative workflow completion signal WITHOUT task_outcome (prevents double-counting TCR alongside canonical task_close).",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "mode", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["preset", "ide", "project_hash", "phase", "duration_ms", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "task_close",
+      "commands": ["archive", "archive-task", "fast-track", "hotfix", "cancel-item"],
+      "description": "Sole canonical task closure signal across completed and incomplete branches (no artificial abandoned timeout heuristic).",
+      "branches": {
+        "completed": ["archive_task success", "fast-track close success", "hotfix close success"],
+        "incomplete": ["archive_task error", "fast-track close error", "hotfix close error", "state_db.cancel_item abort"]
+      },
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "task_outcome", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["phase", "mode", "preset", "ide", "project_hash", "duration_ms", "exit_code", "error_category", "error_code", "rework_iteration", "context_budget_pct", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "gate_check",
+      "commands": ["validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan", "triage-go", "triage-rust", "triage-csharp", "triage-frontend", "triage-db", "triage-qa", "triage-security"],
+      "description": "Quality, verification, spec-drift, test-honesty, security, or triage gate check.",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "gate_name", "gate_outcome", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["phase", "mode", "preset", "ide", "project_hash", "duration_ms", "exit_code", "error_category", "error_code", "rework_iteration", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "command_run",
+      "commands": ["*"],
+      "description": "Fallback anonymous telemetry span for other CLI commands, including flow rework (rework_iteration) and context-audit (context_budget_pct).",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["preset", "ide", "project_hash", "duration_ms", "exit_code", "error_category", "error_code", "phase", "mode", "rework_iteration", "context_budget_pct", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "skill_run",
+      "commands": ["skill", "flow", "dispatch"],
+      "description": "Anonymous capability/skill invocation counter for BL-05 Available-vs-Used matrix.",
+      "required_fields": ["event_id", "occurred_at", "event_type", "skill", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["command", "preset", "ide", "project_hash", "duration_ms", "error_category", "error_code", "phase", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "uninstall",
+      "commands": ["uninstall"],
+      "description": "Aggregated uninstall churn signal (never linked to individual user identity).",
+      "required_fields": ["event_id", "occurred_at", "event_type", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["preset", "ide", "phase", "duration_ms", "is_dev"],
+      "ci_verified": false
+    }
+  ]
+}

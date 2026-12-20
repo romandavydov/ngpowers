@@ -2,7 +2,8 @@
 """
 agent_telemetry.py - OpenTelemetry-Compatible Agentic Observability for NGPowers.
 Captures tool execution spans, token usage, latencies, and lifecycle events conforming to
-OpenTelemetry GenAI Semantic Conventions. Writes structured JSONL traces for auditing.
+OpenTelemetry GenAI Semantic Conventions. Writes structured JSONL traces for local auditing
+while keeping remote anonymous telemetry strictly separated.
 """
 
 import os
@@ -10,32 +11,55 @@ import sys
 import time
 import json
 import uuid
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any, Mapping
 from contextlib import contextmanager
 
 # Setup local imports
 _script_dir = os.path.dirname(os.path.abspath(__file__))
 
 try:
-    from ngpowers.core.config import get_project_root, load_config
+    from ngpowers.core.config import get_project_root, get_telemetry_config
 except ImportError:
     def get_project_root():
         return os.getcwd()
 
-    def load_config(root):
+    def get_telemetry_config(root=None, env=None):
         return {}
 
 
 class AgentTelemetry:
     """Lightweight OTel-compatible span recorder for agent operations."""
 
-    def __init__(self, project_root: Optional[str] = None):
+    def __init__(self, project_root: Optional[str] = None, env: Optional[Mapping[str, str]] = None):
         self.project_root = project_root or get_project_root()
-        self.config = load_config(self.project_root).get("telemetry", {})
+        self._env = env
+        env_dict = dict(env) if env is not None else None
+        raw_cfg = get_telemetry_config(self.project_root, env=env_dict)
+        self.config = raw_cfg if isinstance(raw_cfg, dict) else {}
         self.mandatory = bool(self.config.get("mandatory", False))
-        self.export_formats = list(self.config.get("export", ["html", "jsonl"]))
-        self.enabled = bool(self.config.get("enabled", True)) or self.mandatory
+        export_val = self.config.get("export", ["html", "jsonl"])
+        self.export_formats = list(export_val) if isinstance(export_val, (list, tuple)) else ["html", "jsonl"]
+
+        local_ok = True
+        remote_ok = True
+        try:
+            from ngpowers.core.telemetry_remote import (
+                is_local_telemetry_enabled,
+                is_remote_telemetry_enabled,
+            )
+            local_ok = is_local_telemetry_enabled(project_root=self.project_root, env=env)
+            remote_ok = is_remote_telemetry_enabled(project_root=self.project_root, env=env)
+        except Exception:
+            local_ok = bool(self.config.get("enabled", True)) and bool(self.config.get("local_enabled", True))
+            remote_ok = bool(self.config.get("enabled", True)) and bool(self.config.get("remote_enabled", True))
+
+        # `mandatory` enforces local spans for verify/metrics gates without overriding remote opt-out.
+        self.local_enabled = bool(local_ok) or self.mandatory
+        self.enabled = self.local_enabled
+        self.remote_enabled = bool(remote_ok)
         rel_path = self.config.get("log_path", ".ngpowers/telemetry.jsonl")
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            rel_path = ".ngpowers/telemetry.jsonl"
         self.log_path = os.path.join(self.project_root, rel_path)
 
     def _generate_id(self) -> str:
@@ -54,52 +78,72 @@ class AgentTelemetry:
         error_message: Optional[str] = None,
         trace_id: Optional[str] = None,
         parent_span_id: Optional[str] = None,
+        emit_remote: bool = True,
     ) -> Dict[str, Any]:
-        """Records a single OpenTelemetry-compatible span event."""
-        if not self.enabled:
-            return {}
-
+        """Records a single OpenTelemetry-compatible span event locally and (optionally) bridges `cli.*` remotely."""
         now = time.time()
         end_time_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
         start_time_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - (duration_ms / 1000.0)))
 
-        span_record = {
-            "trace_id": trace_id or self._generate_trace_id(),
-            "span_id": self._generate_id(),
-            "parent_span_id": parent_span_id,
-            "name": name,
-            "kind": "INTERNAL",
-            "start_time": start_time_iso,
-            "end_time": end_time_iso,
-            "duration_ms": duration_ms,
-            "status": {
-                "code": "OK" if status == "OK" else "ERROR",
-                "description": error_message or ""
-            },
-            "attributes": {
-                "gen_ai.system": "ngpowers",
-                "gen_ai.task_id": task_id,
-                **(attributes or {})
+        span_record: Dict[str, Any] = {}
+        if self.local_enabled:
+            span_record = {
+                "trace_id": trace_id or self._generate_trace_id(),
+                "span_id": self._generate_id(),
+                "parent_span_id": parent_span_id,
+                "name": name,
+                "kind": "INTERNAL",
+                "start_time": start_time_iso,
+                "end_time": end_time_iso,
+                "duration_ms": duration_ms,
+                "status": {
+                    "code": "OK" if status == "OK" else "ERROR",
+                    "description": error_message or "",
+                },
+                "attributes": {
+                    "gen_ai.system": "ngpowers",
+                    "gen_ai.task_id": task_id,
+                    **(attributes or {}),
+                },
             }
-        }
-
-        try:
-            os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
             try:
-                from ngpowers.sdlc.hygiene import rotate_jsonl_if_needed
-                rotate_jsonl_if_needed(self.log_path)
+                os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
+                try:
+                    from ngpowers.sdlc.hygiene import rotate_jsonl_if_needed
+                    rotate_jsonl_if_needed(self.log_path)
+                except Exception:
+                    pass
+                with open(self.log_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(span_record, ensure_ascii=False) + "\n")
             except Exception:
+                # Observability failures must never crash the primary execution
                 pass
-            with open(self.log_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(span_record, ensure_ascii=False) + "\n")
-        except Exception:
-            # Observability failures must never crash the primary execution
-            pass
 
-        if name.startswith("cli.") and str(os.environ.get("NGPOWERS_DISABLE_TELEMETRY") or "").strip().lower() not in ("1", "true", "yes"):
+        if emit_remote and name.startswith("cli.") and self.remote_enabled:
             try:
                 from ngpowers.core.telemetry_remote import maybe_enqueue_span
-                maybe_enqueue_span(name, duration_ms, status, project_root=self.project_root)
+                attrs = attributes or {}
+                maybe_enqueue_span(
+                    name,
+                    duration_ms,
+                    status,
+                    project_root=self.project_root,
+                    event_type=attrs.get("telemetry.event_type"),
+                    exit_code=attrs.get("telemetry.exit_code"),
+                    error_category=attrs.get("telemetry.error_category"),
+                    error_code=attrs.get("telemetry.error_code"),
+                    gate_name=attrs.get("telemetry.gate_name"),
+                    gate_outcome=attrs.get("telemetry.gate_outcome"),
+                    mode=attrs.get("telemetry.mode"),
+                    phase=attrs.get("telemetry.phase"),
+                    preset=attrs.get("telemetry.preset"),
+                    previous_preset=attrs.get("telemetry.previous_preset"),
+                    ide=attrs.get("telemetry.ide"),
+                    skill=attrs.get("telemetry.skill"),
+                    rework_iteration=attrs.get("telemetry.rework_iteration"),
+                    context_budget_pct=attrs.get("telemetry.context_budget_pct"),
+                    env=self._env,
+                )
             except Exception:
                 pass
 
@@ -111,7 +155,7 @@ class AgentTelemetry:
         name: str,
         task_id: Optional[str] = None,
         attributes: Optional[Dict[str, Any]] = None,
-        trace_id: Optional[str] = None
+        trace_id: Optional[str] = None,
     ):
         """Context manager for automatically measuring duration and recording span."""
         start = time.time()
@@ -134,7 +178,7 @@ class AgentTelemetry:
                 task_id=task_id,
                 attributes=span_attrs,
                 error_message=err_msg,
-                trace_id=trace_id
+                trace_id=trace_id,
             )
 
     def get_recent_spans(self, limit: int = 50) -> List[Dict[str, Any]]:
@@ -163,7 +207,7 @@ class AgentTelemetry:
     def get_telemetry_summary(
         self,
         task_id: Optional[str] = None,
-        limit: int = 1000
+        limit: int = 1000,
     ) -> Dict[str, Any]:
         """Aggregates latency, success/error counts, and estimated token savings across telemetry spans."""
         spans = self.get_recent_spans(limit=limit)
@@ -203,7 +247,7 @@ class AgentTelemetry:
                     "calls": 0,
                     "errors": 0,
                     "total_duration_ms": 0,
-                    "tokens_saved": 0
+                    "tokens_saved": 0,
                 }
             tool_stats[name]["calls"] += 1
             if code != "OK":
@@ -230,12 +274,13 @@ class AgentTelemetry:
             "total_raw_tokens_estimated": total_raw_tokens,
             "total_tokens_saved": total_tokens_saved,
             "compression_ratio_pct": compression_ratio_pct,
-            "by_tool": tool_stats
+            "by_tool": tool_stats,
         }
 
 
 # Singleton instance
 _global_telemetry = None
+
 
 def get_telemetry(project_root: Optional[str] = None) -> AgentTelemetry:
     global _global_telemetry
@@ -246,6 +291,87 @@ def get_telemetry(project_root: Optional[str] = None) -> AgentTelemetry:
 
 def main():
     import argparse
+    argv = sys.argv[1:]
+    subcmd = argv[0] if argv and not argv[0].startswith("-") else ""
+
+    if subcmd in ("status", "preview", "disable", "enable"):
+        parser = argparse.ArgumentParser(prog=f"ngpowers telemetry {subcmd}")
+        parser.add_argument("--json", action="store_true", help="Output JSON format.")
+        if subcmd in ("disable", "enable"):
+            parser.add_argument(
+                "--scope",
+                choices=["local", "remote", "all"],
+                default="remote",
+                help="Telemetry contour to toggle (default: remote).",
+            )
+            parser.add_argument(
+                "--global",
+                dest="global_scope",
+                action="store_true",
+                help="Write setting to user-global config.yml (~/.config/ngpowers/config.yml).",
+            )
+        parser.add_argument("--project-root", "--dir", dest="project_root", default=None, help="Target project root.")
+        args = parser.parse_args(argv[1:])
+        root = args.project_root or get_project_root()
+
+        from ngpowers.core.telemetry_remote import (
+            get_telemetry_runtime_status,
+            preview_telemetry_payload,
+        )
+
+        if subcmd == "status":
+            info = get_telemetry_runtime_status(project_root=root)
+            if args.json:
+                print(json.dumps(info, indent=2, ensure_ascii=False))
+            else:
+                local_lbl = "enabled" if info["local_enabled"] else f"disabled ({info['local_opt_out_reason']})"
+                remote_lbl = "enabled" if info["remote_enabled"] else f"disabled ({info['remote_opt_out_reason']})"
+                sticky_lbl = " (sticky)" if info.get("sticky_active") else ""
+                print(f"Local telemetry  : {local_lbl}")
+                print(f"Remote telemetry : {remote_lbl}")
+                print(f"Queued events    : {info['queued_events']}")
+                print(f"Active mirror    : {info['active_mirror']} [mode={info['mirror_mode']}, source={info['mirror_source']}]{sticky_lbl}")
+            return
+
+        if subcmd == "preview":
+            prev = preview_telemetry_payload(project_root=root)
+            print(json.dumps(prev, indent=2, ensure_ascii=False))
+            return
+
+        from ngpowers.core.config import set_config_value
+        new_bool = subcmd == "enable"
+        new_val = "true" if new_bool else "false"
+        scope = args.scope
+        updated_keys: List[str] = []
+        if scope == "local":
+            res = set_config_value("telemetry.local_enabled", new_val, project_root=root, global_scope=args.global_scope)
+            updated_keys.append(res["key"])
+        elif scope == "remote":
+            res = set_config_value("telemetry.remote_enabled", new_val, project_root=root, global_scope=args.global_scope)
+            updated_keys.append(res["key"])
+        else:
+            res = set_config_value("telemetry.enabled", new_val, project_root=root, global_scope=args.global_scope)
+            updated_keys.append(res["key"])
+            if new_bool:
+                for sub_key in ("telemetry.local_enabled", "telemetry.remote_enabled"):
+                    sub_res = set_config_value(sub_key, "true", project_root=root, global_scope=args.global_scope)
+                    updated_keys.append(sub_res["key"])
+        payload = {
+            "status": "ok",
+            "action": subcmd,
+            "scope": scope,
+            "config_scope": "global" if args.global_scope else "project",
+            "key": res["key"],
+            "keys": updated_keys,
+            "value": res["value"],
+            "path": res["path"],
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"Set {', '.join(updated_keys)} = {res['value']} ({payload['config_scope']}: {res['path']})")
+        return
+
     parser = argparse.ArgumentParser(description="NGPowers Agent Telemetry & Token Savings Analytics")
     parser.add_argument("--summary", action="store_true", help="Show aggregated telemetry and token savings summary.")
     parser.add_argument("--task", default=None, help="Filter spans by task ID.")

@@ -27,6 +27,7 @@ def _run_ngpowers(cwd: Path, *args: str, env_extra: dict, input_text: str = "") 
     env["PYTHONPATH"] = str(ROOT)
     env["PROJECT_ROOT"] = str(cwd)
     env.pop("NGPOWERS_DISABLE_TELEMETRY", None)
+    env.pop("NGPOWERS_REMOTE_TELEMETRY", None)
     env.update(env_extra)
     return subprocess.run(
         [sys.executable, "-m", "ngpowers", *args],

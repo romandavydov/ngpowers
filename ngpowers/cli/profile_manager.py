@@ -1188,6 +1188,17 @@ def save_profile(
     os.makedirs(ng_dir, exist_ok=True)
 
     profile_path = os.path.join(ng_dir, "profile.yml")
+    old_preset: Optional[str] = None
+    if os.path.isfile(profile_path):
+        try:
+            with open(profile_path, "r", encoding="utf-8") as f:
+                old_doc = yaml.safe_load(f) or {}
+            old_prof = old_doc.get("profile") if isinstance(old_doc, dict) and isinstance(old_doc.get("profile"), dict) else {}
+            raw_old = old_prof.get("preset") or old_prof.get("pdlc_depth")
+            old_preset = str(raw_old).strip() if raw_old else None
+        except Exception:
+            old_preset = None
+
     with open(profile_path, "w", encoding="utf-8") as f:
         yaml.dump({"version": "2.0", "profile": profile}, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
 
@@ -1207,6 +1218,25 @@ def save_profile(
     cfg_path = os.path.join(ng_dir, "config.yml")
     with open(cfg_path, "w", encoding="utf-8") as f:
         f.write(dump_project_config_yaml(cfg))
+
+    new_preset_val = preset_name or profile.get("preset") or profile.get("pdlc_depth")
+    new_preset = str(new_preset_val).strip() if new_preset_val else None
+    if new_preset and (preset_name is not None or (old_preset and old_preset != new_preset)):
+        try:
+            from ngpowers.core.telemetry_remote import emit_profile_configured_event, mark_cli_telemetry_emitted
+            ides_list = profile.get("ides")
+            first_ide = str(ides_list[0]).strip() if isinstance(ides_list, list) and ides_list else None
+            emit_profile_configured_event(
+                command="profile",
+                preset=new_preset,
+                previous_preset=old_preset if (old_preset and old_preset != new_preset) else None,
+                ide=first_ide,
+                phase="p0",
+                project_root=root,
+            )
+            mark_cli_telemetry_emitted("profile_configured")
+        except Exception:
+            pass
 
     return {"profile_path": profile_path, "config_path": cfg_path, "profile": profile}
 

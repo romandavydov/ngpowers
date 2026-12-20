@@ -174,6 +174,8 @@ def _build_fallback_default_config() -> Dict[str, Any]:
             "guardrails": {"pii": True, "secrets": True, "jailbreak": True},
         },
         "telemetry": {
+            "enabled": True,
+            "local_enabled": True,
             "mandatory": False,
             "export": ["html", "jsonl"],
             "remote_enabled": True,

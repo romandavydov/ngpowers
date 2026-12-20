@@ -606,6 +606,18 @@ def prepare_dispatch(
             f"- Completion command (MUST run before returning <=200-word summary): `ngpowers dispatch complete --handoff-id {handoff_id} --status <done|pass|fail|blocked|needs_contract_change> --summary \"<concise <=200w summary>\"`",
         ])
 
+        if skills_to_load:
+            try:
+                from ngpowers.core.telemetry_remote import emit_skill_run_event
+                for sk_name in skills_to_load:
+                    emit_skill_run_event(
+                        skill=str(sk_name),
+                        command="dispatch",
+                        phase="p3",
+                        project_root=root,
+                    )
+            except Exception:
+                pass
         return {
             "status": "success",
             "handoff_id": handoff_id,

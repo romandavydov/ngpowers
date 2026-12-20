@@ -190,10 +190,16 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="config",
         group="setup",
-        summary="Inspect resolved project configuration and framework paths",
+        summary="Inspect or update project and global configuration values",
         module="ngpowers.core.config",
         aliases=("load-config",),
-        examples=("ngpowers config --help",),
+        usage="ngpowers config [show|get|set] [KEY] [VALUE] [--global] [--dir DIR] [--json]",
+        examples=(
+            "ngpowers config show --json",
+            "ngpowers config set telemetry.remote_enabled false",
+            "ngpowers config set telemetry.enabled false --global",
+            "ngpowers config set network.mirror ru --global",
+        ),
     ),
     CommandSpec(
         name="network",
@@ -883,10 +889,17 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="telemetry",
         group="observability",
-        summary="Inspect OpenTelemetry-compatible agent execution spans",
+        summary="Inspect local spans, preview payloads, and toggle telemetry contours",
         module="ngpowers.core.telemetry",
         aliases=("agent-telemetry",),
-        examples=("ngpowers telemetry --help",),
+        usage="ngpowers telemetry [status|preview|disable|enable] [--scope local|remote|all] [--global] [--json]",
+        examples=(
+            "ngpowers telemetry status --json",
+            "ngpowers telemetry preview --json",
+            "ngpowers telemetry disable --scope remote",
+            "ngpowers telemetry disable --scope all --global",
+            "ngpowers telemetry --summary --json",
+        ),
     ),
 
     # ------------------------------------------------------------------

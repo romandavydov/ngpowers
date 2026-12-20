@@ -74,5 +74,11 @@ ngp = "ngpowers.cli.main:main"
 [tool.setuptools.packages.find]
 include = ["ngpowers*"]
 
+[tool.setuptools.package-data]
+ngpowers = [
+    "contracts/telemetry/*.json",
+    "contracts/telemetry/golden/*.json",
+]
+
 [tool.setuptools.dynamic]
 version = { file = ["VERSION"] }

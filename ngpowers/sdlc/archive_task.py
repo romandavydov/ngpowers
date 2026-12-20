@@ -196,11 +196,30 @@ def _resolve_archived_service_id(
 
 
 def archive_task(task_id, project_root, resolved_db, force=False, skip_push=False):
+    import time as _time
+    _t0 = _time.perf_counter()
+
+    def _emit_close(outcome: str, error_code: str = None, error_category: str = None) -> None:
+        try:
+            from ngpowers.core.telemetry_remote import emit_task_close_event
+            emit_task_close_event(
+                outcome=outcome,
+                command="archive-task",
+                duration_ms=round((_time.perf_counter() - _t0) * 1000),
+                phase="p4",
+                mode="full_sdd",
+                error_category=error_category,
+                error_code=error_code,
+                project_root=project_root,
+            )
+        except Exception:
+            pass
     task_id = validate_safe_identifier(task_id, "task_id")
     db = StateDB(resolved_db)
     res = db.get_artifact_dir(task_id)
 
     if res.get("status") != "success":
+        _emit_close("incomplete", error_code="archive_failed", error_category="internal_error")
         return {
             "status": "error",
             "message": f"Artifact directory not registered in state.db for task {task_id}"
@@ -334,12 +353,14 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
                 skip_push=skip_push,
             )
             if not gate_ok:
+                _emit_close("incomplete", error_code="gate_blocked", error_category="gate_failed")
                 return {
                     "status": "error",
                     "message": f"Pre-Archival Safety Gate failed for branch '{wt['branch']}': {gate_msg}",
                 }
 
     if not os.path.exists(current_abs_dir):
+        _emit_close("incomplete", error_code="file_not_found", error_category="io_error")
         return {
             "status": "error",
             "message": f"Artifact directory does not exist: {current_abs_dir}"
@@ -356,6 +377,7 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
         task_id, current_abs_dir, archive_abs_dir, project_root, db, force=force
     )
     if not preflight_ok:
+        _emit_close("incomplete", error_code="validation_failed", error_category="validation_error")
         return {"status": "error", "message": preflight_msg}
 
     if force and os.path.exists(archive_abs_dir):
@@ -524,6 +546,7 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
         out_payload["ops_readiness"] = readiness_pkg
     if refreshed_maps:
         out_payload["refreshed_code_maps"] = refreshed_maps
+    _emit_close("completed")
     return out_payload
 
 def main():

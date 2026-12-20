@@ -402,6 +402,18 @@ def validate_verify(
                     )
                 except Exception:
                     pass
+                try:
+                    from ngpowers.core.telemetry_remote import emit_gate_event, mark_cli_telemetry_emitted
+                    emit_gate_event(
+                        gate_name="validate_verify",
+                        gate_outcome="bypass",
+                        command="validate-verify",
+                        phase="p4",
+                        project_root=project_root,
+                    )
+                    mark_cli_telemetry_emitted("gate_check")
+                except Exception:
+                    pass
                 gate_meta["verify_handoffs"] = {"status": "inline_override", "reason": clean_reason}
         else:
             try:

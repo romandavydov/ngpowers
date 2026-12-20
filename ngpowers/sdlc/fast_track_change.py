@@ -438,7 +438,27 @@ def fast_track_change(description, file_path=None, task_id=None, force=False, ac
         branch_name=branch_name,
         explicit_repo_dir=explicit_repo_dir,
     )
+    import time as _time
+    _t0_ft = _time.perf_counter()
+
+    def _emit_ft_close(outcome: str, error_code: str = None, error_category: str = None) -> None:
+        try:
+            from ngpowers.core.telemetry_remote import emit_task_close_event
+            emit_task_close_event(
+                outcome=outcome,
+                command="fast-track",
+                duration_ms=round((_time.perf_counter() - _t0_ft) * 1000),
+                phase="p4",
+                mode="fast_track",
+                error_category=error_category,
+                error_code=error_code,
+                project_root=project_root,
+            )
+        except Exception:
+            pass
+
     if resolve_err:
+        _emit_ft_close("incomplete", error_code="fast_track_close_failed", error_category="internal_error")
         return {"status": "error", "branch": resolved_branch or branch_name, "message": resolve_err}
 
     task_id = resolved_task_id
@@ -453,10 +473,12 @@ def fast_track_change(description, file_path=None, task_id=None, force=False, ac
     target_branch = _resolve_target_branch_for_repo(project_root, effective_repo_dir)
 
     if not os.path.isdir(workspace_dir):
+        _emit_ft_close("incomplete", error_code="worktree_missing", error_category="worktree_error")
         return {"status": "error", "message": f"Worktree does not exist: {workspace_dir}. Run --action start first."}
 
     changed_files = _collect_workspace_changes(workspace_dir, target_branch)
     if not changed_files and not allow_empty:
+        _emit_ft_close("incomplete", error_code="validation_failed", error_category="validation_error")
         return {
             "status": "error",
             "branch": branch_name,
@@ -465,6 +487,7 @@ def fast_track_change(description, file_path=None, task_id=None, force=False, ac
 
     check_failures = _run_lightweight_checks(workspace_dir, changed_files)
     if check_failures:
+        _emit_ft_close("incomplete", error_code="verify_failed", error_category="gate_failed")
         return {
             "status": "error",
             "branch": branch_name,
@@ -477,13 +500,29 @@ def fast_track_change(description, file_path=None, task_id=None, force=False, ac
     from ngpowers.sdlc.worktree import commit_pending_worktree_changes
     c_ok, c_err = commit_pending_worktree_changes(workspace_dir, f"fast-track({task_id}): {description}")
     if not c_ok:
+        _emit_ft_close("incomplete", error_code="git_command_failed", error_category="git_error")
         return {"status": "error", "branch": branch_name, "message": f"Failed to commit worktree changes: {c_err}"}
 
     print(f"[FastTrack] Merging {len(changed_files)} changed file(s) into target branch '{target_branch}'...")
+    if force:
+        try:
+            from ngpowers.core.telemetry_remote import emit_gate_event
+            emit_gate_event(
+                gate_name="fast_track_merge",
+                gate_outcome="bypass",
+                command="fast-track",
+                phase="p4",
+                mode="fast_track",
+                project_root=project_root,
+            )
+        except Exception:
+            pass
     merge_success = merge_worktree(branch_name, force=force, repo_dir=effective_repo_dir)
     if not merge_success:
+        _emit_ft_close("incomplete", error_code="worktree_merge_failed", error_category="worktree_error")
         return {"status": "error", "message": f"Merge or teardown failed for branch {branch_name}"}
 
+    _emit_ft_close("completed")
     return {
         "status": "success",
         "action": "close",

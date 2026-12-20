@@ -1,31 +1,38 @@
 #!/usr/bin/env python3
 """
 telemetry_remote.py - Privacy-safe anonymous CLI telemetry spool and detached background flusher.
-Enforces strict field allowlisting, bounded FIFO local spooling (<1ms foreground), and `.dev -> .ru` failover.
+Conforms to SSOT v1 (`ngpowers/contracts/telemetry/telemetry-v1.schema.json`):
+strict field allowlisting, privacy-safe error taxonomy, bounded FIFO local spooling (<1ms foreground),
+symmetric local/remote opt-out gates (0 network requests on opt-out), and `.dev -> .ru` failover.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import re
 import sys
 import threading
 import uuid
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
 
 from ngpowers.core.config import (
     bootstrap_framework_paths,
+    get_framework_root,
     get_framework_version,
     get_network_config,
     get_project_root,
     get_user_config_dir,
-    load_config,
+    load_user_network_config,
+    load_user_telemetry_config,
+    _read_raw_project_config,
     load_profile,
 )
-from ngpowers.core.mirror_state import acquire_worker_lock
-from ngpowers.core.network import MirrorHttpClient, is_truthy_env, spawn_detached_worker
+from ngpowers.core.mirror_state import MirrorStateStore, acquire_worker_lock
+from ngpowers.core.network import EndpointResolver, MirrorHttpClient, is_truthy_env, spawn_detached_worker
 from ngpowers.core.utils import utc_now_iso
 
 bootstrap_framework_paths()
@@ -34,22 +41,243 @@ SCHEMA_VERSION = 1
 MAX_QUEUE_EVENTS = 500
 MAX_QUEUE_BYTES = 524288  # 512 KB
 FLUSH_COOLDOWN_SEC = 60
-_SAFE_CMD_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+MAX_DURATION_MS = 86_400_000
+
+NOTICE_MARKER_FILENAME = "telemetry_notice_shown"
+
+_FALSY_VALUES = frozenset({"0", "false", "off", "no"})
+_OFF_MIRROR_VALUES = frozenset({"off", "disabled", "disable", "offline", "none"})
+_CI_ENV_KEYS = (
+    "CI",
+    "GITHUB_ACTIONS",
+    "GITLAB_CI",
+    "JENKINS_URL",
+    "BUILDKITE",
+    "TF_BUILD",
+)
+
+_SAFE_IDENT_RE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,63}$")
+_SAFE_EVENT_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
+_SAFE_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_SAFE_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_SAFE_PY_MINOR_RE = re.compile(r"^[0-9]{1,2}\.[0-9]{1,2}$")
+_SAFE_SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]{1,32})?$")
+_FORBIDDEN_VALUE_RE = re.compile(
+    r"(/|\\|\.\.|@|\s|sk-|ghp_|github_pat_|bearer|token=|secret|password|traceback|(?:\d{1,3}\.){3}\d{1,3})",
+    re.IGNORECASE,
+)
+
+ALLOWED_EVENT_TYPES = frozenset({
+    "command_run",
+    "install_init",
+    "doctor_check",
+    "profile_configured",
+    "flow_start",
+    "flow_complete",
+    "task_close",
+    "gate_check",
+    "skill_run",
+    "uninstall",
+})
+
+ALLOWED_OS = frozenset({"windows", "macos", "linux", "other"})
+ALLOWED_CHANNELS = frozenset({"git", "pypi", "local", "unknown"})
+ALLOWED_TASK_OUTCOMES = frozenset({"completed", "incomplete"})
+ALLOWED_GATE_OUTCOMES = frozenset({"pass", "fail", "bypass"})
+ALLOWED_PHASES = frozenset({"p-1", "p0", "p1", "p2", "p3", "p4", "pslc"})
+ALLOWED_MODES = frozenset({"full_sdd", "lite", "fast_track", "epic_slice", "hotfix", "pslc"})
+
+ALLOWED_ERROR_CATEGORIES = frozenset({
+    "config_error",
+    "validation_error",
+    "gate_failed",
+    "git_error",
+    "worktree_error",
+    "spec_drift",
+    "test_failure",
+    "coverage_failure",
+    "security_scan_failed",
+    "dependency_error",
+    "environment_error",
+    "network_error",
+    "io_error",
+    "timeout_error",
+    "cli_usage_error",
+    "internal_error",
+    "user_aborted",
+    "unknown_error",
+})
+
+CANONICAL_ERROR_CODES: Dict[str, str] = {
+    "config_missing": "config_error",
+    "config_invalid": "config_error",
+    "config_parse_failed": "config_error",
+    "config_key_invalid": "config_error",
+    "validation_failed": "validation_error",
+    "schema_invalid": "validation_error",
+    "contract_mismatch": "validation_error",
+    "gate_blocked": "gate_failed",
+    "verify_failed": "gate_failed",
+    "handoff_incomplete": "gate_failed",
+    "honesty_violation": "gate_failed",
+    "git_command_failed": "git_error",
+    "git_merge_conflict": "git_error",
+    "git_dirty_tree": "git_error",
+    "git_not_repo": "git_error",
+    "worktree_spawn_failed": "worktree_error",
+    "worktree_merge_failed": "worktree_error",
+    "worktree_overlap": "worktree_error",
+    "worktree_missing": "worktree_error",
+    "verify_spec_drift": "spec_drift",
+    "spec_missing": "spec_drift",
+    "spec_invalid": "spec_drift",
+    "tests_failed": "test_failure",
+    "test_honesty_failed": "test_failure",
+    "coverage_below_threshold": "coverage_failure",
+    "diff_coverage_below_threshold": "coverage_failure",
+    "owasp_finding_blocking": "security_scan_failed",
+    "secret_detected": "security_scan_failed",
+    "dependency_missing": "dependency_error",
+    "import_failed": "dependency_error",
+    "env_doctor_failed": "environment_error",
+    "runtime_version_unsupported": "environment_error",
+    "toolchain_missing": "environment_error",
+    "network_unreachable": "network_error",
+    "dns_failed": "network_error",
+    "tls_failed": "network_error",
+    "http_upstream_error": "network_error",
+    "file_not_found": "io_error",
+    "permission_denied": "io_error",
+    "io_failed": "io_error",
+    "sqlite_busy": "io_error",
+    "operation_timeout": "timeout_error",
+    "cli_usage_error": "cli_usage_error",
+    "cli_unknown_command": "cli_usage_error",
+    "cli_exit_nonzero": "cli_usage_error",
+    "unclassified_error": "internal_error",
+    "archive_failed": "internal_error",
+    "fast_track_close_failed": "internal_error",
+    "hotfix_close_failed": "internal_error",
+    "task_cancelled": "user_aborted",
+    "keyboard_interrupt": "user_aborted",
+    "unknown_error": "unknown_error",
+}
+
+DEFAULT_ERROR_CODE_BY_CATEGORY: Dict[str, str] = {
+    "config_error": "config_invalid",
+    "validation_error": "validation_failed",
+    "gate_failed": "gate_blocked",
+    "git_error": "git_command_failed",
+    "worktree_error": "worktree_missing",
+    "spec_drift": "spec_invalid",
+    "test_failure": "tests_failed",
+    "coverage_failure": "coverage_below_threshold",
+    "security_scan_failed": "owasp_finding_blocking",
+    "dependency_error": "dependency_missing",
+    "environment_error": "env_doctor_failed",
+    "network_error": "network_unreachable",
+    "io_error": "io_failed",
+    "timeout_error": "operation_timeout",
+    "cli_usage_error": "cli_usage_error",
+    "internal_error": "unclassified_error",
+    "user_aborted": "task_cancelled",
+    "unknown_error": "unknown_error",
+}
 
 ALLOWED_EVENT_KEYS = frozenset({
     "event_id",
-    "schema_version",
-    "ts",
-    "client_id",
-    "ngpowers_version",
+    "occurred_at",
+    "event_type",
     "command",
-    "status",
-    "duration_ms",
+    "skill",
+    "preset",
+    "ide",
     "os",
+    "app_version",
+    "project_hash",
+    "task_outcome",
+    "error_category",
+    "error_code",
+    "exit_code",
+    "duration_ms",
+    "channel",
+    "is_dev",
+    "gate_name",
+    "gate_outcome",
+    "rework_iteration",
+    "context_budget_pct",
+    "previous_preset",
+    "phase",
+    "mode",
     "python_minor",
-    "install_scope",
-    "mirror",
 })
+
+FALLBACK_ERROR: Tuple[str, str] = ("internal_error", "unclassified_error")
+
+_OPT_OUT_ENV_VARS = [
+    "NGPOWERS_TELEMETRY=0",
+    "NGPOWERS_DISABLE_TELEMETRY=1",
+    "NGPOWERS_LOCAL_TELEMETRY=0|1",
+    "NGPOWERS_REMOTE_TELEMETRY=0|1",
+    "NGPOWERS_OFFLINE=1",
+    "NGPOWERS_MIRROR=auto|dev|ru|off",
+    "DO_NOT_TRACK=1",
+    "CI=true",
+    "GITHUB_ACTIONS=true",
+    "GITLAB_CI=true",
+    "JENKINS_URL",
+    "BUILDKITE=true",
+    "TF_BUILD=True",
+]
+
+_OPT_OUT_CONFIG_KEYS = [
+    "telemetry.enabled=false",
+    "telemetry.local_enabled=false",
+    "telemetry.remote_enabled=false",
+    "network.mirror=off",
+]
+
+_builtin_skills_cache: Optional[FrozenSet[str]] = None
+_emitted_tls = threading.local()
+
+
+def mark_cli_telemetry_emitted(kind: str) -> None:
+    """Record that the active CLI module already emitted a specialized telemetry event."""
+    kinds: Optional[Set[str]] = getattr(_emitted_tls, "kinds", None)
+    if kinds is None:
+        kinds = set()
+        _emitted_tls.kinds = kinds
+    kinds.add(str(kind))
+
+
+def consume_cli_telemetry_emitted() -> Set[str]:
+    """Return and clear the set of specialized telemetry events emitted during the current call."""
+    kinds: Optional[Set[str]] = getattr(_emitted_tls, "kinds", None)
+    out = set(kinds) if kinds else set()
+    _emitted_tls.kinds = set()
+    return out
+
+
+def _get_builtin_skill_names() -> FrozenSet[str]:
+    """Load the allowlist of built-in framework skill identifiers (fail-open to empty set)."""
+    global _builtin_skills_cache
+    if _builtin_skills_cache is not None:
+        return _builtin_skills_cache
+    try:
+        from ngpowers.cli.profile_manager import load_skill_catalog
+        catalog = load_skill_catalog(get_framework_root()) or {}
+        _builtin_skills_cache = frozenset(
+            str(name).strip().lower()
+            for name in catalog.keys()
+            if str(name).strip() and not _FORBIDDEN_VALUE_RE.search(str(name))
+        )
+    except Exception:
+        _builtin_skills_cache = frozenset()
+    return _builtin_skills_cache
+
+
+def _is_falsy_env(value: Optional[str]) -> bool:
+    return value is not None and str(value).strip().lower() in _FALSY_VALUES
 
 
 def _resolve_cache_dir(cache_dir: Optional[str] = None, env: Optional[Mapping[str, str]] = None) -> str:
@@ -58,64 +286,499 @@ def _resolve_cache_dir(cache_dir: Optional[str] = None, env: Optional[Mapping[st
     e = env if env is not None else os.environ
     if e.get("NGPOWERS_CACHE_DIR"):
         return os.path.abspath(os.path.expanduser(str(e["NGPOWERS_CACHE_DIR"])))
-    return get_user_config_dir()
+    return get_user_config_dir(env=dict(e) if isinstance(e, Mapping) else None)
 
 
-def _sanitize_command_name(command: str) -> str:
-    raw = str(command or "unknown").strip()
-    if raw.startswith("cli."):
-        raw = raw[4:]
-    leaf = raw.rsplit(".", 1)[-1].strip()
-    if _SAFE_CMD_RE.match(leaf):
-        return leaf
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", leaf)[:64].strip("_")
-    return cleaned or "unknown"
+def _write_private_file(target_path: str, content: str) -> bool:
+    """Atomically write UTF-8 text with 0o600 permissions; fail-silent on read-only/broken FS."""
+    tmp_path = f"{target_path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        parent = os.path.dirname(os.path.abspath(target_path))
+        os.makedirs(parent, exist_ok=True)
+        fd = os.open(tmp_path, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(content)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            return False
+        os.replace(tmp_path, target_path)
+        return True
+    except OSError:
+        try:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except OSError:
+            pass
+        return False
 
 
-def get_or_create_client_id(cache_dir: Optional[str] = None, env: Optional[Mapping[str, str]] = None) -> str:
-    """Return a random anonymous per-install UUID without machine hostname or username."""
+def _append_private_line(target_path: str, line: str) -> bool:
+    """Append a single JSONL line creating the file with 0o600 permissions when absent."""
+    try:
+        parent = os.path.dirname(os.path.abspath(target_path))
+        os.makedirs(parent, exist_ok=True)
+        fd = os.open(target_path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8", newline="\n") as f:
+            f.write(line.rstrip("\n") + "\n")
+        return True
+    except OSError:
+        return False
+
+
+def _sanitize_identifier(raw: Any) -> Optional[str]:
+    """Validate and normalize a safe identifier; reject paths, secrets, emails, IPs, and whitespace."""
+    if raw is None:
+        return None
+    text = str(raw).strip().lower()
+    if not text:
+        return None
+    if text.startswith("cli."):
+        text = text[4:]
+    if _FORBIDDEN_VALUE_RE.search(text):
+        return None
+    if len(text) > 64:
+        return None
+    if _SAFE_IDENT_RE.match(text):
+        return text
+    return None
+
+
+def _sanitize_skill_name(raw: Any) -> Optional[str]:
+    """Allow only built-in framework skill names so custom/private skill names never leave the machine."""
+    ident = _sanitize_identifier(raw)
+    if not ident:
+        return None
+    allowed = _get_builtin_skill_names()
+    if allowed and ident not in allowed:
+        return None
+    return ident if ident.startswith("ngpowers-") or ident in allowed else None
+
+
+def _normalize_mode(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    key = str(raw).strip().lower().replace("-", "_")
+    if key in ALLOWED_MODES:
+        return key
+    if key.startswith("pslc"):
+        return "pslc"
+    return None
+
+
+def _normalize_phase(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    key = str(raw).strip().lower()
+    return key if key in ALLOWED_PHASES else None
+
+
+def normalize_os(platform_name: Optional[str] = None) -> str:
+    """Map Python `sys.platform` values to SSOT v1 `os` enum."""
+    raw = str(platform_name if platform_name is not None else sys.platform).strip().lower()
+    if raw.startswith("win"):
+        return "windows"
+    if raw == "darwin" or raw.startswith("mac"):
+        return "macos"
+    if raw.startswith("linux"):
+        return "linux"
+    return "other"
+
+
+def detect_channel(project_root: Optional[str] = None) -> str:
+    """Detect distribution channel (`local` | `git` | `pypi` | `unknown`)."""
+    try:
+        fw_root = os.path.abspath(get_framework_root())
+        if "site-packages" in fw_root.replace("\\", "/") or "dist-packages" in fw_root.replace("\\", "/"):
+            return "pypi"
+        if os.path.isdir(os.path.join(fw_root, ".git")):
+            return "local"
+        if project_root and os.path.isdir(os.path.join(project_root, ".git")):
+            return "git"
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _is_dev_build(channel: str, app_version: str) -> bool:
+    if channel == "local":
+        return True
+    low = (app_version or "").lower()
+    return (
+        low.startswith("0.0.0")
+        or "-dev" in low
+        or "+dev" in low
+        or "-test" in low
+        or "-local" in low
+        or ".dev" in low
+    )
+
+
+def get_or_create_install_id(cache_dir: Optional[str] = None, env: Optional[Mapping[str, str]] = None) -> str:
+    """Return a canonical lowercase hyphenated UUID per install (migrates legacy 32-hex IDs)."""
     cdir = _resolve_cache_dir(cache_dir, env)
     id_path = os.path.join(cdir, "telemetry_id")
     try:
         if os.path.isfile(id_path):
-            with open(id_path, "r", encoding="utf-8") as f:
-                val = f.read().strip()
-            if re.fullmatch(r"[0-9a-f]{32}", val):
+            with open(id_path, "r", encoding="utf-8", errors="ignore") as f:
+                val = f.read().strip().lower()
+            if _SAFE_UUID_RE.match(val) or _SAFE_HEX64_RE.match(val):
                 return val
-        os.makedirs(cdir, exist_ok=True)
-        new_id = uuid.uuid4().hex
-        tmp_path = f"{id_path}.{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            f.write(new_id + "\n")
-        os.replace(tmp_path, id_path)
-        return new_id
+            if re.fullmatch(r"[0-9a-f]{32}", val):
+                migrated = str(uuid.UUID(val))
+                _write_private_file(id_path, migrated + "\n")
+                return migrated
+        new_id = str(uuid.uuid4())
+        return new_id if _write_private_file(id_path, new_id + "\n") else ""
     except OSError:
         return ""
+
+
+def get_or_create_client_id(cache_dir: Optional[str] = None, env: Optional[Mapping[str, str]] = None) -> str:
+    """Backward-compatible alias for `get_or_create_install_id`."""
+    return get_or_create_install_id(cache_dir=cache_dir, env=env)
+
+
+def compute_project_hash(project_root: Optional[str], install_id: str) -> Optional[str]:
+    """Compute a non-reversible local HMAC-SHA256 hex digest of the project root."""
+    if not project_root or not install_id:
+        return None
+    try:
+        norm = os.path.abspath(project_root).encode("utf-8")
+        return hmac.new(install_id.encode("utf-8"), norm, hashlib.sha256).hexdigest()
+    except Exception:
+        return None
+
+
+def classify_error(
+    exc: Optional[BaseException] = None,
+    error_code: Optional[str] = None,
+    error_category: Optional[str] = None,
+    exit_code: Optional[int] = None,
+    command: str = "",
+) -> Tuple[str, str]:
+    """Map an error strictly into the SSOT v1 privacy-safe taxonomy (never leaks raw messages/paths)."""
+    # 1. Explicit allowlisted error_code
+    if error_code is not None:
+        cand_code = str(error_code).strip().lower()
+        if cand_code and not _FORBIDDEN_VALUE_RE.search(cand_code) and cand_code in CANONICAL_ERROR_CODES:
+            return CANONICAL_ERROR_CODES[cand_code], cand_code
+        # Reject unknown/unsafe explicit error codes to fallback unless a safe category was also supplied
+        if error_category is not None:
+            cand_cat = str(error_category).strip().lower()
+            if cand_cat in ALLOWED_ERROR_CATEGORIES:
+                return cand_cat, DEFAULT_ERROR_CODE_BY_CATEGORY[cand_cat]
+        return FALLBACK_ERROR
+
+    # 2. Explicit allowlisted error_category -> canonical default code
+    if error_category is not None:
+        cand_cat = str(error_category).strip().lower()
+        if cand_cat in ALLOWED_ERROR_CATEGORIES:
+            return cand_cat, DEFAULT_ERROR_CODE_BY_CATEGORY[cand_cat]
+        return FALLBACK_ERROR
+
+    # 3. Exception type mapping (never inspects str(exc) to avoid PII leakage)
+    if exc is not None:
+        if isinstance(exc, KeyboardInterrupt):
+            return "user_aborted", "keyboard_interrupt"
+        if isinstance(exc, FileNotFoundError):
+            return "io_error", "file_not_found"
+        if isinstance(exc, PermissionError):
+            return "io_error", "permission_denied"
+        if isinstance(exc, TimeoutError):
+            return "timeout_error", "operation_timeout"
+        if isinstance(exc, ImportError):
+            return "dependency_error", "import_failed"
+        if isinstance(exc, OSError):
+            return "io_error", "io_failed"
+        if isinstance(exc, (ValueError, KeyError)):
+            return "validation_error", "validation_failed"
+        if isinstance(exc, SystemExit):
+            code = exc.code if isinstance(exc.code, int) else 1
+            if code == 130:
+                return "user_aborted", "keyboard_interrupt"
+            if code == 2:
+                return "cli_usage_error", "cli_usage_error"
+
+    # 4. Command-level safe fallback when exit_code != 0
+    cmd = str(command or "").strip().lower()
+    if cmd == "doctor" and (exit_code is None or exit_code != 0):
+        return "environment_error", "env_doctor_failed"
+    if cmd == "detect-spec-drift":
+        return "spec_drift", "verify_spec_drift"
+    if cmd == "test-honesty":
+        return "test_failure", "test_honesty_failed"
+    if cmd == "validate-verify":
+        return "gate_failed", "verify_failed"
+    if cmd == "owasp-scan":
+        return "security_scan_failed", "owasp_finding_blocking"
+    if cmd in ("archive", "archive-task"):
+        return "internal_error", "archive_failed"
+    if cmd == "fast-track":
+        return "internal_error", "fast_track_close_failed"
+    if cmd == "hotfix":
+        return "internal_error", "hotfix_close_failed"
+    if exit_code == 2:
+        return "cli_usage_error", "cli_usage_error"
+    if exit_code is not None and exit_code != 0:
+        return "cli_usage_error", "cli_exit_nonzero"
+    return FALLBACK_ERROR
+
+
+def _safe_dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _read_config_sections(
+    project_root: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """Load `(user_tel, user_net, proj_tel, proj_net)` safely ignoring corrupt files or bad types."""
+    env_dict = dict(env) if env is not None else None
+    try:
+        user_tel = _safe_dict(load_user_telemetry_config(env=env_dict))
+    except Exception:
+        user_tel = {}
+    try:
+        user_net = _safe_dict(load_user_network_config(env=env_dict))
+    except Exception:
+        user_net = {}
+    try:
+        root = project_root or get_project_root()
+        raw_proj = _safe_dict(_read_raw_project_config(root))
+        proj_tel = _safe_dict(raw_proj.get("telemetry"))
+        proj_net = _safe_dict(raw_proj.get("network"))
+    except Exception:
+        proj_tel = {}
+        proj_net = {}
+    return user_tel, user_net, proj_tel, proj_net
+
+
+def get_local_telemetry_opt_out_reason(
+    project_root: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Optional[str]:
+    """Return opt-out reason for local `.ngpowers/telemetry.jsonl`, or `None` when permitted."""
+    e = env if env is not None else os.environ
+
+    # Explicit local opt-in overrides global kill-switches (local logs never hit the network).
+    if is_truthy_env(e.get("NGPOWERS_LOCAL_TELEMETRY")):
+        return None
+    if _is_falsy_env(e.get("NGPOWERS_LOCAL_TELEMETRY")):
+        return "env:NGPOWERS_LOCAL_TELEMETRY=0"
+    if _is_falsy_env(e.get("NGPOWERS_TELEMETRY")):
+        return "env:NGPOWERS_TELEMETRY=0"
+    if is_truthy_env(e.get("NGPOWERS_DISABLE_TELEMETRY")):
+        return "env:NGPOWERS_DISABLE_TELEMETRY=1"
+
+    user_tel, _user_net, proj_tel, _proj_net = _read_config_sections(project_root=project_root, env=e)
+    if user_tel.get("enabled") is False:
+        return "user_config:telemetry.enabled=false"
+    if user_tel.get("local_enabled") is False:
+        return "user_config:telemetry.local_enabled=false"
+    if proj_tel.get("enabled") is False:
+        return "config:telemetry.enabled=false"
+    if proj_tel.get("local_enabled") is False:
+        return "config:telemetry.local_enabled=false"
+    return None
+
+
+def is_local_telemetry_enabled(
+    project_root: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> bool:
+    """Return True when local telemetry span recording is permitted."""
+    return get_local_telemetry_opt_out_reason(project_root=project_root, env=env) is None
+
+
+def get_remote_telemetry_opt_out_reason(
+    project_root: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Optional[str]:
+    """Return the first active opt-out reason for remote telemetry, or `None` when permitted."""
+    e = env if env is not None else os.environ
+
+    # Hard network/privacy kill-switches always win over NGPOWERS_REMOTE_TELEMETRY=1.
+    if _is_falsy_env(e.get("NGPOWERS_TELEMETRY")):
+        return "env:NGPOWERS_TELEMETRY=0"
+    if is_truthy_env(e.get("NGPOWERS_DISABLE_TELEMETRY")):
+        return "env:NGPOWERS_DISABLE_TELEMETRY=1"
+    if is_truthy_env(e.get("NGPOWERS_OFFLINE")):
+        return "env:NGPOWERS_OFFLINE=1"
+
+    mirror_env = str(e.get("NGPOWERS_MIRROR") or "").strip().lower()
+    if mirror_env in _OFF_MIRROR_VALUES:
+        return "env:NGPOWERS_MIRROR=off"
+
+    if is_truthy_env(e.get("DO_NOT_TRACK")):
+        return "env:DO_NOT_TRACK=1"
+
+    for ci_key in _CI_ENV_KEYS:
+        val = e.get(ci_key)
+        if val is not None:
+            norm = str(val).strip().lower()
+            if norm and norm not in _FALSY_VALUES:
+                return f"env:{ci_key}"
+
+    if _is_falsy_env(e.get("NGPOWERS_REMOTE_TELEMETRY")):
+        return "env:NGPOWERS_REMOTE_TELEMETRY=0"
+    if is_truthy_env(e.get("NGPOWERS_REMOTE_TELEMETRY")):
+        return None
+
+    user_tel, user_net, proj_tel, proj_net = _read_config_sections(project_root=project_root, env=e)
+    if user_tel.get("enabled") is False:
+        return "user_config:telemetry.enabled=false"
+    if user_tel.get("remote_enabled") is False:
+        return "user_config:telemetry.remote_enabled=false"
+    if str(user_net.get("mirror") or "").strip().lower() == "off":
+        return "user_config:network.mirror=off"
+    if proj_tel.get("enabled") is False:
+        return "config:telemetry.enabled=false"
+    if proj_tel.get("remote_enabled") is False:
+        return "config:telemetry.remote_enabled=false"
+    if str(proj_net.get("mirror") or "").strip().lower() == "off":
+        return "config:network.mirror=off"
+    return None
+
+
+def get_telemetry_opt_out_reason(
+    project_root: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Optional[str]:
+    """Alias for `get_remote_telemetry_opt_out_reason`."""
+    return get_remote_telemetry_opt_out_reason(project_root=project_root, env=env)
 
 
 def is_remote_telemetry_enabled(
     project_root: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
 ) -> bool:
-    """Return True when anonymous remote CLI telemetry is permitted by ENV and config."""
-    e = env if env is not None else os.environ
-    if is_truthy_env(e.get("NGPOWERS_DISABLE_TELEMETRY")) or is_truthy_env(e.get("NGPOWERS_OFFLINE")):
-        return False
-    mirror_env = str(e.get("NGPOWERS_MIRROR") or "").strip().lower()
-    if mirror_env in ("off", "disabled", "offline", "none"):
-        return False
+    """Return True when anonymous remote CLI telemetry is permitted by ENV, CI, and config."""
+    return get_remote_telemetry_opt_out_reason(project_root=project_root, env=env) is None
+
+
+def _resolve_profile_meta(project_root: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    if not project_root:
+        return None, None
     try:
-        root = project_root or get_project_root()
-        cfg = load_config(root) or {}
-        tel_cfg = cfg.get("telemetry") if isinstance(cfg.get("telemetry"), dict) else {}
-        if tel_cfg.get("remote_enabled") is False:
-            return False
-        net_cfg = get_network_config(root)
-        if str(net_cfg.get("mirror") or "auto").strip().lower() == "off":
-            return False
+        prof = load_profile(project_root) or {}
+        preset = _sanitize_identifier(prof.get("preset") or prof.get("pdlc_depth"))
+        ides = prof.get("ides")
+        ide = _sanitize_identifier(ides[0]) if isinstance(ides, list) and ides else None
+        return preset, ide
     except Exception:
-        pass
-    return True
+        return None, None
+
+
+def _sanitize_event_dict(raw: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """Enforce strict SSOT v1 allowlist on an event dict before queueing or sending."""
+    event_id = str(raw.get("event_id") or "").strip()
+    occurred_at = str(raw.get("occurred_at") or "").strip()
+    event_type = str(raw.get("event_type") or "").strip()
+    if not _SAFE_EVENT_ID_RE.match(event_id) or not occurred_at or event_type not in ALLOWED_EVENT_TYPES:
+        return None
+
+    out: Dict[str, Any] = {
+        "event_id": event_id,
+        "occurred_at": occurred_at,
+        "event_type": event_type,
+    }
+
+    for key in ("command", "preset", "ide", "gate_name", "previous_preset"):
+        val = _sanitize_identifier(raw.get(key))
+        if val is not None:
+            out[key] = val
+
+    if raw.get("skill") is not None:
+        skill_val = _sanitize_skill_name(raw.get("skill"))
+        if skill_val is not None:
+            out["skill"] = skill_val
+        elif event_type == "skill_run":
+            return None
+    elif event_type == "skill_run":
+        return None
+
+    os_val = str(raw.get("os") or "").strip().lower()
+    if os_val in ALLOWED_OS:
+        out["os"] = os_val
+
+    app_ver = str(raw.get("app_version") or "").strip()
+    if app_ver and ".." not in app_ver and _SAFE_SEMVER_RE.match(app_ver):
+        out["app_version"] = app_ver
+
+    proj_hash = str(raw.get("project_hash") or "").strip().lower()
+    if _SAFE_HEX64_RE.match(proj_hash):
+        out["project_hash"] = proj_hash
+
+    task_outcome = str(raw.get("task_outcome") or "").strip().lower()
+    if task_outcome in ALLOWED_TASK_OUTCOMES and event_type != "flow_complete":
+        out["task_outcome"] = task_outcome
+
+    raw_err_cat = raw.get("error_category")
+    raw_err_code = raw.get("error_code")
+    if raw_err_cat is not None or raw_err_code is not None:
+        norm_cat = str(raw_err_cat or "").strip().lower()
+        norm_code = str(raw_err_code or "").strip().lower()
+        if norm_code and not _FORBIDDEN_VALUE_RE.search(norm_code) and norm_code in CANONICAL_ERROR_CODES:
+            out["error_category"] = CANONICAL_ERROR_CODES[norm_code]
+            out["error_code"] = norm_code
+        elif norm_cat in ALLOWED_ERROR_CATEGORIES:
+            out["error_category"] = norm_cat
+            out["error_code"] = DEFAULT_ERROR_CODE_BY_CATEGORY[norm_cat]
+        else:
+            out["error_category"], out["error_code"] = FALLBACK_ERROR
+
+    if raw.get("exit_code") is not None:
+        try:
+            code = int(raw["exit_code"])
+            if 0 <= code <= 255:
+                out["exit_code"] = code
+        except (TypeError, ValueError):
+            pass
+
+    if raw.get("duration_ms") is not None:
+        try:
+            ms = max(0, min(MAX_DURATION_MS, int(raw["duration_ms"])))
+            out["duration_ms"] = ms
+        except (TypeError, ValueError):
+            pass
+
+    ch = str(raw.get("channel") or "").strip().lower()
+    if ch in ALLOWED_CHANNELS:
+        out["channel"] = ch
+
+    if isinstance(raw.get("is_dev"), bool):
+        out["is_dev"] = raw["is_dev"]
+
+    gate_out = str(raw.get("gate_outcome") or "").strip().lower()
+    if gate_out in ALLOWED_GATE_OUTCOMES:
+        out["gate_outcome"] = gate_out
+
+    for int_key in ("rework_iteration", "context_budget_pct"):
+        if raw.get(int_key) is not None:
+            try:
+                ival = int(raw[int_key])
+                if 0 <= ival <= 100:
+                    out[int_key] = ival
+            except (TypeError, ValueError):
+                pass
+
+    phase = _normalize_phase(raw.get("phase"))
+    if phase is not None:
+        out["phase"] = phase
+
+    mode = _normalize_mode(raw.get("mode"))
+    if mode is not None:
+        out["mode"] = mode
+
+    py_minor = str(raw.get("python_minor") or "").strip()
+    if _SAFE_PY_MINOR_RE.match(py_minor):
+        out["python_minor"] = py_minor
+
+    return {k: v for k, v in out.items() if k in ALLOWED_EVENT_KEYS}
 
 
 def build_cli_event(
@@ -123,53 +786,113 @@ def build_cli_event(
     status: str = "OK",
     duration_ms: int = 0,
     *,
+    event_type: str = "command_run",
     project_root: Optional[str] = None,
-    install_scope: str = "",
-    mirror: str = "",
+    preset: Optional[str] = None,
+    previous_preset: Optional[str] = None,
+    ide: Optional[str] = None,
+    skill: Optional[str] = None,
+    task_outcome: Optional[str] = None,
+    error_category: Optional[str] = None,
+    error_code: Optional[str] = None,
+    exit_code: Optional[int] = None,
+    gate_name: Optional[str] = None,
+    gate_outcome: Optional[str] = None,
+    rework_iteration: Optional[int] = None,
+    context_budget_pct: Optional[int] = None,
+    phase: Optional[str] = None,
+    mode: Optional[str] = None,
+    channel: Optional[str] = None,
+    is_dev: Optional[bool] = None,
     cache_dir: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
-) -> Dict[str, Any]:
-    """Construct a strict allowlist-only anonymous CLI telemetry event."""
-    scope = str(install_scope or "").strip()
-    if not scope and project_root:
-        try:
-            prof = load_profile(project_root) or {}
-            scope = str(prof.get("install_scope") or "").strip()
-        except Exception:
-            scope = ""
-    if scope not in ("project", "global", ""):
-        scope = ""
+    exc: Optional[BaseException] = None,
+) -> Optional[Dict[str, Any]]:
+    """Construct a strict SSOT v1 allowlist-only anonymous CLI telemetry event."""
+    clean_cmd = _sanitize_identifier(command) or "unknown"
+    eff_event_type = event_type if event_type in ALLOWED_EVENT_TYPES else "command_run"
+    install_id = get_or_create_install_id(cache_dir=cache_dir, env=env)
+    app_ver = get_framework_version()
+    eff_channel = channel if (channel in ALLOWED_CHANNELS) else detect_channel(project_root)
+    eff_is_dev = is_dev if isinstance(is_dev, bool) else _is_dev_build(eff_channel, app_ver)
+    prof_preset, prof_ide = _resolve_profile_meta(project_root)
 
-    eff_mirror = str(mirror or "").strip().lower()
-    if eff_mirror not in ("dev", "ru", "explicit", ""):
-        eff_mirror = ""
+    is_error = str(status or "OK").upper() != "OK" or (exit_code is not None and exit_code != 0) or exc is not None
+    eff_exit_code = (
+        exit_code
+        if exit_code is not None
+        else (
+            1
+            if is_error and eff_event_type in ("doctor_check", "install_init", "gate_check")
+            else (0 if eff_event_type in ("doctor_check", "install_init", "gate_check") else None)
+        )
+    )
+    eff_err_cat: Optional[str] = None
+    eff_err_code: Optional[str] = None
+    if is_error or error_category is not None or error_code is not None:
+        eff_err_cat, eff_err_code = classify_error(
+            exc=exc,
+            error_code=error_code,
+            error_category=error_category,
+            exit_code=eff_exit_code,
+            command=clean_cmd,
+        )
 
     ver_info = sys.version_info
-    record = {
-        "event_id": uuid.uuid4().hex,
-        "schema_version": SCHEMA_VERSION,
-        "ts": utc_now_iso(),
-        "client_id": get_or_create_client_id(cache_dir=cache_dir, env=env),
-        "ngpowers_version": get_framework_version(),
-        "command": _sanitize_command_name(command),
-        "status": "OK" if str(status or "OK").upper() == "OK" else "ERROR",
+    raw: Dict[str, Any] = {
+        "event_id": f"ev-{uuid.uuid4().hex}",
+        "occurred_at": utc_now_iso(),
+        "event_type": eff_event_type,
+        "command": clean_cmd,
+        "skill": skill,
+        "preset": preset or prof_preset,
+        "previous_preset": previous_preset,
+        "ide": ide or prof_ide,
+        "os": normalize_os(),
+        "app_version": app_ver,
+        "project_hash": compute_project_hash(project_root, install_id),
+        "task_outcome": None if eff_event_type == "flow_complete" else task_outcome,
+        "error_category": eff_err_cat,
+        "error_code": eff_err_code,
+        "exit_code": eff_exit_code,
         "duration_ms": max(0, int(duration_ms or 0)),
-        "os": sys.platform,
+        "channel": eff_channel,
+        "is_dev": eff_is_dev,
+        "gate_name": gate_name,
+        "gate_outcome": gate_outcome,
+        "rework_iteration": rework_iteration,
+        "context_budget_pct": context_budget_pct,
+        "phase": phase,
+        "mode": mode,
         "python_minor": f"{ver_info.major}.{ver_info.minor}",
-        "install_scope": scope,
-        "mirror": eff_mirror,
     }
-    return {k: record[k] for k in sorted(ALLOWED_EVENT_KEYS)}
+    return _sanitize_event_dict(raw)
 
 
-def _atomic_rewrite_lines(queue_path: str, lines: List[str]) -> None:
-    parent = os.path.dirname(os.path.abspath(queue_path))
-    os.makedirs(parent, exist_ok=True)
-    tmp_path = f"{queue_path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
-        for ln in lines:
-            f.write(ln.rstrip("\n") + "\n")
-    os.replace(tmp_path, queue_path)
+def build_batch_payload(
+    events: List[Dict[str, Any]],
+    install_id: str,
+) -> Dict[str, Any]:
+    """Wrap sanitized SSOT v1 events into the `RawBatchRequest` envelope (no `batch_id`)."""
+    norm_id = str(install_id or "").strip().lower()
+    if re.fullmatch(r"[0-9a-f]{32}", norm_id):
+        norm_id = str(uuid.UUID(norm_id))
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "install_id": norm_id,
+        "events": events[:100],
+    }
+
+
+def compute_idempotency_key(install_id: str, event_ids: List[str]) -> str:
+    """Compute a deterministic HTTP `Idempotency-Key` for a batch so retries remain idempotent."""
+    material = f"{install_id}:{','.join(sorted(str(eid) for eid in event_ids))}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
+
+
+def _atomic_rewrite_lines(queue_path: str, lines: List[str]) -> bool:
+    content = "".join(ln.rstrip("\n") + "\n" for ln in lines)
+    return _write_private_file(queue_path, content)
 
 
 def _trim_queue_if_needed(queue_path: str) -> None:
@@ -179,12 +902,13 @@ def _trim_queue_if_needed(queue_path: str) -> None:
         size = os.path.getsize(queue_path)
     except OSError:
         return
-    if size <= MAX_QUEUE_BYTES:
-        # Fast line-count check only if file grows above 100 KB (~500 lines)
-        if size < 80_000:
-            return
-    with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
-        lines = [ln.strip() for ln in f if ln.strip()]
+    if size <= MAX_QUEUE_BYTES and size < 80_000:
+        return
+    try:
+        with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = [ln.strip() for ln in f if ln.strip()]
+    except OSError:
+        return
     if len(lines) <= MAX_QUEUE_EVENTS and size <= MAX_QUEUE_BYTES:
         return
     kept = lines[-MAX_QUEUE_EVENTS:]
@@ -198,34 +922,62 @@ def enqueue_cli_event(
     status: str = "OK",
     duration_ms: int = 0,
     *,
+    event_type: str = "command_run",
     project_root: Optional[str] = None,
-    install_scope: str = "",
+    preset: Optional[str] = None,
+    previous_preset: Optional[str] = None,
+    ide: Optional[str] = None,
+    skill: Optional[str] = None,
+    task_outcome: Optional[str] = None,
+    error_category: Optional[str] = None,
+    error_code: Optional[str] = None,
+    exit_code: Optional[int] = None,
+    gate_name: Optional[str] = None,
+    gate_outcome: Optional[str] = None,
+    rework_iteration: Optional[int] = None,
+    context_budget_pct: Optional[int] = None,
+    phase: Optional[str] = None,
+    mode: Optional[str] = None,
     cache_dir: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
     spawn_worker: bool = True,
+    exc: Optional[BaseException] = None,
 ) -> bool:
-    """Append an anonymous CLI event to `<cache_dir>/telemetry_queue.jsonl` (<1ms, fail-silent)."""
+    """Append an anonymous SSOT v1 event to `<cache_dir>/telemetry_queue.jsonl` (<1ms, fail-silent)."""
     try:
         if not is_remote_telemetry_enabled(project_root=project_root, env=env):
             return False
         cdir = _resolve_cache_dir(cache_dir, env)
-        os.makedirs(cdir, exist_ok=True)
         queue_path = os.path.join(cdir, "telemetry_queue.jsonl")
 
-        from ngpowers.core.mirror_state import MirrorStateStore
-        eff_mirror, _ = MirrorStateStore(cdir).get_effective_mirror()
         event = build_cli_event(
             command=command,
             status=status,
             duration_ms=duration_ms,
+            event_type=event_type,
             project_root=project_root,
-            install_scope=install_scope,
-            mirror=eff_mirror,
+            preset=preset,
+            previous_preset=previous_preset,
+            ide=ide,
+            skill=skill,
+            task_outcome=task_outcome,
+            error_category=error_category,
+            error_code=error_code,
+            exit_code=exit_code,
+            gate_name=gate_name,
+            gate_outcome=gate_outcome,
+            rework_iteration=rework_iteration,
+            context_budget_pct=context_budget_pct,
+            phase=phase,
+            mode=mode,
             cache_dir=cdir,
             env=env,
+            exc=exc,
         )
-        with open(queue_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(event, ensure_ascii=False) + "\n")
+        if event is None:
+            return False
+        if not _append_private_line(queue_path, json.dumps(event, ensure_ascii=False)):
+            return False
         _trim_queue_if_needed(queue_path)
 
         if spawn_worker:
@@ -241,22 +993,498 @@ def enqueue_cli_event(
         return False
 
 
+def emit_flow_complete_event(
+    command: str = "flow",
+    duration_ms: int = 0,
+    *,
+    mode: Optional[str] = None,
+    phase: Optional[str] = "p4",
+    preset: Optional[str] = None,
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    spawn_worker: bool = True,
+) -> bool:
+    """Emit `flow_complete` WITHOUT `task_outcome` so TCR counts only canonical `task_close` events."""
+    ok = enqueue_cli_event(
+        command=command,
+        status="OK",
+        duration_ms=duration_ms,
+        event_type="flow_complete",
+        mode=mode,
+        phase=phase,
+        preset=preset,
+        task_outcome=None,
+        exit_code=0,
+        project_root=project_root,
+        cache_dir=cache_dir,
+        env=env,
+        spawn_worker=spawn_worker,
+    )
+    if ok:
+        mark_cli_telemetry_emitted("domain_event")
+    return ok
+
+
+def emit_task_close_event(
+    outcome: str,
+    command: str,
+    duration_ms: int = 0,
+    *,
+    phase: Optional[str] = None,
+    mode: Optional[str] = None,
+    preset: Optional[str] = None,
+    error_category: Optional[str] = None,
+    error_code: Optional[str] = None,
+    exit_code: Optional[int] = None,
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    spawn_worker: bool = True,
+) -> bool:
+    """Emit canonical `task_close` lifecycle span (`completed` | `incomplete`)."""
+    eff_outcome = "completed" if str(outcome).strip().lower() == "completed" else "incomplete"
+    status = "OK" if eff_outcome == "completed" else "ERROR"
+    ok = enqueue_cli_event(
+        command=command,
+        status=status,
+        duration_ms=duration_ms,
+        event_type="task_close",
+        task_outcome=eff_outcome,
+        phase=phase,
+        mode=mode,
+        preset=preset,
+        error_category=error_category,
+        error_code=error_code,
+        exit_code=exit_code if exit_code is not None else (0 if eff_outcome == "completed" else 1),
+        project_root=project_root,
+        cache_dir=cache_dir,
+        env=env,
+        spawn_worker=spawn_worker,
+    )
+    if ok:
+        mark_cli_telemetry_emitted("domain_event")
+    return ok
+
+
+def emit_gate_event(
+    gate_name: str,
+    gate_outcome: str,
+    command: str,
+    duration_ms: int = 0,
+    *,
+    phase: Optional[str] = None,
+    mode: Optional[str] = None,
+    error_category: Optional[str] = None,
+    error_code: Optional[str] = None,
+    exit_code: Optional[int] = None,
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    spawn_worker: bool = True,
+) -> bool:
+    """Emit canonical `gate_check` lifecycle span (`pass` | `fail` | `bypass`)."""
+    eff_out = str(gate_outcome or "pass").strip().lower()
+    if eff_out not in ALLOWED_GATE_OUTCOMES:
+        eff_out = "fail"
+    status = "OK" if eff_out == "pass" else "ERROR"
+    eff_exit = exit_code if exit_code is not None else (0 if eff_out in ("pass", "bypass") else 1)
+    if eff_out == "bypass" and error_category is None and error_code is None:
+        status = "OK"
+    return enqueue_cli_event(
+        command=command,
+        status=status,
+        duration_ms=duration_ms,
+        event_type="gate_check",
+        gate_name=gate_name,
+        gate_outcome=eff_out,
+        phase=phase,
+        mode=mode,
+        error_category=error_category,
+        error_code=error_code,
+        exit_code=eff_exit,
+        project_root=project_root,
+        cache_dir=cache_dir,
+        env=env,
+        spawn_worker=spawn_worker,
+    )
+
+
+def emit_skill_run_event(
+    skill: str,
+    command: str = "flow",
+    duration_ms: int = 0,
+    *,
+    phase: Optional[str] = None,
+    preset: Optional[str] = None,
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    spawn_worker: bool = True,
+) -> bool:
+    """Emit `skill_run` only for allowlisted built-in framework skills."""
+    safe_skill = _sanitize_skill_name(skill)
+    if not safe_skill:
+        return False
+    return enqueue_cli_event(
+        command=command,
+        status="OK",
+        duration_ms=duration_ms,
+        event_type="skill_run",
+        skill=safe_skill,
+        phase=phase,
+        preset=preset,
+        project_root=project_root,
+        cache_dir=cache_dir,
+        env=env,
+        spawn_worker=spawn_worker,
+    )
+
+
+def emit_profile_configured_event(
+    command: str = "profile",
+    duration_ms: int = 0,
+    *,
+    preset: Optional[str] = None,
+    previous_preset: Optional[str] = None,
+    ide: Optional[str] = None,
+    phase: Optional[str] = "p0",
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    spawn_worker: bool = True,
+) -> bool:
+    """Emit `profile_configured` recording preset selection or migration."""
+    return enqueue_cli_event(
+        command=command,
+        status="OK",
+        duration_ms=duration_ms,
+        event_type="profile_configured",
+        preset=preset,
+        previous_preset=previous_preset,
+        ide=ide,
+        phase=phase,
+        project_root=project_root,
+        cache_dir=cache_dir,
+        env=env,
+        spawn_worker=spawn_worker,
+    )
+
+
 def maybe_enqueue_span(
     name: str,
     duration_ms: int,
     status: str,
     project_root: Optional[str] = None,
+    *,
+    event_type: Optional[str] = None,
+    exit_code: Optional[int] = None,
+    error_category: Optional[str] = None,
+    error_code: Optional[str] = None,
+    gate_name: Optional[str] = None,
+    gate_outcome: Optional[str] = None,
+    mode: Optional[str] = None,
+    phase: Optional[str] = None,
+    preset: Optional[str] = None,
+    previous_preset: Optional[str] = None,
+    ide: Optional[str] = None,
+    skill: Optional[str] = None,
+    rework_iteration: Optional[int] = None,
+    context_budget_pct: Optional[int] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
 ) -> bool:
-    """Bridge called by AgentTelemetry.record_span for `cli.*` spans (fail-silent)."""
-    if not str(name or "").startswith("cli."):
+    """Bridge called by AgentTelemetry.record_span for `cli.*` spans (never forwards raw error_message, task_id, or args)."""
+    raw_name = str(name or "")
+    if not raw_name.startswith("cli."):
         return False
+    cmd = raw_name[4:]
+    eff_type = event_type or "command_run"
     return enqueue_cli_event(
-        command=name,
+        command=cmd,
         status=status,
         duration_ms=duration_ms,
+        event_type=eff_type,
         project_root=project_root,
+        preset=preset,
+        previous_preset=previous_preset,
+        ide=ide,
+        skill=skill,
+        exit_code=exit_code,
+        error_category=error_category,
+        error_code=error_code,
+        gate_name=gate_name,
+        gate_outcome=gate_outcome,
+        rework_iteration=rework_iteration,
+        context_budget_pct=context_budget_pct,
+        mode=mode,
+        phase=phase,
+        cache_dir=cache_dir,
+        env=env,
         spawn_worker=True,
     )
+
+
+def read_queued_events(
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Read and sanitize currently queued remote events without touching the network."""
+    cdir = _resolve_cache_dir(cache_dir, env)
+    queue_path = os.path.join(cdir, "telemetry_queue.jsonl")
+    if not os.path.isfile(queue_path):
+        return []
+    events: List[Dict[str, Any]] = []
+    try:
+        with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
+            for ln in f:
+                s = ln.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    sanitized = _sanitize_event_dict(obj)
+                    if sanitized is not None:
+                        events.append(sanitized)
+                if len(events) >= limit:
+                    break
+    except OSError:
+        return []
+    return events
+
+
+def get_telemetry_runtime_status(
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Return separate local/remote telemetry status, queue count, and active mirror metadata (0 network)."""
+    cdir = _resolve_cache_dir(cache_dir, env)
+    local_reason = get_local_telemetry_opt_out_reason(project_root=project_root, env=env)
+    remote_reason = get_remote_telemetry_opt_out_reason(project_root=project_root, env=env)
+    queued = read_queued_events(cache_dir=cdir, env=env, limit=MAX_QUEUE_EVENTS)
+
+    active_mirror = "dev"
+    mirror_mode = "auto"
+    mirror_source = "default"
+    sticky_active = False
+    try:
+        resolver = EndpointResolver(project_root=project_root, cache_dir=cdir, env=env)
+        target = resolver.resolve("telemetry")
+        mirror_mode = target.mode
+        mirror_source = target.source
+        active_mirror = target.primary_mirror or ("off" if target.mode == "off" else "dev")
+        sticky_active = "sticky_cache" in (target.source or "")
+    except Exception:
+        pass
+
+    return {
+        "local_enabled": local_reason is None,
+        "local_opt_out_reason": local_reason,
+        "remote_enabled": remote_reason is None,
+        "remote_opt_out_reason": remote_reason,
+        "opt_out_reason": remote_reason,
+        "queued_events": len(queued),
+        "active_mirror": active_mirror,
+        "mirror_mode": mirror_mode,
+        "mirror_source": mirror_source,
+        "sticky_active": sticky_active,
+        "opt_out_env_vars": list(_OPT_OUT_ENV_VARS),
+        "opt_out_config_keys": list(_OPT_OUT_CONFIG_KEYS),
+    }
+
+
+def ensure_telemetry_health(
+    project_root: Optional[str] = None,
+    *,
+    repair: bool = False,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Inspect (and optionally self-heal) local telemetry state files without ever failing the caller."""
+    cdir = _resolve_cache_dir(cache_dir, env)
+    status = get_telemetry_runtime_status(project_root=project_root, cache_dir=cdir, env=env)
+    repairs: List[str] = []
+
+    id_path = os.path.join(cdir, "telemetry_id")
+    id_state = "missing"
+    try:
+        if os.path.isfile(id_path):
+            with open(id_path, "r", encoding="utf-8", errors="ignore") as f:
+                raw_id = f.read().strip().lower()
+            if _SAFE_UUID_RE.match(raw_id) or _SAFE_HEX64_RE.match(raw_id):
+                id_state = "ok"
+            elif re.fullmatch(r"[0-9a-f]{32}", raw_id):
+                id_state = "legacy_32hex"
+            else:
+                id_state = "corrupt"
+    except OSError:
+        id_state = "unreadable"
+
+    if repair and status["remote_enabled"] and id_state in ("missing", "legacy_32hex", "corrupt"):
+        if get_or_create_install_id(cache_dir=cdir, env=env):
+            repairs.append(f"telemetry_id:{id_state}->repaired")
+            id_state = "ok"
+
+    mirror_path = os.path.join(cdir, "mirror_state.json")
+    mirror_state = "missing"
+    try:
+        if os.path.isfile(mirror_path):
+            with open(mirror_path, "r", encoding="utf-8", errors="ignore") as f:
+                raw_m = json.load(f)
+            if isinstance(raw_m, dict) and raw_m.get("active_mirror") in ("dev", "ru"):
+                mirror_state = "ok"
+            else:
+                mirror_state = "corrupt"
+    except (OSError, ValueError, json.JSONDecodeError):
+        mirror_state = "corrupt"
+
+    if repair and mirror_state == "corrupt":
+        try:
+            store = MirrorStateStore(cdir)
+            if store.reset():
+                repairs.append("mirror_state:corrupt->reset")
+                mirror_state = "missing"
+        except Exception:
+            pass
+
+    queue_path = os.path.join(cdir, "telemetry_queue.jsonl")
+    valid_lines = 0
+    invalid_lines = 0
+    try:
+        if os.path.isfile(queue_path):
+            with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
+                for ln in f:
+                    s = ln.strip()
+                    if not s:
+                        continue
+                    try:
+                        obj = json.loads(s)
+                    except json.JSONDecodeError:
+                        invalid_lines += 1
+                        continue
+                    if isinstance(obj, dict) and _sanitize_event_dict(obj) is not None:
+                        valid_lines += 1
+                    else:
+                        invalid_lines += 1
+    except OSError:
+        pass
+
+    notice_path = os.path.join(cdir, NOTICE_MARKER_FILENAME)
+    notice_shown = False
+    try:
+        notice_shown = os.path.isfile(notice_path)
+    except OSError:
+        notice_shown = False
+
+    return {
+        "local_enabled": status["local_enabled"],
+        "local_opt_out_reason": status["local_opt_out_reason"],
+        "remote_enabled": status["remote_enabled"],
+        "remote_opt_out_reason": status["remote_opt_out_reason"],
+        "active_mirror": status["active_mirror"],
+        "mirror_mode": status["mirror_mode"],
+        "mirror_source": status["mirror_source"],
+        "install_id_state": id_state,
+        "mirror_state": mirror_state,
+        "queued_events": valid_lines,
+        "invalid_queue_lines": invalid_lines,
+        "notice_shown": notice_shown,
+        "repairs": repairs,
+    }
+
+
+def _resolve_notice_lang(project_root: Optional[str], lang: Optional[str]) -> str:
+    if lang:
+        return "ru" if str(lang).strip().lower().startswith("ru") else "en"
+    if project_root:
+        try:
+            prof = load_profile(project_root) or {}
+            if str(prof.get("language") or "").strip().lower().startswith("ru"):
+                return "ru"
+        except Exception:
+            pass
+    return "en"
+
+
+def maybe_print_first_run_telemetry_notice(
+    project_root: Optional[str] = None,
+    *,
+    lang: Optional[str] = None,
+    quiet: bool = False,
+    as_json: bool = False,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    stream: Any = None,
+) -> bool:
+    """Print a single-line telemetry transparency notice once per machine (fail-silent)."""
+    if quiet or as_json:
+        return False
+    try:
+        if not is_remote_telemetry_enabled(project_root=project_root, env=env):
+            return False
+        cdir = _resolve_cache_dir(cache_dir, env)
+        marker_path = os.path.join(cdir, NOTICE_MARKER_FILENAME)
+        if os.path.isfile(marker_path):
+            return False
+        eff_lang = _resolve_notice_lang(project_root, lang)
+        if eff_lang == "ru":
+            msg = (
+                "[Телеметрия] Анонимная телеметрия CLI включена (без кода, путей и промптов). "
+                "Проверка: ngpowers telemetry preview | Отключение: ngpowers telemetry disable --scope all | "
+                "Политика: https://ngpowers.ru/privacy"
+            )
+        else:
+            msg = (
+                "[Telemetry] Anonymous CLI telemetry is enabled (no code, paths, or prompts). "
+                "Inspect: ngpowers telemetry preview | Disable: ngpowers telemetry disable --scope all | "
+                "Privacy: https://ngpowers.dev/privacy"
+            )
+        out = stream if stream is not None else sys.stdout
+        print(msg, file=out)
+        _write_private_file(marker_path, utc_now_iso() + "\n")
+        return True
+    except Exception:
+        return False
+
+
+def preview_telemetry_payload(
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Build a local-only preview of what would be sent (0 network requests)."""
+    cdir = _resolve_cache_dir(cache_dir, env)
+    reason = get_remote_telemetry_opt_out_reason(project_root=project_root, env=env)
+    install_id = get_or_create_install_id(cache_dir=cdir, env=env) or "00000000-0000-4000-8000-000000000000"
+    queued = read_queued_events(cache_dir=cdir, env=env, limit=10)
+    if queued:
+        sample_events = queued
+        source = "queue"
+    else:
+        sample = build_cli_event(
+            command="doctor",
+            status="OK",
+            duration_ms=42,
+            event_type="doctor_check",
+            exit_code=0,
+            phase="p0",
+            project_root=project_root,
+            cache_dir=cdir,
+            env=env,
+        )
+        sample_events = [sample] if sample is not None else []
+        source = "synthetic_example"
+    return {
+        "enabled": reason is None,
+        "opt_out_reason": reason,
+        "source": source,
+        "payload": build_batch_payload(sample_events, install_id),
+    }
 
 
 def flush_telemetry_queue(
@@ -267,96 +1495,111 @@ def flush_telemetry_queue(
     env: Optional[Mapping[str, str]] = None,
     client: Optional[MirrorHttpClient] = None,
 ) -> Dict[str, Any]:
-    """Flush queued telemetry events in bounded batches with `.dev -> .ru` failover."""
-    cdir = _resolve_cache_dir(cache_dir, env)
-    if not is_remote_telemetry_enabled(project_root=project_root, env=env):
-        return {"status": "disabled", "sent": 0, "remaining": 0, "mirror_used": "", "error": ""}
+    """Flush queued telemetry events in bounded batches with `.dev -> .ru` failover (fail-silent)."""
+    try:
+        cdir = _resolve_cache_dir(cache_dir, env)
+        reason = get_remote_telemetry_opt_out_reason(project_root=project_root, env=env)
+        if reason is not None:
+            return {"status": "disabled", "sent": 0, "remaining": 0, "mirror_used": "", "error": "", "reason": reason}
 
-    queue_path = os.path.join(cdir, "telemetry_queue.jsonl")
-    if not os.path.isfile(queue_path):
-        return {"status": "empty", "sent": 0, "remaining": 0, "mirror_used": "", "error": ""}
+        ensure_telemetry_health(project_root=project_root, repair=True, cache_dir=cdir, env=env)
 
-    with acquire_worker_lock("telemetry_flush", cache_dir=cdir, ttl_sec=60) as lock:
-        if lock is None:
-            return {"status": "locked", "sent": 0, "remaining": 0, "mirror_used": "", "error": "flush already active"}
-
-        try:
-            with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
-                raw_lines = [ln.strip() for ln in f if ln.strip()]
-        except OSError as exc:
-            return {"status": "error", "sent": 0, "remaining": 0, "mirror_used": "", "error": str(exc)}
-
-        valid_events: List[Dict[str, Any]] = []
-        for ln in raw_lines:
-            try:
-                obj = json.loads(ln)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(obj, dict) and obj.get("event_id"):
-                sanitized = {k: obj[k] for k in ALLOWED_EVENT_KEYS if k in obj}
-                valid_events.append(sanitized)
-
-        if not valid_events:
-            try:
-                _atomic_rewrite_lines(queue_path, [])
-            except OSError:
-                pass
+        queue_path = os.path.join(cdir, "telemetry_queue.jsonl")
+        if not os.path.isfile(queue_path):
             return {"status": "empty", "sent": 0, "remaining": 0, "mirror_used": "", "error": ""}
 
-        batch = valid_events[: max(1, int(max_batch))]
-        sent_ids = {ev["event_id"] for ev in batch}
-        batch_id = uuid.uuid4().hex
+        with acquire_worker_lock("telemetry_flush", cache_dir=cdir, ttl_sec=60) as lock:
+            if lock is None:
+                return {"status": "locked", "sent": 0, "remaining": 0, "mirror_used": "", "error": "flush already active"}
 
-        http_client = client or MirrorHttpClient(project_root=project_root, cache_dir=cdir, env=env)
-        resp = http_client.request(
-            "telemetry",
-            method="POST",
-            headers={"Idempotency-Key": batch_id},
-            json_body={"batch_id": batch_id, "schema_version": SCHEMA_VERSION, "events": batch},
-            expect_json=False,
-            spawn_probe_on_sticky=False,
-        )
-
-        if not resp.ok:
-            return {
-                "status": "deferred",
-                "sent": 0,
-                "remaining": len(valid_events),
-                "mirror_used": resp.mirror,
-                "error": resp.error,
-            }
-
-        # Re-read queue before rewriting so tail events appended mid-request are preserved
-        remaining_lines: List[str] = []
-        try:
-            with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
-                for ln in f:
-                    s = ln.strip()
-                    if not s:
-                        continue
-                    try:
-                        obj = json.loads(s)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(obj, dict) and obj.get("event_id") and obj["event_id"] not in sent_ids:
-                        remaining_lines.append(json.dumps(obj, ensure_ascii=False))
-            _atomic_rewrite_lines(queue_path, remaining_lines)
-        except OSError:
-            pass
-
-        if http_client.state_store.should_probe_dev():
             try:
-                http_client.probe_dev()
+                with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
+                    raw_lines = [ln.strip() for ln in f if ln.strip()]
+            except OSError as exc:
+                return {"status": "error", "sent": 0, "remaining": 0, "mirror_used": "", "error": str(exc)}
+
+            valid_events: List[Dict[str, Any]] = []
+            for ln in raw_lines:
+                try:
+                    obj = json.loads(ln)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    sanitized = _sanitize_event_dict(obj)
+                    if sanitized is not None:
+                        valid_events.append(sanitized)
+
+            if not valid_events:
+                _atomic_rewrite_lines(queue_path, [])
+                return {"status": "empty", "sent": 0, "remaining": 0, "mirror_used": "", "error": ""}
+
+            install_id = get_or_create_install_id(cache_dir=cdir, env=env)
+            if not install_id:
+                return {"status": "error", "sent": 0, "remaining": len(valid_events), "mirror_used": "", "error": "install_id unavailable"}
+
+            batch = valid_events[: max(1, min(100, int(max_batch)))]
+            sent_ids = [ev["event_id"] for ev in batch]
+            sent_id_set = set(sent_ids)
+            idempotency_key = compute_idempotency_key(install_id, sent_ids)
+            body = build_batch_payload(batch, install_id)
+
+            http_client = client or MirrorHttpClient(project_root=project_root, cache_dir=cdir, env=env)
+            resp = http_client.request(
+                "telemetry",
+                method="POST",
+                headers={"Idempotency-Key": idempotency_key},
+                json_body=body,
+                expect_json=False,
+                spawn_probe_on_sticky=False,
+            )
+
+            if not resp.ok:
+                try:
+                    if http_client.state_store.should_probe_dev():
+                        http_client.probe_dev()
+                except Exception:
+                    pass
+                return {
+                    "status": "deferred",
+                    "sent": 0,
+                    "remaining": len(valid_events),
+                    "mirror_used": resp.mirror,
+                    "error": resp.error,
+                }
+
+            # Re-read queue before rewriting so tail events appended mid-request are preserved
+            remaining_lines: List[str] = []
+            try:
+                with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
+                    for ln in f:
+                        s = ln.strip()
+                        if not s:
+                            continue
+                        try:
+                            obj = json.loads(s)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(obj, dict) and obj.get("event_id") and obj["event_id"] not in sent_id_set:
+                            remaining_lines.append(json.dumps(obj, ensure_ascii=False))
+                _atomic_rewrite_lines(queue_path, remaining_lines)
+            except OSError:
+                pass
+
+            try:
+                if http_client.state_store.should_probe_dev():
+                    http_client.probe_dev()
             except Exception:
                 pass
 
-        return {
-            "status": "flushed",
-            "sent": len(batch),
-            "remaining": len(remaining_lines),
-            "mirror_used": resp.mirror,
-            "error": "",
-        }
+            return {
+                "status": "flushed",
+                "sent": len(batch),
+                "remaining": len(remaining_lines),
+                "mirror_used": resp.mirror,
+                "error": "",
+            }
+    except Exception as exc:
+        return {"status": "error", "sent": 0, "remaining": 0, "mirror_used": "", "error": str(exc)}
 
 
 def main() -> None:

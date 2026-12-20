@@ -18,12 +18,25 @@ from ngpowers.core.telemetry import AgentTelemetry
 
 class TestAgentTelemetry(unittest.TestCase):
     def setUp(self):
+        self._saved_env = {
+            k: os.environ.get(k)
+            for k in ("NGPOWERS_DISABLE_TELEMETRY", "NGPOWERS_TELEMETRY", "NGPOWERS_LOCAL_TELEMETRY", "NGPOWERS_REMOTE_TELEMETRY")
+        }
+        os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
+        os.environ.pop("NGPOWERS_TELEMETRY", None)
+        os.environ.pop("NGPOWERS_LOCAL_TELEMETRY", None)
+        os.environ["NGPOWERS_REMOTE_TELEMETRY"] = "0"
         self.test_dir = tempfile.mkdtemp()
         self.telemetry = AgentTelemetry(project_root=self.test_dir)
         # Point log_path to test_dir
         self.telemetry.log_path = os.path.join(self.test_dir, ".ngpowers", "telemetry.jsonl")
 
     def tearDown(self):
+        for k, v in self._saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
     def test_record_span_structure(self):

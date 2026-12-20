@@ -454,7 +454,7 @@ flowchart TD
 | `ngpowers triage-qa <playwright\|go-test>` | Триаж E2E Playwright и интеграционных тестов |
 | `ngpowers triage-db <dir>` | Статический анализ SQL-миграций на блокирующие DDL и идемпотентность |
 | `ngpowers triage-security <gosec\|govulncheck\|cargo-audit\|cargo-deny\|dotnet-vuln\|npm-audit\|trivy\|owasp-scan>` | Оркестрация сканеров безопасности и проверка достижимости CVE |
-| `ngpowers telemetry --summary [--task <ID>] [--json]` | Просмотр OpenTelemetry-совместимых спанов фаз и результатов гейтов |
+| `ngpowers telemetry status\|preview\|disable\|enable [--scope local\|remote\|all] [--global]` | Проверка статуса телеметрии, предпросмотр JSON и управление контурами |
 
 </details>
 
@@ -530,20 +530,25 @@ NGPowers/
 
 ## 8. Приватность, телеметрия и лицензия
 
-> **Черновик (запланировано):** анонимная продуктовая телеметрия **пока не активна** — сейчас NGPowers пишет только локальные OpenTelemetry-спаны в `.ngpowers/telemetry.jsonl`. Текст ниже — шаблон политики, который вступит в силу после реализации эпика телеметрии.
-
-После включения в будущих релизах NGPowers будет работать по прозрачной модели opt-out в стиле OpenSpec и собирать только обезличенные агрегаты (команды, пресеты, ОС, IDE) — **без** исходного кода, путей, имён репозиториев, промптов, секретов и IP-адресов (полная схема на [`https://ngpowers.dev/privacy`](https://ngpowers.dev/privacy)):
+NGPowers разделяет **локальные** спаны выполнения (`.ngpowers/telemetry.jsonl`, никогда не отправляются в сеть) и **анонимную удалённую** телеметрию CLI (`telemetry.ngpowers.dev` с автопереключением на `.ru`, буфер FIFO `500` событий / `512 KB`, sticky TTL `12ч`, проверка `.dev` раз в `60м`). Оба контура работают по модели opt-out и передают только строгий allowlist метаданных (команды, пресеты, ОС, IDE, канонические коды ошибок) — **без** исходного кода, путей, имён репозиториев/веток/задач, промптов, сырых traceback, секретов и IP-адресов (политика на [`https://ngpowers.dev/privacy`](https://ngpowers.dev/privacy)):
 
 ```bash
-# Мгновенное отключение через переменные среды (в CI=true отключается автоматически)
-export NGPOWERS_TELEMETRY=0
-export NGPOWERS_DISABLE_TELEMETRY=1
-export DO_NOT_TRACK=1
+# Мгновенное отключение через переменные среды (в CI отключается автоматически: CI, GITHUB_ACTIONS, GITLAB_CI, JENKINS_URL, BUILDKITE, TF_BUILD)
+export NGPOWERS_TELEMETRY=0              # отключает оба контура (NGPOWERS_LOCAL_TELEMETRY=1 оставляет локальные логи)
+export NGPOWERS_DISABLE_TELEMETRY=1      # отключает оба контура
+export NGPOWERS_REMOTE_TELEMETRY=0       # только удалённый контур (0|1)
+export NGPOWERS_OFFLINE=1                # отключает сетевые запросы
+export NGPOWERS_MIRROR=auto              # auto | dev | ru | off
+export DO_NOT_TRACK=1                    # отключает удалённую телеметрию
 
-# Постоянное отключение на машине и предпросмотр JSON (планируемые команды CLI)
-ngpowers config set telemetry.enabled false
-ngpowers telemetry preview
+# Проверка статуса, локальный предпросмотр JSON (0 сети) и сохранение opt-out (в проекте или --global)
+ngpowers telemetry status --json
+ngpowers telemetry preview --json
+ngpowers telemetry disable --scope remote
+ngpowers telemetry disable --scope all --global
+ngpowers config set telemetry.local_enabled false
 ```
 
+* **Прозрачность телеметрии:** однострочное уведомление выводится один раз на машину при первом `ngpowers init` (или `ngpowers doctor`, если ещё не было показано); сбои или недоступность зеркал никогда не влияют на работу и код возврата CLI.
 * **Лицензия:** распространяется под лицензией [MIT License](LICENSE).
 * **Сообщество и безопасность:** см. [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) и [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

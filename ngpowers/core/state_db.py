@@ -1896,12 +1896,27 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin):
 
     def cancel_item(self, task_id, reason=""):
         """Mark a work item as cancelled without rolling back monotonic ID sequences."""
+        import time as _time
+        _t0 = _time.perf_counter()
         tid = self._require_initialized_task(task_id)
         self.run_query(
             "UPDATE tasks SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;",
             (tid,),
             commit=True,
         )
+        try:
+            proj_root = os.path.dirname(os.path.dirname(os.path.abspath(self.db_path)))
+            from ngpowers.core.telemetry_remote import emit_task_close_event
+            emit_task_close_event(
+                outcome="incomplete",
+                command="cancel-item",
+                duration_ms=round((_time.perf_counter() - _t0) * 1000),
+                error_category="user_aborted",
+                error_code="task_cancelled",
+                project_root=proj_root,
+            )
+        except Exception:
+            pass
         return {"status": "success", "task_id": tid, "item_status": "cancelled", "reason": str(reason or "").strip()}
 
     def get_item_tree(self, root_id):

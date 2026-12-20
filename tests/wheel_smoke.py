@@ -27,6 +27,8 @@ from typing import Dict, List
 
 
 REQUIRED_WHEEL_ASSETS = (
+    "ngpowers/contracts/telemetry/telemetry-v1.schema.json",
+    "ngpowers/contracts/telemetry/error-taxonomy-v1.json",
     "share/ngpowers/VERSION",
     "share/ngpowers/plugin.json",
     "share/ngpowers/skills/catalog.yml",
@@ -37,6 +39,8 @@ REQUIRED_WHEEL_ASSETS = (
 )
 
 REQUIRED_SDIST_SUFFIXES = (
+    "/ngpowers/contracts/telemetry/telemetry-v1.schema.json",
+    "/ngpowers/contracts/telemetry/error-taxonomy-v1.json",
     "/VERSION",
     "/plugin.json",
     "/LICENSE",

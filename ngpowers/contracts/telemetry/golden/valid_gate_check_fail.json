@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "install_id": "550e8400-e29b-41d4-a716-446655440005",
+  "events": [
+    {
+      "event_id": "ev-gate-fail-0001",
+      "occurred_at": "2026-12-20T10:45:00Z",
+      "event_type": "gate_check",
+      "command": "detect-spec-drift",
+      "gate_name": "detect_spec_drift",
+      "gate_outcome": "fail",
+      "preset": "pdlc_standard",
+      "ide": "vscode",
+      "os": "linux",
+      "python_minor": "3.12",
+      "app_version": "2.1.0",
+      "project_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "error_category": "spec_drift",
+      "error_code": "verify_spec_drift",
+      "exit_code": 1,
+      "duration_ms": 640,
+      "channel": "pypi",
+      "is_dev": false,
+      "phase": "p4",
+      "mode": "full_sdd",
+      "rework_iteration": 1
+    }
+  ]
+}

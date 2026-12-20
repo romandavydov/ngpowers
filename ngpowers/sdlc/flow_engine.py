@@ -214,6 +214,27 @@ class FlowEngine:
             )
         except Exception:
             pass
+        try:
+            from ngpowers.core.telemetry_remote import emit_gate_event, mark_cli_telemetry_emitted
+            curr_phase = "p3"
+            try:
+                flow_def = load_flow_definition(run["flow_name"], self.project_root)
+                p_val = (flow_def.get("nodes", {}).get(node_id) or {}).get("phase")
+                if p_val is not None:
+                    curr_phase = f"p{p_val}"
+            except Exception:
+                pass
+            emit_gate_event(
+                gate_name="parallel_fanout",
+                gate_outcome="bypass",
+                command="flow",
+                phase=curr_phase,
+                mode=run["flow_name"],
+                project_root=self.project_root,
+            )
+            mark_cli_telemetry_emitted("gate_check")
+        except Exception:
+            pass
 
     @staticmethod
     def _extract_node_roles(node_cfg: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -357,6 +378,32 @@ class FlowEngine:
         bundle_dir = _write_run_console_bundle(
             self.project_root, run_id, init_node, node_cfg, init_status, summary="Flow started", artifacts=initial_context
         )
+        try:
+            from ngpowers.core.telemetry_remote import (
+                emit_skill_run_event,
+                enqueue_cli_event,
+                mark_cli_telemetry_emitted,
+            )
+            init_phase = f"p{node_cfg.get('phase')}" if node_cfg.get("phase") is not None else "p0"
+            if enqueue_cli_event(
+                command="flow",
+                status="OK",
+                event_type="flow_start",
+                mode=flow_name,
+                phase=init_phase,
+                project_root=self.project_root,
+            ):
+                mark_cli_telemetry_emitted("domain_event")
+            init_skill = node_cfg.get("skill")
+            if init_skill:
+                emit_skill_run_event(
+                    skill=str(init_skill),
+                    command="flow",
+                    phase=init_phase,
+                    project_root=self.project_root,
+                )
+        except Exception:
+            pass
         return {
             "status": init_status,
             "run_id": run_id,
@@ -509,6 +556,18 @@ class FlowEngine:
 
         skill_name = curr_cfg.get("skill", "")
         result["skill"] = skill_name
+        if skill_name:
+            try:
+                from ngpowers.core.telemetry_remote import emit_skill_run_event
+                curr_phase = f"p{curr_cfg.get('phase')}" if curr_cfg.get("phase") is not None else "p3"
+                emit_skill_run_event(
+                    skill=str(skill_name),
+                    command="flow",
+                    phase=curr_phase,
+                    project_root=self.project_root,
+                )
+            except Exception:
+                pass
         result["recommended_commands"] = [
             f"ngpowers flow advance --run {resolved_run_id} --summary \"Node {curr_id} completed\" --json"
         ]
@@ -567,6 +626,16 @@ class FlowEngine:
                 commit=True,
             )
             self._sync_task_board_state(run["task_id"], curr_cfg, "COMPLETED", run_id=run_id, node_id=curr_id)
+            try:
+                from ngpowers.core.telemetry_remote import emit_flow_complete_event
+                emit_flow_complete_event(
+                    command="flow",
+                    phase="p4",
+                    mode=run["flow_name"],
+                    project_root=self.project_root,
+                )
+            except Exception:
+                pass
             return {"status": "COMPLETED", "run_id": run_id, "task_id": run["task_id"], "last_node": curr_id}
 
         next_cfg = flow_def["nodes"][next_id]
@@ -585,6 +654,18 @@ class FlowEngine:
         _write_run_console_bundle(
             self.project_root, run_id, next_id, next_cfg, next_status, summary="Entered node", artifacts=artifacts
         )
+        if next_cfg.get("skill"):
+            try:
+                from ngpowers.core.telemetry_remote import emit_skill_run_event
+                next_phase = f"p{next_cfg.get('phase')}" if next_cfg.get("phase") is not None else "p3"
+                emit_skill_run_event(
+                    skill=str(next_cfg["skill"]),
+                    command="flow",
+                    phase=next_phase,
+                    project_root=self.project_root,
+                )
+            except Exception:
+                pass
         return {"status": next_status, "run_id": run_id, "task_id": run["task_id"], "current_node": next_id}
 
     def rework(
@@ -608,7 +689,24 @@ class FlowEngine:
         retries[curr_id] = count
 
         instr = rework_instruction or rework_cfg.get("rework_instruction", "Fix issues and retry.")
+        curr_phase = f"p{curr_cfg.get('phase')}" if curr_cfg.get("phase") is not None else "p3"
         if count > max_retries:
+            try:
+                from ngpowers.core.telemetry_remote import enqueue_cli_event, mark_cli_telemetry_emitted
+                if enqueue_cli_event(
+                    command="flow",
+                    status="ERROR",
+                    event_type="command_run",
+                    mode=run["flow_name"],
+                    phase=curr_phase,
+                    rework_iteration=count,
+                    error_category="gate_failed",
+                    error_code="gate_blocked",
+                    project_root=self.project_root,
+                ):
+                    mark_cli_telemetry_emitted("domain_event")
+            except Exception:
+                pass
             return self.human_takeover(
                 run_id,
                 reason=f"Max rework retries ({max_retries}) exceeded at node '{curr_id}'. Last instruction: {instr}",
@@ -641,6 +739,20 @@ class FlowEngine:
             summary=f"Rework attempt {count}/{max_retries}",
             rework_instruction=instr,
         )
+        try:
+            from ngpowers.core.telemetry_remote import enqueue_cli_event, mark_cli_telemetry_emitted
+            if enqueue_cli_event(
+                command="flow",
+                status="OK",
+                event_type="command_run",
+                mode=run["flow_name"],
+                phase=curr_phase,
+                rework_iteration=count,
+                project_root=self.project_root,
+            ):
+                mark_cli_telemetry_emitted("domain_event")
+        except Exception:
+            pass
         return {
             "status": "RUNNING",
             "run_id": run_id,

@@ -170,11 +170,32 @@ def run_hotfix_protocol(
             "message": f"Hotfix worktree ready at {workspace_dir}. Apply fix, test, and run `ngpowers hotfix --action close --branch {branch_name}`."
         }
 
+    import time as _time
+    _t0_hf = _time.perf_counter()
+
+    def _emit_hf_close(outcome: str, error_code: str = None, error_category: str = None) -> None:
+        try:
+            from ngpowers.core.telemetry_remote import emit_task_close_event
+            emit_task_close_event(
+                outcome=outcome,
+                command="hotfix",
+                duration_ms=round((_time.perf_counter() - _t0_hf) * 1000),
+                phase="p4",
+                mode="hotfix",
+                error_category=error_category,
+                error_code=error_code,
+                project_root=project_root,
+            )
+        except Exception:
+            pass
+
     if not os.path.isdir(workspace_dir):
+        _emit_hf_close("incomplete", error_code="worktree_missing", error_category="worktree_error")
         return {"status": "error", "message": f"Hotfix worktree not found: {workspace_dir}. Run --action start first."}
 
     changed_files = _collect_hotfix_changes(workspace_dir, target_branch)
     if not changed_files and not allow_empty:
+        _emit_hf_close("incomplete", error_code="validation_failed", error_category="validation_error")
         return {
             "status": "error",
             "branch": branch_name,
@@ -183,6 +204,7 @@ def run_hotfix_protocol(
 
     failures = _verify_hotfix_patch(workspace_dir, changed_files, test_cmd=test_cmd)
     if failures:
+        _emit_hf_close("incomplete", error_code="verify_failed", error_category="gate_failed")
         return {
             "status": "error",
             "branch": branch_name,
@@ -193,11 +215,26 @@ def run_hotfix_protocol(
     from ngpowers.sdlc.worktree import commit_pending_worktree_changes
     c_ok, c_err = commit_pending_worktree_changes(workspace_dir, f"hotfix({task_id}): {description}")
     if not c_ok:
+        _emit_hf_close("incomplete", error_code="git_command_failed", error_category="git_error")
         return {"status": "error", "branch": branch_name, "message": f"Failed to commit hotfix worktree changes: {c_err}"}
 
     print(f"[Hotfix] Merging patch ({len(changed_files)} files) into target branch '{target_branch}'...")
+    if force:
+        try:
+            from ngpowers.core.telemetry_remote import emit_gate_event
+            emit_gate_event(
+                gate_name="hotfix_merge",
+                gate_outcome="bypass",
+                command="hotfix",
+                phase="p4",
+                mode="hotfix",
+                project_root=project_root,
+            )
+        except Exception:
+            pass
     merge_success = merge_worktree(branch_name, force=force)
     if not merge_success:
+        _emit_hf_close("incomplete", error_code="worktree_merge_failed", error_category="worktree_error")
         return {"status": "error", "message": f"Hotfix merge or teardown failed into {target_branch}"}
 
     postmortem_rel = generate_postmortem_artifact(task_id, description, root_cause, resolution, project_root)
@@ -220,6 +257,7 @@ def run_hotfix_protocol(
     except Exception:
         pass
 
+    _emit_hf_close("completed")
     return {
         "status": "success",
         "action": "close",

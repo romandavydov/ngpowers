@@ -50,6 +50,23 @@ def _init_git_repo(repo_dir: Path, files: dict[str, str]) -> None:
 
 class TestCliFirstAndEvents(unittest.TestCase):
     def setUp(self):
+        saved_env = {
+            k: os.environ.get(k)
+            for k in ("NGPOWERS_DISABLE_TELEMETRY", "NGPOWERS_TELEMETRY", "NGPOWERS_LOCAL_TELEMETRY", "NGPOWERS_REMOTE_TELEMETRY")
+        }
+        os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
+        os.environ.pop("NGPOWERS_TELEMETRY", None)
+        os.environ.pop("NGPOWERS_LOCAL_TELEMETRY", None)
+        os.environ["NGPOWERS_REMOTE_TELEMETRY"] = "0"
+
+        def _restore_env():
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        self.addCleanup(_restore_env)
         self.tmp = Path(tempfile.mkdtemp(prefix="ngp_cli_"))
         self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
 

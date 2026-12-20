@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ngpowers.dev/schemas/telemetry-v1.schema.json",
+  "title": "NGPowers Telemetry Batch v1 (SSOT)",
+  "description": "Strict allowlist-only anonymous telemetry envelope shared between NGPowers CLI and NGPowers-telemetry backend. Zero PII, source code, prompts, file paths, repo/branch/task names, raw tracebacks, or IP addresses.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "install_id",
+    "events"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Batch schema version."
+    },
+    "install_id": {
+      "type": "string",
+      "description": "Random anonymous per-installation identifier (lowercase hyphenated UUID or 64-char hex HMAC). Never linked to web visitors or machine identity.",
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      ]
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/RawEvent"
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.:-]{0,63}$",
+      "not": {
+        "pattern": "\\.\\."
+      }
+    },
+    "RawEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "occurred_at",
+        "event_type"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{8,64}$",
+          "description": "Unique event ID used for composite idempotency (install_id, event_id)."
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC 3339 UTC timestamp when the event occurred (accepted window: -30d to +10m)."
+        },
+        "event_type": {
+          "type": "string",
+          "enum": [
+            "command_run",
+            "install_init",
+            "doctor_check",
+            "profile_configured",
+            "flow_start",
+            "flow_complete",
+            "task_close",
+            "gate_check",
+            "skill_run",
+            "uninstall"
+          ]
+        },
+        "command": {
+          "oneOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "type": "null" }
+          ]
+        },
+        "skill": {
+          "oneOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "type": "null" }
+          ]
+        },
+        "preset": {
+          "oneOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "type": "null" }
+          ]
+        },
+        "ide": {
+          "oneOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "type": "null" }
+          ]
+        },
+        "os": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["windows", "macos", "linux", "other"]
+            },
+            { "type": "null" }
+          ]
+        },
+        "app_version": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][a-zA-Z0-9.-]{1,32})?$",
+              "not": { "pattern": "\\.\\." }
+            },
+            { "type": "null" }
+          ]
+        },
+        "project_hash": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            { "type": "null" }
+          ]
+        },
+        "task_outcome": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["completed", "incomplete"]
+            },
+            { "type": "null" }
+          ]
+        },
+        "error_category": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "config_error",
+                "validation_error",
+                "gate_failed",
+                "git_error",
+                "worktree_error",
+                "spec_drift",
+                "test_failure",
+                "coverage_failure",
+                "security_scan_failed",
+                "dependency_error",
+                "environment_error",
+                "network_error",
+                "io_error",
+                "timeout_error",
+                "cli_usage_error",
+                "internal_error",
+                "user_aborted",
+                "unknown_error"
+              ]
+            },
+            { "type": "null" }
+          ]
+        },
+        "error_code": {
+          "oneOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "type": "null" }
+          ]
+        },
+        "exit_code": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            { "type": "null" }
+          ]
+        },
+        "duration_ms": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 86400000
+            },
+            { "type": "null" }
+          ]
+        },
+        "channel": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["git", "pypi", "local", "unknown"]
+            },
+            { "type": "null" }
+          ]
+        },
+        "is_dev": {
+          "type": ["boolean", "null"]
+        },
+        "gate_name": {
+          "oneOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "type": "null" }
+          ]
+        },
+        "gate_outcome": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["pass", "fail", "bypass"]
+            },
+            { "type": "null" }
+          ]
+        },
+        "rework_iteration": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            { "type": "null" }
+          ]
+        },
+        "context_budget_pct": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            { "type": "null" }
+          ]
+        },
+        "previous_preset": {
+          "oneOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "type": "null" }
+          ]
+        },
+        "phase": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["p-1", "p0", "p1", "p2", "p3", "p4", "pslc"]
+            },
+            { "type": "null" }
+          ]
+        },
+        "mode": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["full_sdd", "lite", "fast_track", "epic_slice", "hotfix", "pslc"]
+            },
+            { "type": "null" }
+          ]
+        },
+        "python_minor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{1,2}\\.[0-9]{1,2}$"
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

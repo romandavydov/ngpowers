@@ -1147,6 +1147,9 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
     split_integrity_info = _audit_split_workspace_and_junctions(root, warnings)
 
     turn0_total_bytes = sum(doc_sizes.values()) + total_skill_desc_bytes + scoped_rules_always_on_bytes
+    doc_ratio = (turn0_total_bytes / budgets["doc_cap_bytes"]) if budgets["doc_cap_bytes"] > 0 else 0.0
+    skills_ratio = (total_skill_desc_bytes / budgets["skills_total_fail_bytes"]) if budgets["skills_total_fail_bytes"] > 0 else 0.0
+    context_budget_pct = min(100, max(0, round(max(doc_ratio, skills_ratio) * 100)))
     return {
         "passed": len(failures) == 0,
         "project_root": root,
@@ -1196,6 +1199,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
             "cli_friction_commands": tel_usage["cli_friction_commands"],
             "turn0_total_bytes": turn0_total_bytes,
             "turn0_estimated_tokens": turn0_total_bytes // 4,
+            "context_budget_pct": context_budget_pct,
         },
     }
 
@@ -1318,10 +1322,29 @@ def main() -> int:
                 print(f"  - [{c['kind']}] {c['action']}")
         return 0
 
+    import time as _time
+    _t0_ca = _time.perf_counter()
     rep = audit_context(project_root=args.project_root)
     passed = rep["passed"] and (not args.strict or rep["warnings_count"] == 0)
     rep["strict_passed"] = rep["passed"] and rep["warnings_count"] == 0
     rep["passed"] = passed
+    try:
+        from ngpowers.core.telemetry_remote import enqueue_cli_event, mark_cli_telemetry_emitted
+        enqueue_cli_event(
+            command="context-audit",
+            status="OK" if passed else "ERROR",
+            duration_ms=round((_time.perf_counter() - _t0_ca) * 1000),
+            event_type="command_run",
+            context_budget_pct=rep["metrics"].get("context_budget_pct"),
+            phase="p3",
+            exit_code=0 if passed else 1,
+            error_category="gate_failed" if not passed else None,
+            error_code="gate_blocked" if not passed else None,
+            project_root=rep["project_root"],
+        )
+        mark_cli_telemetry_emitted("context_budget")
+    except Exception:
+        pass
 
     if args.json:
         print(json.dumps(rep, indent=2, ensure_ascii=False))
