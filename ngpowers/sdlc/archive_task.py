@@ -195,7 +195,7 @@ def _resolve_archived_service_id(
     return "default", delta_rel
 
 
-def archive_task(task_id, project_root, resolved_db, force=False):
+def archive_task(task_id, project_root, resolved_db, force=False, skip_push=False):
     task_id = validate_safe_identifier(task_id, "task_id")
     db = StateDB(resolved_db)
     res = db.get_artifact_dir(task_id)
@@ -331,6 +331,7 @@ def archive_task(task_id, project_root, resolved_db, force=False):
                 repo_dir=wt["repo_abs"],
                 workspace_root=project_root,
                 component=wt["component"],
+                skip_push=skip_push,
             )
             if not gate_ok:
                 return {
@@ -479,7 +480,7 @@ def archive_task(task_id, project_root, resolved_db, force=False):
                 if not wt_br:
                     continue
                 if wt.get("from_registry"):
-                    remove_worktree(wt_br, repo_dir=wt_repo, force=True)
+                    remove_worktree(wt_br, repo_dir=wt_repo, force=True, skip_push=skip_push)
                     if wt_dir and os.path.exists(wt_dir):
                         _cleanup_single_worktree_dir(wt_repo, wt_dir)
                         _prune_empty_workspace_parents(wt_dir, ws_root)

@@ -119,6 +119,7 @@ def _verify_single_repo_pre_archival_gate(
     force: bool = False,
     workspace_root=None,
     component=None,
+    skip_push: bool = False,
 ):
     """Run Pre-Archival Safety Gate checks against a concrete Git repository root."""
     cfg_root = workspace_root or repo_root
@@ -222,29 +223,32 @@ def _verify_single_repo_pre_archival_gate(
             print(f"[OK] Successfully merged '{branch_name}' into target branch '{target_branch}'.")
 
     # 6. Remote Sync Check
-    has_remote, remote_out, _ = run_cmd(["git", "remote"], cwd=repo_root)
-    if has_remote and "origin" in remote_out.split():
-        print(f"Checking remote sync with origin for target branch '{target_branch}' in '{repo_root}'...")
-        push_ok, _, push_err = run_cmd(["git", "push", "origin", target_branch], cwd=repo_root)
-        if push_ok:
-            print(f"[OK] Successfully pushed '{target_branch}' to origin.")
-        else:
-            print(f"Warning: Failed to push '{target_branch}' to origin: {push_err}", file=sys.stderr)
-            if not force:
-                print("Tip: Use --force if you want to bypass remote push requirement.", file=sys.stderr)
-                return False, "Failed to push target_branch to remote origin"
+    if skip_push:
+        print(f"[OK] Local merge mode: skipping remote push for target branch '{target_branch}' in '{repo_root}'.")
     else:
-        print(f"[OK] Local repository: no origin remote configured. Local merge into '{target_branch}' complete.")
+        has_remote, remote_out, _ = run_cmd(["git", "remote"], cwd=repo_root)
+        if has_remote and "origin" in remote_out.split():
+            print(f"Checking remote sync with origin for target branch '{target_branch}' in '{repo_root}'...")
+            push_ok, _, push_err = run_cmd(["git", "push", "origin", target_branch], cwd=repo_root)
+            if push_ok:
+                print(f"[OK] Successfully pushed '{target_branch}' to origin.")
+            else:
+                print(f"Warning: Failed to push '{target_branch}' to origin: {push_err}", file=sys.stderr)
+                if not force:
+                    print("Tip: Use --force if you want to bypass remote push requirement.", file=sys.stderr)
+                    return False, "Failed to push target_branch to remote origin"
+        else:
+            print(f"[OK] Local repository: no origin remote configured. Local merge into '{target_branch}' complete.")
 
     return True, "Gate passed"
 
-def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_root=None, component=None):
+def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_root=None, component=None, skip_push=False):
     """
     Pre-Archival Safety Gate (supports both single-repo and polyrepo workspaces):
     1. Checks for uncommitted changes in the worktree workspace (Dirty Check).
     2. Resolves target_branch dynamically from config.yml via load_config.py.
     3. Ensures local merge into target_branch (or attempts merge).
-    4. If remote 'origin' is configured, pushes target_branch to origin.
+    4. If remote 'origin' is configured and skip_push is False, pushes target_branch to origin.
     Returns (True, msg) if gate passed or merged successfully, (False, error_msg) if blocked.
     """
     branch_name = _validate_branch_name(branch_name)
@@ -256,6 +260,7 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_
             force=force,
             workspace_root=workspace_root,
             component=component,
+            skip_push=skip_push,
         )
 
     project_root = get_project_root(repo_dir)
@@ -266,6 +271,7 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_
             force=force,
             workspace_root=workspace_root or project_root,
             component=component,
+            skip_push=skip_push,
         )
 
     # Polyrepo workspace: root has no .git, so resolve child Git repositories containing branch_name
@@ -297,6 +303,7 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_
             force=force,
             workspace_root=ws_root,
             component=comp_name,
+            skip_push=skip_push,
         )
         if not ok:
             label = comp_name or os.path.basename(repo["path"])
@@ -453,7 +460,7 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
                 print(f"[OK] Lightweight task {task_id} marked completed.")
             else:
                 from ngpowers.sdlc.archive_task import archive_task
-                arc_res = archive_task(task_id, project_root, db_path)
+                arc_res = archive_task(task_id, project_root, db_path, skip_push=local_merge)
                 arc_status = arc_res.get("status")
                 if arc_status == "success":
                     print(f"[OK] Task {task_id} archived: {arc_res.get('archived_dir', arc_status)}")
@@ -463,7 +470,7 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
             print(f"Warning: Archival error for task {task_id}: {e}", file=sys.stderr)
 
     # 5. Remove worktree
-    removed = remove_worktree(branch_name, repo_dir, force=force)
+    removed = remove_worktree(branch_name, repo_dir, force=force, skip_push=local_merge)
     if not removed:
         print(f"Error: Merged '{branch_name}' but failed to remove worktree cleanly.", file=sys.stderr)
         return False
@@ -698,7 +705,7 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
             else:
                 try:
                     from ngpowers.sdlc.archive_task import archive_task
-                    arc_res = archive_task(tid, root, db_path, force=force)
+                    arc_res = archive_task(tid, root, db_path, force=force, skip_push=local_merge)
                     if arc_res.get("status") != "success":
                         payload = {
                             "status": "error",
@@ -726,7 +733,7 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
 
             for wt in wt_targets:
                 if wt["worktree_path"] and os.path.exists(wt["worktree_path"]):
-                    remove_worktree(wt["branch_name"], repo_dir=wt["repo_abs"], force=True)
+                    remove_worktree(wt["branch_name"], repo_dir=wt["repo_abs"], force=True, skip_push=local_merge)
 
         merged_tasks.append(tid)
         results.append({"task_id": tid, "mode": task_mode, "worktrees": len(wt_targets), "status": "merged"})

@@ -488,7 +488,7 @@ def _prune_empty_workspace_parents(path_str, ws_root):
         except OSError:
             break
 
-def remove_worktree(branch_name, repo_dir=None, force=False, stop_services=False):
+def remove_worktree(branch_name, repo_dir=None, force=False, stop_services=False, skip_push=False):
     branch_name = _validate_branch_name(branch_name)
     project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
@@ -500,6 +500,7 @@ def remove_worktree(branch_name, repo_dir=None, force=False, stop_services=False
         force=force,
         repo_dir=repo_dir,
         workspace_root=project_root,
+        skip_push=skip_push,
     )
     if not gate_ok:
         print(f"Error: Pre-Archival Safety Gate blocked worktree removal for branch '{branch_name}': {gate_msg}", file=sys.stderr)
@@ -1019,13 +1020,13 @@ def main():
     merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge/PR -> Archive -> Teardown.", parents=[parent_parser])
     merge_parser.add_argument("branch", help="Name of the branch workspace to merge.")
     merge_parser.add_argument("--force", action="store_true", help="Bypass verification quality gate.")
-    merge_parser.add_argument("--local-merge", action="store_true", help="Force local git merge instead of remote PR push.")
+    merge_parser.add_argument("--local-merge", action="store_true", help="Merge locally into target branch without pushing to remote.")
 
     wave_parser = subparsers.add_parser("merge-wave", help="Validate and merge an ordered wave of lockstep tasks.", parents=[parent_parser])
     wave_parser.add_argument("--tasks", nargs="+", default=None, help="Ordered task IDs (space or comma separated).")
     wave_parser.add_argument("--epic", default=None, help="Epic ID to discover active tasks when --tasks is omitted.")
     wave_parser.add_argument("--force", action="store_true", help="Bypass verification quality gate.")
-    wave_parser.add_argument("--local-merge", action="store_true", help="Force local git merge instead of remote PR push.")
+    wave_parser.add_argument("--local-merge", action="store_true", help="Merge locally into target branch without pushing to remote.")
     wave_parser.add_argument("--json", action="store_true", help="Output result as JSON.")
 
     streams_parser = subparsers.add_parser("merge-streams", help="Task Refinery: merge parallel stream worktrees for a single task.", parents=[parent_parser])

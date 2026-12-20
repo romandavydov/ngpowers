@@ -354,6 +354,144 @@ class TestWorktreeWavesAndCargoCache(unittest.TestCase):
         self.assertEqual((py_repo / ".venv" / "marker.txt").read_text(encoding="utf-8"), "keep-root-venv")
         self.assertEqual((py_repo / "ml" / "venv" / "model.txt").read_text(encoding="utf-8"), "keep-ml-venv")
 
+    def _attach_bare_origin(self, repo_dir: Path, name: str, branch: str = "master") -> tuple[Path, str]:
+        bare_dir = self.tmp / f"{name}.git"
+        _git(self.tmp, "init", "--bare", "-b", branch, str(bare_dir))
+        _git(repo_dir, "remote", "add", "origin", str(bare_dir))
+        _git(repo_dir, "push", "-u", "origin", branch)
+        sha = _git(bare_dir, "rev-parse", f"refs/heads/{branch}").stdout.strip()
+        return bare_dir, sha
+
+    def test_local_merge_worktree_does_not_push_to_origin(self):
+        repo = self.tmp / "single_local_merge"
+        _init_repo(repo, {"README.md": "# demo\n"}, branch="master")
+        (repo / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        cfg_path = repo / ".ngpowers" / "config.yml"
+        cfg_path.write_text(
+            "version: '2.0'\n"
+            "project:\n  name: single-local\n  type: single\n"
+            "git:\n  target_branch: master\n  use_pull_requests: true\n"
+            "worktrees:\n  mandatory: true\n  workspace_dir: .ngpowers/workspaces\n",
+            encoding="utf-8",
+        )
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "add config")
+        bare_origin, origin_sha_before = self._attach_bare_origin(repo, "single_origin", branch="master")
+
+        os.chdir(repo)
+        self.assertTrue(manage_worktree.spawn_worktree("feat/TASK-77", task_id="TASK-77", repo_dir=str(repo), track="full"))
+        wt = repo / ".ngpowers" / "workspaces" / "feat" / "TASK-77"
+        self.assertTrue(wt.is_dir())
+        (wt / "local_only.txt").write_text("merged locally\n", encoding="utf-8")
+        _git(wt, "add", "-A")
+        _git(wt, "commit", "-m", "TASK-77 local change")
+
+        art_dir = repo / "docs" / "active" / "TASK-77"
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (art_dir / "task.md").write_text("# Task TASK-77\n", encoding="utf-8")
+        db_path = str(repo / ".ngpowers" / "state.db")
+        db = state_db.StateDB(db_path)
+        db.set_artifact_dir("TASK-77", "docs/active/TASK-77")
+        db.update_task_state("TASK-77", phase=4, status="active")
+
+        ok = manage_worktree.merge_worktree("feat/TASK-77", force=True, repo_dir=str(repo), local_merge=True)
+        self.assertTrue(ok)
+        self.assertTrue((repo / "local_only.txt").is_file())
+        local_sha_after = _git(repo, "rev-parse", "refs/heads/master").stdout.strip()
+        self.assertNotEqual(local_sha_after, origin_sha_before)
+        origin_sha_after = _git(bare_origin, "rev-parse", "refs/heads/master").stdout.strip()
+        self.assertEqual(origin_sha_after, origin_sha_before)
+        br_check = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", "refs/heads/feat/TASK-77"],
+            cwd=str(bare_origin),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(br_check.returncode, 0)
+        self.assertFalse(wt.exists())
+
+        # Now verify default local_merge=False with use_pull_requests: false DOES push master to bare origin
+        cfg_path.write_text(
+            "version: '2.0'\n"
+            "project:\n  name: single-local\n  type: single\n"
+            "git:\n  target_branch: master\n  use_pull_requests: false\n"
+            "worktrees:\n  mandatory: true\n  workspace_dir: .ngpowers/workspaces\n",
+            encoding="utf-8",
+        )
+        _git(repo, "add", ".ngpowers/config.yml")
+        _git(repo, "commit", "-m", "disable pr mode")
+        self.assertTrue(manage_worktree.spawn_worktree("feat/TASK-78", task_id="TASK-78", repo_dir=str(repo), track="full"))
+        wt2 = repo / ".ngpowers" / "workspaces" / "feat" / "TASK-78"
+        (wt2 / "pushed.txt").write_text("pushed to origin\n", encoding="utf-8")
+        _git(wt2, "add", "-A")
+        _git(wt2, "commit", "-m", "TASK-78 change")
+        art_dir2 = repo / "docs" / "active" / "TASK-78"
+        art_dir2.mkdir(parents=True, exist_ok=True)
+        (art_dir2 / "task.md").write_text("# Task TASK-78\n", encoding="utf-8")
+        db.set_artifact_dir("TASK-78", "docs/active/TASK-78")
+        db.update_task_state("TASK-78", phase=4, status="active")
+
+        ok2 = manage_worktree.merge_worktree("feat/TASK-78", force=True, repo_dir=str(repo), local_merge=False)
+        self.assertTrue(ok2)
+        self.assertTrue((repo / "pushed.txt").is_file())
+        local_sha_pushed = _git(repo, "rev-parse", "refs/heads/master").stdout.strip()
+        origin_sha_pushed = _git(bare_origin, "rev-parse", "refs/heads/master").stdout.strip()
+        self.assertEqual(origin_sha_pushed, local_sha_pushed)
+
+    def test_local_merge_wave_does_not_push_to_origin(self):
+        proj, sdk_repo, svc_repo = self._setup_polyrepo(with_cargo=False)
+        sdk_origin, sdk_sha_before = self._attach_bare_origin(sdk_repo, "sdk_origin", branch="master")
+        svc_origin, svc_sha_before = self._attach_bare_origin(svc_repo, "svc_origin", branch="master")
+
+        wt_sdk = self._prepare_lite_task(proj, sdk_repo, "TASK-80", "feat/TASK-80_sdk", "src/wave_sdk.rs", "pub fn w() {}\n")
+        wt_svc = self._prepare_lite_task(proj, svc_repo, "TASK-81", "feat/TASK-81_svc", "src/wave_svc.rs", "pub fn s() {}\n")
+        _git(wt_sdk, "add", "-A")
+        _git(wt_sdk, "commit", "-m", "TASK-80 sdk")
+        _git(wt_svc, "add", "-A")
+        _git(wt_svc, "commit", "-m", "TASK-81 svc")
+
+        res = manage_worktree.merge_wave(
+            task_ids=["TASK-80", "TASK-81"],
+            project_root=str(proj),
+            local_merge=True,
+        )
+        self.assertTrue(res["passed"], f"merge_wave failed: {res}")
+        self.assertTrue((sdk_repo / "src" / "wave_sdk.rs").is_file())
+        self.assertTrue((svc_repo / "src" / "wave_svc.rs").is_file())
+        self.assertEqual(_git(sdk_origin, "rev-parse", "refs/heads/master").stdout.strip(), sdk_sha_before)
+        self.assertEqual(_git(svc_origin, "rev-parse", "refs/heads/master").stdout.strip(), svc_sha_before)
+        self.assertNotEqual(_git(sdk_repo, "rev-parse", "refs/heads/master").stdout.strip(), sdk_sha_before)
+        self.assertNotEqual(_git(svc_repo, "rev-parse", "refs/heads/master").stdout.strip(), svc_sha_before)
+
+    def test_verify_pre_archival_gate_skip_push_bypasses_unreachable_origin(self):
+        repo = self.tmp / "unreachable_origin_repo"
+        _init_repo(repo, {"README.md": "# init\n"}, branch="master")
+        missing_remote = self.tmp / "does_not_exist_origin.git"
+        _git(repo, "remote", "add", "origin", str(missing_remote))
+        _git(repo, "checkout", "-b", "feat/TASK-82")
+        (repo / "feature.txt").write_text("ok\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "feat 82")
+        _git(repo, "checkout", "master")
+        _git(repo, "merge", "--no-ff", "-m", "merge 82", "feat/TASK-82")
+
+        ok_push, msg_push = manage_worktree.verify_pre_archival_gate(
+            "feat/TASK-82",
+            force=False,
+            repo_dir=str(repo),
+            skip_push=False,
+        )
+        self.assertFalse(ok_push)
+        self.assertEqual(msg_push, "Failed to push target_branch to remote origin")
+
+        ok_skip, msg_skip = manage_worktree.verify_pre_archival_gate(
+            "feat/TASK-82",
+            force=False,
+            repo_dir=str(repo),
+            skip_push=True,
+        )
+        self.assertTrue(ok_skip, msg_skip)
+
 
 if __name__ == "__main__":
     unittest.main()
