@@ -60,10 +60,10 @@ Prevent score regressions on critical modules over time:
    baseline_file: ".ngpowers/mutation-baseline.json"
    targets:
      - path: "ngpowers/core/policy_engine.py"
-       tests: ["tests/test_flow_policy_acp.py"]
+       tests: ["tests/sdlc/test_flow_policy_acp.py"]
        min_score: 75.0
      - path: "ngpowers/quality/validate_test_honesty.py"
-       tests: ["tests/test_audit_regressions.py"]
+       tests: ["tests/audit/test_regressions.py"]
        min_score: 75.0
    exclude_patterns:
      - "*/__pycache__/*"

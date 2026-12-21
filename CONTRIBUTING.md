@@ -27,7 +27,7 @@ ngpowers test --all --parallel 2
 1. **Bilingual Documentation Parity (`EN` / `RU`):** Every public doc or README change must update both the English (`*.md`) and Russian (`*.ru.md`) files 1-to-1. Verify with:
    ```bash
    python -m ngpowers check-doc-slop --parity
-   python -m unittest tests/test_docs_bilingual_parity.py tests/test_e2e_audit_fixes.py tests/test_registry_consistency.py
+   python -m unittest tests/specs/test_docs_bilingual_parity.py tests/audit/test_e2e_fixes.py tests/cli/test_registry_consistency.py
    ```
 2. **Declarative Skills (`skills/`):** Keep skills strictly declarative (`SKILL.md` + `references/`, no executable `.py`/`.sh` scripts inside `skills/*/scripts/`). After any edit under `skills/`, refresh and verify the lockfile:
    ```bash
@@ -36,7 +36,7 @@ ngpowers test --all --parallel 2
    ```
 3. **CLI Catalog (`ngpowers/cli/catalog.py`):** Register every new, renamed, or removed command/alias in `ngpowers/cli/catalog.py` and verify:
    ```bash
-   python -m unittest tests/test_cli_help_ux.py tests/test_registry_consistency.py
+   python -m unittest tests/cli/test_help_ux.py tests/cli/test_registry_consistency.py
    ```
 
 ## License (Inbound = Outbound)

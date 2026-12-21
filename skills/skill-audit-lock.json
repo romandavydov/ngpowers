@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T18:06:24.405326+00:00",
+  "generated_at": "2026-12-21T18:51:44.352729+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -107,7 +107,7 @@
     },
     "ngpowers-mutation-testing": {
       "SKILL.md": "a9b93dfbdff00f2e0bb89dae74cdf4102a1a107492a10f48b98753da6ea54071",
-      "references/local-and-ci-workflows.md": "4678496df75dab901ce78120bf0974416f9c428e714f55885b4e3f22542a7212",
+      "references/local-and-ci-workflows.md": "daa1c5a9518a2f4f891d135079bbaf9420c18f7a44895d80c757f1b11bef7380",
       "references/patterns-and-antipatterns.md": "2b7d68fa7bfd58f6c0bd048a0329e5ea50ca384500c9d164a5ea0c0857534041",
       "references/polyglot-engines-and-contracts.md": "9b53ca5f73c04a3e95795e6f871da3e52df348d05d0ca4427e0062fae993db0b"
     },

@@ -470,9 +470,8 @@ class TestScanner:
         "scratch", ".turbo", "templates"
     } | set(AGENT_ENV_DIRS)
 
-    IGNORED_FILES = {
-        "test_traceability_engine.py"
-    }
+    IGNORED_FILES: Set[str] = set()
+    _SKIP_SCAN_DIRECTIVE = "ngpowers: skip-traceability-scan"
 
     TEST_EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".rs", ".cs"}
 
@@ -647,6 +646,9 @@ class TestScanner:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 lines = f.readlines()
         except Exception:
+            return []
+
+        if any(cls._SKIP_SCAN_DIRECTIVE in header_line for header_line in lines[:10]):
             return []
 
         framework = "generic"

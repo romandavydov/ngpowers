@@ -16,6 +16,7 @@ import subprocess
 from typing import Dict, List, Optional, Any
 
 _script_dir = os.path.dirname(os.path.abspath(__file__))
+_SCANNER_SKIP_DIRECTIVE = "ngpowers: skip-scanner-rules"
 
 if sys.platform == "win32":
     try:
@@ -311,6 +312,25 @@ class CodeReviewer:
             return False
         return False
 
+    def _has_scanner_skip_directive(self, file_path: str, max_lines: int = 10) -> bool:
+        """Check the top lines of an on-disk file for the declarative scanner skip directive."""
+        if not self.project_root or not file_path or file_path in ("Unknown", "/dev/null"):
+            return False
+        abs_path = file_path if os.path.isabs(file_path) else os.path.join(self.project_root, file_path)
+        if not os.path.isfile(abs_path):
+            return False
+        try:
+            with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
+                for _ in range(max_lines):
+                    header_line = f.readline()
+                    if not header_line:
+                        break
+                    if _SCANNER_SKIP_DIRECTIVE in header_line:
+                        return True
+        except OSError:
+            return False
+        return False
+
     def _is_generated_or_excluded_file(self, file_path: str) -> bool:
         """Return True for compiled bundles, build artifacts, excluded paths, and auto-generated files."""
         if not file_path or file_path in ("Unknown", "/dev/null"):
@@ -343,6 +363,8 @@ class CodeReviewer:
         line_num = 0
         in_rust_cfg_test = False
         skip_current_file = False
+        skip_scanner_rules = False
+        skip_cache: Dict[str, bool] = {}
         recent_context_lines: List[str] = []
 
         for line in lines:
@@ -352,12 +374,16 @@ class CodeReviewer:
                 in_rust_cfg_test = False
                 recent_context_lines.clear()
                 skip_current_file = self._is_generated_or_excluded_file(current_file)
+                if current_file not in skip_cache:
+                    skip_cache[current_file] = self._has_scanner_skip_directive(current_file)
+                skip_scanner_rules = skip_cache[current_file]
                 continue
 
             if line.startswith("+++ "):
                 current_file = "/dev/null"
                 line_num = 0
                 in_rust_cfg_test = False
+                skip_scanner_rules = False
                 recent_context_lines.clear()
                 skip_current_file = True
                 continue
@@ -378,6 +404,9 @@ class CodeReviewer:
                 if line_num <= 5 and _AUTO_GENERATED_HEADER_RE.match(ctx_line.lstrip("\ufeff")):
                     skip_current_file = True
                     continue
+                if line_num <= 10 and _SCANNER_SKIP_DIRECTIVE in ctx_line:
+                    skip_scanner_rules = True
+                    skip_cache[current_file] = True
                 if current_file.endswith(".rs"):
                     recent_context_lines.append(ctx_line)
                     if len(recent_context_lines) > 4:
@@ -393,6 +422,9 @@ class CodeReviewer:
                 if line_num <= 5 and _AUTO_GENERATED_HEADER_RE.match(code_line.lstrip("\ufeff")):
                     skip_current_file = True
                     continue
+                if line_num <= 10 and _SCANNER_SKIP_DIRECTIVE in code_line:
+                    skip_scanner_rules = True
+                    skip_cache[current_file] = True
 
                 if current_file.endswith(".rs") and re.search(
                     r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]|\bmod\s+tests\s*\{", code_line
@@ -433,11 +465,7 @@ class CodeReviewer:
                         continue
                     if is_test_file and rule["name"] != "Skipped Test Marker":
                         continue
-                    if is_test_file and os.path.basename(current_file) in (
-                        "test_code_review.py",
-                        "test_rust_support.py",
-                        "test_csharp_support.py",
-                    ):
+                    if is_test_file and skip_scanner_rules:
                         continue
                     if re.search(rule["pattern"], code_line):
                         findings.append({

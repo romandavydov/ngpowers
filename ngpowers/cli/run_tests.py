@@ -2,7 +2,7 @@
 """
 run_tests.py - Fast/Integration Classified & Parallel Test Runner for NGPowers.
 
-Splits `tests/test_*.py` into fast unit modules (<15s total) and heavier
+Splits `tests/**/test_*.py` into fast unit modules (<15s total) and heavier
 git/worktree/subprocess integration modules, executes them with output buffering
 (clean tracebacks on failure only), and supports parallel module execution.
 """
@@ -10,6 +10,7 @@ git/worktree/subprocess integration modules, executes them with output buffering
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import subprocess
@@ -24,18 +25,30 @@ from ngpowers.core.config import bootstrap_framework_paths, get_framework_root
 bootstrap_framework_paths()
 
 
+_SUBPROCESS_CALL_ATTRS = frozenset({"run", "Popen", "check_output", "check_call"})
+_INTEGRATION_CALL_NAMES = frozenset({"install_ngpowers", "spawn_worktree", "merge_wave", "_init_git_repo", "_git"})
+_INTEGRATION_HELPER_DEFS = frozenset({"_init_git_repo", "_git"})
+
+
 def is_integration_test_file(test_path: Path) -> bool:
-    """Classify whether a test file exercises git worktrees, installer, or subprocesses."""
+    """Classify via AST whether a test file executes subprocesses, installers, or git worktree helpers."""
     try:
         txt = test_path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
+        tree = ast.parse(txt, filename=str(test_path))
+    except (OSError, SyntaxError):
         return False
-    if "subprocess.run" in txt or "subprocess.Popen" in txt:
-        return True
-    if "install_ngpowers" in txt:
-        return True
-    if "git" in txt and ("worktree" in txt or "_init_git_repo" in txt):
-        return True
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name in _INTEGRATION_HELPER_DEFS:
+            return True
+        if isinstance(node, ast.Call):
+            fn = node.func
+            if isinstance(fn, ast.Attribute):
+                if isinstance(fn.value, ast.Name) and fn.value.id == "subprocess" and fn.attr in _SUBPROCESS_CALL_ATTRS:
+                    return True
+                if fn.attr in _INTEGRATION_CALL_NAMES:
+                    return True
+            elif isinstance(fn, ast.Name) and fn.id in _INTEGRATION_CALL_NAMES:
+                return True
     return False
 
 
@@ -45,8 +58,9 @@ def discover_test_modules(tests_dir: Path) -> Dict[str, List[str]]:
     integration: List[str] = []
     if not tests_dir.is_dir():
         return {"fast": fast, "integration": integration}
-    for p in sorted(tests_dir.glob("test_*.py")):
-        mod_name = f"tests.{p.stem}"
+    for p in sorted(tests_dir.rglob("test_*.py"), key=lambda path: path.relative_to(tests_dir).parts):
+        rel_parts = p.relative_to(tests_dir).with_suffix("").parts
+        mod_name = ".".join(("tests", *rel_parts))
         if is_integration_test_file(p):
             integration.append(mod_name)
         else:

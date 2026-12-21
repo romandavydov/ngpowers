@@ -1,0 +1,324 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from ngpowers.specs import check_doc_slop
+import ngpowers.mcp.server as mcp_server
+import ngpowers.cli.main as ngpowers_cli
+from ngpowers.skills_tools import quick_validate
+from ngpowers.specs import validate_plan
+from ngpowers.specs import validate_prd
+from ngpowers.specs import validate_purpose
+from ngpowers.specs import validate_verify
+from ngpowers.core.state_db import StateDB
+
+
+class TestDocSlopAndCraft(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="ngp_doc_slop_")
+        self.addCleanup(self.tmp.cleanup)
+
+    def _write(self, rel_path: str, content: str) -> Path:
+        p = Path(self.tmp.name) / rel_path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        return p
+
+    def test_russian_slop_detection(self):
+        sloppy_ru = (
+            "# 🎯 Цели и концепт\n\n"
+            "В современном мире важно отметить, что данный функционал позволяет пользователям "
+            "осуществлять бесшовную интеграцию и играет ключевую роль. Это не просто сервис, "
+            "а целый прорывной подход, который работает быстро и имеет высокую производительность.\n\n"
+            "- **Пункт 1:** описание.\n"
+            "- **Пункт 2:** описание.\n"
+            "- **Пункт 3:** описание.\n"
+            "- **Пункт 4:** описание.\n"
+            "- **Пункт 5:** описание.\n"
+            "- **Пункт 6:** описание.\n"
+            "- **Пункт 7:** описание.\n\n"
+            "Таким образом, данное решение является свидетельством успешной реализации.\n"
+        )
+        p = self._write("purpose.md", sloppy_ru)
+        res = check_doc_slop.check_doc_slop(str(p))
+        self.assertEqual(res["language"], "ru")
+        self.assertEqual(res["profile"], "purpose")
+        self.assertGreater(res["slop_score"], 30)
+        cats = set(res["summary_by_category"].keys())
+        self.assertTrue({"ru_calque", "ru_bureaucracy", "binary_contrast", "weasel_words", "structural_slop"}.issubset(cats))
+        self.assertTrue(any(f["line"] == 1 and f["category"] == "structural_slop" for f in res["findings"]))
+
+    def test_english_slop_detection(self):
+        sloppy_en = (
+            "# Project Overview\n\n"
+            "In today's fast-paced world, it's worth noting that this comprehensive solution "
+            "empowers teams to delve into a vibrant landscape. It's not just a tool, it's a "
+            "game-changer that leverages seamless workflows and plays a crucial role.\n\n"
+            "In conclusion, hope this helps.\n"
+        )
+        p = self._write("README.md", sloppy_en)
+        res = check_doc_slop.check_doc_slop(str(p))
+        self.assertEqual(res["language"], "en")
+        self.assertEqual(res["profile"], "readme")
+        self.assertGreater(res["slop_score"], 30)
+        cats = set(res["summary_by_category"].keys())
+        self.assertIn("en_buzzword", cats)
+        self.assertIn("en_filler", cats)
+        self.assertIn("binary_contrast", cats)
+
+    def test_clean_ru_and_en_docs_pass(self):
+        clean_ru = (
+            "# Итоговый отчёт верификации: TASK-101\n\n"
+            "* **Задача:** `TASK-101`\n\n"
+            "## 1. Сводка изменений\n\n"
+            "Добавлен ограничитель запросов в `internal/middleware/ratelimit.go` (100 req/min на IP). "
+            "Задержка p95 эндпоинта `/api/v1/orders` остаётся ниже 45 мс при 500 RPS.\n\n"
+            "## 2. Результаты проверок\n\n"
+            "| Проверка | Команда | Результат |\n"
+            "| :--- | :--- | :--- |\n"
+            "| Юнит-тесты | `go test -race ./...` | PASSED (18 тестов, покрытие 88%) |\n"
+        )
+        p_ru = self._write("walkthrough.md", clean_ru)
+        res_ru = check_doc_slop.check_doc_slop(str(p_ru))
+        self.assertLessEqual(res_ru["slop_score"], 15, f"Unexpected slop in clean RU doc: {res_ru}")
+        self.assertEqual(res_ru["grade"], "clean")
+
+        clean_en = (
+            "---\nname: sample-skill\ndescription: Validate HTTP contracts.\n---\n\n"
+            "# Sample Skill\n\n"
+            "Run contract checks against local OpenAPI specs before opening a PR.\n\n"
+            "## Procedure\n\n"
+            "1. Execute `ngpowers validate-api-contract`.\n"
+            "2. Fix schema mismatches in `api/openapi.yaml`.\n"
+            "3. Stop and report if the file is missing.\n"
+        )
+        p_en = self._write("SKILL.md", clean_en)
+        res_en = check_doc_slop.check_doc_slop(str(p_en))
+        self.assertLessEqual(res_en["slop_score"], 15, f"Unexpected slop in clean EN doc: {res_en}")
+        self.assertEqual(res_en["grade"], "clean")
+
+    def test_protect_list_ignores_code_links_mermaid_and_delta_dashes(self):
+        target = self._write("internal/orders/handler.go", "package orders\n")
+        protected_doc = (
+            "---\n"
+            "title: delve into seamless tapestry\n"
+            "---\n\n"
+            "# Technical Design (PRD): TASK-200\n\n"
+            "### 1.1. Delta Specs\n"
+            f"- **[ADDED]** `[handler.go](file:///{target.as_posix()})` — order creation handler\n"
+            f"- **[MODIFIED]** `[handler2.go](file:///{target.as_posix()})` — route update\n"
+            f"- **[REMOVED]** `[old.go](file:///{target.as_posix()})` — remove legacy handler\n"
+            f"- **[MODIFIED]** `[routes.go](file:///{target.as_posix()})` — endpoint registration\n\n"
+            "```python\n"
+            "# delve tapestry seamless pivotal In today's fast-paced world\n"
+            "def стоит_отметить():\n"
+            "    return 'осуществляется реализация'\n"
+            "```\n\n"
+            "```mermaid\n"
+            "flowchart LR\n"
+            "    A[Delve] -->|seamless| B[Tapestry]\n"
+            "```\n\n"
+            "Use identifier `delve_tapestry_seamless` and command `ngpowers validate-prd`.\n"
+            "Service throughput — 1200 RPS at p95 <= 80 ms.\n"
+        )
+        p = self._write("prd.md", protected_doc)
+        res = check_doc_slop.check_doc_slop(str(p))
+        self.assertEqual(res["slop_score"], 0, f"Protected spans triggered false positives: {res}")
+        self.assertEqual(res["findings_count"], 0)
+
+    def _build_valid_artifacts(self, proj: Path, extra_slop: str = "") -> tuple:
+        ng_dir = proj / ".ngpowers"
+        ng_dir.mkdir(parents=True, exist_ok=True)
+        src_file = proj / "internal" / "app.go"
+        src_file.parent.mkdir(parents=True, exist_ok=True)
+        src_file.write_text("package internal\n", encoding="utf-8")
+
+        art_dir = proj / "docs" / "active" / "TASK-77_demo"
+        art_dir.mkdir(parents=True, exist_ok=True)
+
+        purpose_text = (
+            "# Purpose: TASK-77 — Rate Limiting\n\n"
+            "* **Accountable Human:** Alice Smith\n\n"
+            "## 1. Goals (Why & For Whom)\n"
+            "* **Problem:** Brute force on `/api/v1/login` overloads the database.\n"
+            "* **Business Value:** Reduce DB load by 40%.\n\n"
+            "### 1.1. Out-of-Scope\n"
+            "* Do not change the `users` table schema.\n\n"
+            "## 2. User Stories\n"
+            "* As an operator, I want to block more than 10 login attempts per minute.\n\n"
+            "## 3. UX & Non-Functional Requirements\n"
+            "* Performance: check latency < 5 ms.\n\n"
+            "## 4. Success Metrics & Analytics\n"
+            "* KPI: 429 block ratio and latency p95 <= 50 ms.\n\n"
+            "## 5. Business Acceptance Criteria / Definition of Done\n"
+            "* Given 10 requests from one IP, When the 11th arrives, Then return 429.\n"
+            f"{extra_slop}"
+        )
+        prd_text = (
+            "# Technical Design (PRD): TASK-77\n\n"
+            "* **Accountable Human:** Alice Smith\n\n"
+            "## 1. Specifications & Requirements\n"
+            "### 1.1. Delta Specs\n"
+            f"- **[MODIFIED]** `[app.go](file:///{src_file.as_posix()})` — rate limit middleware.\n\n"
+            "## 2. System Architecture & Topology\n"
+            "```mermaid\nflowchart LR\n  Client --> API --> Store\n```\n\n"
+            "## 3. API Contracts & Schemas\n"
+            "* REST API: `POST /api/v1/login` returns `429 Too Many Requests`.\n\n"
+            "## 4. Database Schema & Indexes\n"
+            "* Database schema: uses a Redis TTL key, no SQL migrations.\n\n"
+            "## 5. State Machine (FSM)\n"
+            "* States: `ALLOWED` -> `THROTTLED`.\n\n"
+            "## 6. Security & Threat Model\n"
+            "* Auth and rate limiting by IP + X-Forwarded-For.\n\n"
+            "## 7. QA Testing Invariants\n"
+            "* 11th request within 60 seconds receives status 429.\n"
+            f"{extra_slop}"
+        )
+        task_text = (
+            "# Task Checklist: TASK-77\n\n"
+            "## Implementation Preparation\n"
+            "* **Affected Services/Paths:** `internal/app.go`\n"
+            "* **Rollback Strategy:** revert the branch commit.\n\n"
+            "## SDLC Phase Gates\n"
+            "- `[x]` Phase 0: purpose.md ready\n"
+            "- `[x]` Phase 1: prd.md ready\n"
+            "- `[x]` Phase 2: plan ready\n"
+            "- `[x]` Phase 3: update `internal/app.go`\n"
+            "- `[x]` Phase 4: run tests and produce `walkthrough.md`\n"
+            f"{extra_slop}"
+        )
+        walkthrough_text = (
+            "# Verification Walkthrough: TASK-77\n\n"
+            "Updated `internal/app.go`: added token-bucket limiter (10 req/min per IP).\n"
+            "Tests `go test ./...` passed (86% coverage); 11th request returns HTTP 429 at p95 <= 50 ms.\n"
+            f"{extra_slop}"
+        )
+
+        p_file = art_dir / "purpose.md"
+        prd_file = art_dir / "prd.md"
+        t_file = art_dir / "task.md"
+        w_file = art_dir / "walkthrough.md"
+        p_file.write_text(purpose_text, encoding="utf-8")
+        prd_file.write_text(prd_text, encoding="utf-8")
+        t_file.write_text(task_text, encoding="utf-8")
+        w_file.write_text(walkthrough_text, encoding="utf-8")
+
+        db_path = str(ng_dir / "state.db")
+        db = StateDB(db_path)
+        db.init_task("TASK-77", "feat/TASK-77", artifact_dir="docs/active/TASK-77_demo")
+        return p_file, prd_file, t_file, w_file, db_path
+
+    def test_validator_integration_advisory_and_strict_modes(self):
+        slop_tail = (
+            "\nIn today's fast-paced world, it's worth noting that this comprehensive solution "
+            "empowers teams to delve into a vibrant landscape. "
+            "It's not just a change, it's a game-changer that leverages seamless workflows "
+            "and plays a crucial role. In conclusion, hope this helps.\n"
+        )
+        proj = Path(self.tmp.name) / "proj_val"
+        p_file, prd_file, t_file, w_file, db_path = self._build_valid_artifacts(proj, extra_slop=slop_tail)
+
+        # 1. Default advisory mode: passes with warnings and slop_score > 25
+        cfg_path = proj / ".ngpowers" / "config.yml"
+        cfg_path.write_text("version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: advisory\n    max_score: 25\n", encoding="utf-8")
+
+        r_pur = validate_purpose.validate_purpose(str(p_file), project_root=str(proj))
+        self.assertTrue(r_pur["passed"])
+        self.assertGreater(r_pur["slop_score"], 25)
+        self.assertTrue(r_pur.get("warnings"))
+
+        r_prd = validate_prd.validate_prd(str(prd_file), str(proj))
+        self.assertTrue(r_prd["passed"])
+        self.assertGreater(r_prd["slop_score"], 25)
+        self.assertTrue(r_prd.get("warnings"))
+
+        r_plan = validate_plan.validate_plan(str(t_file), project_root=str(proj))
+        self.assertTrue(r_plan["passed"])
+        self.assertGreater(r_plan["slop_score"], 25)
+        self.assertTrue(r_plan.get("warnings"))
+
+        r_ver = validate_verify.validate_verify("TASK-77", str(proj), db_path)
+        self.assertTrue(r_ver["passed"])
+        self.assertGreater(r_ver["slop_score"], 25)
+        self.assertTrue(r_ver.get("warnings"))
+
+        # 2. Strict mode: blocks all 4 validators
+        cfg_path.write_text("version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: strict\n    max_score: 25\n", encoding="utf-8")
+        self.assertFalse(validate_purpose.validate_purpose(str(p_file), project_root=str(proj))["passed"])
+        self.assertFalse(validate_prd.validate_prd(str(prd_file), str(proj))["passed"])
+        self.assertFalse(validate_plan.validate_plan(str(t_file), project_root=str(proj))["passed"])
+        self.assertFalse(validate_verify.validate_verify("TASK-77", str(proj), db_path)["passed"])
+
+        # 3. Off mode: passes with no slop warnings
+        cfg_path.write_text("version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n    max_score: 25\n", encoding="utf-8")
+        r_off = validate_purpose.validate_purpose(str(p_file), project_root=str(proj))
+        self.assertTrue(r_off["passed"])
+        self.assertEqual(r_off.get("slop_mode"), "off")
+        self.assertFalse(r_off.get("warnings"))
+
+    def test_mcp_spec_check_slop_action_and_cli_alias(self):
+        self.assertEqual(ngpowers_cli.COMMAND_ALIASES.get("check-doc-slop"), "ngpowers.specs.check_doc_slop")
+        self.assertEqual(ngpowers_cli.COMMAND_ALIASES.get("deslop"), "ngpowers.specs.check_doc_slop")
+
+        sample = self._write("README.md", "# Clean Readme\n\nRun `ngpowers doctor` to check setup.\n")
+        raw_out = mcp_server.ngpowers_cli("check-doc-slop", ["--file", str(sample), "--json"])
+        parsed = json.loads(raw_out)
+        self.assertTrue(parsed["passed"])
+        self.assertIn("slop_score", parsed)
+        self.assertEqual(parsed["grade"], "clean")
+
+    def test_skill_strict_validation_and_templates_clean(self):
+        ok, msg = quick_validate.validate_skill(str(ROOT / "skills" / "ngpowers-doc-craft"), strict=True)
+        self.assertTrue(ok, msg)
+
+        wt_template = ROOT / "templates" / "walkthrough.md"
+        self.assertTrue(wt_template.is_file(), "templates/walkthrough.md must exist")
+        res = check_doc_slop.check_doc_slop(str(wt_template))
+        self.assertEqual(res["grade"], "clean", f"templates/walkthrough.md not clean: {res}")
+
+    def test_artifact_size_budget_advisory_strict_and_off(self):
+        proj = Path(self.tmp.name) / "proj_budget"
+        p_file, prd_file, t_file, w_file, db_path = self._build_valid_artifacts(proj)
+        cfg_path = proj / ".ngpowers" / "config.yml"
+
+        # 1. Advisory mode with tiny budget: warns but passes
+        cfg_path.write_text(
+            "version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n"
+            "  size_budgets:\n    mode: advisory\n    purpose_max_bytes: 200\n    prd_max_bytes: 200\n    task_max_bytes: 200\n    walkthrough_max_bytes: 200\n",
+            encoding="utf-8",
+        )
+        r_pur = validate_purpose.validate_purpose(str(p_file), project_root=str(proj))
+        self.assertTrue(r_pur["passed"])
+        self.assertTrue(r_pur["doc_budget_exceeded"])
+        self.assertTrue(any("size budget" in w.lower() for w in r_pur.get("warnings", [])))
+
+        # 2. Strict mode with tiny budget: blocks oversized docs
+        cfg_path.write_text(
+            "version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n"
+            "  size_budgets:\n    mode: strict\n    purpose_max_bytes: 200\n    prd_max_bytes: 200\n    task_max_bytes: 200\n    walkthrough_max_bytes: 200\n",
+            encoding="utf-8",
+        )
+        self.assertFalse(validate_purpose.validate_purpose(str(p_file), project_root=str(proj))["passed"])
+        self.assertFalse(validate_prd.validate_prd(str(prd_file), str(proj))["passed"])
+        self.assertFalse(validate_plan.validate_plan(str(t_file), project_root=str(proj))["passed"])
+        self.assertFalse(validate_verify.validate_verify("TASK-77", str(proj), db_path)["passed"])
+
+        # 3. Off mode: passes with no budget warnings
+        cfg_path.write_text(
+            "version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n"
+            "  size_budgets:\n    mode: off\n    purpose_max_bytes: 200\n",
+            encoding="utf-8",
+        )
+        r_off = validate_purpose.validate_purpose(str(p_file), project_root=str(proj))
+        self.assertTrue(r_off["passed"])
+        self.assertFalse(r_off["doc_budget_exceeded"])
+        self.assertEqual(r_off["doc_budget_mode"], "off")
+
+
+if __name__ == "__main__":
+    unittest.main()

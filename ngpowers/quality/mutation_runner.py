@@ -770,9 +770,31 @@ def _build_test_cmd(test_runner: str, test_files: Sequence[str], tests_dir: str 
     return [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests_dir, "-f"]
 
 
+def _sanitize_pythonpath_for_cwd(pythonpath: str, cwd: str) -> str:
+    """Drop external PYTHONPATH entries containing `tests/__init__.py` so they cannot shadow `cwd/tests/`."""
+    if not pythonpath:
+        return ""
+    norm_cwd = os.path.normcase(os.path.abspath(cwd))
+    kept: List[str] = []
+    for entry in pythonpath.split(os.pathsep):
+        if not entry:
+            continue
+        norm_entry = os.path.normcase(os.path.abspath(entry))
+        if norm_entry != norm_cwd and os.path.isfile(os.path.join(entry, "tests", "__init__.py")):
+            continue
+        kept.append(entry)
+    return os.pathsep.join(kept)
+
+
 def _run_test_suite(cmd: List[str], cwd: str, timeout_sec: float) -> Tuple[str, float, str]:
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if env.get("PYTHONPATH"):
+        sanitized = _sanitize_pythonpath_for_cwd(env["PYTHONPATH"], cwd)
+        if sanitized:
+            env["PYTHONPATH"] = sanitized
+        else:
+            env.pop("PYTHONPATH", None)
     start = time.monotonic()
     try:
         proc = subprocess.run(
