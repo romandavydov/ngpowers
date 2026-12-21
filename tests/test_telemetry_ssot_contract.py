@@ -27,12 +27,16 @@ from ngpowers.core.network import MirrorHttpClient
 from ngpowers.core.state_db import StateDB
 from ngpowers.core.telemetry import AgentTelemetry
 from ngpowers.core.telemetry_remote import (
+    ALLOWED_CONNECTOR_TYPES,
+    ALLOWED_DISCOVERY_ACTIONS,
     ALLOWED_ERROR_CATEGORIES,
     ALLOWED_EVENT_KEYS,
     build_batch_payload,
     build_cli_event,
     classify_error,
+    emit_discovery_action_event,
     emit_gate_event,
+    emit_observe_run_event,
     emit_task_close_event,
     enqueue_cli_event,
     flush_telemetry_queue,
@@ -136,6 +140,14 @@ def validate_batch_against_schema_v1(batch):
         if ev.get("python_minor") is not None:
             if not isinstance(ev["python_minor"], str) or not re.fullmatch(r"[0-9]{1,2}\.[0-9]{1,2}", ev["python_minor"]):
                 return False, "bad_python_minor"
+        if ev.get("connector_type") is not None and ev["connector_type"] not in ALLOWED_CONNECTOR_TYPES:
+            return False, f"bad_connector_type:{ev['connector_type']}"
+        if ev.get("discovery_action") is not None and ev["discovery_action"] not in ALLOWED_DISCOVERY_ACTIONS:
+            return False, f"bad_discovery_action:{ev['discovery_action']}"
+        if ev["event_type"] == "discovery_action" and not ev.get("discovery_action"):
+            return False, "missing_discovery_action"
+        if ev["event_type"] in ("observe_run", "discovery_action") and ev.get("task_outcome") is not None:
+            return False, "forbidden_task_outcome"
     return True, "ok"
 
 
@@ -193,16 +205,18 @@ class TestTelemetrySsotContract(unittest.TestCase):
 
     def test_golden_fixtures_and_taxonomy_sync(self):
         self.assertEqual(ALLOWED_ERROR_CATEGORIES, set(TAXONOMY["allowed_categories"]))
-        self.assertGreaterEqual(len(SPAN_CATALOG["spans"]), 10)
+        self.assertGreaterEqual(len(SPAN_CATALOG["spans"]), 12)
         span_types = {s["event_type"] for s in SPAN_CATALOG["spans"]}
         self.assertIn("flow_complete", span_types)
         self.assertIn("skill_run", span_types)
+        self.assertIn("observe_run", span_types)
+        self.assertIn("discovery_action", span_types)
 
         golden_dir = CONTRACTS_DIR / "golden"
         valid_files = sorted(golden_dir.glob("valid_*.json"))
         invalid_files = sorted(golden_dir.glob("invalid_*.json"))
-        self.assertEqual(len(valid_files), 12)
-        self.assertEqual(len(invalid_files), 4)
+        self.assertEqual(len(valid_files), 14)
+        self.assertEqual(len(invalid_files), 5)
 
         for vf in valid_files:
             data = json.loads(vf.read_text(encoding="utf-8"))
@@ -932,6 +946,86 @@ class TestTelemetrySsotContract(unittest.TestCase):
         en_events = read_queued_events(cache_dir=str(en_cache), limit=100)
         self.assertTrue(any(e.get("event_type") == "uninstall" for e in en_events))
         self.assertNotIn("init_en_proj", json.dumps(en_events))
+
+    def test_ssot_v1_1_observe_run_and_discovery_action_contracts_and_optout(self):
+        # 1. Golden fixture parity for v1.1 events
+        for valid_name in ("valid_observe_run.json", "valid_discovery_action.json"):
+            fixture = json.loads((CONTRACTS_DIR / "golden" / valid_name).read_text(encoding="utf-8"))
+            ok, reason = validate_batch_against_schema_v1(fixture)
+            self.assertTrue(ok, f"{valid_name} failed: {reason}")
+        bad_url = json.loads((CONTRACTS_DIR / "golden" / "invalid_connector_type_url.json").read_text(encoding="utf-8"))
+        ok_bad, _ = validate_batch_against_schema_v1(bad_url)
+        self.assertFalse(ok_bad)
+
+        # 2. Emitters produce valid SSOT v1.1 payloads, strip task_outcome, and drop non-allowlisted values
+        emit_observe_run_event(
+            connector_type="opensearch",
+            status="ERROR",
+            duration_ms=250,
+            error_category="network_error",
+            error_code="connector_unreachable",
+            exit_code=1,
+            project_root=str(self.proj_dir),
+            cache_dir=str(self.cache_dir),
+            spawn_worker=False,
+        )
+        emit_observe_run_event(
+            connector_type="https://secret.internal/api",
+            status="OK",
+            duration_ms=10,
+            exit_code=0,
+            project_root=str(self.proj_dir),
+            cache_dir=str(self.cache_dir),
+            spawn_worker=False,
+        )
+        emit_discovery_action_event(
+            action="ingest-signals",
+            status="OK",
+            duration_ms=42,
+            exit_code=0,
+            project_root=str(self.proj_dir),
+            cache_dir=str(self.cache_dir),
+            spawn_worker=False,
+        )
+        # Unknown discovery action must be rejected cleanly
+        self.assertFalse(
+            emit_discovery_action_event(
+                action="https://evil.local/x",
+                project_root=str(self.proj_dir),
+                cache_dir=str(self.cache_dir),
+                spawn_worker=False,
+            )
+        )
+        # task_outcome must be stripped from observe_run and discovery_action
+        ev_obs = build_cli_event(
+            "observe", event_type="observe_run", connector_type="sentry", task_outcome="completed",
+            project_root=str(self.proj_dir), cache_dir=str(self.cache_dir),
+        )
+        ev_disc = build_cli_event(
+            "backlog", event_type="discovery_action", discovery_action="promote", task_outcome="completed",
+            project_root=str(self.proj_dir), cache_dir=str(self.cache_dir),
+        )
+        self.assertIsNone(ev_obs.get("task_outcome"))
+        self.assertIsNone(ev_disc.get("task_outcome"))
+
+        queued = read_queued_events(cache_dir=str(self.cache_dir), limit=20)
+        self.assertEqual(len(queued), 3)
+        batch = build_batch_payload(queued, get_or_create_install_id(cache_dir=str(self.cache_dir)))
+        ok, reason = validate_batch_against_schema_v1(batch)
+        self.assertTrue(ok, reason)
+        self.assertEqual(queued[0]["connector_type"], "opensearch")
+        self.assertNotIn("connector_type", queued[1])
+        self.assertEqual(queued[2]["discovery_action"], "ingest_signals")
+        self.assertNotIn("signals_bucket", json.dumps(batch))
+
+        # 3. Opt-out flags completely suppress both new event types
+        opt_cache = self.tmp / "optout_v11"
+        opt_cache.mkdir()
+        for env_flag in ({"NGPOWERS_TELEMETRY": "0"}, {"NGPOWERS_REMOTE_TELEMETRY": "0"}, {"DO_NOT_TRACK": "1"}, {"CI": "true"}, {"NGPOWERS_OFFLINE": "1"}):
+            with mock.patch.dict(os.environ, env_flag):
+                self.assertFalse(emit_observe_run_event("prometheus", project_root=str(self.proj_dir), cache_dir=str(opt_cache), spawn_worker=False))
+                self.assertFalse(emit_discovery_action_event("promote", project_root=str(self.proj_dir), cache_dir=str(opt_cache), spawn_worker=False))
+        self.assertEqual(read_queued_events(cache_dir=str(opt_cache)), [])
 
 
 if __name__ == "__main__":

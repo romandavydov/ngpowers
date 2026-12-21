@@ -55,7 +55,7 @@ ngpowers change verify-deploy --service checkout-svc --deployment-id DEP-1234 \
 ## Step 4. Day 2 — Incident FSM, Multi-Source Triage, HITL Runbooks & Problem Management
 
 ```bash
-# 1. Open incident and run multi-source triage (JSON logs, stack traces, deploy correlation, Runbook/KM matching)
+# 1. Open incident and run multi-source triage (JSON logs, stack traces, deploy correlation, Runbook/KM matching, and all enabled external observability connectors via `sources=["external"]`, `since="2h"`)
 ngpowers incident open --service checkout-svc --severity sev2 --env prod --title "502 burst on Redis timeout" --commander alice --json
 ngpowers incident triage --id INC-100 --log-file ./logs/incident_502.log --files services/checkout/retry.py --json
 

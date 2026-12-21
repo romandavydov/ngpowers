@@ -342,6 +342,41 @@ class TestEventDaemonAndCrashRecovery(unittest.TestCase):
         self.assertIn("restart: unless-stopped", tpl_docker)
         self.assertIn("[Unit]", tpl_systemd)
 
+    def test_opensearch_post_sentry_and_zabbix_events_connectors(self):
+        store = event_store.EventStore(project_root=self.root, db_path=self.db_path)
+        calls = []
+
+        def fake_get(url, **kwargs):
+            calls.append(("GET", url))
+            if "/api/0/projects/" in url:
+                return [{"shortId": "API-9", "title": "NullPointer", "culprit": "svc.py", "level": "error", "lastSeen": "2026-12-21T09:00:00Z"}], None
+            if "/api/v1/monitor" in url:
+                return [{"id": 10, "name": "5xx burst", "overall_state": "Alert"}], None
+            return None, "unexpected"
+
+        def fake_req(url, method="GET", json_body=None, **kwargs):
+            calls.append((method, url, json_body))
+            if "/api/console/proxy" in url:
+                return {"hits": {"hits": [{"_source": {"@timestamp": "2026-12-21T09:05:00Z", "level": "error", "message": "PVS timeout"}}]}}, None
+            if "/internal/bsearch" in url:
+                return {"rawResponse": {"hits": {"hits": [{"_source": {"@timestamp": "2026-12-21T09:06:00Z", "level": "error", "message": "PVS bsearch error"}}]}}}, None
+            if url.endswith("/api_jsonrpc.php"):
+                return {"jsonrpc": "2.0", "result": [{"eventid": "77", "name": "Disk 95%", "severity": "4"}]}, None
+            return None, "unexpected"
+
+        sources = [
+            {"id": "os1", "type": "log_stream", "driver": "opensearch", "url": "http://pvs.local", "mode": "osd_proxy", "tenant": "team", "index": "logs-*"},
+            {"id": "os2", "type": "log_stream", "driver": "opensearch", "url": "http://pvs.local", "mode": "osd_bsearch", "tenant": "team", "index": "logs-*"},
+            {"id": "sn1", "type": "log_stream", "driver": "sentry", "org": "acme", "project": "api"},
+            {"id": "zb1", "type": "metrics_alert", "driver": "zabbix", "url": "http://zbx.local"},
+            {"id": "dd1", "type": "metrics_alert", "driver": "datadog", "url": "http://dd.local"},
+        ]
+        res = event_connectors.poll_all_sources(sources, self.root, store, http_get_fn=fake_get, http_request_fn=fake_req)
+        self.assertEqual(len(res["events"]), 5)
+        self.assertTrue(any(c[0] == "POST" and "/api/console/proxy" in c[1] for c in calls))
+        self.assertTrue(any(c[0] == "POST" and "/internal/bsearch" in c[1] for c in calls))
+        self.assertTrue(any(c[0] == "POST" and c[1].endswith("/api_jsonrpc.php") for c in calls))
+
 
 if __name__ == "__main__":
     unittest.main()

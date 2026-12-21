@@ -51,6 +51,28 @@ class TestWave4MetricsOntologyPortfolio(unittest.TestCase):
         metric_names = {x["name"] for x in otlp["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]}
         self.assertIn("ngpowers.dora.lead_time_hours", metric_names)
         self.assertIn("ngpowers.competency.spof_count", metric_names)
+        self.assertIn("ngpowers.product.evidence_backed_backlog_pct", metric_names)
+        self.assertIn("ngpowers.product.outcome_review_coverage_pct", metric_names)
+        self.assertIn("ngpowers.observability.configured_connectors_count", metric_names)
+        self.assertIn("evidence_backed_backlog_pct", m["product"])
+        self.assertIn("signals_by_source", m["product"])
+        self.assertIn("configured_connectors", m["observability"])
+
+        # Multiple outcome reviews on the same completed task must not inflate coverage above distinct count
+        db.init_task("T-3", "feat/T-3", track="full", accountable_human="alice")
+        db.update_task_state("T-3", phase=4, status="completed")
+        db.run_query(
+            "INSERT INTO outcome_reviews (review_id, task_id, verdict, reviewed_by) VALUES ('REV-1', 'T-1', 'iterate', 'alice');",
+            commit=True,
+        )
+        db.run_query(
+            "INSERT INTO outcome_reviews (review_id, task_id, verdict, reviewed_by) VALUES ('REV-2', 'T-1', 'outcome_verified', 'alice');",
+            commit=True,
+        )
+        m2 = metrics_exporter.compute_metrics(project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(m2["sdd"]["completed_tasks"], 2)
+        self.assertEqual(m2["product"]["outcome_reviews_count"], 2)
+        self.assertEqual(m2["product"]["outcome_review_coverage_pct"], 50.0)
 
         html_out = os.path.join(self.proj, ".ngpowers", "reports", "metrics.html")
         metrics_exporter.export_metrics("html", output_path=html_out, project_root=self.proj, db_path=self.db_path)

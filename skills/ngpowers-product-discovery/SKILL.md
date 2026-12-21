@@ -28,11 +28,11 @@ Before executing any PO mode below (even when the user simply brings a raw idea 
    ```
 2. If `needs_setup == true` (`product_context.md` is missing OR `observability_configured == false`), **ask the user via a concise Grill-Me onboarding block instead of requesting manual YAML edits**: inspect `README.md` / `service_spec.md` / `SYSTEM_MAP.md` (`As-Is`) and present 2–4 targeted questions in the user's active language:
    - **If `product_context.md` is missing:** propose a pre-filled draft (North Star Metric, target segment, 1–2 Anti-Goals) inferred from the repo so the user can simply confirm or tweak it.
-   - **If `observability_configured == false`:** explicitly ask whether the user wants to connect read-only **Prometheus / Grafana / Loki** (presenting any auto-detected URLs from `detected_observability` as defaults, plus reminding that tokens stay strictly in ENV vars) OR work locally on code, `state.db`, AI-PSLC, and `docs/signals/`.
+   - **If `observability_configured == false`:** explicitly ask whether the user wants to connect read-only observability stacks (e.g. **Prometheus / Grafana / Loki**, **OpenSearch / Elasticsearch / Kibana / PVS**, **Sentry**, **ClickHouse**, **Alertmanager**, **Datadog**, **PostHog**, **Zabbix**, **Tempo / Jaeger**, **Trackers**, or declarative `http_json` / `custom_pipe`; presenting any auto-detected URLs from `detected_observability` as defaults and reminding that tokens stay strictly in ENV vars) OR work locally on code, `state.db`, AI-PSLC, and `docs/signals/`.
 3. Immediately apply the user's answers via:
    ```bash
    ngpowers backlog setup --owner "<human>" --north-star "<NSM>" --segment "<seg>" \
-     [--prometheus-url "<url>" --grafana-url "<url>" --grafana-token-env "GRAFANA_API_TOKEN" --loki-url "<url>" | --skip-observability] --json
+     [--prometheus-url "<url>" --grafana-url "<url>" --grafana-token-env "GRAFANA_API_TOKEN" --opensearch-url "<url>" --sentry-url "<url>" --clickhouse-url "<url>" | --skip-observability] --json
    ```
    This creates `docs/product/product_context.md`, `docs/signals/`, and saves `observability.configured: true` into `.ngpowers/config.yml` so subsequent runs proceed directly without re-asking.
 
@@ -50,10 +50,10 @@ Choose the mode matching the user's request (or run Modes 1 -> 2 -> 3 sequential
 ### Mode 2: Multi-Source Signal Synthesis & Opportunity Solution Tree (OST)
 1. Collect live and local signals in a single compressed digest (`<40` lines) via CLI or local FastMCP:
    ```bash
-   ngpowers observe --service <service_id> --json
+   ngpowers observe --service <service_id> --since 24h --json
    ngpowers backlog ingest-signals --service <service_id> --json
    ```
-   *(Sources automatically fused when configured: Prometheus/VictoriaMetrics PromQL, Grafana Alerts/Dashboards, Loki LogQL, `docs/signals/` CSV/JSONL/MD feedback dumps, local logs, PSLC `ops_feedback_events` / recurring `problems` / SLO Error Budget burn / `hotspot_files`, PDLC `defects` / `spec_drift`, and external MCP connector hints from `config.yml`.)*
+   *(Sources automatically fused when configured: Prometheus/VictoriaMetrics, Grafana Alerts/Dashboards, Loki, OpenSearch/Elasticsearch/Kibana/PVS, Sentry/GlitchTip, ClickHouse read-only, Alertmanager, Datadog, PostHog, Zabbix, Tempo/Jaeger traces, GitHub/GitLab/Jira/YouTrack trackers, declarative `http_json`, shell-free `custom_pipe`, `docs/signals/` CSV/JSONL/MD dumps, local logs, PSLC `ops_feedback_events` / recurring `problems` / SLO Error Budget burn, PDLC `defects` / `vulnerabilities`, and external MCP hints. Run `ngpowers observe --list-connectors` to inspect all options.)*
 2. Inspect `As-Is` specs (`service_spec.md`, `frontend_spec.md`) and `ngpowers portfolio status --json` to spot UX friction, missing states, or architectural bottlenecks.
 3. Map clustered problems to **Opportunities** tied to a target Outcome from `product_context.md` (see [references/ost_and_scoring_guide.md](references/ost_and_scoring_guide.md)):
    ```bash

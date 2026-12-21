@@ -2,7 +2,7 @@
 
 # Case 9: Modular `ngpowers-events` (Tier 2 Daemon, Built-in Analyzer, Dashboard, Smart Dedup & Event Doctor)
 
-**Context:** A developer or team on a large project wants to feed live streams into their local workspace (file/Docker/K8s/Loki logs, Prometheus/Grafana metrics, IMAP mail, GitHub issues, or a `custom_pipe` script). This avoids alert fatigue from log storms of `100500` identical `ERROR` lines, runs **without external CLI agent sprawl**, and triages proposals in a local dashboard.
+**Context:** A developer or team on a large project wants to feed live streams into their local workspace (file/Docker/K8s/Loki/OpenSearch/Elasticsearch/PVS proxy & `bsearch` logs, Sentry issues, Prometheus/Grafana/Alertmanager/Datadog/Zabbix alerts & metrics, IMAP mail, GitHub issues, or a `custom_pipe` script). This avoids alert fatigue from log storms of `100500` identical `ERROR` lines, runs **without external CLI agent sprawl**, and triages proposals in a local dashboard.
 
 **Key property:** The `events` addon is completely **orthogonal** to `pdlc`, `pslc`, and `e2e` — toggled with one command cleanly and **without touching OS autostart**.
 

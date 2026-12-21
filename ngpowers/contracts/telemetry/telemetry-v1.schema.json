@@ -76,6 +76,8 @@
             "task_close",
             "gate_check",
             "skill_run",
+            "observe_run",
+            "discovery_action",
             "uninstall"
           ]
         },
@@ -271,6 +273,51 @@
             {
               "type": "string",
               "pattern": "^[0-9]{1,2}\\.[0-9]{1,2}$"
+            },
+            { "type": "null" }
+          ]
+        },
+        "connector_type": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "prometheus",
+                "grafana",
+                "loki",
+                "opensearch",
+                "sentry",
+                "clickhouse",
+                "alertmanager",
+                "datadog",
+                "posthog",
+                "zabbix",
+                "traces",
+                "tracker",
+                "http_json",
+                "custom_pipe",
+                "files",
+                "commands",
+                "internal"
+              ]
+            },
+            { "type": "null" }
+          ]
+        },
+        "discovery_action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "setup",
+                "ingest_signals",
+                "opp_add",
+                "backlog_add",
+                "prioritize",
+                "approve",
+                "promote",
+                "outcome_review"
+              ]
             },
             { "type": "null" }
           ]

@@ -142,6 +142,8 @@ class AgentTelemetry:
                     skill=attrs.get("telemetry.skill"),
                     rework_iteration=attrs.get("telemetry.rework_iteration"),
                     context_budget_pct=attrs.get("telemetry.context_budget_pct"),
+                    connector_type=attrs.get("telemetry.connector_type"),
+                    discovery_action=attrs.get("telemetry.discovery_action"),
                     env=self._env,
                 )
             except Exception:
@@ -223,6 +225,8 @@ class AgentTelemetry:
         total_duration_ms = 0
         total_tokens_saved = 0
         total_raw_tokens = 0
+        durations: List[int] = []
+        by_error_category: Dict[str, int] = {}
         tool_stats: Dict[str, Dict[str, int]] = {}
 
         for s in spans:
@@ -232,10 +236,13 @@ class AgentTelemetry:
             attrs = s.get("attributes") or {}
 
             total_duration_ms += dur
+            durations.append(dur)
             if code == "OK":
                 ok_count += 1
             else:
                 error_count += 1
+                err_cat = str(attrs.get("telemetry.error_category") or "unknown_error")
+                by_error_category[err_cat] = by_error_category.get(err_cat, 0) + 1
 
             saved = int(attrs.get("tokens_saved", 0) or 0)
             raw_tok = int(attrs.get("raw_tokens_estimated", 0) or 0)
@@ -256,6 +263,10 @@ class AgentTelemetry:
             tool_stats[name]["tokens_saved"] += saved
 
         avg_duration_ms = round(total_duration_ms / total_spans, 1) if total_spans else 0.0
+        sorted_durs = sorted(durations)
+        p50_duration_ms = float(sorted_durs[(len(sorted_durs) - 1) // 2]) if sorted_durs else 0.0
+        p95_idx = min(len(sorted_durs) - 1, int(round(0.95 * (len(sorted_durs) - 1)))) if sorted_durs else 0
+        p95_duration_ms = float(sorted_durs[p95_idx]) if sorted_durs else 0.0
         error_rate_pct = round((error_count / total_spans) * 100.0, 1) if total_spans else 0.0
         compression_ratio_pct = (
             round((total_tokens_saved / total_raw_tokens) * 100.0, 1)
@@ -271,6 +282,9 @@ class AgentTelemetry:
             "error_rate_pct": error_rate_pct,
             "total_duration_ms": total_duration_ms,
             "avg_duration_ms": avg_duration_ms,
+            "p50_duration_ms": p50_duration_ms,
+            "p95_duration_ms": p95_duration_ms,
+            "by_error_category": by_error_category,
             "total_raw_tokens_estimated": total_raw_tokens,
             "total_tokens_saved": total_tokens_saved,
             "compression_ratio_pct": compression_ratio_pct,
@@ -389,9 +403,12 @@ def main():
         print(" [NGPowers Agent Telemetry & Token Efficiency Report]")
         print("=" * 70)
         print(f" Total Tool Spans     : {summary['total_spans']} (OK: {summary['ok_count']}, Errors: {summary['error_count']}, Rate: {summary['error_rate_pct']}%)")
-        print(f" Total Duration       : {summary['total_duration_ms']}ms (Avg: {summary['avg_duration_ms']}ms)")
+        print(f" Total Duration       : {summary['total_duration_ms']}ms (Avg: {summary['avg_duration_ms']}ms | P50: {summary['p50_duration_ms']}ms | P95: {summary['p95_duration_ms']}ms)")
         print(f" Raw Tokens Analyzed  : ~{summary['total_raw_tokens_estimated']:,} tokens")
         print(f" Context Tokens Saved : ~{summary['total_tokens_saved']:,} tokens ({summary['compression_ratio_pct']}% reduction)")
+        if summary.get("by_error_category"):
+            cats_str = ", ".join(f"{k}={v}" for k, v in sorted(summary["by_error_category"].items(), key=lambda x: -x[1]))
+            print(f" Errors by Category   : {cats_str}")
         print("-" * 70)
         for tool_name, st in sorted(summary["by_tool"].items(), key=lambda x: -x[1]["calls"]):
             print(f"  * {tool_name:<30} | Calls: {st['calls']:<4} | Saved: ~{st['tokens_saved']:,} tok | Time: {st['total_duration_ms']}ms")

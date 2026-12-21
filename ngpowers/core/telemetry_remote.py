@@ -77,8 +77,48 @@ ALLOWED_EVENT_TYPES = frozenset({
     "task_close",
     "gate_check",
     "skill_run",
+    "observe_run",
+    "discovery_action",
     "uninstall",
 })
+
+ALLOWED_CONNECTOR_TYPES = frozenset({
+    "prometheus",
+    "grafana",
+    "loki",
+    "opensearch",
+    "sentry",
+    "clickhouse",
+    "alertmanager",
+    "datadog",
+    "posthog",
+    "zabbix",
+    "traces",
+    "tracker",
+    "http_json",
+    "custom_pipe",
+    "files",
+    "commands",
+    "internal",
+})
+
+ALLOWED_DISCOVERY_ACTIONS = frozenset({
+    "setup",
+    "ingest_signals",
+    "opp_add",
+    "backlog_add",
+    "prioritize",
+    "approve",
+    "promote",
+    "outcome_review",
+})
+
+_DISCOVERY_ACTION_ALIASES: Dict[str, str] = {
+    "ingest-signals": "ingest_signals",
+    "opp-add": "opp_add",
+    "add": "backlog_add",
+    "outcome-review": "outcome_review",
+}
 
 ALLOWED_OS = frozenset({"windows", "macos", "linux", "other"})
 ALLOWED_CHANNELS = frozenset({"git", "pypi", "local", "unknown"})
@@ -146,6 +186,12 @@ CANONICAL_ERROR_CODES: Dict[str, str] = {
     "dns_failed": "network_error",
     "tls_failed": "network_error",
     "http_upstream_error": "network_error",
+    "connector_unreachable": "network_error",
+    "connector_tls_failed": "network_error",
+    "connector_auth_failed": "config_error",
+    "connector_config_invalid": "config_error",
+    "connector_query_failed": "validation_error",
+    "connector_timeout": "timeout_error",
     "file_not_found": "io_error",
     "permission_denied": "io_error",
     "io_failed": "io_error",
@@ -210,6 +256,8 @@ ALLOWED_EVENT_KEYS = frozenset({
     "phase",
     "mode",
     "python_minor",
+    "connector_type",
+    "discovery_action",
 })
 
 FALLBACK_ERROR: Tuple[str, str] = ("internal_error", "unclassified_error")
@@ -714,8 +762,25 @@ def _sanitize_event_dict(raw: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         out["project_hash"] = proj_hash
 
     task_outcome = str(raw.get("task_outcome") or "").strip().lower()
-    if task_outcome in ALLOWED_TASK_OUTCOMES and event_type != "flow_complete":
+    if task_outcome in ALLOWED_TASK_OUTCOMES and event_type not in ("flow_complete", "observe_run", "discovery_action"):
         out["task_outcome"] = task_outcome
+
+    raw_conn_type = raw.get("connector_type")
+    if raw_conn_type is not None:
+        norm_conn = str(raw_conn_type).strip().lower()
+        if norm_conn in ALLOWED_CONNECTOR_TYPES:
+            out["connector_type"] = norm_conn
+
+    raw_disc_action = raw.get("discovery_action")
+    if raw_disc_action is not None:
+        norm_disc = str(raw_disc_action).strip().lower()
+        norm_disc = _DISCOVERY_ACTION_ALIASES.get(norm_disc, norm_disc)
+        if norm_disc in ALLOWED_DISCOVERY_ACTIONS:
+            out["discovery_action"] = norm_disc
+        elif event_type == "discovery_action":
+            return None
+    elif event_type == "discovery_action":
+        return None
 
     raw_err_cat = raw.get("error_category")
     raw_err_code = raw.get("error_code")
@@ -802,6 +867,8 @@ def build_cli_event(
     context_budget_pct: Optional[int] = None,
     phase: Optional[str] = None,
     mode: Optional[str] = None,
+    connector_type: Optional[str] = None,
+    discovery_action: Optional[str] = None,
     channel: Optional[str] = None,
     is_dev: Optional[bool] = None,
     cache_dir: Optional[str] = None,
@@ -851,7 +918,9 @@ def build_cli_event(
         "os": normalize_os(),
         "app_version": app_ver,
         "project_hash": compute_project_hash(project_root, install_id),
-        "task_outcome": None if eff_event_type == "flow_complete" else task_outcome,
+        "task_outcome": None if eff_event_type in ("flow_complete", "observe_run", "discovery_action") else task_outcome,
+        "connector_type": connector_type,
+        "discovery_action": discovery_action,
         "error_category": eff_err_cat,
         "error_code": eff_err_code,
         "exit_code": eff_exit_code,
@@ -938,6 +1007,8 @@ def enqueue_cli_event(
     context_budget_pct: Optional[int] = None,
     phase: Optional[str] = None,
     mode: Optional[str] = None,
+    connector_type: Optional[str] = None,
+    discovery_action: Optional[str] = None,
     cache_dir: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
     spawn_worker: bool = True,
@@ -970,6 +1041,8 @@ def enqueue_cli_event(
             context_budget_pct=context_budget_pct,
             phase=phase,
             mode=mode,
+            connector_type=connector_type,
+            discovery_action=discovery_action,
             cache_dir=cdir,
             env=env,
             exc=exc,
@@ -1171,6 +1244,79 @@ def emit_profile_configured_event(
     )
 
 
+def emit_observe_run_event(
+    connector_type: Optional[str] = None,
+    status: str = "OK",
+    duration_ms: int = 0,
+    *,
+    phase: Optional[str] = "p-1",
+    error_category: Optional[str] = None,
+    error_code: Optional[str] = None,
+    exit_code: Optional[int] = 0,
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    spawn_worker: bool = True,
+) -> bool:
+    """Emit canonical SSOT v1.1 `observe_run` signal (allowlisted `connector_type`, no `task_outcome`)."""
+    mark_cli_telemetry_emitted("domain_event")
+    clean_conn = str(connector_type).strip().lower() if connector_type is not None else None
+    if clean_conn is not None and clean_conn not in ALLOWED_CONNECTOR_TYPES:
+        clean_conn = None
+    return enqueue_cli_event(
+        command="observe",
+        status=status,
+        duration_ms=duration_ms,
+        event_type="observe_run",
+        project_root=project_root,
+        connector_type=clean_conn,
+        phase=phase,
+        error_category=error_category,
+        error_code=error_code,
+        exit_code=exit_code,
+        cache_dir=cache_dir,
+        env=env,
+        spawn_worker=spawn_worker,
+    )
+
+
+def emit_discovery_action_event(
+    action: str,
+    status: str = "OK",
+    duration_ms: int = 0,
+    *,
+    phase: Optional[str] = "p-1",
+    error_category: Optional[str] = None,
+    error_code: Optional[str] = None,
+    exit_code: Optional[int] = 0,
+    project_root: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    spawn_worker: bool = True,
+) -> bool:
+    """Emit canonical SSOT v1.1 `discovery_action` funnel event (allowlisted action, no `task_outcome`)."""
+    norm_action = str(action or "").strip().lower()
+    norm_action = _DISCOVERY_ACTION_ALIASES.get(norm_action, norm_action)
+    if norm_action not in ALLOWED_DISCOVERY_ACTIONS:
+        return False
+    mark_cli_telemetry_emitted("domain_event")
+    return enqueue_cli_event(
+        command="backlog",
+        status=status,
+        duration_ms=duration_ms,
+        event_type="discovery_action",
+        project_root=project_root,
+        discovery_action=norm_action,
+        phase=phase,
+        error_category=error_category,
+        error_code=error_code,
+        exit_code=exit_code,
+        cache_dir=cache_dir,
+        env=env,
+        spawn_worker=spawn_worker,
+    )
+
+
 def maybe_enqueue_span(
     name: str,
     duration_ms: int,
@@ -1191,6 +1337,8 @@ def maybe_enqueue_span(
     skill: Optional[str] = None,
     rework_iteration: Optional[int] = None,
     context_budget_pct: Optional[int] = None,
+    connector_type: Optional[str] = None,
+    discovery_action: Optional[str] = None,
     cache_dir: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
 ) -> bool:
@@ -1219,6 +1367,8 @@ def maybe_enqueue_span(
         context_budget_pct=context_budget_pct,
         mode=mode,
         phase=phase,
+        connector_type=connector_type,
+        discovery_action=discovery_action,
         cache_dir=cache_dir,
         env=env,
         spawn_worker=True,

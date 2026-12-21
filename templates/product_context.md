@@ -23,9 +23,9 @@
 ## 3. Core Product Metrics (Value, Engagement, Quality)
 | Axis | Metric | Current | Target | Source / PromQL / Dashboard |
 | :--- | :--- | :--- | :--- | :--- |
-| **Value** | [e.g., Activation Rate / Conversion] | [%] | [%] | [Grafana / Prometheus / CSV] |
-| **Engagement** | [e.g., D7 Retention / WAU/MAU] | [%] | [%] | [Source] |
-| **Quality / Reliability** | [e.g., SLO Availability / p99 / Error Rate] | [%] | [%] | [Prometheus / PSLC Service Passport] |
+| **Value** | [e.g., Activation Rate / Conversion] | [%] | [%] | [ClickHouse / PostHog / Prometheus / CSV] |
+| **Engagement** | [e.g., D7 Retention / WAU/MAU] | [%] | [%] | [PostHog / ClickHouse / CSV] |
+| **Quality / Reliability** | [e.g., SLO Availability / p99 / Error Rate] | [%] | [%] | [Prometheus / Grafana / OpenSearch / Sentry / PSLC] |
 
 ## 4. Current Quarter Strategic Bets
 1. **[Bet 1]:** [Focus area and expected NSM impact]

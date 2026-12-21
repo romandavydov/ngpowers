@@ -348,7 +348,8 @@ def emit_ops_feedback(
 
     # Feed PSLC reliability incident directly into Product Discovery signal stream
     try:
-        from ngpowers.ops.observability_connectors import _make_signal, persist_signals
+        from ngpowers.observability.models import make_signal as _make_signal
+        from ngpowers.ops.observability_connectors import persist_signals
         pslc_sig = _make_signal(
             source_type="pslc_ops",
             service_id=service_id,

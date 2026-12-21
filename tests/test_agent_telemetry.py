@@ -116,8 +116,21 @@ class TestAgentTelemetry(unittest.TestCase):
         self.assertEqual(summary["total_raw_tokens_estimated"], 3000)
         self.assertEqual(summary["total_tokens_saved"], 2600)
         self.assertGreater(summary["compression_ratio_pct"], 80.0)
+        self.assertEqual(summary["p50_duration_ms"], 40.0)
+        self.assertEqual(summary["p95_duration_ms"], 120.0)
+        self.assertEqual(summary["by_error_category"], {})
         self.assertIn("tool.repo_skeletonizer", summary["by_tool"])
         self.assertEqual(summary["by_tool"]["tool.repo_skeletonizer"]["tokens_saved"], 1700)
+
+        self.telemetry.record_span(
+            name="observe.collect",
+            duration_ms=250,
+            status="ERROR",
+            task_id="TASK-777",
+            attributes={"telemetry.error_category": "network_error"},
+        )
+        err_summary = self.telemetry.get_telemetry_summary(task_id="TASK-777")
+        self.assertEqual(err_summary["by_error_category"].get("network_error"), 1)
 
 
 if __name__ == "__main__":

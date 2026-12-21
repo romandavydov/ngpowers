@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T22:14:00.442887+00:00",
+  "generated_at": "2026-12-21T18:06:24.405326+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -27,7 +27,7 @@
       "references/stacks/ts-js-web.md": "9445ee9e452e8246a379d588b06a0483e516856277b67926d1121db91987681a"
     },
     "ngpowers-bootstrap": {
-      "SKILL.md": "a0e34d0078ab747ec4d09aa2a72d98a3a2a1cb9f690796f7eeb965e773c9539f",
+      "SKILL.md": "3767a8fc899f0de48f6014def4c3a2fbc9ddb3f1288cd633046b5393bc3963c4",
       "references/bootstrap-deep-scan.md": "03dc5627235e46406ca6d451742c5a0465270504aa28965e8a708360a169afea"
     },
     "ngpowers-bundle-optimizer": {
@@ -126,7 +126,7 @@
       "SKILL.md": "98301e7abfd78caf143d74fab55ec071220c7e40628f38cc0c8f1924d53d96c5"
     },
     "ngpowers-product-discovery": {
-      "SKILL.md": "7f29629bae699cd6e30c6385e7e6491aac87f9ba95bebf37e5e62ead3e71a3e2",
+      "SKILL.md": "0f9309e387a6fbf145635c9af80b4b986ad34baa86d0357ff3b2721b1ec7f72f",
       "references/ost_and_scoring_guide.md": "26f21b6f424d85a1356464f96e7f57b1eabd91a9a2e5f99ad3d5abf16f39671a"
     },
     "ngpowers-pslc-change-risk": {
@@ -149,7 +149,7 @@
       "SKILL.md": "b08e829be0a9a3cf441d9872d9b25b8d849adade593183f7856d4911a1dc5687"
     },
     "ngpowers-pslc-triage": {
-      "SKILL.md": "41370d1b62798b225b9e136e8e1bbcd66a4aee7b3004f9a598cc158fe61345fa"
+      "SKILL.md": "ed3bcb8b499d2446baf660efe424b9fa2834058a448ee45622369a043607a4f7"
     },
     "ngpowers-purpose": {
       "SKILL.md": "83db9cf6cd14719608c577114a50224aa7f687b936389264e94b7de8ae6c6830",

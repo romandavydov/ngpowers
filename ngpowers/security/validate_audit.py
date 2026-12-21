@@ -20,7 +20,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from ngpowers.core.config import bootstrap_framework_paths, get_project_root, get_security_config
-from ngpowers.ops.observability_connectors import _make_signal, persist_signals
+from ngpowers.observability.models import make_signal as _make_signal
+from ngpowers.ops.observability_connectors import persist_signals
 from ngpowers.core.policy_engine import append_audit_event
 from ngpowers.core.state_db import StateDB, resolve_db_path
 

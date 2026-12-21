@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "install_id": "550e8400-e29b-41d4-a716-446655440021",
+  "events": [
+    {
+      "event_id": "ev-observe-ok-0001",
+      "occurred_at": "2026-12-21T10:00:00Z",
+      "event_type": "observe_run",
+      "command": "observe",
+      "connector_type": "prometheus",
+      "preset": "pdlc_standard",
+      "ide": "antigravity",
+      "os": "linux",
+      "python_minor": "3.12",
+      "app_version": "2.4.0",
+      "project_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+      "phase": "p-1",
+      "duration_ms": 145,
+      "exit_code": 0,
+      "channel": "pypi",
+      "is_dev": false
+    },
+    {
+      "event_id": "ev-observe-err-0002",
+      "occurred_at": "2026-12-21T10:01:00Z",
+      "event_type": "observe_run",
+      "command": "observe",
+      "connector_type": "grafana",
+      "preset": "pdlc_standard",
+      "ide": "antigravity",
+      "os": "linux",
+      "python_minor": "3.12",
+      "app_version": "2.4.0",
+      "project_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+      "phase": "p-1",
+      "duration_ms": 5002,
+      "exit_code": 1,
+      "error_category": "network_error",
+      "error_code": "connector_unreachable",
+      "channel": "pypi",
+      "is_dev": false
+    }
+  ]
+}

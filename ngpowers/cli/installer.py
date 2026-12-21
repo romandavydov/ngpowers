@@ -280,26 +280,64 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
             obs_hints = detect_observability_hints(target_dir)
         except Exception:
             obs_hints = {}
-        detected_obs_names = [k for k in ("prometheus", "grafana", "loki") if (obs_hints.get(k) or {}).get("detected")]
+        _obs_hint_keys = (
+            "prometheus", "grafana", "loki", "opensearch", "kibana",
+            "sentry", "clickhouse", "alertmanager", "datadog", "posthog", "zabbix", "traces",
+        )
+        detected_obs_names = [k for k in _obs_hint_keys if (obs_hints.get(k) or {}).get("detected")]
         print("\nStep 7 - Product Owner Context & Observability (Optional, auto-detected):")
         if detected_obs_names:
             print(f"  [Auto-detected observability hints]: {', '.join(detected_obs_names)}")
         init_product_ctx = ask("  Create docs/product/product_context.md if missing? (y/n)", "y").lower().startswith("y")
         want_obs = ask(
-            "  Connect read-only Observability (Prometheus / Grafana / Loki) for PO & SRE? (y/n)",
+            "  Connect read-only Observability (Prometheus / Grafana / Loki / OpenSearch / Sentry / ClickHouse / ...) for PO & SRE? (y/n)",
             "y" if detected_obs_names else "n",
         ).lower().startswith("y")
         if want_obs:
-            p_url = ask("    Prometheus / VictoriaMetrics URL (Enter to skip)", (obs_hints.get("prometheus") or {}).get("url_hint", ""))
-            g_url = ask("    Grafana URL (Enter to skip)", (obs_hints.get("grafana") or {}).get("url_hint", ""))
+            available_obs = (
+                "prometheus", "grafana", "loki", "opensearch", "sentry",
+                "clickhouse", "alertmanager", "datadog", "posthog", "zabbix", "traces",
+            )
+            default_list: List[str] = []
+            for k in detected_obs_names:
+                mapped = "opensearch" if k == "kibana" else k
+                if mapped in available_obs and mapped not in default_list:
+                    default_list.append(mapped)
+            default_sel = ",".join(default_list) if default_list else "prometheus,grafana"
+            print(f"    Available: {', '.join(available_obs)} (or 'all')")
+            sel_raw = ask("    Select connectors (comma-separated)", default_sel)
+            sel_tokens = [s.strip().lower() for s in sel_raw.split(",") if s.strip()]
+            selected_obs = set(available_obs) if "all" in sel_tokens else set(sel_tokens)
+
+            p_url = ask("    Prometheus / VictoriaMetrics URL", (obs_hints.get("prometheus") or {}).get("url_hint", "")) if "prometheus" in selected_obs else ""
+            g_url = ask("    Grafana URL", (obs_hints.get("grafana") or {}).get("url_hint", "")) if "grafana" in selected_obs else ""
             g_tok = ask("    Grafana token ENV var name", "GRAFANA_API_TOKEN") if g_url else "GRAFANA_API_TOKEN"
-            l_url = ask("    Loki URL (Enter to skip)", (obs_hints.get("loki") or {}).get("url_hint", ""))
+            l_url = ask("    Loki URL", (obs_hints.get("loki") or {}).get("url_hint", "")) if "loki" in selected_obs else ""
+            os_hint = (obs_hints.get("opensearch") or {}).get("url_hint", "") or (obs_hints.get("kibana") or {}).get("url_hint", "")
+            os_url = ask("    OpenSearch / Elasticsearch / Kibana (PVS) URL", os_hint) if "opensearch" in selected_obs else ""
+            s_url = ask("    Sentry / GlitchTip URL", (obs_hints.get("sentry") or {}).get("url_hint", "")) if "sentry" in selected_obs else ""
+            ch_url = ask("    ClickHouse HTTP URL", (obs_hints.get("clickhouse") or {}).get("url_hint", "")) if "clickhouse" in selected_obs else ""
+            am_url = ask("    Alertmanager URL", (obs_hints.get("alertmanager") or {}).get("url_hint", "")) if "alertmanager" in selected_obs else ""
+            dd_hint = "datadoghq.com"
+            dd_site = ask("    Datadog site (e.g. datadoghq.com)", dd_hint) if "datadog" in selected_obs else ""
+            ph_url = ask("    PostHog URL", (obs_hints.get("posthog") or {}).get("url_hint", "")) if "posthog" in selected_obs else ""
+            zb_url = ask("    Zabbix URL", (obs_hints.get("zabbix") or {}).get("url_hint", "")) if "zabbix" in selected_obs else ""
+            tr_url = ask("    Traces URL — Tempo / Jaeger", (obs_hints.get("traces") or {}).get("url_hint", "")) if "traces" in selected_obs else ""
+            any_obs_url = any((p_url, g_url, l_url, os_url, s_url, ch_url, am_url, dd_site, ph_url, zb_url, tr_url))
             obs_setup = {
                 "prometheus_url": p_url,
                 "grafana_url": g_url,
                 "grafana_token_env": g_tok,
                 "loki_url": l_url,
-                "skip_observability": not (p_url or g_url or l_url),
+                "opensearch_url": os_url,
+                "sentry_url": s_url,
+                "clickhouse_url": ch_url,
+                "alertmanager_url": am_url,
+                "datadog_site": dd_site,
+                "posthog_url": ph_url,
+                "zabbix_url": zb_url,
+                "traces_url": tr_url,
+                "skip_observability": not any_obs_url,
             }
         else:
             obs_setup = {"skip_observability": True}
@@ -767,6 +805,14 @@ def install_ngpowers(
                 grafana_url=str((obs_wizard_setup or {}).get("grafana_url", "")),
                 grafana_token_env=str((obs_wizard_setup or {}).get("grafana_token_env", "GRAFANA_API_TOKEN")),
                 loki_url=str((obs_wizard_setup or {}).get("loki_url", "")),
+                opensearch_url=str((obs_wizard_setup or {}).get("opensearch_url", "")),
+                sentry_url=str((obs_wizard_setup or {}).get("sentry_url", "")),
+                clickhouse_url=str((obs_wizard_setup or {}).get("clickhouse_url", "")),
+                alertmanager_url=str((obs_wizard_setup or {}).get("alertmanager_url", "")),
+                datadog_site=str((obs_wizard_setup or {}).get("datadog_site", "")),
+                posthog_url=str((obs_wizard_setup or {}).get("posthog_url", "")),
+                zabbix_url=str((obs_wizard_setup or {}).get("zabbix_url", "")),
+                traces_url=str((obs_wizard_setup or {}).get("traces_url", "")),
                 skip_observability=bool((obs_wizard_setup or {}).get("skip_observability", False)),
                 project_root=target_dir,
             )

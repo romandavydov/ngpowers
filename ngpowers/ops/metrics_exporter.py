@@ -21,6 +21,7 @@ from ngpowers.core.config import (
     find_git_root,
     get_components,
     get_framework_version,
+    get_observability_config,
     get_project_root,
     get_pslc_config,
     load_config,
@@ -138,11 +139,15 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         open_prob_row = db.run_query("SELECT COUNT(*) FROM problems WHERE status != 'resolved';", fetch_all=False)
         open_fb_row = db.run_query("SELECT COUNT(*) FROM ops_feedback_events WHERE status = 'open';", fetch_all=False)
         open_sig_row = db.run_query("SELECT COUNT(*) FROM product_signals WHERE status = 'open';", fetch_all=False)
+        sig_rows = db.run_query(
+            "SELECT source_type, category FROM product_signals WHERE status = 'open';",
+            fetch_all=True,
+        ) or []
         bl_rows = db.run_query(
             "SELECT status, quadrant, unvalidated_hypothesis FROM backlog_items;",
             fetch_all=True,
         ) or []
-        out_rows = db.run_query("SELECT verdict FROM outcome_reviews;", fetch_all=True) or []
+        out_rows = db.run_query("SELECT task_id, verdict FROM outcome_reviews;", fetch_all=True) or []
 
     total_tasks = len(task_rows)
     completed_tasks = sum(1 for r in task_rows if r[1] == "completed")
@@ -271,8 +276,47 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
     active_bl = [r for r in bl_rows if r[0] not in ("promoted", "pruned", "rejected")]
     quick_wins_cnt = sum(1 for r in active_bl if r[1] == "quick_win")
     unval_bl_cnt = sum(1 for r in active_bl if int(r[2] or 0) == 1)
-    out_verified_cnt = sum(1 for (v,) in out_rows if v == "outcome_verified")
+    evidence_backed_pct = (
+        round(((len(active_bl) - unval_bl_cnt) / len(active_bl)) * 100.0, 1)
+        if active_bl else 100.0
+    )
+    out_verified_cnt = sum(1 for _tid, v in out_rows if v == "outcome_verified")
     out_verified_pct = round((out_verified_cnt / len(out_rows)) * 100.0, 1) if out_rows else 100.0
+    reviewed_distinct_tasks = len({str(tid) for tid, _v in out_rows if tid})
+    outcome_review_cov_pct = (
+        round(min(100.0, (reviewed_distinct_tasks / completed_tasks) * 100.0), 1)
+        if completed_tasks > 0 else 100.0
+    )
+    signals_by_source: Dict[str, int] = {}
+    signals_by_category: Dict[str, int] = {}
+    for src_t, cat_t in sig_rows:
+        sk = str(src_t or "unknown")
+        ck = str(cat_t or "unknown")
+        signals_by_source[sk] = signals_by_source.get(sk, 0) + 1
+        signals_by_category[ck] = signals_by_category.get(ck, 0) + 1
+
+    # Observability readiness summary
+    obs_cfg = get_observability_config(root) or {}
+    configured_connectors: List[str] = []
+    has_reliability_connectors = False
+    has_product_analytics = False
+    try:
+        from ngpowers.observability.registry import (
+            EXTERNAL_CONNECTORS,
+            PRODUCT_ANALYTICS_CONNECTORS,
+            RELIABILITY_CONNECTORS,
+        )
+        for cname, (cfg_key, _fn, _desc) in EXTERNAL_CONNECTORS.items():
+            sec = obs_cfg.get(cfg_key)
+            if isinstance(sec, dict) and sec.get("enabled"):
+                configured_connectors.append(cname)
+                if cname in RELIABILITY_CONNECTORS:
+                    has_reliability_connectors = True
+                if cname in PRODUCT_ANALYTICS_CONNECTORS:
+                    has_product_analytics = True
+    except Exception:
+        pass
+    configured_connectors.sort()
 
     # Context & Harness Health (NGP-11)
     context_health: Dict[str, Any] = {
@@ -398,11 +442,21 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         },
         "product": {
             "open_signals_count": int(open_sig_row[0]) if open_sig_row else 0,
+            "signals_by_source": signals_by_source,
+            "signals_by_category": signals_by_category,
             "active_backlog_count": len(active_bl),
             "quick_wins_count": quick_wins_cnt,
             "unvalidated_backlog_count": unval_bl_cnt,
+            "evidence_backed_backlog_pct": evidence_backed_pct,
             "outcome_reviews_count": len(out_rows),
             "outcome_verified_pct": out_verified_pct,
+            "outcome_review_coverage_pct": outcome_review_cov_pct,
+        },
+        "observability": {
+            "configured_connectors": configured_connectors,
+            "configured_count": len(configured_connectors),
+            "has_reliability_connectors": has_reliability_connectors,
+            "has_product_analytics": has_product_analytics,
         },
         "context_health": context_health,
         "cli_telemetry": cli_telemetry,
@@ -433,6 +487,8 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
     pslc = metrics.get("pslc", {})
     deleg = metrics.get("delegation", {})
     cli_t = metrics.get("cli_telemetry", {})
+    prod = metrics.get("product", {})
+    obs = metrics.get("observability", {})
     metric_points = [
         _gauge("ngpowers.dora.lead_time_hours", "h", dora["lead_time_hours"]),
         _gauge("ngpowers.dora.deployment_frequency_per_week", "{deploy}/wk", dora["deployment_frequency_per_week"]),
@@ -458,6 +514,9 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
         _gauge("ngpowers.delegation.scope_violations_total", "{violation}", deleg.get("scope_violations_total", 0)),
         _gauge("ngpowers.cli.spans_total", "{span}", cli_t.get("total_spans", 0)),
         _gauge("ngpowers.cli.error_rate_pct", "%", cli_t.get("error_rate_pct", 0.0)),
+        _gauge("ngpowers.product.evidence_backed_backlog_pct", "%", prod.get("evidence_backed_backlog_pct", 100.0)),
+        _gauge("ngpowers.product.outcome_review_coverage_pct", "%", prod.get("outcome_review_coverage_pct", 100.0)),
+        _gauge("ngpowers.observability.configured_connectors_count", "{connector}", obs.get("configured_count", 0)),
     ]
 
     return {
@@ -488,6 +547,8 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
     ch = metrics.get("context_health", {})
     ct = metrics.get("cli_telemetry", {})
     dg = metrics.get("delegation", {})
+    pr = metrics.get("product", {})
+    ob = metrics.get("observability", {})
     spof_rows = "".join(
         f"<li><strong>{html_lib.escape(w['component'])}</strong>: bus_factor={w['bus_factor']} ({html_lib.escape(w['warning'])})</li>"
         for w in c["spof_warnings"]
@@ -532,6 +593,11 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
         f"<div class='card'><div>Inline Overrides</div><div class='val'>{dg.get('inline_override_count', 0)}</div></div>"
         f"<div class='card'><div>Avg Duration (s)</div><div class='val'>{dg.get('avg_duration_seconds', 0.0)}</div></div>"
         f"<div class='card'><div>Scope Violations</div><div class='val'>{dg.get('scope_violations_total', 0)}</div></div>"
+        "</div><h2>Product Discovery &amp; Observability</h2><div class='grid'>"
+        f"<div class='card'><div>Open Signals</div><div class='val'>{pr.get('open_signals_count', 0)}</div></div>"
+        f"<div class='card'><div>Evidence-Backed BL</div><div class='val'>{pr.get('evidence_backed_backlog_pct', 100.0)}%</div></div>"
+        f"<div class='card'><div>Outcome Coverage</div><div class='val'>{pr.get('outcome_review_coverage_pct', 100.0)}%</div></div>"
+        f"<div class='card'><div>Configured Connectors</div><div class='val'>{ob.get('configured_count', 0)}</div></div>"
         "</div><ul>"
         + prune_rows
         + "</ul><h2>Bus-Factor &amp; SPOF Warnings</h2><ul>"

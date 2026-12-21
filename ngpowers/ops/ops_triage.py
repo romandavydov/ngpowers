@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 import sys
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -495,6 +496,7 @@ def compress_ops_context(
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
+    started = time.monotonic()
     root = os.path.abspath(project_root or get_project_root())
     resolved_db = resolve_db_path(db_path, project_root=root)
     db = StateDB(resolved_db)
@@ -572,7 +574,8 @@ def compress_ops_context(
         from ngpowers.ops.observability_connectors import collect_system_signals
         obs_res = collect_system_signals(
             service_id=service_id,
-            sources=["prometheus", "grafana", "loki"],
+            sources=["external"],
+            since="2h",
             project_root=root,
             db_path=resolved_db,
         )
@@ -585,7 +588,7 @@ def compress_ops_context(
     except Exception:
         pass
 
-    return {
+    digest_payload = {
         "service_id": service_id or "unknown",
         "total_log_lines": len(folded),
         "error_count": len(error_lines),
@@ -602,6 +605,26 @@ def compress_ops_context(
         "ai_generated_disclaimer": True,
         "disclaimer_text": "AI-compressed triage digest: verify root cause against raw telemetry before destructive Prod actions.",
     }
+    try:
+        from ngpowers.core.telemetry import AgentTelemetry
+        raw_bytes = len((combined_raw or "").encode("utf-8", errors="ignore"))
+        out_bytes = len(json.dumps(digest_payload, ensure_ascii=False).encode("utf-8", errors="ignore"))
+        eff_raw = max(raw_bytes, out_bytes)
+        AgentTelemetry(root).record_span(
+            name="ops.triage.compress",
+            duration_ms=round((time.monotonic() - started) * 1000),
+            status="OK",
+            attributes={
+                "raw_tokens_estimated": max(1, eff_raw // 4),
+                "tokens_saved": max(0, (eff_raw - out_bytes) // 4),
+                "error_count": len(error_lines),
+                "signatures_count": len(top_signatures),
+            },
+            emit_remote=False,
+        )
+    except Exception:
+        pass
+    return digest_payload
 
 
 def main() -> None:

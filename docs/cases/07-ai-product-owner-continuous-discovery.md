@@ -2,7 +2,7 @@
 
 # Case 7 (AI Product Owner / Phase -1): Continuous Discovery, Evidence-Based Backlog & Outcome Review
 
-**Team context:** A product team (`checkout-svc`) that wants to prioritize its backlog **from live system evidence** rather than guesswork: **Grafana / Prometheus / Loki** alerts and metrics, local feedback exports (`docs/signals/`), **AI-PSLC** operational signals (`ops_feedback_events`, chronic problems, SLO Error Budget), and `As-Is` specs (`service_spec.md`).
+**Team context:** A product team (`checkout-svc`) that wants to prioritize its backlog **from live system evidence** rather than guesswork: **14 external/universal read-only connectors** (**Prometheus / Grafana / Loki**, **OpenSearch / Elasticsearch / Kibana / PVS**, **Sentry / GlitchTip**, **ClickHouse**, **Alertmanager**, **Datadog**, **PostHog**, **Zabbix**, **Tempo / Jaeger**, **GitHub / GitLab / Jira / YouTrack**, declarative `http_json`, shell-free `custom_pipe`), local feedback exports (`docs/signals/`), **AI-PSLC** operational signals (`ops_feedback_events`, chronic problems, SLO Error Budget), and `As-Is` specs (`service_spec.md`).
 
 **Selected preset:** `pdlc-discovery` (`14` default skills / `19` with `include_admin_skills: true`) for PO/analysts, or `e2e-standard` (`31` / `36`) / `e2e-strict` (`32` / `37`) for the closed `Product Discovery <-> PDLC <-> AI-PSLC` loop (MCP 2.0 `off` by default / `resources` `5` URIs / `bridge` `1` tool; `+2` skills and `+1` inbox URI with `--events on`).
 
@@ -11,21 +11,22 @@
 ## Step 1. Zero Manual Setup Onboarding
 
 Manual YAML editing is unnecessary — PO and `observability` onboarding runs automatically across three entry points:
-1. **First PO prompt** (*"I have an idea..."* or *"Prioritize the backlog"*): `ngpowers-product-discovery` runs `ngpowers backlog setup --detect-only --json`, scans the repo for Prometheus/Grafana/Loki hints, asks 2–4 `grill-me` questions, drafts `docs/product/product_context.md`, and wires connectors if confirmed.
+1. **First PO prompt** (*"I have an idea..."* or *"Prioritize the backlog"*): `ngpowers-product-discovery` runs `ngpowers backlog setup --detect-only --json`, scans the repo for observability hints (Prometheus, Grafana, Loki, OpenSearch/Kibana, Sentry, ClickHouse, Alertmanager, Datadog, PostHog, Zabbix, Tempo/Jaeger), asks 2–4 `grill-me` questions, drafts `docs/product/product_context.md`, and wires connectors if confirmed.
 2. **Interactive wizard:** `ngpowers init` / `ngpowers reconfigure` (**Step 7**).
 3. **Bootstrap skill:** `/ngpowers-bootstrap` (**Step 2.7**).
 
 Settings can also be applied directly via CLI or edited in `.ngpowers/config.yml` (API tokens always read from ENV):
 
 ```bash
-# Auto-detect readiness and Grafana / Prometheus / Loki hints
+# Auto-detect readiness and observability stack hints
 ngpowers backlog setup --detect-only --json
 
 # Apply configuration (creates docs/product/product_context.md, docs/signals/, and updates config.yml)
 ngpowers backlog setup --owner alice-po --north-star "Checkout Conversion >= 62%" \
   --prometheus-url http://prometheus.internal:9090 \
   --grafana-url http://grafana.internal:3000 --grafana-token-env GRAFANA_API_TOKEN \
-  --loki-url http://loki.internal:3100 --json
+  --opensearch-url http://opensearch.internal:9200 \
+  --sentry-url https://sentry.io --clickhouse-url http://clickhouse.internal:8123 --json
 ```
 
 *(Pass `--skip-observability` if no external telemetry exists — PO runs locally against source files, `state.db`, AI-PSLC, and `docs/signals/*.csv|jsonl|md|log`.)*
@@ -35,15 +36,18 @@ ngpowers backlog setup --owner alice-po --north-star "Checkout Conversion >= 62%
 ## Step 2. Multi-Source Signal Ingestion (`Phase -1`)
 
 ```bash
+# List all 14 external/universal and 3 local connectors
+ngpowers observe --list-connectors
+
 # Read-only <40-line signal digest without writing to DB
-ngpowers observe --service checkout-svc --json
+ngpowers observe --service checkout-svc --since 24h --json
 
 # Persist normalized signals in state.db -> product_signals (deduplicated by raw_hash)
 ngpowers backlog ingest-signals --service checkout-svc --json
 ```
 
 This merges:
-1. Live **Prometheus / Grafana / Loki** metrics and alerts (graceful degradation if unreachable);
+1. Live **Prometheus / Grafana / Loki / OpenSearch (incl. Kibana/PVS) / Sentry / ClickHouse / Alertmanager / Datadog / PostHog / Zabbix / Tempo / Jaeger / Trackers / `http_json` / `custom_pipe`** signals (graceful degradation if unreachable, ENV-only auth, CA/mTLS/proxy aware);
 2. Local feedback/analytics dumps under `docs/signals/`;
 3. **AI-PSLC** incidents, chronic problems, and SLO burn (`pslc_bridge`);
 4. Open QA defects, CISO findings, and `As-Is` living specs (`service_spec.md`).
@@ -114,4 +118,4 @@ ngpowers backlog outcome-review \
   --create-followup --json
 ```
 
-`open_signals_count`, `active_backlog_count`, `quick_wins_count`, and `outcome_verified_pct` flow directly into `ngpowers metrics export` and `ngpowers portfolio status`.
+`open_signals_count`, `evidence_backed_backlog_pct`, `outcome_review_coverage_pct`, `configured_connectors_count`, and `outcome_verified_pct` flow directly into `ngpowers metrics export` and `ngpowers portfolio status`.

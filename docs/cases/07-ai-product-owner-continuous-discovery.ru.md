@@ -2,7 +2,7 @@
 
 # Кейс 7 (AI Product Owner / Phase -1): Continuous Product Discovery, Evidence-Based Backlog и Outcome Review
 
-**Контекст команды:** продуктовая команда (`checkout-svc`), которая хочет формировать бэклог **на основе реальных данных системы**, а не догадок: живых метрик и алертов из **Grafana / Prometheus / Loki**, локальных выгрузок фидбэка/аналитики (`docs/signals/`), эксплуатационных сигналов из **AI-PSLC** (`ops_feedback_events`, хронические проблемы, SLO Error Budget) и `As-Is` спецификаций (`service_spec.md`).
+**Контекст команды:** продуктовая команда (`checkout-svc`), которая хочет формировать бэклог **на основе реальных данных системы**, а не догадок: **14 внешних/универсальных read-only коннекторов** (**Prometheus / Grafana / Loki**, **OpenSearch / Elasticsearch / Kibana / PVS**, **Sentry / GlitchTip**, **ClickHouse**, **Alertmanager**, **Datadog**, **PostHog**, **Zabbix**, **Tempo / Jaeger**, **GitHub / GitLab / Jira / YouTrack**, декларативный `http_json`, shell-free `custom_pipe`), локальных выгрузок фидбэка/аналитики (`docs/signals/`), эксплуатационных сигналов из **AI-PSLC** (`ops_feedback_events`, хронические проблемы, SLO Error Budget) и `As-Is` спецификаций (`service_spec.md`).
 
 **Выбранный режим:** `pdlc-discovery` (`14` навыков по умолчанию / `19` с `include_admin_skills: true`) для аналитиков/PO, либо `e2e-standard` (`31` / `36`) / `e2e-strict` (`32` / `37`) для полного замкнутого цикла `Product Discovery <-> PDLC <-> AI-PSLC` (MCP 2.0 `off` по умолчанию / `resources` `5` URI / `bridge` `1` тул; `+2` навыка и `+1` inbox URI с `--events on`).
 
@@ -11,21 +11,22 @@
 ## Шаг 1. Автоматическая инициализация (`Zero Manual Setup`)
 
 Настраивать YAML руками не обязательно — онбординг PO и `observability` запускается автоматически в трёх точках:
-1. **При первом обращении к PO-агенту** (*«У меня есть идея…»* или *«Приоритизируй бэклог»*): скилл `ngpowers-product-discovery` вызывает `ngpowers backlog setup --detect-only --json`, сканирует репозиторий на Prometheus/Grafana/Loki, задаёт 2–4 вопроса через `grill-me`, предлагает черновик `docs/product/product_context.md` и подключает коннекторы.
+1. **При первом обращении к PO-агенту** (*«У меня есть идея…»* или *«Приоритизируй бэклог»*): скилл `ngpowers-product-discovery` вызывает `ngpowers backlog setup --detect-only --json`, сканирует репозиторий на подсказки наблюдаемости (Prometheus, Grafana, Loki, OpenSearch/Kibana, Sentry, ClickHouse, Alertmanager, Datadog, PostHog, Zabbix, Tempo/Jaeger), задаёт 2–4 вопроса через `grill-me`, предлагает черновик `docs/product/product_context.md` и подключает коннекторы.
 2. **В интерактивном мастере:** `ngpowers init` / `ngpowers reconfigure` (**Step 7**).
 3. **В `/ngpowers-bootstrap`:** (**Шаг 2.7**).
 
 Настройки можно задать напрямую через CLI или отредактировать в `.ngpowers/config.yml` (токены всегда читаются из ENV):
 
 ```bash
-# Автодетект готовности и подсказок Grafana / Prometheus / Loki
+# Автодетект готовности и подсказок стека наблюдаемости
 ngpowers backlog setup --detect-only --json
 
 # Применение (создаёт docs/product/product_context.md, docs/signals/ и обновляет config.yml)
 ngpowers backlog setup --owner alice-po --north-star "Checkout Conversion >= 62%" \
   --prometheus-url http://prometheus.internal:9090 \
   --grafana-url http://grafana.internal:3000 --grafana-token-env GRAFANA_API_TOKEN \
-  --loki-url http://loki.internal:3100 --json
+  --opensearch-url http://opensearch.internal:9200 \
+  --sentry-url https://sentry.io --clickhouse-url http://clickhouse.internal:8123 --json
 ```
 
 *(Если внешней наблюдаемости нет, передайте `--skip-observability` — PO работает локально на коде, `state.db`, AI-PSLC и файлах `docs/signals/*.csv|jsonl|md|log`.)*
@@ -35,15 +36,18 @@ ngpowers backlog setup --owner alice-po --north-star "Checkout Conversion >= 62%
 ## Шаг 2. Сбор и сжатие сигналов со всех контуров (`Phase -1`)
 
 ```bash
+# Список всех 14 внешних/универсальных и 3 локальных коннекторов
+ngpowers observe --list-connectors
+
 # Read-only просмотр сжатого дайджеста (<40 строк) без записи в БД
-ngpowers observe --service checkout-svc --json
+ngpowers observe --service checkout-svc --since 24h --json
 
 # Сохранение нормализованных сигналов в state.db -> product_signals (с дедупликацией по raw_hash)
 ngpowers backlog ingest-signals --service checkout-svc --json
 ```
 
 Команда автоматически объединяет:
-1. Живые метрики и алерты **Prometheus / Grafana / Loki** (при недоступности — graceful degradation без сбоя);
+1. Живые сигналы **Prometheus / Grafana / Loki / OpenSearch (вкл. Kibana/PVS) / Sentry / ClickHouse / Alertmanager / Datadog / PostHog / Zabbix / Tempo / Jaeger / Trackers / `http_json` / `custom_pipe`** (при недоступности — graceful degradation без сбоя, авторизация строго через ENV, поддержка CA/mTLS/прокси);
 2. Локальные файлы фидбэка и логов из `docs/signals/`;
 3. Инциденты, хронические проблемы и выгорание Error Budget из **AI-PSLC** (`pslc_bridge`);
 4. Открытые QA-дефекты, уязвимости CISO и карту `As-Is` спецификаций (`service_spec.md`).
@@ -114,4 +118,4 @@ ngpowers backlog outcome-review \
   --create-followup --json
 ```
 
-Метрики `open_signals_count`, `active_backlog_count`, `quick_wins_count` и `outcome_verified_pct` автоматически попадают в `ngpowers metrics export` и `ngpowers portfolio status`.
+Метрики `open_signals_count`, `evidence_backed_backlog_pct`, `outcome_review_coverage_pct`, `configured_connectors_count` и `outcome_verified_pct` автоматически попадают в `ngpowers metrics export` и `ngpowers portfolio status`.

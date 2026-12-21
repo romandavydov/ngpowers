@@ -28,6 +28,7 @@ What the compressor automatically produces:
 - **Time-Window Release Correlation:** matches `first_seen` against recent `change_passports` and calculates `minutes_since_deploy`.
 - **Safety Context:** surfaces `protected_processes` and `downstream_blast_radius`.
 - **Actionable Retrieval:** ranks matching `recommended_runbooks` and `related_knowledge` from Knowledge Mesh.
+- **Live Observability Signals:** automatically fuses all enabled external connectors from `.ngpowers/config.yml -> observability` (`sources=["external"]`, `since="2h"`): Prometheus, Grafana, Loki, OpenSearch/Elasticsearch/Kibana/PVS, Sentry, ClickHouse, Alertmanager, Datadog, PostHog, Zabbix, Tempo/Jaeger, Tracker, `http_json`, and `custom_pipe`.
 - **External MCP Hints:** exposes configured `logs_mcp`, `metrics_mcp`, `traces_mcp`, `cmdb_mcp`, `itsm_mcp` connectors when present.
 
 ## 2. Structured Diagnostic Methodology (Anti-Tunnel-Vision)

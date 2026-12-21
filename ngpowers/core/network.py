@@ -616,6 +616,9 @@ class DeadlineHttpTransport:
         attempt_deadline_ms: int = 1500,
         ca_bundle: str = "",
         proxy_url: str = "",
+        tls_verify: bool = True,
+        client_cert: str = "",
+        client_key: str = "",
         env: Optional[Mapping[str, str]] = None,
     ):
         self.connect_timeout_ms = max(100, int(connect_timeout_ms))
@@ -623,6 +626,9 @@ class DeadlineHttpTransport:
         self.attempt_deadline_ms = max(200, int(attempt_deadline_ms))
         self.ca_bundle = str(ca_bundle or "").strip()
         self.proxy_url = str(proxy_url or "").strip()
+        self.tls_verify = bool(tls_verify)
+        self.client_cert = str(client_cert or "").strip()
+        self.client_key = str(client_key or "").strip()
         self.env = env if env is not None else os.environ
 
     def _build_ssl_context(self) -> ssl.SSLContext:
@@ -633,8 +639,15 @@ class DeadlineHttpTransport:
             or str(self.env.get("REQUESTS_CA_BUNDLE") or "").strip()
         )
         if ca_file and os.path.isfile(ca_file):
-            return ssl.create_default_context(cafile=ca_file)
-        return ssl.create_default_context()
+            ctx = ssl.create_default_context(cafile=ca_file)
+        else:
+            ctx = ssl.create_default_context()
+        if not self.tls_verify:
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+        if self.client_cert and os.path.isfile(self.client_cert):
+            ctx.load_cert_chain(certfile=self.client_cert, keyfile=self.client_key or None)
+        return ctx
 
     def _resolve_proxy(self, parsed: urllib.parse.ParseResult) -> Optional[str]:
         host = parsed.hostname or ""
@@ -919,6 +932,90 @@ class DeadlineHttpTransport:
                     pass
 
 
+def http_request_json_direct(
+    url: str,
+    *,
+    method: str = "GET",
+    json_body: Optional[Any] = None,
+    raw_body: Optional[bytes] = None,
+    token_env: str = "",
+    auth_scheme: str = "Bearer",
+    headers: Optional[Mapping[str, str]] = None,
+    timeout: int = 10,
+    ca_bundle: str = "",
+    proxy_url: str = "",
+    tls_verify: bool = True,
+    client_cert: str = "",
+    client_key: str = "",
+    expect_json: bool = True,
+) -> Tuple[Optional[Any], Optional[str], Dict[str, Any]]:
+    """Bounded direct HTTP GET/POST returning `(parsed_json, error_str, meta)` without mirror rewriting."""
+    meta: Dict[str, Any] = {"status_code": 0, "failure_kind": FailureKind.NONE.value, "rtt_ms": 0, "raw_bytes": 0}
+    try:
+        clean_url = validate_http_url(url)
+    except ValueError:
+        meta["failure_kind"] = FailureKind.INVALID_URL.value
+        return None, f"Invalid URL scheme or host: {url}", meta
+
+    verb = str(method or "GET").strip().upper()
+    if verb not in ("GET", "POST"):
+        meta["failure_kind"] = FailureKind.INVALID_URL.value
+        return None, f"Unsupported read-only HTTP method: {verb}", meta
+
+    req_headers: Dict[str, str] = {"Accept": "application/json" if expect_json else "*/*", "User-Agent": "NGPowers-HTTP/2.0"}
+    if headers:
+        req_headers.update({str(k): str(v) for k, v in headers.items()})
+    if token_env and "Authorization" not in req_headers:
+        tok = os.environ.get(token_env, "").strip()
+        if tok:
+            req_headers["Authorization"] = f"{auth_scheme} {tok}" if auth_scheme else tok
+
+    body_bytes: Optional[bytes] = raw_body
+    if json_body is not None and body_bytes is None:
+        body_bytes = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json")
+
+    eff_sec = max(1, int(timeout))
+    transport = DeadlineHttpTransport(
+        connect_timeout_ms=eff_sec * 1000,
+        read_timeout_ms=eff_sec * 1000,
+        attempt_deadline_ms=eff_sec * 1000,
+        ca_bundle=ca_bundle,
+        proxy_url=proxy_url,
+        tls_verify=tls_verify,
+        client_cert=client_cert,
+        client_key=client_key,
+    )
+    resp = transport.execute(
+        clean_url,
+        method=verb,
+        headers=req_headers,
+        body_bytes=body_bytes,
+        expect_json=expect_json,
+        check_dns_sinkhole=False,
+    )
+    meta = {
+        "status_code": resp.status_code,
+        "failure_kind": resp.failure_kind.value,
+        "rtt_ms": resp.rtt_ms,
+        "raw_bytes": len((resp.body or "").encode("utf-8", errors="ignore")),
+    }
+    if resp.ok:
+        if resp.json_data is None and resp.body.strip():
+            if not expect_json:
+                return resp.body, None, meta
+            try:
+                return json.loads(resp.body), None, meta
+            except json.JSONDecodeError as exc:
+                return None, f"Request failed: {exc}", meta
+        return resp.json_data, None, meta
+    if resp.status_code > 0:
+        return None, resp.error or f"HTTP {resp.status_code}", meta
+    if resp.failure_kind in (FailureKind.DNS_ERROR, FailureKind.TCP_UNREACHABLE, FailureKind.TLS_ERROR):
+        return None, f"URL error: {resp.error}", meta
+    return None, f"Request failed: {resp.error}", meta
+
+
 def http_get_json_direct(
     url: str,
     *,
@@ -930,46 +1027,18 @@ def http_get_json_direct(
     proxy_url: str = "",
 ) -> Tuple[Optional[Any], Optional[str]]:
     """Bounded direct HTTP GET returning `(parsed_json, error_str)` without mirror rewriting."""
-    try:
-        clean_url = validate_http_url(url)
-    except ValueError:
-        return None, f"Invalid URL scheme or host: {url}"
-
-    req_headers: Dict[str, str] = {"Accept": "application/json", "User-Agent": "NGPowers-HTTP/2.0"}
-    if headers:
-        req_headers.update({str(k): str(v) for k, v in headers.items()})
-    if token_env:
-        tok = os.environ.get(token_env, "").strip()
-        if tok:
-            req_headers["Authorization"] = f"{auth_scheme} {tok}" if auth_scheme else tok
-
-    eff_sec = max(1, int(timeout))
-    transport = DeadlineHttpTransport(
-        connect_timeout_ms=eff_sec * 1000,
-        read_timeout_ms=eff_sec * 1000,
-        attempt_deadline_ms=eff_sec * 1000,
+    data, err, _meta = http_request_json_direct(
+        url,
+        method="GET",
+        token_env=token_env,
+        auth_scheme=auth_scheme,
+        headers=headers,
+        timeout=timeout,
         ca_bundle=ca_bundle,
         proxy_url=proxy_url,
-    )
-    resp = transport.execute(
-        clean_url,
-        method="GET",
-        headers=req_headers,
         expect_json=True,
-        check_dns_sinkhole=False,
     )
-    if resp.ok:
-        if resp.json_data is None and resp.body.strip():
-            try:
-                return json.loads(resp.body), None
-            except json.JSONDecodeError as exc:
-                return None, f"Request failed: {exc}"
-        return resp.json_data, None
-    if resp.status_code > 0:
-        return None, resp.error or f"HTTP {resp.status_code}"
-    if resp.failure_kind in (FailureKind.DNS_ERROR, FailureKind.TCP_UNREACHABLE, FailureKind.TLS_ERROR):
-        return None, f"URL error: {resp.error}"
-    return None, f"Request failed: {resp.error}"
+    return data, err
 
 
 def spawn_detached_worker(

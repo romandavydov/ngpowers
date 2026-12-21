@@ -42,8 +42,8 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
         - Confirm auto-detected `pslc.runtime.mode`, target (`namespace` / `stack` / `compose_file`), and `governance.org_mode` (`solo` vs `small_team` vs `enterprise`).
         - If `detect-runtime` reports `recommend_pdlc_only: true` (local-only / CLI / library with no deploy runtime), ask whether to switch to `pdlc`-only (`ngpowers reconfigure --preset pdlc-standard`) or use `pslc.runtime.mode: release_artifact`.
      7. **Product Owner Context & Observability (if `lifecycle_scope` is `pdlc` or `e2e` and `pdlc_subscope` is `all` or `discovery`):**
-        - Run `ngpowers backlog setup --detect-only --json` to auto-detect Prometheus/Grafana/Loki hints and check `docs/product/product_context.md`.
-        - Explicitly ask whether to initialize `docs/product/product_context.md` (with a draft North Star & Anti-Goals inferred from the repo) and whether the user wants to connect read-only **Prometheus / Grafana / Loki** (or skip and work locally on code, `state.db`, PSLC, and `docs/signals/`).
+        - Run `ngpowers backlog setup --detect-only --json` to auto-detect observability hints (Prometheus, Grafana, Loki, OpenSearch/Kibana/PVS, Sentry, ClickHouse, Alertmanager, Datadog, PostHog, Zabbix, Tempo/Jaeger) and check `docs/product/product_context.md`.
+        - Explicitly ask whether to initialize `docs/product/product_context.md` (with a draft North Star & Anti-Goals inferred from the repo) and whether the user wants to connect read-only observability stacks (e.g. **Prometheus / Grafana / Loki / OpenSearch / Sentry / ClickHouse / ...**, or skip and work locally on code, `state.db`, PSLC, and `docs/signals/`).
    - Confirm the detected list of services/components.
 
 3. **Parallel Component Audit (Fan-Out Subagents):**

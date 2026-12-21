@@ -34,7 +34,8 @@ from ngpowers.events.config import _split_argv
 from ngpowers.events.store import EventStore, fmt_dt, parse_dt, utc_now
 from ngpowers.core.execution_backend import GuardrailsMiddleware
 from ngpowers.core.config import bootstrap_framework_paths, ensure_within_root, get_pslc_config
-from ngpowers.core.network import http_get_json_direct
+from ngpowers.core.network import http_get_json_direct, http_request_json_direct
+from ngpowers.observability.transport import build_auth_headers, resolve_tls_and_proxy
 from ngpowers.ops.ops_triage import validate_readonly_command
 
 bootstrap_framework_paths()
@@ -60,6 +61,39 @@ def _http_get_json(
         headers=headers,
         timeout=timeout,
     )
+
+
+def _http_request_json(
+    url: str,
+    *,
+    method: str = "GET",
+    json_body: Optional[Any] = None,
+    cfg: Optional[Dict[str, Any]] = None,
+    token_env: str = "",
+    auth_scheme: str = "Bearer",
+    extra_headers: Optional[Dict[str, str]] = None,
+    timeout: int = 15,
+) -> Tuple[Optional[Any], Optional[str]]:
+    headers = {"Accept": "application/json", "User-Agent": "NGPowers-Events/2.0"}
+    if cfg:
+        auth_h, auth_err = build_auth_headers(cfg, default_token_env=token_env, default_scheme=auth_scheme)
+        if auth_err:
+            return None, auth_err
+        headers.update(auth_h)
+    if extra_headers:
+        headers.update(extra_headers)
+    tls_opts = resolve_tls_and_proxy(cfg)
+    data, err, _meta = http_request_json_direct(
+        url,
+        method=method,
+        json_body=json_body,
+        token_env="" if cfg and "Authorization" in headers else token_env,
+        auth_scheme=auth_scheme,
+        headers=headers,
+        timeout=timeout,
+        **tls_opts,
+    )
+    return data, err
 
 
 def _decode_mime_header(raw_val: Optional[str]) -> str:
@@ -119,6 +153,7 @@ class BaseConnector:
         store: EventStore,
         guardrails: Optional[GuardrailsMiddleware] = None,
         http_get_fn: Callable[..., Tuple[Optional[Any], Optional[str]]] = _http_get_json,
+        http_request_fn: Optional[Callable[..., Tuple[Optional[Any], Optional[str]]]] = None,
     ):
         self.cfg = source_cfg
         self.source_id = str(source_cfg.get("id", "unknown"))
@@ -131,6 +166,7 @@ class BaseConnector:
         self.store = store
         self.guardrails = guardrails or GuardrailsMiddleware(project_root=self.project_root)
         self.http_get = http_get_fn
+        self.http_request = http_request_fn or _http_request_json
 
     def _make_event(
         self,
@@ -323,20 +359,75 @@ class LogStreamConnector(BaseConnector):
             new_cursor["last_ns"] = max_ns
             return events, new_cursor, None
 
-        if driver == "elasticsearch":
+        if driver in ("elasticsearch", "opensearch"):
             base_url = str(self.cfg.get("url") or "").rstrip("/")
             index = str(self.cfg.get("index") or "_all")
             if not base_url:
-                return [], new_cursor, "Elasticsearch driver requires 'url'."
+                return [], new_cursor, f"{driver.title()} driver requires 'url'."
             since = str(new_cursor.get("last_ts") or "")
-            q = urllib.parse.urlencode({"q": str(self.cfg.get("query") or "level:ERROR"), "size": "200"})
-            data, err = self.http_get(
-                f"{base_url}/{index}/_search?{q}",
-                token_env=str(self.cfg.get("token_env") or ""),
-                timeout=int(self.cfg.get("timeout_sec", 15)),
+            mode = str(self.cfg.get("mode") or "direct").strip().lower()
+            tenant = str(self.cfg.get("tenant") or "").strip()
+            xsrf_header = str(self.cfg.get("xsrf_header") or "").strip()
+            extra_headers: Dict[str, str] = {}
+            if tenant:
+                extra_headers["securitytenant"] = tenant
+            use_post = bool(
+                self.cfg.get("use_post")
+                or self.cfg.get("dsl")
+                or mode in ("kibana_proxy", "osd_proxy", "osd_bsearch", "kibana_bsearch")
             )
+
+            if use_post:
+                dsl = self.cfg.get("dsl")
+                if isinstance(dsl, dict):
+                    body: Dict[str, Any] = dict(dsl)
+                else:
+                    q_str = str(self.cfg.get("query") or "level:ERROR")
+                    filters: List[Dict[str, Any]] = [{"query_string": {"query": q_str}}]
+                    if since:
+                        filters.append({"range": {"@timestamp": {"gt": since}}})
+                    body = {"size": 200, "query": {"bool": {"filter": filters}}, "sort": [{"@timestamp": {"order": "asc"}}]}
+                api_path = f"{index}/_search".lstrip("/")
+                if mode in ("osd_bsearch", "kibana_bsearch"):
+                    xsrf = xsrf_header or ("kbn-xsrf" if mode == "kibana_bsearch" else "osd-xsrf")
+                    extra_headers[xsrf] = "true"
+                    target_url = f"{base_url}/internal/bsearch"
+                    req_body: Dict[str, Any] = {"batch": [{"request": {"params": {"index": index, "body": body}}}]}
+                elif mode in ("kibana_proxy", "osd_proxy"):
+                    xsrf = xsrf_header or ("kbn-xsrf" if mode == "kibana_proxy" else "osd-xsrf")
+                    extra_headers[xsrf] = "true"
+                    target_url = f"{base_url}/api/console/proxy?path={urllib.parse.quote(api_path, safe='')}&method=POST"
+                    req_body = body
+                else:
+                    target_url = f"{base_url}/{api_path}"
+                    req_body = body
+                data, err = self.http_request(
+                    target_url,
+                    method="POST",
+                    json_body=req_body,
+                    cfg=self.cfg,
+                    token_env=str(self.cfg.get("token_env") or ""),
+                    extra_headers=extra_headers,
+                    timeout=int(self.cfg.get("timeout_sec", 15)),
+                )
+                if not err and mode in ("osd_bsearch", "kibana_bsearch") and isinstance(data, dict):
+                    raw_resp = data.get("rawResponse")
+                    if not isinstance(raw_resp, dict):
+                        resp_list = data.get("result") or data.get("responses") or []
+                        if isinstance(resp_list, list) and resp_list and isinstance(resp_list[0], dict):
+                            raw_resp = resp_list[0].get("rawResponse") or resp_list[0]
+                    if isinstance(raw_resp, dict):
+                        data = raw_resp
+            else:
+                q = urllib.parse.urlencode({"q": str(self.cfg.get("query") or "level:ERROR"), "size": "200"})
+                data, err = self.http_get(
+                    f"{base_url}/{index}/_search?{q}",
+                    token_env=str(self.cfg.get("token_env") or ""),
+                    extra_headers=extra_headers or None,
+                    timeout=int(self.cfg.get("timeout_sec", 15)),
+                )
             if err or not isinstance(data, dict):
-                return [], new_cursor, err or "Invalid Elasticsearch response."
+                return [], new_cursor, err or f"Invalid {driver.title()} response."
             events = []
             max_ts = since
             for hit in (data.get("hits") or {}).get("hits") or []:
@@ -354,6 +445,47 @@ class LogStreamConnector(BaseConnector):
                     timestamp=ts,
                 ))
             new_cursor["last_ts"] = max_ts or now_s
+            return events, new_cursor, None
+
+        if driver == "sentry":
+            org = str(self.cfg.get("org") or "").strip()
+            project = str(self.cfg.get("project") or self.service_id or "").strip()
+            base_url = str(self.cfg.get("url") or "https://sentry.io").rstrip("/")
+            if not org or not project:
+                return [], new_cursor, "Sentry driver requires 'org' and 'project'."
+            last_seen = str(new_cursor.get("last_seen") or "")
+            q_str = str(self.cfg.get("query") or "is:unresolved")
+            qs = urllib.parse.urlencode({"query": q_str, "limit": "50"})
+            url = f"{base_url}/api/0/projects/{urllib.parse.quote(org)}/{urllib.parse.quote(project)}/issues/?{qs}"
+            data, err = self.http_get(
+                url,
+                token_env=str(self.cfg.get("token_env") or "SENTRY_AUTH_TOKEN"),
+                timeout=int(self.cfg.get("timeout_sec", 15)),
+            )
+            if err or not isinstance(data, list):
+                return [], new_cursor, err or "Invalid Sentry response."
+            events = []
+            max_seen = last_seen
+            for issue in data:
+                if not isinstance(issue, dict):
+                    continue
+                seen_ts = str(issue.get("lastSeen") or now_s)
+                if last_seen and seen_ts <= last_seen:
+                    continue
+                if seen_ts > max_seen:
+                    max_seen = seen_ts
+                short_id = str(issue.get("shortId") or issue.get("id") or "ISSUE")
+                title = str(issue.get("title") or short_id)
+                culprit = str(issue.get("culprit") or "")
+                events.append(self._make_event(
+                    f"[Sentry {short_id}] {title}{f' ({culprit})' if culprit else ''}",
+                    severity=str(issue.get("level") or "error"),
+                    service_id=project,
+                    event_type="ops.error",
+                    timestamp=seen_ts,
+                    idempotency_key=f"sentry:{short_id}:{seen_ts}",
+                ))
+            new_cursor["last_seen"] = max_seen or now_s
             return events, new_cursor, None
 
         return [], new_cursor, f"Unsupported log_stream driver: {driver}"
@@ -423,6 +555,78 @@ class MetricsAlertConnector(BaseConnector):
                     event_type="ops.alert.fired",
                     release_sha=str(labels.get("version") or labels.get("release_sha") or ""),
                     timestamp=str(alert.get("startsAt") or now_s),
+                ))
+            return events, new_cursor, None
+
+        if driver == "zabbix":
+            endpoint = base_url if base_url.endswith(".php") else f"{base_url}/api_jsonrpc.php"
+            params: Dict[str, Any] = {
+                "output": ["eventid", "name", "severity", "clock"],
+                "recent": True,
+                "limit": 30,
+            }
+            if isinstance(self.cfg.get("groupids"), list) and self.cfg["groupids"]:
+                params["groupids"] = self.cfg["groupids"]
+            data, err = self.http_request(
+                endpoint,
+                method="POST",
+                json_body={"jsonrpc": "2.0", "method": "problem.get", "params": params, "id": 1},
+                cfg=self.cfg,
+                token_env=str(self.cfg.get("token_env") or "ZABBIX_API_TOKEN"),
+                timeout=int(self.cfg.get("timeout_sec", 15)),
+            )
+            if err or not isinstance(data, dict) or data.get("error"):
+                return [], new_cursor, err or str((data or {}).get("error") if isinstance(data, dict) else "Invalid Zabbix response.")
+            events = []
+            sev_map = {"0": "info", "1": "info", "2": "low", "3": "medium", "4": "high", "5": "critical"}
+            seen_ids = set(new_cursor.get("seen_event_ids") or [])
+            new_ids: List[str] = []
+            for prob in data.get("result") or []:
+                if not isinstance(prob, dict):
+                    continue
+                eid = str(prob.get("eventid") or "")
+                new_ids.append(eid)
+                if eid in seen_ids:
+                    continue
+                events.append(self._make_event(
+                    f"[Zabbix] {prob.get('name') or eid}",
+                    severity=sev_map.get(str(prob.get("severity") or "3"), "medium"),
+                    service_id=self.service_id,
+                    event_type="ops.alert.fired",
+                    timestamp=now_s,
+                    idempotency_key=f"zabbix:{eid}",
+                ))
+            new_cursor["seen_event_ids"] = new_ids[-200:]
+            return events, new_cursor, None
+
+        if driver == "datadog":
+            api_key = os.environ.get(str(self.cfg.get("api_key_env") or "DD_API_KEY"), "").strip()
+            app_key = os.environ.get(str(self.cfg.get("app_key_env") or "DD_APPLICATION_KEY"), "").strip()
+            extra_h: Dict[str, str] = {}
+            if api_key:
+                extra_h["DD-API-KEY"] = api_key
+            if app_key:
+                extra_h["DD-APPLICATION-KEY"] = app_key
+            data, err = self.http_get(
+                f"{base_url}/api/v1/monitor?group_states=alert,warn",
+                extra_headers=extra_h or None,
+                timeout=int(self.cfg.get("timeout_sec", 15)),
+            )
+            if err or not isinstance(data, list):
+                return [], new_cursor, err or "Invalid Datadog monitors response."
+            events = []
+            for mon in data[:30]:
+                if not isinstance(mon, dict):
+                    continue
+                mid = str(mon.get("id") or "")
+                state = str(mon.get("overall_state") or "Alert").lower()
+                events.append(self._make_event(
+                    f"[Datadog {state.upper()}] {mon.get('name') or mid}",
+                    severity="critical" if state == "alert" else "high",
+                    service_id=self.service_id,
+                    event_type="ops.alert.fired",
+                    timestamp=now_s,
+                    idempotency_key=f"datadog:{mid}:{state}",
                 ))
             return events, new_cursor, None
 
@@ -743,13 +947,14 @@ def build_connector(
     store: EventStore,
     *,
     http_get_fn: Callable[..., Tuple[Optional[Any], Optional[str]]] = _http_get_json,
+    http_request_fn: Optional[Callable[..., Tuple[Optional[Any], Optional[str]]]] = None,
     imap_factory=None,
 ) -> BaseConnector:
     stype = str(source_cfg.get("type", "")).strip().lower()
     if stype == "log_stream":
-        return LogStreamConnector(source_cfg, project_root, store, http_get_fn=http_get_fn)
+        return LogStreamConnector(source_cfg, project_root, store, http_get_fn=http_get_fn, http_request_fn=http_request_fn)
     if stype == "metrics_alert":
-        return MetricsAlertConnector(source_cfg, project_root, store, http_get_fn=http_get_fn)
+        return MetricsAlertConnector(source_cfg, project_root, store, http_get_fn=http_get_fn, http_request_fn=http_request_fn)
     if stype == "mail_imap":
         return MailImapConnector(source_cfg, project_root, store, imap_factory=imap_factory)
     if stype == "tracker_git":
@@ -773,6 +978,7 @@ def poll_all_sources(
     now_utc: Optional[datetime] = None,
     downtime_sec: float = 0.0,
     http_get_fn: Callable[..., Tuple[Optional[Any], Optional[str]]] = _http_get_json,
+    http_request_fn: Optional[Callable[..., Tuple[Optional[Any], Optional[str]]]] = None,
     imap_factory=None,
 ) -> Dict[str, Any]:
     """Polls every configured source, persists watermarks, updates error counters, and applies catchup_mode."""
@@ -793,7 +999,14 @@ def poll_all_sources(
         prev_avg = wm["avg_interval_sec"] if wm else 0.0
 
         try:
-            conn = build_connector(src, project_root, store, http_get_fn=http_get_fn, imap_factory=imap_factory)
+            conn = build_connector(
+                src,
+                project_root,
+                store,
+                http_get_fn=http_get_fn,
+                http_request_fn=http_request_fn,
+                imap_factory=imap_factory,
+            )
             events, new_cursor, err = conn.poll(cursor, now)
         except Exception as exc:
             events, new_cursor, err = [], cursor, str(exc)

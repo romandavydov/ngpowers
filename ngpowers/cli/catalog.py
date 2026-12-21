@@ -870,10 +870,15 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="observe",
         group="observability",
-        summary="Fetch read-only signals from configured observability connectors",
+        summary="Collect read-only signals across 14 external/universal and 3 local connectors",
         module="ngpowers.ops.observability_connectors",
         aliases=("signals",),
-        examples=("ngpowers observe --help",),
+        usage="ngpowers observe [--service ID] [--source SRC] [--since WINDOW] [--list-connectors] [--persist] [--json]",
+        examples=(
+            "ngpowers observe --list-connectors",
+            "ngpowers observe --service checkout --since 2h --json",
+            "ngpowers observe --source opensearch --source sentry --persist --json",
+        ),
     ),
     CommandSpec(
         name="metrics",

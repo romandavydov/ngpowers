@@ -815,7 +815,9 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                         orig_stderr.write(err_text)
         if not is_help_call and leaf not in ("agy_hooks", "server", "run_compact", "telemetry", "config"):
             duration_ms = round((time.perf_counter() - t0) * 1000)
-            canon_cmd = (display_cmd or leaf).strip().lower()
+            raw_cmd = (display_cmd or leaf).strip().lower()
+            cmd_spec = get_command_spec(raw_cmd)
+            canon_cmd = cmd_spec.name.strip().lower() if cmd_spec is not None else raw_cmd
             event_type = "command_run"
             gate_name = None
             gate_outcome = None
@@ -834,6 +836,10 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                 gate_name = canon_cmd.replace("-", "_")
                 gate_outcome = "pass" if exit_code == 0 else "fail"
                 phase = "p4" if canon_cmd in ("validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan") else "p3"
+            elif canon_cmd in ("observe", "backlog"):
+                phase = "p-1"
+            elif canon_cmd in ("ops-triage", "events", "daemon", "incident", "runbook", "service", "drill"):
+                phase = "pslc"
 
             err_cat = None
             err_code = None

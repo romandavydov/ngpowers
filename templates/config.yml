@@ -126,7 +126,7 @@ telemetry:
   enabled: true # Master switch for both local and remote telemetry (false or NGPOWERS_TELEMETRY=0 disables both)
   local_enabled: true # Record local OTel spans in .ngpowers/telemetry.jsonl (NGPOWERS_LOCAL_TELEMETRY=0|1)
   mandatory: false # true requires local telemetry spans for verify/metrics gates
-  export: ["html", "jsonl"] # Supported export formats (html, jsonl, otel)
+  export: ["html", "jsonl"] # Local span export formats (OTLP metrics are exported via `ngpowers metrics export --format otel`)
   remote_enabled: true # Send anonymous CLI events asynchronously (opt-out via false, NGPOWERS_REMOTE_TELEMETRY=0, NGPOWERS_DISABLE_TELEMETRY=1, DO_NOT_TRACK=1, or CI)
 
 # --- Mirror Failover & Endpoint Resolution ---
@@ -214,12 +214,13 @@ pslc:
 # --- Product Observability & Signal Connectors ---
 observability:
   timeout_seconds: 10 # HTTP/CLI timeout for observability queries
+  default_window: "24h" # Default lookback window (15m, 2h, 24h, 7d, 30d)
   signals_dir: "docs/signals" # Directory for exported/cached signal snapshots
   prometheus:
     enabled: false # Enable Prometheus / VictoriaMetrics connector
     url: "" # e.g. http://localhost:9090 (also compatible with VictoriaMetrics)
     token_env: "" # Optional env var name for Bearer token (never store secrets here)
-    queries: {} # Map of signal_name -> PromQL expression
+    queries: {} # Map of signal_name -> PromQL string or {query, category, warn_above, crit_above, warn_below, crit_below}
   grafana:
     enabled: false # Enable Grafana connector
     url: "" # e.g. http://localhost:3000
@@ -230,6 +231,77 @@ observability:
     url: "" # e.g. http://localhost:3100
     token_env: "" # Optional env var name for Loki auth token
     queries: {} # Map of signal_name -> LogQL expression
+  opensearch:
+    enabled: false # Enable OpenSearch / Elasticsearch / Kibana / PVS connector
+    url: "" # e.g. http://localhost:9200 or Kibana/OSD URL
+    mode: "direct" # direct | kibana_proxy | osd_proxy | osd_bsearch | kibana_bsearch
+    index: "logs-*" # Default index pattern
+    time_field: "@timestamp" # Timestamp field for range filters
+    tenant: "" # Optional multi-tenant header (securitytenant) for OpenSearch Dashboards / PVS
+    xsrf_header: "" # Auto-set to osd-xsrf or kbn-xsrf in proxy modes
+    include_alerts: false # Query _plugins/_alerting/monitors/_search when enabled
+    token_env: "" # Optional Bearer/ApiKey token env var (or use auth: {type, user_env, password_env, ...})
+    queries: {} # Map of signal_name -> Lucene string or {query, dsl, aggs, index, warn_above, crit_above}
+  sentry:
+    enabled: false # Enable Sentry (SaaS/self-hosted) or GlitchTip connector
+    url: "https://sentry.io" # Override for self-hosted Sentry or GlitchTip
+    org: "" # Organization slug
+    project: "" # Optional project slug (defaults to --service)
+    token_env: "SENTRY_AUTH_TOKEN" # Env var holding read-only Sentry auth token
+    query: "is:unresolved" # Issue filter query
+  clickhouse:
+    enabled: false # Enable ClickHouse read-only HTTP connector (enforces readonly=1 & SELECT/WITH only)
+    url: "" # e.g. http://localhost:8123
+    database: "" # Default database name
+    token_env: "" # Optional auth token env var (or auth: {type: basic, user_env, password_env})
+    queries: {} # Map of signal_name -> read-only SQL string or {query, category, warn_above, crit_above}
+  alertmanager:
+    enabled: false # Enable standalone Prometheus Alertmanager v2 connector
+    url: "" # e.g. http://localhost:9093
+    token_env: "" # Optional Bearer token env var
+  datadog:
+    enabled: false # Enable Datadog monitors & metrics connector
+    site: "datadoghq.com" # e.g. datadoghq.com | datadoghq.eu | us5.datadoghq.com
+    url: "" # Optional explicit API base URL override
+    api_key_env: "DD_API_KEY" # Env var holding DD-API-KEY
+    app_key_env: "DD_APPLICATION_KEY" # Env var holding DD-APPLICATION-KEY
+    tags: [] # Optional monitor tags filter
+    queries: {} # Map of signal_name -> Datadog metric query
+  posthog:
+    enabled: false # Enable PostHog HogQL & insights connector
+    url: "https://app.posthog.com" # Override for EU cloud or self-hosted PostHog
+    project_id: "" # Numeric PostHog project ID
+    token_env: "POSTHOG_API_KEY" # Env var holding personal API key (read-only scopes)
+    insight_ids: [] # Optional saved insight IDs
+    queries: {} # Map of signal_name -> HogQL query
+  zabbix:
+    enabled: false # Enable Zabbix JSON-RPC read-only problem.get connector
+    url: "" # e.g. http://zabbix.internal/api_jsonrpc.php
+    token_env: "ZABBIX_API_TOKEN" # Env var holding Zabbix API token
+    groupids: [] # Optional host group IDs filter
+    min_severity: 2 # Minimum Zabbix severity (0..5)
+  traces:
+    enabled: false # Enable Tempo or Jaeger slow/error trace connector
+    backend: "tempo" # tempo | jaeger
+    url: "" # e.g. http://localhost:3200 (Tempo) or http://localhost:16686 (Jaeger)
+    min_duration: "500ms" # Minimum span/trace duration filter
+    token_env: "" # Optional Bearer token env var
+  tracker:
+    enabled: false # Enable issue tracker signal collector (GitHub/GitLab/Jira/YouTrack)
+    provider: "github" # github | gitlab | jira | youtrack
+    url: "" # Optional base API URL override
+    repo: "" # GitHub owner/name
+    project_id: "" # GitLab project ID/path
+    labels: [] # Optional label filter
+    query: "" # Optional JQL (Jira) or search query (YouTrack)
+    token_env: "" # Optional token env var
+  http_json:
+    enabled: false # Declarative read-only REST JSON endpoints
+    endpoints: {} # Map of name -> {url, method: GET|POST, auth, headers, body, items_path, summary_field, value_field, severity_field}
+  custom_pipes:
+    enabled: false # Universal shell-free NDJSON script/CLI connectors (scripts confined to project_root when governance.fail_mode=closed)
+    allow_external_binaries: false # Set true to allow scripts/binaries outside project_root
+    pipes: {} # Map of name -> {cmd: "..."} emitting NDJSON signal lines
   local_commands: {} # Safe read-only commands (kubectl logs, docker logs, git log, gh issue list)
   mcp_hints: {} # Optional external MCP server hints configured by team (e.g. clickhouse_mcp, jira_mcp)
 

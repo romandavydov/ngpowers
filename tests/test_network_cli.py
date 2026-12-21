@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from ngpowers.cli import network_cli
 from ngpowers.core.mirror_state import MirrorStateStore
 from ngpowers.events import connectors as evt_conn
-from ngpowers.ops import observability_connectors as obs_conn
+from ngpowers.observability import transport as obs_transport
 
 
 def _unused_port() -> int:
@@ -132,13 +132,14 @@ class TestNetworkCliAndConnectors(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{srv.server_address[1]}"
         try:
-            data1, err1 = obs_conn._http_get_json(f"{base}/ok", timeout=2)
+            data1, err1, _m1 = obs_transport.request_json(f"{base}/ok", timeout=2)
             self.assertIsNone(err1)
             self.assertTrue(data1["ok"])
 
-            data2, err2 = obs_conn._http_get_json(f"{base}/fail", timeout=2)
+            data2, err2, m2 = obs_transport.request_json(f"{base}/fail", timeout=2)
             self.assertIsNone(data2)
             self.assertIn("HTTP 404", err2)
+            self.assertEqual(m2.get("error_code"), "connector_query_failed")
 
             data3, err3 = evt_conn._http_get_json(f"{base}/ok", timeout=2)
             self.assertIsNone(err3)

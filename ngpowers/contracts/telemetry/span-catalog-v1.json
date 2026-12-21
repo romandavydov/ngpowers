@@ -79,6 +79,22 @@
       "ci_verified": true
     },
     {
+      "event_type": "observe_run",
+      "commands": ["observe"],
+      "description": "Observability connector execution signal WITHOUT task_outcome (prevents double-counting TCR alongside canonical task_close). Only allowlisted connector_type is accepted.",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["connector_type", "preset", "ide", "project_hash", "phase", "duration_ms", "exit_code", "error_category", "error_code", "is_dev"],
+      "ci_verified": true
+    },
+    {
+      "event_type": "discovery_action",
+      "commands": ["backlog"],
+      "description": "Phase -1 Product Discovery funnel action WITHOUT task_outcome (prevents double-counting TCR alongside canonical task_close).",
+      "required_fields": ["event_id", "occurred_at", "event_type", "command", "discovery_action", "os", "python_minor", "app_version", "channel"],
+      "optional_fields": ["preset", "ide", "project_hash", "phase", "duration_ms", "exit_code", "error_category", "error_code", "is_dev"],
+      "ci_verified": true
+    },
+    {
       "event_type": "uninstall",
       "commands": ["uninstall"],
       "description": "Aggregated uninstall churn signal (never linked to individual user identity).",

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "install_id": "550e8400-e29b-41d4-a716-446655440023",
+  "events": [
+    {
+      "event_id": "ev-bad-connector-url-0001",
+      "occurred_at": "2026-12-21T10:10:00Z",
+      "event_type": "observe_run",
+      "command": "observe",
+      "connector_type": "https://grafana.internal/api/v1",
+      "phase": "p-1"
+    }
+  ]
+}

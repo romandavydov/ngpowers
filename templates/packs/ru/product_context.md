@@ -23,9 +23,9 @@
 ## 3. Ключевые метрики продукта (Value, Engagement, Quality)
 | Ось | Метрика | Текущее значение | Цель | Источник / PromQL / Дашборд |
 | :--- | :--- | :--- | :--- | :--- |
-| **Value** | [Например: Activation Rate / Конверсия] | [%] | [%] | [Grafana / Prometheus / CSV] |
-| **Engagement** | [Например: D7 Retention / WAU/MAU] | [%] | [%] | [Источник] |
-| **Quality / Reliability** | [Например: SLO Availability / p99 / Error Rate] | [%] | [%] | [Prometheus / PSLC Service Passport] |
+| **Value** | [Например: Activation Rate / Конверсия] | [%] | [%] | [ClickHouse / PostHog / Prometheus / CSV] |
+| **Engagement** | [Например: D7 Retention / WAU/MAU] | [%] | [%] | [PostHog / ClickHouse / CSV] |
+| **Quality / Reliability** | [Например: SLO Availability / p99 / Error Rate] | [%] | [%] | [Prometheus / Grafana / OpenSearch / Sentry / PSLC] |
 
 ## 4. Стратегические ставки текущего квартала (Strategic Bets)
 1. **[Ставка 1]:** [Описание фокуса и ожидаемого влияния на NSM]
