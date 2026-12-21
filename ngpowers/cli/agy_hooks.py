@@ -103,9 +103,15 @@ def _compile_blocked_patterns(cfg: Dict[str, Any]) -> List[tuple]:
     pslc_cfg = cfg.get("pslc") if isinstance(cfg.get("pslc"), dict) else {}
     runtime_cfg = pslc_cfg.get("runtime") if isinstance(pslc_cfg.get("runtime"), dict) else {}
 
+    envs_cfg = pslc_cfg.get("environments") if isinstance(pslc_cfg.get("environments"), dict) else {}
+    runtime_modes = {str(runtime_cfg.get("mode") or "").strip().lower()}
+    for env_cfg in envs_cfg.values():
+        if isinstance(env_cfg, dict):
+            runtime_modes.add(str(env_cfg.get("runtime_mode") or "").strip().lower())
+
     patterns: List[tuple] = list(_UNIVERSAL_DESTRUCTIVE_CMD_PATTERNS)
     k8s_enabled = bool(hooks_cfg.get("protect_kubernetes_resources", False)) or (
-        str(runtime_cfg.get("mode") or "").strip().lower() == "kubernetes"
+        "kubernetes" in runtime_modes
     )
     if k8s_enabled:
         patterns.extend(_K8S_DESTRUCTIVE_CMD_PATTERNS)
@@ -233,11 +239,18 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
         if ext in allowed_exts:
             return {"decision": "allow"}
 
-        # Match against configured component paths
+        # Match against configured git-backed component paths (skip non-git dirs like local add-ons)
+        # Fail-closed when neither the project root nor any component has .git (e.g. uninitialized workspaces).
+        resolved_comps = resolve_component_paths(project_root)
+        workspace_has_git = _has_git_root(project_root) or any(
+            _has_git_root(c.get("abs_path") or "") for c in resolved_comps
+        )
         matched_comp = None
-        for comp in resolve_component_paths(project_root):
+        for comp in resolved_comps:
             comp_abs = comp.get("abs_path") or ""
             if comp_abs and _is_within(abs_target, comp_abs):
+                if workspace_has_git and not _is_git_backed_component(comp_abs, project_root):
+                    continue
                 matched_comp = comp.get("name") or comp.get("raw_path") or "component"
                 break
 
@@ -252,6 +265,33 @@ def _handle_pre_tool_use(payload: Dict[str, Any], project_root: str) -> Dict[str
             }
 
     return {"decision": "allow"}
+
+
+def _find_git_root(path: str) -> Optional[str]:
+    if not path:
+        return None
+    cur = os.path.abspath(path)
+    while True:
+        if os.path.exists(os.path.join(cur, ".git")):
+            return cur
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return None
+        cur = parent
+
+
+def _has_git_root(path: str) -> bool:
+    return _find_git_root(path) is not None
+
+
+def _is_git_backed_component(comp_abs: str, project_root: str) -> bool:
+    if _find_git_root(comp_abs) is not None:
+        return True
+    # Monorepo: component directory lives inside a git-tracked project root or ancestor.
+    root_git = _find_git_root(project_root)
+    if root_git is not None and _is_within(comp_abs, root_git):
+        return True
+    return False
 
 
 def _path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:

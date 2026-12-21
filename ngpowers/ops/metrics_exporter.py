@@ -38,27 +38,31 @@ def record_deployment(
     task_id: str = "",
     environment: str = "prod",
     status: str = "succeeded",
+    commit_sha: str = "",
+    release_version: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    root = os.path.abspath(project_root or get_project_root())
-    dep_id = f"DEP-{uuid.uuid4().hex[:8].upper()}"
-    with StateDB(resolve_db_path(db_path, project_root=root)) as db:
-        db.run_query(
-            """
-            INSERT INTO deployments (deployment_id, task_id, service_id, environment, status)
-            VALUES (?, ?, ?, ?, ?);
-            """,
-            (dep_id, task_id, service_id, environment, status),
-            commit=True,
-        )
-        if task_id and status == "succeeded":
-            db.run_query(
-                "UPDATE tasks SET deployed_at = COALESCE(deployed_at, CURRENT_TIMESTAMP) WHERE task_id = ?;",
-                (task_id,),
-                commit=True,
-            )
-    return {"deployment_id": dep_id, "task_id": task_id, "service_id": service_id, "environment": environment, "status": status}
+    from ngpowers.ops.deployments_repo import record_deployment_unified
+
+    rec = record_deployment_unified(
+        service_id,
+        task_id=task_id,
+        environment=environment,
+        status=status,
+        commit_sha=commit_sha,
+        release_version=release_version,
+        emit_audit=False,
+        project_root=project_root,
+        db_path=db_path,
+    )
+    return {
+        "deployment_id": rec["deployment_id"],
+        "task_id": rec["task_id"],
+        "service_id": rec["service_id"],
+        "environment": rec["environment"],
+        "status": rec["status"],
+    }
 
 
 def register_competency(
@@ -114,7 +118,12 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "SELECT task_id, status, track, sdd_spec_id, created_at, deployed_at, updated_at FROM tasks;",
             fetch_all=True,
         ) or []
-        dep_rows = db.run_query("SELECT status, deployed_at FROM deployments;", fetch_all=True) or []
+        dep_cols = {str(r[1]) for r in (db.run_query("PRAGMA table_info(deployments);", fetch_all=True) or []) if len(r) > 1}
+        if "trigger_type" in dep_cols:
+            dep_rows = db.run_query("SELECT status, deployed_at, trigger_type FROM deployments;", fetch_all=True) or []
+        else:
+            raw_deps = db.run_query("SELECT status, deployed_at FROM deployments;", fetch_all=True) or []
+            dep_rows = [(r[0], r[1], "deploy") for r in raw_deps]
         inc_rows = db.run_query("SELECT created_at, resolved_at FROM incidents;", fetch_all=True) or []
         comp_rows = db.run_query(
             "SELECT component, engineer, competency_level FROM competency_matrix;",
@@ -164,8 +173,12 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             lead_hours_list.append((end_dt - start_dt).total_seconds() / 3600.0)
     avg_lead_time_hrs = round(sum(lead_hours_list) / len(lead_hours_list), 2) if lead_hours_list else 0.0
 
-    total_deploys = len(dep_rows)
-    failed_deploys = sum(1 for r in dep_rows if str(r[0]).lower() in ("failed", "rolled_back"))
+    active_deploys = [r for r in dep_rows if str(r[0]).lower() != "canceled"]
+    non_rollback_deploys = [r for r in active_deploys if str(r[2] or "deploy").lower() != "rollback"]
+    total_deploys = len(non_rollback_deploys) if non_rollback_deploys else len(active_deploys)
+    failed_deploys = sum(
+        1 for r in active_deploys if str(r[0]).lower() in ("failed", "rolled_back", "degraded", "timed_out")
+    )
 
     mttr_list: List[float] = []
     for r in inc_rows:

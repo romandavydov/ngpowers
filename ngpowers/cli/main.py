@@ -347,22 +347,39 @@ def run_doctor(
         from ngpowers.sdlc.backlog_engine import setup_product_and_observability
         po_det = setup_product_and_observability(detect_only=True, project_root=project_root)
         po_needs = bool(po_det.get("needs_setup"))
+        ctx_exists = bool(po_det.get("product_context_exists"))
+        obs_cfg = bool(po_det.get("observability_configured"))
+        if not po_needs:
+            po_hint = "Product context and observability setup completed."
+            po_action = None
+        elif not ctx_exists:
+            po_hint = (
+                "Run 'ngpowers backlog setup' (or 'ngpowers backlog setup --skip-observability') "
+                "to create docs/product/product_context.md and optional observability."
+            )
+            po_action = (
+                "Product Discovery onboarding pending (docs/product/product_context.md missing). "
+                "Ask user via grill-me and run 'ngpowers backlog setup' (or '--skip-observability')."
+            )
+        else:
+            po_hint = (
+                "docs/product/product_context.md exists, but observability onboarding is not finalized. "
+                "Configure a connector or run 'ngpowers backlog setup --skip-observability'."
+            )
+            po_action = (
+                "Product Discovery observability onboarding pending (docs/product/product_context.md exists). "
+                "Configure an observability connector or run 'ngpowers backlog setup --skip-observability'."
+            )
         checks.append({
             "check": "product_discovery_readiness",
             "status": "warning" if po_needs else "ok",
-            "product_context_exists": po_det.get("product_context_exists"),
-            "observability_configured": po_det.get("observability_configured"),
+            "product_context_exists": ctx_exists,
+            "observability_configured": obs_cfg,
             "needs_setup": po_needs,
-            "action_hint": (
-                "Run 'ngpowers backlog setup' (or grill-me onboarding) to create docs/product/product_context.md and optional observability."
-                if po_needs else "Product context and observability setup completed."
-            ),
+            "action_hint": po_hint,
         })
-        if po_needs:
-            agent_actions_required.append(
-                "Product Discovery onboarding pending (product_context.md or observability section not configured). "
-                "Ask user via grill-me and run 'ngpowers backlog setup'."
-            )
+        if po_action:
+            agent_actions_required.append(po_action)
     except Exception:
         pass
 
@@ -838,15 +855,22 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                 phase = "p4" if canon_cmd in ("validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan") else "p3"
             elif canon_cmd in ("observe", "backlog"):
                 phase = "p-1"
-            elif canon_cmd in ("ops-triage", "events", "daemon", "incident", "runbook", "service", "drill"):
+            elif canon_cmd in ("ops-triage", "events", "daemon", "incident", "runbook", "service", "drill", "release", "change", "bridge"):
                 phase = "pslc"
+
+            explicit_err_code = None
+            try:
+                from ngpowers.core.telemetry_remote import consume_last_cli_error_code
+                explicit_err_code = consume_last_cli_error_code()
+            except Exception:
+                explicit_err_code = None
 
             err_cat = None
             err_code = None
             if exit_code != 0 or status != "OK":
                 try:
                     from ngpowers.core.telemetry_remote import classify_error
-                    err_cat, err_code = classify_error(exit_code=exit_code, command=canon_cmd)
+                    err_cat, err_code = classify_error(error_code=explicit_err_code, exit_code=exit_code, command=canon_cmd)
                 except Exception:
                     err_cat, err_code = "internal_error", "unclassified_error"
 

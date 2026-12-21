@@ -440,6 +440,66 @@ class TestTelemetryRemote(unittest.TestCase):
             ru_srv.shutdown()
             ru_srv.server_close()
 
+    def test_ensure_telemetry_health_repairs_invalid_queue_lines(self):
+        from ngpowers.core.telemetry_remote import ensure_telemetry_health, read_queued_events
+
+        env = {"NGPOWERS_CACHE_DIR": str(self.cache_dir)}
+        valid_ev = build_cli_event(
+            command="cli.doctor",
+            status="OK",
+            duration_ms=11,
+            project_root=str(self.proj_dir),
+            cache_dir=str(self.cache_dir),
+            env=env,
+        )
+        legacy_ev = {
+            "client_id": "89e4cab7eeaa481c833ba48ad4d95476",
+            "command": "hydrate_state",
+            "ngpowers_version": "2.3.0",
+            "ts": "2026-12-20T13:54:03Z",
+        }
+        q_file = self.cache_dir / "telemetry_queue.jsonl"
+        q_file.write_text(
+            "\n".join([
+                json.dumps(legacy_ev),
+                "{corrupt json",
+                json.dumps(valid_ev),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+
+        # 1. Mixed file: inspect reports 1 valid + 2 invalid; repair compacts to 1 valid.
+        before = ensure_telemetry_health(project_root=str(self.proj_dir), repair=False, cache_dir=str(self.cache_dir), env=env)
+        self.assertEqual(before["queued_events"], 1)
+        self.assertEqual(before["invalid_queue_lines"], 2)
+
+        after = ensure_telemetry_health(project_root=str(self.proj_dir), repair=True, cache_dir=str(self.cache_dir), env=env)
+        self.assertEqual(after["queued_events"], 1)
+        self.assertEqual(after["invalid_queue_lines"], 0)
+        self.assertIn("telemetry_queue:pruned_2_invalid", after["repairs"])
+        surviving = read_queued_events(cache_dir=str(self.cache_dir), env=env, limit=10)
+        self.assertEqual(len(surviving), 1)
+        self.assertEqual(surviving[0]["event_id"], valid_ev["event_id"])
+
+        # 2. Only invalid/legacy lines: repair removes the queue file.
+        q_file.write_text(json.dumps(legacy_ev) + "\nnot-json\n", encoding="utf-8")
+        cleaned = ensure_telemetry_health(project_root=str(self.proj_dir), repair=True, cache_dir=str(self.cache_dir), env=env)
+        self.assertEqual(cleaned["queued_events"], 0)
+        self.assertEqual(cleaned["invalid_queue_lines"], 0)
+        self.assertIn("telemetry_queue:pruned_2_invalid", cleaned["repairs"])
+        self.assertFalse(q_file.exists())
+
+        # 3. Replace failure (e.g. Windows file lock / antivirus): fail-silent, queue preserved, no leftover .tmp.
+        mixed_content = "\n".join([json.dumps(legacy_ev), json.dumps(valid_ev)]) + "\n"
+        q_file.write_text(mixed_content, encoding="utf-8")
+        with mock.patch("ngpowers.core.telemetry_remote.os.replace", side_effect=PermissionError("locked by antivirus")):
+            failed = ensure_telemetry_health(project_root=str(self.proj_dir), repair=True, cache_dir=str(self.cache_dir), env=env)
+        self.assertEqual(failed["queued_events"], 1)
+        self.assertEqual(failed["invalid_queue_lines"], 1)
+        self.assertEqual([r for r in failed["repairs"] if r.startswith("telemetry_queue:pruned_")], [])
+        self.assertEqual(q_file.read_text(encoding="utf-8"), mixed_content)
+        self.assertEqual(list(self.cache_dir.glob("*.repair.*.tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

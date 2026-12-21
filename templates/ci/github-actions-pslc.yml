@@ -1,6 +1,7 @@
-# Opt-in NGPowers Day 1 PSLC Gate snippet for GitHub Actions (.github/workflows/)
-# Enable via repository variable vars.PSLC_GATE == 'true' or workflow_dispatch input.
-name: NGPowers PSLC Release Gate
+# Opt-in NGPowers Day 1 PSLC Gate & ReleaseVerdict v1 workflow for GitHub Actions (.github/workflows/)
+# Security note: all workflow_dispatch inputs are passed via env: (never interpolated directly inside run:).
+# Build Once, Promote by Digest: promote an already-tested immutable artifact digest without rebuilding.
+name: NGPowers Release & PSLC Gate
 
 on:
   workflow_dispatch:
@@ -14,9 +15,34 @@ on:
         default: "prod"
         type: choice
         options: [stage, prod]
+      artifact_digest:
+        description: "Immutable artifact digest (sha256:...)"
+        required: false
+        type: string
+      commit_sha:
+        description: "Full commit SHA being promoted or rolled back"
+        required: false
+        type: string
+      release_tag:
+        description: "Optional release tag"
+        required: false
+        type: string
+      trigger_type:
+        description: "Release trigger type"
+        default: "promote"
+        type: choice
+        options: [promote, rollback, hotfix]
+      ngp_approval_id:
+        description: "NGPowers HITL correlation ID (audit metadata only; GitHub Environment is authoritative)"
+        required: false
+        type: string
+      ngp_risk_score:
+        description: "Pre-deploy NGPowers risk score (0-100)"
+        required: false
+        type: string
       pslc_gate:
-        description: "Enable NGPowers Day 1 PSLC gate"
-        default: true
+        description: "Enable NGPowers Day 1 PSLC gate (requires ngpowers installed on runner)"
+        default: false
         type: boolean
       allow_high_risk:
         description: "Acknowledge HITL risk assessment"
@@ -27,31 +53,146 @@ on:
         required: false
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   pslc-release:
     runs-on: ubuntu-latest
+    # Authoritative production gate: configure required reviewers on GitHub Environments.
+    environment: ${{ inputs.target_env }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Pre-Deploy PSLC Change Risk Gate
-        if: ${{ inputs.pslc_gate || vars.PSLC_GATE == 'true' }}
+      - name: Record start timestamp
+        id: meta
+        shell: bash
         run: |
-          FLAGS="--service ${{ inputs.service_id }} --env ${{ inputs.target_env }} --base origin/${{ github.event.repository.default_branch }} --json"
-          if [ -n "${{ inputs.task_id }}" ]; then FLAGS="$FLAGS --task ${{ inputs.task_id }}"; fi
-          if [ "${{ inputs.allow_high_risk }}" = "true" ]; then FLAGS="$FLAGS --allow-high-risk"; fi
-          ngpowers change pre-deploy $FLAGS
+          echo "started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "started_epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
 
-      - name: Deploy Application
-        run: echo "Replace with your real deployment command"
-
-      - name: Post-Deploy PSLC Verification & ChangePassport
+      - name: Pre-Deploy PSLC Change Risk Gate (optional)
         if: ${{ inputs.pslc_gate || vars.PSLC_GATE == 'true' }}
+        shell: bash
+        env:
+          SERVICE_ID: ${{ inputs.service_id }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TASK_ID: ${{ inputs.task_id }}
+          ALLOW_HIGH_RISK: ${{ inputs.allow_high_risk }}
+        run: |
+          args=(change pre-deploy --service "$SERVICE_ID" --env "$TARGET_ENV" --base "origin/$DEFAULT_BRANCH" --json)
+          if [ -n "$TASK_ID" ]; then args+=(--task "$TASK_ID"); fi
+          if [ "$ALLOW_HIGH_RISK" = "true" ]; then args+=(--allow-high-risk); fi
+          ngpowers "${args[@]}"
+
+      - name: Promote Artifact by Digest & Verify Rollout
+        id: deploy
+        shell: bash
+        env:
+          SERVICE_ID: ${{ inputs.service_id }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
+          TRIGGER_TYPE: ${{ inputs.trigger_type }}
+        run: |
+          echo "Replace with deterministic digest promotion (e.g. crane/skopeo + rollout status) for $SERVICE_ID -> $TARGET_ENV ($ARTIFACT_DIGEST, mode=$TRIGGER_TYPE)"
+
+      - name: Emit Zero-Install ReleaseVerdict v1 Artifact
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          SERVICE_ID: ${{ inputs.service_id }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          COMMIT_SHA: ${{ inputs.commit_sha || github.sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
+          TRIGGER_TYPE: ${{ inputs.trigger_type }}
+          TASK_ID: ${{ inputs.task_id }}
+          NGP_APPROVAL_ID: ${{ inputs.ngp_approval_id }}
+          NGP_RISK_SCORE: ${{ inputs.ngp_risk_score }}
+          RUN_ID: ${{ github.run_id }}
+          PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STARTED_AT: ${{ steps.meta.outputs.started_at }}
+          STARTED_EPOCH: ${{ steps.meta.outputs.started_epoch }}
+          CI_APPROVER: ${{ github.actor }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time
+          status_map = {"success": "succeeded", "failure": "failed", "cancelled": "canceled"}
+          st = status_map.get(os.environ.get("JOB_STATUS", ""), "failed")
+          now_epoch = int(time.time())
+          started_epoch = int(os.environ.get("STARTED_EPOCH") or now_epoch)
+          risk_raw = os.environ.get("NGP_RISK_SCORE", "").strip()
+          approval = None
+          if os.environ.get("NGP_APPROVAL_ID") or risk_raw:
+              approval = {
+                  "ngp_approval_id": os.environ.get("NGP_APPROVAL_ID", ""),
+                  "ngp_risk_score": int(risk_raw) if risk_raw.isdigit() else None,
+                  "mechanism": "protected_env",
+                  "ci_approver": os.environ.get("CI_APPROVER", ""),
+              }
+          verdict = {
+              "schema_version": "1.0",
+              "release_id": f"github_actions:{os.environ['RUN_ID']}:{os.environ['TARGET_ENV']}",
+              "mode": "single",
+              "trigger_type": os.environ.get("TRIGGER_TYPE") or "promote",
+              "env": os.environ["TARGET_ENV"],
+              "runtime_mode": "kubernetes",
+              "provider": "github_actions",
+              "run_id": os.environ["RUN_ID"],
+              "status": st,
+              "started_at": os.environ["STARTED_AT"],
+              "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_epoch)),
+              "duration_sec": max(0, now_epoch - started_epoch),
+              "pipeline_url": os.environ["PIPELINE_URL"],
+              "job_url": os.environ["PIPELINE_URL"],
+              "approval": approval,
+              "services": [
+                  {
+                      "name": os.environ["SERVICE_ID"],
+                      "status": st,
+                      "commit_sha": os.environ["COMMIT_SHA"],
+                      "release_tag": os.environ.get("RELEASE_TAG", ""),
+                      "artifact_digest": os.environ.get("ARTIFACT_DIGEST", ""),
+                      "previous_digest": "",
+                      "task_ids": [os.environ["TASK_ID"]] if os.environ.get("TASK_ID") else [],
+                      "rollout_verified": st == "succeeded",
+                      "verify_method": "rollout_status" if st == "succeeded" else "none",
+                      "rollback_triggered": os.environ.get("TRIGGER_TYPE") == "rollback",
+                      "rollback_status": "succeeded" if (os.environ.get("TRIGGER_TYPE") == "rollback" and st == "succeeded") else "not_required",
+                      "error_summary": None,
+                  }
+              ],
+              "error_summary": None,
+          }
+          with open("release-verdict.json", "w", encoding="utf-8") as fh:
+              json.dump(verdict, fh, separators=(",", ":"))
+          print("NGP_RELEASE_VERDICT_V1:" + json.dumps(verdict, separators=(",", ":")))
+          PY
+
+      - name: Upload ReleaseVerdict v1 Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verdict
+          path: release-verdict.json
+          retention-days: 14
+
+      - name: Post-Deploy PSLC Verification & ChangePassport (optional)
+        if: ${{ inputs.pslc_gate || vars.PSLC_GATE == 'true' }}
+        shell: bash
+        env:
+          SERVICE_ID: ${{ inputs.service_id }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          TASK_ID: ${{ inputs.task_id }}
+          COMMIT_SHA: ${{ inputs.commit_sha || github.sha }}
         run: |
           ngpowers change post-deploy \
-            --service "${{ inputs.service_id }}" \
-            --env "${{ inputs.target_env }}" \
-            --task "${{ inputs.task_id }}" \
-            --commit "${{ github.sha }}" \
+            --service "$SERVICE_ID" \
+            --env "$TARGET_ENV" \
+            --task "$TASK_ID" \
+            --commit "$COMMIT_SHA" \
             --json

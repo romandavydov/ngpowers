@@ -251,10 +251,24 @@ def _build_fallback_default_config() -> Dict[str, Any]:
                 "min_bus_factor": None,  # None -> 1 for org_mode=solo, 2 for high-tier in team modes
                 "require_custom_runbooks_for_high_tier": False,
             },
+            "ci": {
+                "provider": "",
+                "base_url": "",
+                "token_env": "",
+                "user_env": "",
+                "project": "",
+                "default_workflow": "",
+                "api_prefix": "",
+                "auth_scheme": "",
+                "poll_interval_sec": 10,
+                "watch_timeout_sec": 900,
+                "services": {},
+                "custom_cli": {},
+            },
             "environments": {
-                "local": {"max_autonomy": "R5", "hitl_required": False},
-                "stage": {"max_autonomy": "R4", "hitl_required": False},
-                "prod": {"max_autonomy": "R2", "hitl_required": True, "require_rollback_plan": True},
+                "local": {"runtime_mode": "", "max_autonomy": "R5", "hitl_required": False},
+                "stage": {"runtime_mode": "", "max_autonomy": "R4", "hitl_required": False},
+                "prod": {"runtime_mode": "", "max_autonomy": "R2", "hitl_required": True, "require_rollback_plan": True},
             },
             "context_connectors": {
                 "logs_mcp": "",

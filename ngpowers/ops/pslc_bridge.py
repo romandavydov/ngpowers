@@ -481,42 +481,24 @@ def record_release_deployment(
     repo_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Lightweight release deployment recorder feeding `deployments` and DORA metrics without full CI hooks."""
+    from ngpowers.ops.deployments_repo import record_deployment_unified
+
     clean_svc = validate_safe_identifier(service_id or "generic-service", "service_id")
     root = os.path.abspath(project_root or get_project_root())
-    db = StateDB(resolve_db_path(db_path, project_root=root))
     eff_sha = (commit_sha or "").strip() or _detect_head_commit_sha(root, service_id=clean_svc, repo_dir=repo_dir)
-    deployment_id = f"DEP-{uuid.uuid4().hex[:8].upper()}"
-
-    cols_rows = db.run_query("PRAGMA table_info(deployments);", fetch_all=True) or []
-    col_names = {r[1] for r in cols_rows if len(r) > 1}
-    if "commit_sha" in col_names:
-        db.run_query(
-            "INSERT INTO deployments (deployment_id, task_id, service_id, environment, status, commit_sha) VALUES (?, ?, ?, ?, ?, ?);",
-            (deployment_id, task_id, clean_svc, environment, status, eff_sha),
-            commit=True,
-        )
-    else:
-        db.run_query(
-            "INSERT INTO deployments (deployment_id, task_id, service_id, environment, status) VALUES (?, ?, ?, ?, ?);",
-            (deployment_id, task_id, clean_svc, environment, status),
-            commit=True,
-        )
-
-    append_audit_event(
-        "release_deployment_recorded",
-        {
-            "deployment_id": deployment_id,
-            "service_id": clean_svc,
-            "task_id": task_id,
-            "environment": environment,
-            "status": status,
-            "commit_sha": eff_sha,
-        },
+    rec = record_deployment_unified(
+        clean_svc,
+        task_id=task_id,
+        environment=environment,
+        status=status,
+        commit_sha=eff_sha,
+        emit_audit=True,
         project_root=root,
+        db_path=db_path,
     )
     return {
         "status": "recorded",
-        "deployment_id": deployment_id,
+        "deployment_id": rec["deployment_id"],
         "service_id": clean_svc,
         "task_id": task_id,
         "environment": environment,

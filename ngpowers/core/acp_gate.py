@@ -124,7 +124,9 @@ def is_mutating_script_call(script_path: str, args=None) -> bool:
     if stem == "service_lifecycle":
         return first in ("init", "sync", "orr", "transition", "deprecate", "decommission")
     if stem == "change_risk":
-        return first in ("assess", "verify-deploy")
+        return first in ("assess", "verify-deploy", "pre-deploy", "post-deploy")
+    if stem == "release_bridge":
+        return first in ("promote", "rollback", "ingest")
     if stem == "incident_manager":
         return first in ("open", "triage", "mitigate", "postmortem", "close", "detect", "problem-detect", "problem-update", "resolve")
     if stem == "knowledge_mesh":
@@ -400,11 +402,14 @@ def verify_hitl_token(
     target_resource: str,
     target_env: str,
     consume: bool = True,
+    expected_action: str = "",
+    expected_ref: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Strictly verifies an approved single-use HITL token against (target_resource, target_env, TTL, consumed_at).
+    Strictly verifies an approved single-use HITL token against
+    (target_resource, target_env, TTL, consumed_at, and optional action/ref binding).
     Rejects unapproved, unknown, expired, replayed, or mismatched-scope tokens.
     """
     if not token or not token.strip():
@@ -413,7 +418,8 @@ def verify_hitl_token(
     with StateDB(resolve_db_path(db_path, project_root=root)) as db:
         row = db.run_query(
             """
-            SELECT action_id, decision, approved_by, target_resource, target_env, token_expires_at, token_consumed_at
+            SELECT action_id, decision, approved_by, target_resource, target_env,
+                   token_expires_at, token_consumed_at, action_name, details_json
             FROM acp_audit_log
             WHERE approval_token = ? AND approval_token != '';
             """,
@@ -423,7 +429,7 @@ def verify_hitl_token(
         if not row:
             return {"valid": False, "code": "UNKNOWN_TOKEN", "message": f"Unknown HITL token: {token}"}
 
-        action_id, decision, approved_by, tok_res, tok_env, exp_str, consumed_at = row
+        action_id, decision, approved_by, tok_res, tok_env, exp_str, consumed_at, action_name, details_raw = row
         if decision != "ALLOW" or not (approved_by or "").strip():
             return {"valid": False, "code": "TOKEN_NOT_APPROVED", "message": f"HITL token '{token}' has not been approved by a human yet."}
         if consumed_at:
@@ -437,6 +443,35 @@ def verify_hitl_token(
                 "code": "TOKEN_SCOPE_MISMATCH",
                 "message": f"HITL token '{token}' is scoped to ({tok_res}, {tok_env}), not ({target_resource}, {target_env}).",
             }
+        if expected_action and str(action_name or "").strip().lower() != expected_action.strip().lower():
+            return {
+                "valid": False,
+                "code": "TOKEN_ACTION_MISMATCH",
+                "message": f"HITL token '{token}' is scoped to action '{action_name}', not '{expected_action}'.",
+            }
+        if expected_ref:
+            try:
+                details = json.loads(details_raw or "{}")
+            except (ValueError, TypeError):
+                details = {}
+            bound_digest = str(details.get("artifact_digest") or "").strip().lower()
+            bound_sha = str(details.get("commit_sha") or "").strip().lower()
+            exp_ref = expected_ref.strip().lower()
+            if bound_digest or bound_sha:
+                ref_ok = False
+                if bound_digest and exp_ref.startswith("sha256:"):
+                    ref_ok = exp_ref == bound_digest
+                elif bound_sha and not exp_ref.startswith("sha256:"):
+                    shorter, longer = (bound_sha, exp_ref) if len(bound_sha) <= len(exp_ref) else (exp_ref, bound_sha)
+                    ref_ok = len(shorter) >= 7 and longer.startswith(shorter)
+                elif bound_digest and exp_ref == bound_digest:
+                    ref_ok = True
+                if not ref_ok:
+                    return {
+                        "valid": False,
+                        "code": "TOKEN_REF_MISMATCH",
+                        "message": f"HITL token '{token}' is bound to ref '{bound_digest or bound_sha}', not '{expected_ref}'.",
+                    }
 
         if consume:
             db.run_query(
@@ -446,7 +481,14 @@ def verify_hitl_token(
             )
             append_audit_event(
                 "acp_hitl_consumed",
-                {"action_id": action_id, "token": token.strip(), "approved_by": approved_by, "target_resource": tok_res, "target_env": tok_env},
+                {
+                    "action_id": action_id,
+                    "token": token.strip(),
+                    "approved_by": approved_by,
+                    "target_resource": tok_res,
+                    "target_env": tok_env,
+                    "action_name": action_name or "",
+                },
                 project_root=root,
             )
 
@@ -457,6 +499,7 @@ def verify_hitl_token(
         "approved_by": approved_by,
         "target_resource": tok_res,
         "target_env": tok_env,
+        "action_name": action_name or "",
     }
 
 

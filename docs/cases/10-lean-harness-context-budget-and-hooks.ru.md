@@ -55,7 +55,7 @@ ngpowers checkpoint --task TASK-301 --file src/api/retry.py --add-fact "Retries 
 ```yaml
 hooks:
   enabled: true
-  protect_kubernetes_resources: false # авто-включается при pslc.runtime.mode == "kubernetes"
+  protect_kubernetes_resources: false # авто-включается при pslc.runtime.mode или любом pslc.environments.<env>.runtime_mode == "kubernetes"
   blocked_command_patterns:
     - pattern: "\\bterraform\\s+destroy\\b"
       reason: "Destructive terraform destroy must be run manually by operator"

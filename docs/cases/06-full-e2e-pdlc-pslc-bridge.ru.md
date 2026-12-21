@@ -81,7 +81,8 @@ ngpowers bridge emit-feedback --incident INC-77 --service checkout-svc --categor
 ngpowers ontology validate --file templates/ONTOLOGY.yml --json
 ngpowers ontology query --file templates/ONTOLOGY.yml --entity Service --json
 
-# 2. Фиксация деплоя и экспорт метрик (DORA, SDD Coverage, Bus-Factor/SPOF, context_health) в OpenTelemetry и HTML
+# 2. Фиксация деплоя или промоут через CI Release Bridge (GitHub/Gitea/GitVerse/GitLab/Jenkins/Bitbucket/custom_cli)
+ngpowers release promote --service checkout-svc --env prod --digest sha256:0123456789abcdef --hitl-token HITL-A1B2C3 --wait --json
 ngpowers metrics record-deploy --service checkout-svc --task TASK-200 --env prod --status succeeded --json
 ngpowers metrics export --format otel --json
 ngpowers metrics export --format html --output .ngpowers/reports/dora.html

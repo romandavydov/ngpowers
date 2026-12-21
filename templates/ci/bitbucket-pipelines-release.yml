@@ -1,0 +1,84 @@
+# Opt-in NGPowers ReleaseVerdict v1 custom pipeline template for Bitbucket Pipelines (bitbucket-pipelines.yml)
+# Uses the universal stdout marker `NGP_RELEASE_VERDICT_V1:{...}` so no external artifact store is required.
+# Configure Bitbucket Deployment Environment permissions as the authoritative production gate.
+
+pipelines:
+  custom:
+    release-promote:
+      - variables:
+          - name: SERVICE_ID
+          - name: TARGET_ENV
+            default: prod
+          - name: NGP_COMMIT_SHA
+            default: ""
+          - name: NGP_ARTIFACT_DIGEST
+            default: ""
+          - name: NGP_RELEASE_TAG
+            default: ""
+          - name: NGP_TRIGGER_TYPE
+            default: promote
+          - name: NGP_APPROVAL_ID
+            default: ""
+          - name: NGP_RISK_SCORE
+            default: ""
+          - name: TASK_ID
+            default: ""
+      - step:
+          name: Promote Artifact & Emit ReleaseVerdict v1
+          deployment: production
+          script:
+            - STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            - STARTED_EPOCH="$(date -u +%s)"
+            - |
+              DEPLOY_STATUS="succeeded"
+              echo "Replace with deterministic digest promotion for ${SERVICE_ID} -> ${TARGET_ENV} (${NGP_ARTIFACT_DIGEST})" || DEPLOY_STATUS="failed"
+              python3 - <<PY
+              import json, os, time
+              st = "${DEPLOY_STATUS}"
+              now_ep = int(time.time())
+              start_ep = int("${STARTED_EPOCH}")
+              risk_raw = os.environ.get("NGP_RISK_SCORE", "").strip()
+              approval = None
+              if os.environ.get("NGP_APPROVAL_ID") or risk_raw:
+                  approval = {
+                      "ngp_approval_id": os.environ.get("NGP_APPROVAL_ID", ""),
+                      "ngp_risk_score": int(risk_raw) if risk_raw.isdigit() else None,
+                      "mechanism": "protected_env",
+                      "ci_approver": "",
+                  }
+              verdict = {
+                  "schema_version": "1.0",
+                  "release_id": f"bitbucket_pipelines:{os.environ.get('BITBUCKET_PIPELINE_UUID', '')}:{os.environ.get('TARGET_ENV', 'prod')}",
+                  "mode": "single",
+                  "trigger_type": os.environ.get("NGP_TRIGGER_TYPE", "promote"),
+                  "env": os.environ.get("TARGET_ENV", "prod"),
+                  "runtime_mode": "kubernetes",
+                  "provider": "bitbucket_pipelines",
+                  "run_id": os.environ.get("BITBUCKET_PIPELINE_UUID", ""),
+                  "status": st,
+                  "started_at": "${STARTED_AT}",
+                  "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ep)),
+                  "duration_sec": max(0, now_ep - start_ep),
+                  "pipeline_url": f"https://bitbucket.org/{os.environ.get('BITBUCKET_REPO_FULL_NAME', '')}/pipelines/results/{os.environ.get('BITBUCKET_BUILD_NUMBER', '')}",
+                  "job_url": None,
+                  "approval": approval,
+                  "services": [
+                      {
+                          "name": os.environ.get("SERVICE_ID", "app"),
+                          "status": st,
+                          "commit_sha": os.environ.get("NGP_COMMIT_SHA") or os.environ.get("BITBUCKET_COMMIT", ""),
+                          "release_tag": os.environ.get("NGP_RELEASE_TAG", ""),
+                          "artifact_digest": os.environ.get("NGP_ARTIFACT_DIGEST", ""),
+                          "previous_digest": "",
+                          "task_ids": [os.environ["TASK_ID"]] if os.environ.get("TASK_ID") else [],
+                          "rollout_verified": st == "succeeded",
+                          "verify_method": "rollout_status" if st == "succeeded" else "none",
+                          "rollback_triggered": os.environ.get("NGP_TRIGGER_TYPE") == "rollback",
+                          "rollback_status": "succeeded" if (os.environ.get("NGP_TRIGGER_TYPE") == "rollback" and st == "succeeded") else "not_required",
+                          "error_summary": None,
+                      }
+                  ],
+                  "error_summary": None,
+              }
+              print("NGP_RELEASE_VERDICT_V1:" + json.dumps(verdict, separators=(",", ":")))
+              PY

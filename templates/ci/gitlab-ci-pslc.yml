@@ -1,5 +1,6 @@
-# Opt-in NGPowers Day 1 PSLC Gate snippet for GitLab CI (.gitlab-ci.yml)
-# Enable with CI variable PSLC_GATE="true".
+# Opt-in NGPowers Day 1 PSLC Gate & Fast-Lane ReleaseVerdict v1 snippets for GitLab CI (.gitlab-ci.yml)
+# Enable PSLC gates with CI variable PSLC_GATE="true".
+# Fast-lane release job emits `release-verdict.json` with ZERO mandatory NGPowers install inside CI containers.
 
 .ngpowers_pslc_pre_deploy:
   stage: test
@@ -24,7 +25,94 @@
       ngpowers change post-deploy
       --service "${SERVICE_ID}"
       --env "${TARGET_ENV:-prod}"
-      --commit "${CI_COMMIT_SHORT_SHA}"
+      --commit "${CI_COMMIT_SHA}"
       ${PSLC_TASK_ID:+--task "$PSLC_TASK_ID"}
       ${PSLC_VERIFY_CMD:+--verify-cmd "$PSLC_VERIFY_CMD"}
+      --emit-verdict release-verdict.json
       --json
+
+.ngpowers_release_promote:
+  stage: deploy
+  # Trigger via `POST /pipeline` OR set `pslc.ci.default_workflow: "job_name:promote-to-prod"` to play on an existing commit pipeline.
+  # Isolate urgent releases/rollbacks from heavy build runners using dedicated fast-lane tags.
+  tags:
+    - release-fast-lane
+  # Authoritative prod gate: bind this job to a GitLab Protected Environment with manual approval.
+  environment:
+    name: ${TARGET_ENV}
+  rules:
+    - when: manual
+      allow_failure: false
+  variables:
+    NGP_TRIGGER_TYPE: "promote"
+  before_script:
+    - echo "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .ngp_started_at
+    - date -u +%s > .ngp_started_epoch
+  script:
+    - |
+      echo "Replace with deterministic digest promotion (e.g. crane/skopeo + rollout status) for ${SERVICE_ID} -> ${TARGET_ENV} (${NGP_ARTIFACT_DIGEST}, mode=${NGP_TRIGGER_TYPE})"
+  after_script:
+    - |
+      python3 - <<'PY'
+      import json, os, time
+      st_raw = os.environ.get("CI_JOB_STATUS", "failed").lower()
+      st = {"success": "succeeded", "failed": "failed", "canceled": "canceled"}.get(st_raw, "failed")
+      now_ep = int(time.time())
+      try:
+          start_at = open(".ngp_started_at", encoding="utf-8").read().strip()
+          start_ep = int(open(".ngp_started_epoch", encoding="utf-8").read().strip())
+      except Exception:
+          start_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ep))
+          start_ep = now_ep
+      risk_raw = os.environ.get("NGP_RISK_SCORE", "").strip()
+      approval = None
+      if os.environ.get("NGP_APPROVAL_ID") or risk_raw:
+          approval = {
+              "ngp_approval_id": os.environ.get("NGP_APPROVAL_ID", ""),
+              "ngp_risk_score": int(risk_raw) if risk_raw.isdigit() else None,
+              "mechanism": "protected_env",
+              "ci_approver": os.environ.get("GITLAB_USER_LOGIN", ""),
+          }
+      verdict = {
+          "schema_version": "1.0",
+          "release_id": f"gitlab_ci:{os.environ.get('CI_PIPELINE_ID', '')}:{os.environ.get('TARGET_ENV', 'prod')}",
+          "mode": "single",
+          "trigger_type": os.environ.get("NGP_TRIGGER_TYPE", "promote"),
+          "env": os.environ.get("TARGET_ENV", "prod"),
+          "runtime_mode": "kubernetes",
+          "provider": "gitlab_ci",
+          "run_id": os.environ.get("CI_PIPELINE_ID", ""),
+          "status": st,
+          "started_at": start_at,
+          "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ep)),
+          "duration_sec": max(0, now_ep - start_ep),
+          "pipeline_url": os.environ.get("CI_PIPELINE_URL", ""),
+          "job_url": os.environ.get("CI_JOB_URL", ""),
+          "approval": approval,
+          "services": [
+              {
+                  "name": os.environ.get("SERVICE_ID", "app"),
+                  "status": st,
+                  "commit_sha": os.environ.get("NGP_COMMIT_SHA") or os.environ.get("CI_COMMIT_SHA", ""),
+                  "release_tag": os.environ.get("NGP_RELEASE_TAG", ""),
+                  "artifact_digest": os.environ.get("NGP_ARTIFACT_DIGEST", ""),
+                  "previous_digest": os.environ.get("NGP_PREVIOUS_DIGEST", ""),
+                  "task_ids": [os.environ["PSLC_TASK_ID"]] if os.environ.get("PSLC_TASK_ID") else [],
+                  "rollout_verified": st == "succeeded",
+                  "verify_method": "rollout_status" if st == "succeeded" else "none",
+                  "rollback_triggered": os.environ.get("NGP_TRIGGER_TYPE") == "rollback",
+                  "rollback_status": "succeeded" if (os.environ.get("NGP_TRIGGER_TYPE") == "rollback" and st == "succeeded") else "not_required",
+                  "error_summary": None,
+              }
+          ],
+          "error_summary": None,
+      }
+      with open("release-verdict.json", "w", encoding="utf-8") as fh:
+          json.dump(verdict, fh, separators=(",", ":"))
+      print("NGP_RELEASE_VERDICT_V1:" + json.dumps(verdict, separators=(",", ":")))
+      PY
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - release-verdict.json

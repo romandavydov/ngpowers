@@ -188,14 +188,30 @@ pslc:
   orr:
     min_bus_factor: null # null -> 1 for org_mode=solo, 2 for high-tier in team modes
     require_custom_runbooks_for_high_tier: false # Require service-specific runbooks for critical-tier services
+  ci:
+    provider: "" # github_actions | gitea_actions | gitlab_ci | jenkins | bitbucket_pipelines | custom_cli
+    base_url: "" # Self-hosted API base URL (required for gitea_actions/gitverse/jenkins/self-hosted gitlab)
+    token_env: "" # ENV variable name holding scoped CI token (never store literal secrets here)
+    user_env: "" # ENV variable name holding CI username (used by jenkins / basic auth)
+    project: "" # Repository/project identifier (e.g. owner/repo, group/project, workspace/repo, job path)
+    default_workflow: "" # Default workflow file, job name, or custom pipeline pattern
+    api_prefix: "" # Optional API path prefix override (e.g. /api/v1 for gitea_actions)
+    auth_scheme: "" # Optional Authorization scheme override (Bearer | token | Basic)
+    poll_interval_sec: 10 # Initial poll backoff interval (seconds) for `ngpowers release watch`
+    watch_timeout_sec: 900 # Default timeout (seconds) for blocking release watcher
+    services: {} # Optional per-service CI overrides (project, workflow, env)
+    custom_cli: {} # Shell-free argv commands for custom CI (promote, rollback, status, watch_poll, fetch_verdict, fetch_logs)
   environments:
     local:
+      runtime_mode: "" # Optional override for pslc.runtime.mode (e.g. docker_compose)
       max_autonomy: "R5" # Max ACP autonomy level allowed in local dev
       hitl_required: false # No HITL approval required locally
     stage:
+      runtime_mode: "" # Optional override for pslc.runtime.mode (e.g. kubernetes)
       max_autonomy: "R4" # Max ACP autonomy level in staging
       hitl_required: false # Advisory/supervised ops allowed without HITL gate
     prod:
+      runtime_mode: "" # Optional override for pslc.runtime.mode (e.g. kubernetes)
       max_autonomy: "R2" # Production capped at supervised R2 by default
       hitl_required: true # Mandatory human approval token for production actions
       require_rollback_plan: true # Require verified rollback steps before production changes

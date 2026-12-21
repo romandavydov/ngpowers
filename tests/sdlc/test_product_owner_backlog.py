@@ -233,6 +233,44 @@ class TestProductOwnerBacklog(unittest.TestCase):
             self.assertTrue(det2["product_context_exists"])
             self.assertTrue(det2["observability_configured"])
 
+    def test_doctor_product_discovery_skip_observability_hint_and_ok(self):
+        import io
+        import contextlib
+        from ngpowers.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".ngpowers"), exist_ok=True)
+            with open(os.path.join(tmp, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+                f.write("version: '2.0'\n")
+
+            # Create product_context.md without finalizing observability
+            be.setup_product_and_observability(detect_only=False, project_root=tmp)
+            buf1 = io.StringIO()
+            with contextlib.redirect_stdout(buf1):
+                cli_main.run_doctor(target_dir=tmp, as_json=True)
+            rep1 = json.loads(buf1.getvalue())
+            po1 = next(c for c in rep1["checks"] if c["check"] == "product_discovery_readiness")
+            self.assertEqual(po1["status"], "warning")
+            self.assertTrue(po1["product_context_exists"])
+            self.assertFalse(po1["observability_configured"])
+            self.assertTrue(po1["needs_setup"])
+            self.assertIn("--skip-observability", po1["action_hint"])
+
+            # Finalize onboarding via skip_observability=True
+            be.setup_product_and_observability(
+                detect_only=False,
+                skip_observability=True,
+                project_root=tmp,
+            )
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                cli_main.run_doctor(target_dir=tmp, as_json=True)
+            rep2 = json.loads(buf2.getvalue())
+            po2 = next(c for c in rep2["checks"] if c["check"] == "product_discovery_readiness")
+            self.assertEqual(po2["status"], "ok")
+            self.assertFalse(po2["needs_setup"])
+            self.assertTrue(po2["observability_configured"])
+
 
 if __name__ == "__main__":
     unittest.main()

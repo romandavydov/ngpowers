@@ -1,0 +1,42 @@
+# Declarative `pslc.ci.custom_cli` examples for SourceCraft, Azure DevOps, or proprietary enterprise CI.
+# Copy the desired snippet into `.ngpowers/config.yml` under `pslc.ci`.
+# Security invariants:
+#   - Every command is executed with shell=False (no ; & | ` $ > < metacharacters).
+#   - Inputs arrive via typed NGP_* env vars (NGP_SERVICE, NGP_ENV, NGP_COMMIT_SHA, NGP_ARTIFACT_DIGEST,
+#     NGP_TARGET_REF, NGP_RUN_ID, NGP_APPROVAL_ID, NGP_RISK_SCORE, NGP_TASK_ID, NGP_TRIGGER_TYPE).
+#   - Credentials live strictly in ENV variables referenced via `token_env` (never in YAML).
+#   - Commands emit JSON on stdout (either ReleaseVerdict v1 or {"run_id": "...", "state": "running|succeeded|failed"}).
+
+# --- Example 1: SourceCraft (.sourcecraft/ci.yaml via wrapper script) ---
+# pslc:
+#   ci:
+#     provider: "custom_cli"
+#     base_url: "https://api.sourcecraft.tech"
+#     token_env: "SOURCECRAFT_TOKEN"
+#     custom_cli:
+#       promote: ["python3", ".ngpowers/ci/sourcecraft_release.py", "promote"]
+#       rollback: ["python3", ".ngpowers/ci/sourcecraft_release.py", "rollback"]
+#       status: ["python3", ".ngpowers/ci/sourcecraft_release.py", "status"]
+#       fetch_verdict: ["python3", ".ngpowers/ci/sourcecraft_release.py", "verdict"]
+#       fetch_logs: ["python3", ".ngpowers/ci/sourcecraft_release.py", "logs"]
+
+# --- Example 2: Azure DevOps Pipelines (via `az pipelines`) ---
+# pslc:
+#   ci:
+#     provider: "custom_cli"
+#     token_env: "AZURE_DEVOPS_EXT_PAT"
+#     custom_cli:
+#       promote: ["python3", ".ngpowers/ci/azdo_release.py", "promote"]
+#       rollback: ["python3", ".ngpowers/ci/azdo_release.py", "rollback"]
+#       status: ["python3", ".ngpowers/ci/azdo_release.py", "status"]
+#       fetch_verdict: ["python3", ".ngpowers/ci/azdo_release.py", "verdict"]
+#       fetch_logs: ["python3", ".ngpowers/ci/azdo_release.py", "logs"]
+
+# --- Example 3: Gitea / Forgejo / GitVerse (native adapter, no wrapper needed) ---
+# pslc:
+#   ci:
+#     provider: "gitverse" # alias of gitea_actions (also: gitea, forgejo)
+#     base_url: "https://gitverse.ru"
+#     token_env: "GITVERSE_TOKEN"
+#     project: "demo-org/orders-api"
+#     default_workflow: "release.yml"

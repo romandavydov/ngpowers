@@ -20,6 +20,7 @@ from ngpowers.core.config import (
     bootstrap_framework_paths,
     get_project_root,
     get_pslc_config,
+    resolve_runtime_mode,
     load_config,
     load_profile,
     validate_safe_identifier,
@@ -319,7 +320,7 @@ def evaluate_orr(
     pslc_cfg = get_pslc_config(root)
     runtime_cfg = pslc_cfg.get("runtime") if isinstance(pslc_cfg.get("runtime"), dict) else {}
     orr_cfg = pslc_cfg.get("orr") if isinstance(pslc_cfg.get("orr"), dict) else {}
-    runtime_mode = str(runtime_cfg.get("mode", "")).strip().lower()
+    runtime_mode = resolve_runtime_mode(root, env="prod")
     is_artifact_or_local = runtime_mode in ("release_artifact", "local_dev")
     is_cluster_or_server = runtime_mode in ("kubernetes", "docker_compose", "docker_swarm", "systemd")
     require_custom_rbs = bool(orr_cfg.get("require_custom_runbooks_for_high_tier", False))

@@ -2,7 +2,7 @@
 
 # NGPowers Documentation (`v2.3.0`)
 
-This hub brings together architecture details, measured engineering benefits, the adoption matrix (from minimal `PDLC Lite` to closed-loop `PDLC + AI-PSLC`), and 10 step-by-step workflows with exact CLI and MCP commands.
+This hub brings together architecture details, measured engineering benefits, the adoption matrix (from minimal `PDLC Lite` to closed-loop `PDLC + AI-PSLC`), and 11 step-by-step workflows with exact CLI and MCP commands.
 
 ---
 
@@ -22,6 +22,7 @@ This hub brings together architecture details, measured engineering benefits, th
 | Execute **CISO v3.0 Adversarial Security Audit** (Maximum by Default, Zero Theater, Coverage Ledger, 4 Hunters, FP-Check, Variant Analysis) | [08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md) | Any preset (`security.strictness: maximum`) |
 | Enable **Event-Driven Continuous AI (Pull-First Daemon, Dedup + Event Doctor, 3-channel backlog)** on top of PDLC/PSLC | [09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md) | Any preset + `--events on` (`addon: events`) |
 | Tune **Turn-0 context budget, CLI-First (`mcp_mode: off`), multi-IDE hooks, and Harness Eval** | [10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md) | Any preset (`mcp_mode: off \| resources \| bridge`, `agent_roster: lean`) |
+| Trigger, wait at **0 LLM tokens**, triage, and roll back **external CI/CD releases (`ReleaseVerdict v1`)** | [11-cicd-release-bridge-and-verdict.md](cases/11-cicd-release-bridge-and-verdict.md) | `pslc-supervised` / `e2e-standard` / `e2e-strict` |
 | Inspect **skill security, honesty, and SHA-256 integrity (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | All `54` skills + SHA-256 lockfile |
 | Run Security / Code Review aligned with **CWE / OWASP Top 10:2025 / AI AppSec 2026** | [../templates/security/INDEX.md](../templates/security/INDEX.md) | `triage-security auto` / `security-surface` |
 
@@ -45,6 +46,7 @@ flowchart LR
     MODES -->|"CISO v3.0"| C8["08: Adversarial Security Audit"]
     MODES -->|"Addon --events on"| C9["09: Event-Driven Daemon & Dedup"]
     MODES -->|"Lean Harness"| C10["10: Turn-0, Hooks & Harness Eval"]
+    MODES -->|"CI/CD Bridge"| C11["11: Release Bridge & Verdict v1"]
 ```
 
 ---
@@ -76,6 +78,7 @@ flowchart LR
 8. **[08-ciso-adversarial-security-audit.md](cases/08-ciso-adversarial-security-audit.md)** — CISO v3.0 (Maximum Security by Default, Zero Theater): honest multi-scanner `triage-security auto`, attack surface and removed-controls map `security-surface`, 4 Hunters + Skeptic FP-Check + Variant Analysis, Anti-Rubber-Stamp gate `validate-security-audit`, and PO backlog bridge.
 9. **[09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md)** — orthogonal Event-Driven Continuous AI (`--events on`): Pull-First daemon with zero OS autostart (`auto_respawn_on_ide`), 2-tier deduplication with `Event Doctor`, 3-channel recommendation backlog (`Cockpit`/`CLI`/`MCP`), L1–L5 policies, and strict `NO SYNTHETIC IN PROD` enforcement.
 10. **[10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md)** — tuning Lean Harness & CLI-First: `mcp_mode: off | resources | bridge`, `agent_roster: lean`, `include_admin_skills: false`, multi-IDE hooks (`ngpowers agy-hooks --format <antigravity|claude|cursor>` + `run-compact` guard), hardware Scope Guard, `max_parallel_dev_subagents` cap, auto-updated `code-map`, bloat audits (`context-audit`/`hygiene`), and `harness-eval`.
+11. **[11-cicd-release-bridge-and-verdict.md](cases/11-cicd-release-bridge-and-verdict.md)** — end-to-end **CI/CD Release Bridge (`ngpowers release`)**: Steps `0 -> 5` from installation and scoped `token_env` setup across 6 providers (`github_actions`, `gitea_actions` / Gitea / Forgejo / GitVerse, `gitlab_ci` incl. `job_name:`, `jenkins`, `bitbucket_pipelines`, `custom_cli`), zero-install `ReleaseVerdict v1`, HITL `R2` approval, zero-token blocking wait, `<= 2 KB` CI log triage, auto-ingest into `state.db` / `EventDoctor`, and rollback.
 
 ### Agent Security Invariants (2026 Standard)
 * **[../templates/security/INDEX.md](../templates/security/INDEX.md)** — concise security invariant checklists for AI coding agents (**Go**, **JS/TS/React**, **Python**, **Rust**, **C#**, **DevOps/CI/K8s**, and **QA/AppSec**).

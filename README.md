@@ -146,7 +146,8 @@ flowchart LR
 * **Living Specs & Anti-Drift (`ngpowers validate-spec`, `sync-delta-spec`, `detect-spec-drift`):** Keeps `service_spec.md` current-state-only with verified `file:///` links and bilingual parity checks (`check-doc-slop --parity`).
 * **Lean Harness & Multi-IDE Hooks (`ngpowers agy-hooks`, `dispatch`, `context-audit`):** Enforces Turn-0 budgets, `in_scope_files` Scope Guard, secret redaction, `run-compact` log truncation, and `harness-eval` self-tests.
 * **Quality, TDD & Security Gates (`ngpowers test-honesty`, `enforce-coverage`, `owasp-scan`, `mutate`):** Diff-first verification, `6` declarative policies (`PREVENT/DETECT/ENFORCE`), SHA-256 hash-chained `audit.jsonl`, and `skill-audit` lockfile checks.
-* **CLI-First & Optional MCP 2.0 (`110` commands, `9` groups):** Run `ngpowers --help` or `ngpowers help --search <keyword>` (short alias `ngp`). MCP defaults to `off` (`0` tools); enable `--mcp-mode resources` (`5` read-only `ngpowers://` URIs) or `--mcp-mode bridge` (`1` dynamic `ngpowers_cli` tool) when needed.
+* **CI-Agnostic Release Bridge (`ngpowers release`):** Triggers, polls with zero LLM tokens, triages failing CI logs (`<= 2 KB`), and rolls back releases across GitHub Actions, Gitea/Forgejo/GitVerse, GitLab CI, Jenkins, Bitbucket Pipelines, and `custom_cli` using the `ReleaseVerdict v1` contract (`release-verdict.json` / `NGP_RELEASE_VERDICT_V1`).
+* **CLI-First & Optional MCP 2.0 (`111` commands, `9` groups):** Run `ngpowers --help` or `ngpowers help --search <keyword>` (short alias `ngp`). MCP defaults to `off` (`0` tools); enable `--mcp-mode resources` (`5` read-only `ngpowers://` URIs) or `--mcp-mode bridge` (`1` dynamic `ngpowers_cli` tool) when needed.
 * **Orthogonal Addons (`events`, `templates`):** Optional Pull-First event daemon (`--events on|off`) with dedup and cockpit dashboard, plus directory-based EN/RU/custom template packs (`ngpowers templates`).
 
 ---
@@ -168,6 +169,7 @@ flowchart LR
 | Case 08 — CISO Adversarial Security Audit | [08-ciso-security-audit](https://ngpowers.dev/docs/cases/08-ciso-adversarial-security-audit/) | [docs/cases/08-ciso-adversarial-security-audit.md](docs/cases/08-ciso-adversarial-security-audit.md) |
 | Case 09 — Event-Driven Daemon & Dedup | [09-event-driven-daemon](https://ngpowers.dev/docs/cases/09-event-driven-daemon-and-dedup/) | [docs/cases/09-event-driven-daemon-and-dedup.md](docs/cases/09-event-driven-daemon-and-dedup.md) |
 | Case 10 — Lean Harness, Context Budget & Hooks | [10-lean-harness](https://ngpowers.dev/docs/cases/10-lean-harness-context-budget-and-hooks/) | [docs/cases/10-lean-harness-context-budget-and-hooks.md](docs/cases/10-lean-harness-context-budget-and-hooks.md) |
+| Case 11 — CI/CD Release Bridge & ReleaseVerdict v1 | [11-cicd-release-bridge](https://ngpowers.dev/docs/cases/11-cicd-release-bridge-and-verdict/) | [docs/cases/11-cicd-release-bridge-and-verdict.md](docs/cases/11-cicd-release-bridge-and-verdict.md) |
 
 ---
 

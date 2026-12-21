@@ -68,6 +68,13 @@
     "connector_config_invalid": "config_error",
     "connector_query_failed": "validation_error",
     "connector_timeout": "timeout_error",
+    "release_auth_failed": "config_error",
+    "release_config_invalid": "config_error",
+    "release_provider_error": "network_error",
+    "release_timeout": "timeout_error",
+    "release_hitl_required": "gate_failed",
+    "release_verdict_invalid": "validation_error",
+    "release_rollback_failed": "gate_failed",
     "file_not_found": "io_error",
     "permission_denied": "io_error",
     "io_failed": "io_error",
@@ -101,7 +108,7 @@
     "\\.\\.",
     "@",
     "\\s",
-    "(?i)(sk-|ghp_|github_pat_|bearer\\s|token=|secret|password|traceback)",
+    "(?i)(sk-|ghp_|github_pat_|glpat-|atbb|bearer\\s|token=|secret|password|traceback)",
     "(?:\\d{1,3}\\.){3}\\d{1,3}"
   ]
 }

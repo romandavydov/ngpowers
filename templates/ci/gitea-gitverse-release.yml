@@ -1,0 +1,135 @@
+# Opt-in NGPowers ReleaseVerdict v1 workflow template for Gitea, Forgejo, and GitVerse Actions
+# Place under `.gitea/workflows/release.yml` or `.gitverse/workflows/release.yml`.
+# Uses the universal `NGP_RELEASE_VERDICT_V1:{...}` log marker so artifact API gaps never block ingestion.
+name: NGPowers Release Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      service_id:
+        description: "Target service ID"
+        required: true
+        type: string
+      target_env:
+        description: "Target environment"
+        default: "prod"
+        type: string
+      artifact_digest:
+        description: "Immutable artifact digest (sha256:...)"
+        required: false
+        type: string
+      commit_sha:
+        description: "Full commit SHA"
+        required: false
+        type: string
+      release_tag:
+        description: "Optional release tag"
+        required: false
+        type: string
+      trigger_type:
+        description: "promote | rollback | hotfix"
+        default: "promote"
+        type: string
+      ngp_approval_id:
+        description: "NGPowers HITL correlation ID (audit metadata only)"
+        required: false
+        type: string
+      ngp_risk_score:
+        description: "Pre-deploy risk score (0-100)"
+        required: false
+        type: string
+      task_id:
+        description: "Associated PDLC Task ID"
+        required: false
+        type: string
+
+jobs:
+  release:
+    # Replace with your runner label: e.g. release-fast-lane, ubuntu-cloud-runner (GitVerse), or ubuntu-latest / self-hosted (Gitea/Forgejo act_runner).
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record start timestamp
+        id: meta
+        shell: bash
+        run: |
+          echo "started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "started_epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Promote Artifact by Digest & Verify Rollout
+        shell: bash
+        env:
+          SERVICE_ID: ${{ inputs.service_id }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
+          TRIGGER_TYPE: ${{ inputs.trigger_type }}
+        run: |
+          echo "Replace with deterministic digest promotion (crane/skopeo + rollout status) for $SERVICE_ID -> $TARGET_ENV ($ARTIFACT_DIGEST, mode=$TRIGGER_TYPE)"
+
+      - name: Emit ReleaseVerdict v1 Log Marker
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          SERVICE_ID: ${{ inputs.service_id }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          COMMIT_SHA: ${{ inputs.commit_sha || github.sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
+          TRIGGER_TYPE: ${{ inputs.trigger_type }}
+          TASK_ID: ${{ inputs.task_id }}
+          NGP_APPROVAL_ID: ${{ inputs.ngp_approval_id }}
+          NGP_RISK_SCORE: ${{ inputs.ngp_risk_score }}
+          RUN_ID: ${{ github.run_id }}
+          STARTED_AT: ${{ steps.meta.outputs.started_at }}
+          STARTED_EPOCH: ${{ steps.meta.outputs.started_epoch }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time
+          st = {"success": "succeeded", "failure": "failed", "cancelled": "canceled"}.get(os.environ.get("JOB_STATUS", ""), "failed")
+          now_ep = int(time.time())
+          start_ep = int(os.environ.get("STARTED_EPOCH") or now_ep)
+          risk_raw = os.environ.get("NGP_RISK_SCORE", "").strip()
+          approval = None
+          if os.environ.get("NGP_APPROVAL_ID") or risk_raw:
+              approval = {
+                  "ngp_approval_id": os.environ.get("NGP_APPROVAL_ID", ""),
+                  "ngp_risk_score": int(risk_raw) if risk_raw.isdigit() else None,
+                  "mechanism": "protected_env",
+                  "ci_approver": "",
+              }
+          verdict = {
+              "schema_version": "1.0",
+              "release_id": f"gitea_actions:{os.environ.get('RUN_ID', '')}:{os.environ.get('TARGET_ENV', 'prod')}",
+              "mode": "single",
+              "trigger_type": os.environ.get("TRIGGER_TYPE") or "promote",
+              "env": os.environ.get("TARGET_ENV", "prod"),
+              "runtime_mode": "kubernetes",
+              "provider": "gitea_actions",
+              "run_id": os.environ.get("RUN_ID", ""),
+              "status": st,
+              "started_at": os.environ.get("STARTED_AT", ""),
+              "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ep)),
+              "duration_sec": max(0, now_ep - start_ep),
+              "pipeline_url": None,
+              "job_url": None,
+              "approval": approval,
+              "services": [
+                  {
+                      "name": os.environ.get("SERVICE_ID", "app"),
+                      "status": st,
+                      "commit_sha": os.environ.get("COMMIT_SHA", ""),
+                      "release_tag": os.environ.get("RELEASE_TAG", ""),
+                      "artifact_digest": os.environ.get("ARTIFACT_DIGEST", ""),
+                      "previous_digest": "",
+                      "task_ids": [os.environ["TASK_ID"]] if os.environ.get("TASK_ID") else [],
+                      "rollout_verified": st == "succeeded",
+                      "verify_method": "rollout_status" if st == "succeeded" else "none",
+                      "rollback_triggered": os.environ.get("TRIGGER_TYPE") == "rollback",
+                      "rollback_status": "succeeded" if (os.environ.get("TRIGGER_TYPE") == "rollback" and st == "succeeded") else "not_required",
+                      "error_summary": None,
+                  }
+              ],
+              "error_summary": None,
+          }
+          print("NGP_RELEASE_VERDICT_V1:" + json.dumps(verdict, separators=(",", ":")))
+          PY

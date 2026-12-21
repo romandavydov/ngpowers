@@ -168,16 +168,30 @@ GO_TPARALLEL_RE = re.compile(r"\bt\.Parallel\s*\(\s*\)")
 RUST_WILDCARD_USE_RE = re.compile(r"^\s*pub\s+use\s+[^;]+::\*\s*;", re.MULTILINE)
 RUST_PROD_PANIC_RE = re.compile(r"\.(?:unwrap|expect)\s*\(|\bpanic!\s*\(")
 RUST_UNSAFE_RE = re.compile(r"\bunsafe\s*\{")
+RUST_CFG_TEST_MOD_RE = re.compile(
+    r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
+RUST_STD_MUTEX_RE = re.compile(r"\bstd::sync::(?:Mutex\b|\{[^}]*\bMutex\b)")
+RUST_STD_RWLOCK_RE = re.compile(r"\bstd::sync::(?:RwLock\b|\{[^}]*\bRwLock\b)")
 RUST_ASYNC_FN_RE = re.compile(r"\basync\s+fn\b")
-RUST_STD_SYNC_LOCK_RE = re.compile(r"\bstd::sync::(?:Mutex|RwLock)\b")
 RUST_BLOCKING_ASYNC_RE = re.compile(r"\bstd::(?:thread::sleep|fs::(?:read|write|OpenOptions|File))\b")
+RUST_LET_BINDING_RE = re.compile(r"^\s*(?:(?:if|while)\s+)?let\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[^=]+)?\s*=(?!=)(.*)$", re.DOTALL)
+RUST_IF_LET_GUARD_RE = re.compile(r"^\s*(?:if|while)\s+let\s+[A-Za-z_][A-Za-z0-9_:]*\s*\(\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*=(?!=)(.*)$", re.DOTALL)
+RUST_DROP_CALL_RE = re.compile(r"\b(?:std::mem::|mem::)?drop\s*\(\s*(?:&(?:mut\s+)?)?([A-Za-z_][A-Za-z0-9_]*)\s*\)")
 
 # Frontend patterns
 FE_XSS_RE = re.compile(r"\bdangerouslySetInnerHTML\b")
 FE_EVAL_RE = re.compile(r"\b(?:eval|new\s+Function)\s*\(")
 FE_USE_EFFECT_RE = re.compile(r"\buseEffect\s*\(")
-FE_SUBSCRIPTION_RE = re.compile(r"\b(?:addEventListener|setInterval|new\s+WebSocket)\b")
-FE_CLEANUP_RE = re.compile(r"return\s*\(\s*\)\s*=>|return\s+function\b")
+FE_SUBSCRIPTION_RE = re.compile(
+    r"\b(?:addEventListener|setInterval|setTimeout|WebSocket|EventSource|subscribe)\b"
+)
+FE_CLEANUP_RE = re.compile(
+    r"\breturn\s*(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>|\breturn\s+function\b|\breturn\s+[A-Za-z_$][A-Za-z0-9_$]*\s*;"
+)
+FE_CONCISE_CLEANUP_ARROW_RE = re.compile(
+    r"^\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>\s*(?:\([^)]*\)\s*=>|[A-Za-z_$][A-Za-z0-9_$]*\s*=>|function\b)"
+)
 
 # Python patterns
 PY_BARE_EXCEPT_RE = re.compile(r"^\s*except\s*:\s*(?:#.*)?$", re.MULTILINE)
@@ -276,6 +290,7 @@ class _ScanContext:
     up_migrations: Dict[str, Tuple[Path, str]] = field(default_factory=dict)
     down_migrations: Set[str] = field(default_factory=set)
     per_service_files: Dict[str, List[FileMetric]] = field(default_factory=dict)
+    rust_cfg_test_modules: Set[str] = field(default_factory=set)
 
 
 def normalize_stack_name(name: str) -> Optional[str]:
@@ -297,7 +312,14 @@ def classify_file(path: Path) -> Optional[str]:
         return "go_test" if low.endswith("_test.go") else "go_prod"
 
     if suffix == ".rs":
-        is_test = "tests" in path.parts or low.endswith(("_test.rs", "_tests.rs")) or low == "tests.rs"
+        parts_low = {p.lower() for p in path.parts}
+        is_test = (
+            "tests" in parts_low
+            or "server_tests" in parts_low
+            or low.startswith("tests_")
+            or low.endswith(("_test.rs", "_tests.rs"))
+            or low == "tests.rs"
+        )
         return "rs_test" if is_test else "rs_prod"
 
     if suffix == ".cs":
@@ -511,35 +533,378 @@ def parse_json_coverage_summary(summary_file: Path, service: str, stack: str) ->
     return CoverageReport(service, stack, pct, None, pct, pct >= 80.0)
 
 
+def _mask_rust_non_code(content: str) -> str:
+    """Replace Rust comments, string/raw-string literals, and char literals with spaces.
+
+    Preserves newlines and character offsets so line numbers remain exact while
+    brace tracking ignores braces inside literals and comments.
+    """
+    n = len(content)
+    out = list(content)
+    i = 0
+
+    def _blank(start: int, end: int) -> None:
+        for idx in range(start, end):
+            if out[idx] != "\n":
+                out[idx] = " "
+
+    while i < n:
+        ch = content[i]
+        nxt = content[i + 1] if i + 1 < n else ""
+
+        # Line comment // ...
+        if ch == "/" and nxt == "/":
+            j = content.find("\n", i + 2)
+            end = n if j == -1 else j
+            _blank(i, end)
+            i = end
+            continue
+
+        # Nested block comment /* ... */
+        if ch == "/" and nxt == "*":
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if content[j] == "/" and j + 1 < n and content[j + 1] == "*":
+                    depth += 1
+                    j += 2
+                elif content[j] == "*" and j + 1 < n and content[j + 1] == "/":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            _blank(i, j)
+            i = j
+            continue
+
+        # Raw string literals: r"...", r#"..."#, br#"..."#, rb#"..."#
+        prev_is_ident = i > 0 and (content[i - 1].isalnum() or content[i - 1] == "_")
+        if not prev_is_ident and ch in ("r", "b"):
+            prefix_end = i
+            if ch == "r":
+                prefix_end = i + 1
+            elif ch == "b" and nxt == "r":
+                prefix_end = i + 2
+            if prefix_end > i:
+                k = prefix_end
+                while k < n and content[k] == "#":
+                    k += 1
+                if k < n and content[k] == '"':
+                    hashes = k - prefix_end
+                    closing = '"' + ("#" * hashes)
+                    end_idx = content.find(closing, k + 1)
+                    end = n if end_idx == -1 else end_idx + len(closing)
+                    _blank(i, end)
+                    i = end
+                    continue
+
+        # Byte string b"..." or regular string "..."
+        if (ch == "b" and not prev_is_ident and nxt == '"') or ch == '"':
+            j = i + (2 if ch == "b" else 1)
+            while j < n:
+                if content[j] == "\\":
+                    j += 2
+                    continue
+                if content[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            _blank(i, min(j, n))
+            i = j
+            continue
+
+        # Char literal '{', '\'', '\x7b', '\u{7b}' or byte literal b'{' (not lifetimes 'a)
+        if (ch == "b" and not prev_is_ident and nxt == "'") or ch == "'":
+            q_start = i + 1 if ch == "b" else i
+            if q_start + 1 < n and content[q_start + 1] == "\\":
+                j = q_start + 2
+                while j < n and content[j] != "\n":
+                    if content[j] == "\\":
+                        j += 2
+                        continue
+                    if content[j] == "'":
+                        _blank(i, j + 1)
+                        i = j + 1
+                        break
+                    j += 1
+                else:
+                    i += 1
+                continue
+            if q_start + 2 < n and content[q_start + 2] == "'" and content[q_start + 1] != "\n":
+                _blank(i, q_start + 3)
+                i = q_start + 3
+                continue
+
+        i += 1
+
+    return "".join(out)
+
+
 def _strip_rust_cfg_test(content: str) -> str:
-    """Remove #[cfg(test)] blocks so inline unit tests do not trigger prod unwrap findings."""
+    """Remove #[cfg(test)] blocks so inline unit tests do not trigger prod findings."""
+    masked = _mask_rust_non_code(content)
     lines = content.splitlines(keepends=True)
+    masked_lines = masked.splitlines(keepends=True)
     out: List[str] = []
     idx = 0
     total = len(lines)
     while idx < total:
-        line = lines[idx]
-        if "#[cfg(test)]" in line:
+        if "#[cfg(test)]" in masked_lines[idx] or re.search(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]", masked_lines[idx]):
             # Skip attribute line and the attached block/item
             out.append("\n")
             idx += 1
             depth = 0
             seen_brace = False
             while idx < total:
-                cur = lines[idx]
-                depth += cur.count("{") - cur.count("}")
-                if "{" in cur:
+                cur_masked = masked_lines[idx]
+                depth += cur_masked.count("{") - cur_masked.count("}")
+                if "{" in cur_masked:
                     seen_brace = True
                 out.append("\n")
                 idx += 1
                 if seen_brace and depth <= 0:
                     break
-                if not seen_brace and cur.strip().endswith(";"):
+                if not seen_brace and cur_masked.strip().endswith(";"):
                     break
             continue
-        out.append(line)
+        out.append(lines[idx])
         idx += 1
     return "".join(out)
+
+
+def _collect_rust_cfg_test_modules(curr_dir: Path, filenames: Sequence[str], out: Set[str]) -> None:
+    """Collect module files declared under #[cfg(test)] in sibling lib.rs/main.rs/mod.rs."""
+    for entry in filenames:
+        if entry not in ("lib.rs", "main.rs", "mod.rs"):
+            continue
+        entry_path = curr_dir / entry
+        try:
+            text = entry_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        masked = _mask_rust_non_code(text)
+        for m in RUST_CFG_TEST_MOD_RE.finditer(masked):
+            mod_name = m.group(1)
+            out.add(os.path.normcase(str((curr_dir / f"{mod_name}.rs").resolve())))
+            out.add(os.path.normcase(str((curr_dir / mod_name / "mod.rs").resolve())))
+
+
+def _find_matching_paren(text: str, open_idx: int) -> int:
+    depth = 0
+    for idx in range(open_idx, len(text)):
+        ch = text[idx]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
+def _find_rust_await_lock_lines(masked_prod: str) -> List[int]:
+    """Find .await points where a std::sync Mutex/RwLock guard is still held in scope."""
+    has_std_mutex = bool(RUST_STD_MUTEX_RE.search(masked_prod))
+    has_std_rwlock = bool(RUST_STD_RWLOCK_RE.search(masked_prod))
+    if not (has_std_mutex or has_std_rwlock) or ".await" not in masked_prod:
+        return []
+
+    methods: List[str] = []
+    if has_std_mutex:
+        methods.append("lock")
+    if has_std_rwlock:
+        methods.extend(("read", "write"))
+    sync_lock_call_re = re.compile(rf"\.\s*(?:{'|'.join(methods)})\s*\(")
+
+    def _has_sync_lock_call(snippet: str, snippet_start: int) -> bool:
+        for m in sync_lock_call_re.finditer(snippet):
+            open_paren = m.end() - 1
+            close_paren = _find_matching_paren(snippet, open_paren)
+            if close_paren == -1:
+                return True
+            abs_after = snippet_start + close_paren + 1
+            tail = masked_prod[abs_after:abs_after + 24].lstrip()
+            # Ignore async lock calls such as tokio::sync::Mutex::lock().await
+            if re.match(r"^\.\s*await\b", tail):
+                continue
+            return True
+        return False
+
+    # Scan braced scopes and statements sequentially
+    scope_stack: List[bool] = []  # True if current block is inside an async body
+    active_guards: Dict[str, int] = {}  # guard_name -> scope depth where it is dropped
+    pending_async = False
+    pending_non_async = False
+    stmt_start = 0
+    await_lines: List[int] = []
+    seen_lines: Set[int] = set()
+
+    token_re = re.compile(r"\basync\s+fn\b|\basync\s+(?:move\s*)?(?=\{)|\bfn\b|\.\s*await\b|[{};]")
+
+    def _process_stmt_segment(seg_start: int, seg_end: int, cur_depth: int, next_brace: bool) -> bool:
+        """Process text before ;, {, }, or .await; return True if snippet holds a sync lock."""
+        if not (scope_stack and scope_stack[-1]):
+            return False
+        seg = masked_prod[seg_start:seg_end]
+        for dm in RUST_DROP_CALL_RE.finditer(seg):
+            active_guards.pop(dm.group(1), None)
+
+        has_sync_call = _has_sync_lock_call(seg, seg_start)
+        if has_sync_call:
+            if_let_m = RUST_IF_LET_GUARD_RE.match(seg)
+            if if_let_m and next_brace:
+                name = if_let_m.group(1)
+                if name != "_":
+                    active_guards[name] = cur_depth + 1
+            else:
+                let_m = RUST_LET_BINDING_RE.match(seg)
+                if let_m:
+                    name = let_m.group(1)
+                    rhs_offset = seg_start + let_m.start(2)
+                    rhs = let_m.group(2)
+                    rhs_stripped = rhs.lstrip()
+                    rhs_abs = rhs_offset + (len(rhs) - len(rhs_stripped))
+                    if (
+                        name != "_"
+                        and not rhs_stripped.startswith(("match ", "match("))
+                        and _has_sync_lock_call(rhs_stripped, rhs_abs)
+                    ):
+                        active_guards[name] = cur_depth
+        return has_sync_call
+
+    for m in token_re.finditer(masked_prod):
+        tok = m.group(0)
+        if tok == "{":
+            _process_stmt_segment(stmt_start, m.start(), len(scope_stack), next_brace=True)
+            if pending_async:
+                scope_stack.append(True)
+            elif pending_non_async:
+                scope_stack.append(False)
+            else:
+                scope_stack.append(scope_stack[-1] if scope_stack else False)
+            pending_async = False
+            pending_non_async = False
+            stmt_start = m.end()
+        elif tok == "}":
+            _process_stmt_segment(stmt_start, m.start(), len(scope_stack), next_brace=False)
+            closing_depth = len(scope_stack)
+            if scope_stack:
+                scope_stack.pop()
+            for gname in [k for k, d in active_guards.items() if d >= closing_depth]:
+                del active_guards[gname]
+            pending_async = False
+            pending_non_async = False
+            stmt_start = m.end()
+        elif tok == ";":
+            _process_stmt_segment(stmt_start, m.start(), len(scope_stack), next_brace=False)
+            pending_async = False
+            pending_non_async = False
+            stmt_start = m.end()
+        elif tok.startswith("async"):
+            if "fn" in tok:
+                pending_async = True
+                pending_non_async = False
+            else:
+                pending_async = True
+                pending_non_async = False
+        elif tok == "fn":
+            if not pending_async:
+                pending_non_async = True
+        elif tok.startswith("."):  # .await
+            # Check if this .await belongs directly to a sync lock call (e.g. async tokio lock)
+            seg_has_sync = _process_stmt_segment(stmt_start, m.start(), len(scope_stack), next_brace=False)
+            if scope_stack and scope_stack[-1] and (active_guards or seg_has_sync):
+                ln = _line_number(masked_prod, m.start())
+                if ln not in seen_lines:
+                    seen_lines.add(ln)
+                    await_lines.append(ln)
+    return await_lines
+
+
+def _mask_js_non_code(content: str) -> str:
+    """Replace JS/TS comments and string literals with spaces while preserving newlines."""
+    n = len(content)
+    out = list(content)
+    i = 0
+
+    def _blank(start: int, end: int) -> None:
+        for idx in range(start, end):
+            if out[idx] != "\n":
+                out[idx] = " "
+
+    while i < n:
+        ch = content[i]
+        nxt = content[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            j = content.find("\n", i + 2)
+            end = n if j == -1 else j
+            _blank(i, end)
+            i = end
+            continue
+        if ch == "/" and nxt == "*":
+            end_idx = content.find("*/", i + 2)
+            end = n if end_idx == -1 else end_idx + 2
+            _blank(i, end)
+            i = end
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            j = i + 1
+            while j < n:
+                if content[j] == "\\":
+                    j += 2
+                    continue
+                if content[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            _blank(i, min(j, n))
+            i = j
+            continue
+        i += 1
+    return "".join(out)
+
+
+def _extract_first_call_arg(masked: str, open_paren: int, close_paren: int) -> str:
+    """Extract first argument of a call expression respecting nested brackets."""
+    p_depth = b_depth = s_depth = 0
+    for idx in range(open_paren + 1, close_paren):
+        ch = masked[idx]
+        if ch == "(":
+            p_depth += 1
+        elif ch == ")":
+            p_depth -= 1
+        elif ch == "{":
+            b_depth += 1
+        elif ch == "}":
+            b_depth -= 1
+        elif ch == "[":
+            s_depth += 1
+        elif ch == "]":
+            s_depth -= 1
+        elif ch == "," and p_depth == 0 and b_depth == 0 and s_depth == 0:
+            return masked[open_paren + 1:idx]
+    return masked[open_paren + 1:close_paren]
+
+
+def _find_fe_effects_without_cleanup(content: str) -> List[int]:
+    """Return line numbers of useEffect calls that register subscriptions without cleanup."""
+    masked = _mask_js_non_code(content)
+    lines: List[int] = []
+    for m in FE_USE_EFFECT_RE.finditer(masked):
+        open_paren = m.end() - 1
+        close_paren = _find_matching_paren(masked, open_paren)
+        if close_paren == -1:
+            continue
+        callback = _extract_first_call_arg(masked, open_paren, close_paren)
+        if FE_CONCISE_CLEANUP_ARROW_RE.match(callback):
+            continue
+        if not FE_SUBSCRIPTION_RE.search(callback):
+            continue
+        if FE_CLEANUP_RE.search(callback):
+            continue
+        lines.append(_line_number(content, m.start()))
+    return lines
 
 
 def _scan_go_file(
@@ -659,37 +1024,39 @@ def _scan_rust_file(
         return
 
     prod_content = _strip_rust_cfg_test(content)
+    masked_prod = _mask_rust_non_code(prod_content)
 
-    for m in RUST_WILDCARD_USE_RE.finditer(prod_content):
+    for m in RUST_WILDCARD_USE_RE.finditer(masked_prod):
         ctx.summary.findings.append(Finding(
-            "P2-Arch", "MEDIUM", "RUST-WILDCARD-REEXPORT", rel_path, _line_number(prod_content, m.start()),
+            "P2-Arch", "MEDIUM", "RUST-WILDCARD-REEXPORT", rel_path, _line_number(masked_prod, m.start()),
             "Wildcard `pub use ...::*` obscures crate API boundaries",
         ))
 
-    panic_matches = list(RUST_PROD_PANIC_RE.finditer(prod_content))
+    panic_matches = list(RUST_PROD_PANIC_RE.finditer(masked_prod))
     if panic_matches:
-        first_ln = _line_number(prod_content, panic_matches[0].start())
+        first_ln = _line_number(masked_prod, panic_matches[0].start())
         ctx.summary.findings.append(Finding(
             "P1-ProdSafety", "MEDIUM" if len(panic_matches) < 3 else "HIGH", "RUST-PROD-PANIC",
             rel_path, first_ln,
             f"Found {len(panic_matches)} panicking .unwrap()/.expect()/panic!() call(s) in production Rust code",
         ))
 
-    for m in RUST_UNSAFE_RE.finditer(prod_content):
+    for m in RUST_UNSAFE_RE.finditer(masked_prod):
         ctx.summary.findings.append(Finding(
-            "P4-CISO", "LOW", "RUST-UNSAFE-BLOCK", rel_path, _line_number(prod_content, m.start()),
+            "P4-CISO", "LOW", "RUST-UNSAFE-BLOCK", rel_path, _line_number(masked_prod, m.start()),
             "`unsafe` block requires explicit safety invariant comment and audit",
         ))
 
-    if RUST_ASYNC_FN_RE.search(prod_content):
-        for m in RUST_STD_SYNC_LOCK_RE.finditer(prod_content):
+    for ln in _find_rust_await_lock_lines(masked_prod):
+        ctx.summary.findings.append(Finding(
+            "P6-PerfHT", "HIGH", "RUST-AWAIT-LOCK", rel_path, ln,
+            "std::sync::Mutex/RwLock guard held across .await without drop or inner block scope",
+        ))
+
+    if RUST_ASYNC_FN_RE.search(masked_prod):
+        for m in RUST_BLOCKING_ASYNC_RE.finditer(masked_prod):
             ctx.summary.findings.append(Finding(
-                "P6-PerfHT", "HIGH", "RUST-AWAIT-LOCK", rel_path, _line_number(prod_content, m.start()),
-                "std::sync::Mutex/RwLock in async file risks holding sync lock across .await",
-            ))
-        for m in RUST_BLOCKING_ASYNC_RE.finditer(prod_content):
-            ctx.summary.findings.append(Finding(
-                "P6-PerfHT", "HIGH", "RUST-BLOCKING-ASYNC", rel_path, _line_number(prod_content, m.start()),
+                "P6-PerfHT", "HIGH", "RUST-BLOCKING-ASYNC", rel_path, _line_number(masked_prod, m.start()),
                 "Blocking std::thread::sleep or std::fs call inside async Rust module",
             ))
 
@@ -723,12 +1090,10 @@ def _scan_frontend_file(
             "Dynamic code execution via eval() or new Function()",
         ))
 
-    if FE_USE_EFFECT_RE.search(content) and FE_SUBSCRIPTION_RE.search(content) and not FE_CLEANUP_RE.search(content):
-        m = FE_USE_EFFECT_RE.search(content)
+    for ln in _find_fe_effects_without_cleanup(content):
         ctx.summary.findings.append(Finding(
-            "P6-PerfHT", "MEDIUM", "FE-EFFECT-NO-CLEANUP", rel_path,
-            _line_number(content, m.start()) if m else 1,
-            "useEffect registers listener/interval/WebSocket without visible cleanup function",
+            "P6-PerfHT", "MEDIUM", "FE-EFFECT-NO-CLEANUP", rel_path, ln,
+            "useEffect registers listener/interval/timeout/WebSocket/EventSource/subscribe without visible cleanup function",
         ))
 
 
@@ -882,6 +1247,8 @@ def run_audit(workspace: Path, explicit_stacks: Optional[str] = None) -> AuditSu
             svc_hint = detect_service_name(workspace, root_label, root_dir, curr_dir / "placeholder")
 
             _collect_coverage_in_dir(curr_dir, filenames, svc_hint, active_stacks, summary)
+            if "rust" in active_stacks:
+                _collect_rust_cfg_test_modules(curr_dir, filenames, ctx.rust_cfg_test_modules)
 
             for fname in filenames:
                 fpath = curr_dir / fname
@@ -911,6 +1278,8 @@ def run_audit(workspace: Path, explicit_stacks: Optional[str] = None) -> AuditSu
                 cat = classify_file(fpath)
                 if not cat:
                     continue
+                if cat == "rs_prod" and os.path.normcase(str(fpath.resolve())) in ctx.rust_cfg_test_modules:
+                    cat = "rs_test"
                 file_stack = CATEGORY_TO_STACK.get(cat)
                 if file_stack and active_stacks and file_stack not in active_stacks:
                     continue

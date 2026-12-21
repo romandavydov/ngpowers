@@ -18,8 +18,14 @@ bootstrap_framework_paths()
 RE_SECRET_PATTERNS = [
     re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bATBB[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"(Bearer\s+)[A-Za-z0-9._-]{16,}", re.IGNORECASE),
+    re.compile(r"(PRIVATE-TOKEN\s*:\s*)([^\s'\"]{8,})", re.IGNORECASE),
+    re.compile(r"(Authorization\s*:\s*(?:Basic|Token)\s+)([A-Za-z0-9+/=._-]{10,})", re.IGNORECASE),
+    re.compile(r"\b(Basic\s+)([A-Za-z0-9+/=]{16,})", re.IGNORECASE),
     re.compile(r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*['\"]([^'\"]{6,})['\"]"),
 ]
 RE_UNQUOTED_SECRET_KV = re.compile(
@@ -82,9 +88,15 @@ class GuardrailsMiddleware:
             )
             out = RE_SECRET_PATTERNS[0].sub("[REDACTED_API_KEY]", out)
             out = RE_SECRET_PATTERNS[1].sub("[REDACTED_GH_TOKEN]", out)
-            out = RE_SECRET_PATTERNS[2].sub("[REDACTED_AWS_KEY]", out)
-            out = RE_SECRET_PATTERNS[3].sub(r"\1[REDACTED_BEARER]", out)
-            out = RE_SECRET_PATTERNS[4].sub(r"\1='[REDACTED]'", out)
+            out = RE_SECRET_PATTERNS[2].sub("[REDACTED_GH_TOKEN]", out)
+            out = RE_SECRET_PATTERNS[3].sub("[REDACTED_GITLAB_TOKEN]", out)
+            out = RE_SECRET_PATTERNS[4].sub("[REDACTED_BB_TOKEN]", out)
+            out = RE_SECRET_PATTERNS[5].sub("[REDACTED_AWS_KEY]", out)
+            out = RE_SECRET_PATTERNS[6].sub(r"\1[REDACTED_BEARER]", out)
+            out = RE_SECRET_PATTERNS[7].sub(r"\1[REDACTED]", out)
+            out = RE_SECRET_PATTERNS[8].sub(r"\1[REDACTED]", out)
+            out = RE_SECRET_PATTERNS[9].sub(r"\1[REDACTED_BASIC]", out)
+            out = RE_SECRET_PATTERNS[10].sub(r"\1='[REDACTED]'", out)
             out = RE_UNQUOTED_SECRET_KV.sub(
                 lambda m: m.group(0) if _is_safe_secret_placeholder(m.group(2)) else f"{m.group(1)}=[REDACTED]",
                 out,

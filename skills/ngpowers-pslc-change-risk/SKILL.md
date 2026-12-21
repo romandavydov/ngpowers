@@ -61,7 +61,16 @@ Or execute each step individually:
 3. **If `status == "DEGRADED"`:**
    - Do **not** wait or hope metrics self-correct when SLO limits are breached.
    - Follow `recommended_rollback` (dry-run -> ACP HITL approval -> execute) and open an incident via `ngpowers incident open`.
-4. **Unified Deploy & Rollout Protocol (K8s/Talos, Compose/Swarm, Bare-Metal `systemd`, Jenkins/Bitbucket):** Follow [references/deploy-and-rollout-protocol.md](references/deploy-and-rollout-protocol.md) (mandatory Artifact Readiness Pre-Flight Gate before GitOps/symlink updates + automated rollback on `ErrImagePull`/`DEGRADED`). Ready-to-use CI snippets live in `templates/ci/` (`deploy-pslc-gate.ps1`, `deploy-pslc-gate.sh`, `makefile-pslc-gate.mk`, `github-actions-pslc.yml`, `gitlab-ci-pslc.yml`).
+4. **CI-Agnostic Release Bridge (`ngpowers release`):** Prefer triggering, watching (0 LLM tokens while waiting), verifying, and rolling back releases through the user's CI/CD system instead of running direct prod `kubectl` or local builds:
+   ```bash
+   ngpowers release promote --service <service_id> --env prod --digest sha256:... --sha <full_sha> --hitl-token HITL-... --wait --json
+   ngpowers release status --service <service_id> --env prod --json
+   ngpowers release watch --service <service_id> --run <run_id> --json
+   ngpowers release rollback --service <service_id> --env prod --to <prev_digest_or_ref> --hitl-token HITL-... --wait --json
+   ngpowers release ingest --file release-verdict.json --json
+   ngpowers release doctor --json
+   ```
+   Supported Wave 1 providers (`pslc.ci.provider`): `github_actions`, `gitea_actions` (Gitea/Forgejo/GitVerse), `gitlab_ci`, `jenkins`, `bitbucket_pipelines`, and `custom_cli` (SourceCraft, Azure DevOps, enterprise CI). Full protocol & **Build Once, Promote by Digest** guide: [references/deploy-and-rollout-protocol.md](references/deploy-and-rollout-protocol.md). Ready-to-use CI snippets live in `templates/ci/`.
 
 ## 3. Anti-Patterns to Block
 - Deploying changes that touch historical incident hotspot files without checking `ngpowers bridge warnings --service <svc>`.

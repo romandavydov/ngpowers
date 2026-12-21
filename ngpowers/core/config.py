@@ -497,6 +497,44 @@ def get_governance_config(project_root=None):
 def get_pslc_config(project_root=None):
     return load_config(project_root).get("pslc", {})
 
+def get_pslc_ci_config(project_root=None) -> Dict[str, Any]:
+    """Return resolved `pslc.ci` configuration block."""
+    pslc = get_pslc_config(project_root)
+    ci = pslc.get("ci") if isinstance(pslc, dict) else None
+    return dict(ci) if isinstance(ci, dict) else {}
+
+def resolve_runtime_mode(project_root=None, env: str = "prod") -> str:
+    """Resolve effective runtime mode: `pslc.environments.<env>.runtime_mode` -> `pslc.runtime.mode`."""
+    pslc = get_pslc_config(project_root)
+    if not isinstance(pslc, dict):
+        return ""
+    envs = pslc.get("environments") if isinstance(pslc.get("environments"), dict) else {}
+    env_cfg = envs.get(str(env or "").strip().lower()) if isinstance(envs, dict) else None
+    if isinstance(env_cfg, dict):
+        override = str(env_cfg.get("runtime_mode") or "").strip().lower()
+        if override:
+            return override
+    runtime_cfg = pslc.get("runtime") if isinstance(pslc.get("runtime"), dict) else {}
+    return str(runtime_cfg.get("mode") or "").strip().lower()
+
+def get_all_runtime_modes(project_root=None) -> set:
+    """Return the set of all configured runtime modes across default and per-environment overrides."""
+    pslc = get_pslc_config(project_root)
+    modes = set()
+    if not isinstance(pslc, dict):
+        return modes
+    runtime_cfg = pslc.get("runtime") if isinstance(pslc.get("runtime"), dict) else {}
+    base_mode = str(runtime_cfg.get("mode") or "").strip().lower()
+    if base_mode:
+        modes.add(base_mode)
+    envs = pslc.get("environments") if isinstance(pslc.get("environments"), dict) else {}
+    for env_cfg in envs.values():
+        if isinstance(env_cfg, dict):
+            ov = str(env_cfg.get("runtime_mode") or "").strip().lower()
+            if ov:
+                modes.add(ov)
+    return modes
+
 def get_observability_config(project_root=None):
     return load_config(project_root).get("observability", {})
 

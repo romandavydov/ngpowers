@@ -31,9 +31,13 @@ class TestCodebaseAudit(unittest.TestCase):
             "\n".join([
                 "pub use crate::inner::*;",
                 "use std::sync::Mutex;",
+                "async fn work() {}",
                 "pub async fn run(m: &Mutex<i32>) {",
                 "    let v = Some(1).unwrap();",
-                "    let _ = (m, v);",
+                "    if let Ok(guard) = m.lock() {",
+                "        work().await;",
+                "        let _ = (*guard, v);",
+                "    }",
                 "}",
                 "#[cfg(test)]",
                 "mod tests {",
@@ -59,6 +63,101 @@ class TestCodebaseAudit(unittest.TestCase):
         md = codebase_audit.render_markdown(summary)
         self.assertIn("Detected Stacks**: `rust`", md)
         self.assertNotIn("t.Parallel()", md)
+
+    def test_rust_await_lock_and_frontend_cleanup_precision(self):
+        self._write("Cargo.toml", '[package]\nname = "demo"\nversion = "0.1.0"\n')
+        self._write(
+            "src/lib.rs",
+            "\n".join([
+                "#[cfg(test)]",
+                "mod extra_tests;",
+                "use std::sync::{Mutex, RwLock};",
+                "async fn work() {}",
+                "pub async fn bad_mutex(m: &Mutex<i32>) {",
+                "    let guard = m.lock().ok();",
+                "    work().await;",
+                "    let _ = guard;",
+                "}",
+                "pub async fn bad_rwlock(rw: &RwLock<i32>) {",
+                "    let guard = rw.write().ok();",
+                "    work().await;",
+                "    let _ = guard;",
+                "}",
+                "pub async fn good_dropped(m: &Mutex<i32>) {",
+                "    let guard = m.lock().ok();",
+                "    drop(guard);",
+                "    work().await;",
+                "}",
+                "pub async fn good_scoped(m: &Mutex<i32>) {",
+                "    {",
+                "        let _g = m.lock().ok();",
+                "    }",
+                "    work().await;",
+                "}",
+                "pub async fn good_tokio(m: &tokio::sync::Mutex<i32>) {",
+                "    let _g = m.lock().await;",
+                "    work().await;",
+                "}",
+            ]),
+        )
+        self._write(
+            "src/extra_tests.rs",
+            "pub fn helper() { let _ = Some(1).unwrap(); }\n",
+        )
+        self._write("web/package.json", '{"name":"demo-ui"}\n')
+        self._write(
+            "web/src/bad.tsx",
+            "\n".join([
+                "import { useEffect } from 'react';",
+                "export function Bad() {",
+                "  useEffect(() => {",
+                "    window.addEventListener('resize', () => {});",
+                "  }, []);",
+                "  useEffect(() => {",
+                "    setInterval(() => {}, 1000);",
+                "  }, []);",
+                "  return null;",
+                "}",
+            ]),
+        )
+        self._write(
+            "web/src/good.tsx",
+            "\n".join([
+                "import { useEffect } from 'react';",
+                "export function Good() {",
+                "  useEffect(() => {",
+                "    const onResize = () => {};",
+                "    window.addEventListener('resize', onResize);",
+                "    return () => window.removeEventListener('resize', onResize);",
+                "  }, []);",
+                "  useEffect(() => () => unsub(), []);",
+                "  return null;",
+                "}",
+            ]),
+        )
+
+        summary = codebase_audit.run_audit(self.ws)
+        await_lock_lines = sorted(
+            f.line for f in summary.findings if f.code == "RUST-AWAIT-LOCK"
+        )
+        # Only bad_mutex (line 7) and bad_rwlock (line 12) hold a std::sync guard across .await
+        self.assertEqual(await_lock_lines, [7, 12])
+
+        # External #[cfg(test)] mod extra_tests; must be excluded from RUST-PROD-PANIC
+        panic_findings = [f for f in summary.findings if f.code == "RUST-PROD-PANIC"]
+        self.assertEqual(panic_findings, [])
+
+        # Frontend cleanup detection: flag both bad effects, neither good effect
+        fe_bad = [
+            f for f in summary.findings
+            if f.code == "FE-EFFECT-NO-CLEANUP" and f.file.endswith("bad.tsx")
+        ]
+        fe_good = [
+            f for f in summary.findings
+            if f.code == "FE-EFFECT-NO-CLEANUP" and f.file.endswith("good.tsx")
+        ]
+        self.assertEqual(len(fe_bad), 2)
+        self.assertEqual(fe_good, [])
 
     def test_go_stack_architecture_coverage_and_firewall_checks(self):
         self._write("services/orders/go.mod", "module example.local/orders\n")

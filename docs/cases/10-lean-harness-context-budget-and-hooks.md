@@ -55,7 +55,7 @@ Hook behavior is configured in `.ngpowers/config.yml`:
 ```yaml
 hooks:
   enabled: true
-  protect_kubernetes_resources: false # auto-enabled when pslc.runtime.mode == "kubernetes"
+  protect_kubernetes_resources: false # auto-enabled when pslc.runtime.mode or any pslc.environments.<env>.runtime_mode == "kubernetes"
   blocked_command_patterns:
     - pattern: "\\bterraform\\s+destroy\\b"
       reason: "Destructive terraform destroy must be run manually by operator"

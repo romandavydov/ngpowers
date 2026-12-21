@@ -316,7 +316,7 @@ def build_security_surface(
             dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
             for fn in sorted(filenames):
                 full_p = os.path.join(dirpath, fn)
-                rel_p = os.path.relpath(full_p, root).replace("\\", "/")
+                rel_p = _safe_rel_or_abs(full_p, root)
                 candidate_rels.append(rel_p)
 
     units: List[Dict[str, Any]] = []
@@ -388,11 +388,19 @@ def build_security_surface(
         with open(ledg_path, "w", encoding="utf-8") as f:
             json.dump({"summary": summary, "units": ledger_entries}, f, indent=2, ensure_ascii=False)
         surface_payload["written_files"] = {
-            "attack_surface": os.path.relpath(surf_path, root).replace("\\", "/"),
-            "coverage_ledger": os.path.relpath(ledg_path, root).replace("\\", "/"),
+            "attack_surface": _safe_rel_or_abs(surf_path, root),
+            "coverage_ledger": _safe_rel_or_abs(ledg_path, root),
         }
 
     return surface_payload
+
+
+def _safe_rel_or_abs(path: str, root: str) -> str:
+    """Return POSIX relative path to root, falling back to absolute path across drives."""
+    try:
+        return os.path.relpath(path, root).replace("\\", "/")
+    except ValueError:
+        return os.path.abspath(path).replace("\\", "/")
 
 
 def main() -> None:

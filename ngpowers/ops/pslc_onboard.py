@@ -150,8 +150,16 @@ def _suggest_ci_template(rel_path: str) -> str:
         return "templates/ci/deploy-pslc-gate.sh"
     if ".github/workflows/" in low:
         return "templates/ci/github-actions-pslc.yml"
+    if ".gitea/workflows/" in low or ".gitverse/workflows/" in low:
+        return "templates/ci/gitea-gitverse-release.yml"
     if low.endswith(".gitlab-ci.yml"):
         return "templates/ci/gitlab-ci-pslc.yml"
+    if os.path.basename(low).startswith("jenkinsfile") or low.endswith(".jenkinsfile"):
+        return "templates/ci/jenkins-release-verdict.Jenkinsfile"
+    if os.path.basename(low) == "bitbucket-pipelines.yml":
+        return "templates/ci/bitbucket-pipelines-release.yml"
+    if ".sourcecraft/" in low or "azure-pipelines" in low:
+        return "templates/ci/custom-cli-sourcecraft-azure.yml"
     if os.path.basename(low) in ("makefile", "taskfile.yml", "taskfile.yaml", "justfile"):
         return "templates/ci/makefile-pslc-gate.mk"
     return "templates/ci/deploy-pslc-gate.sh"
@@ -342,6 +350,25 @@ def check_pslc_completeness(
             ),
         })
 
+    deploy_target = str(runtime_cfg.get("deploy_target") or "").strip().lower()
+    ci_cfg = pslc_cfg.get("ci") if isinstance(pslc_cfg.get("ci"), dict) else {}
+    from ngpowers.ops.release_providers.base import validate_ci_config
+    ci_val = validate_ci_config(ci_cfg)
+    if not ci_val["valid"]:
+        gaps.append({
+            "code": "PSLC_CI_CONFIG_INVALID",
+            "severity": "WARNING",
+            "message": f"Invalid pslc.ci configuration: {'; '.join(ci_val['errors'][:3])}",
+            "recommended_fix": "Fix pslc.ci errors and verify with 'ngpowers release doctor --json'",
+        })
+    elif deploy_target == "ci" and not ci_val.get("provider"):
+        gaps.append({
+            "code": "PSLC_CI_PROVIDER_UNSET",
+            "severity": "INFO",
+            "message": "pslc.runtime.deploy_target='ci' is set, but pslc.ci.provider is empty.",
+            "recommended_fix": "Configure pslc.ci.provider in .ngpowers/config.yml and run 'ngpowers release doctor --json'",
+        })
+
     dormant_pslc = bool(
         scope == "e2e"
         and tasks_cnt >= 5
@@ -385,6 +412,8 @@ def check_pslc_completeness(
             "change_passports_count": cp_cnt,
             "tasks_count": tasks_cnt,
             "incidents_count": inc_cnt,
+            "ci_provider": str(ci_val.get("provider") or ""),
+            "ci_config_valid": bool(ci_val.get("valid", True)),
             "change_assessments_count": ca_cnt,
             "unintegrated_deploy_files_count": len(unintegrated),
         },

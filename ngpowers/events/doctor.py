@@ -97,8 +97,10 @@ class EventDoctor:
 
             prod_dep_dt = parse_dt(grp["prod_deployed_at"])
             if dep and dep["status"] == "succeeded":
+                from ngpowers.ops.deployments_repo import commits_match
+
                 dep_dt = parse_dt(dep["deployed_at"])
-                if (fix_sha and dep["commit_sha"] == fix_sha) or (fix_merged_dt and dep_dt and dep_dt >= fix_merged_dt):
+                if (fix_sha and commits_match(dep["commit_sha"], fix_sha)) or (fix_merged_dt and dep_dt and dep_dt >= fix_merged_dt):
                     prod_dep_dt = dep_dt
 
             if prod_dep_dt is None:

@@ -664,9 +664,23 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             ("release_version", "TEXT DEFAULT ''"),
             ("rolled_back_at", "DATETIME"),
             ("rollback_reason", "TEXT DEFAULT ''"),
+            ("release_id", "TEXT DEFAULT ''"),
+            ("artifact_digest", "TEXT DEFAULT ''"),
+            ("provider", "TEXT DEFAULT ''"),
+            ("run_id", "TEXT DEFAULT ''"),
+            ("approval_id", "TEXT DEFAULT ''"),
+            ("duration_sec", "INTEGER DEFAULT 0"),
+            ("pipeline_url", "TEXT DEFAULT ''"),
+            ("job_url", "TEXT DEFAULT ''"),
+            ("trigger_type", "TEXT DEFAULT 'deploy'"),
+            ("idempotency_key", "TEXT DEFAULT ''"),
         ):
             if col_name not in dep_cols:
                 cursor.execute(f"ALTER TABLE deployments ADD COLUMN {col_name} {col_def};")
+        cursor.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_deployments_idempotency "
+            "ON deployments(idempotency_key) WHERE idempotency_key != '';"
+        )
 
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS event_watermarks (

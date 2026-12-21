@@ -63,7 +63,7 @@ _SAFE_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 _SAFE_PY_MINOR_RE = re.compile(r"^[0-9]{1,2}\.[0-9]{1,2}$")
 _SAFE_SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]{1,32})?$")
 _FORBIDDEN_VALUE_RE = re.compile(
-    r"(/|\\|\.\.|@|\s|sk-|ghp_|github_pat_|bearer|token=|secret|password|traceback|(?:\d{1,3}\.){3}\d{1,3})",
+    r"(/|\\|\.\.|@|\s|sk-|ghp_|github_pat_|glpat-|atbb|bearer|token=|secret|password|traceback|(?:\d{1,3}\.){3}\d{1,3})",
     re.IGNORECASE,
 )
 
@@ -192,6 +192,13 @@ CANONICAL_ERROR_CODES: Dict[str, str] = {
     "connector_config_invalid": "config_error",
     "connector_query_failed": "validation_error",
     "connector_timeout": "timeout_error",
+    "release_auth_failed": "config_error",
+    "release_config_invalid": "config_error",
+    "release_provider_error": "network_error",
+    "release_timeout": "timeout_error",
+    "release_hitl_required": "gate_failed",
+    "release_verdict_invalid": "validation_error",
+    "release_rollback_failed": "gate_failed",
     "file_not_found": "io_error",
     "permission_denied": "io_error",
     "io_failed": "io_error",
@@ -304,6 +311,18 @@ def consume_cli_telemetry_emitted() -> Set[str]:
     out = set(kinds) if kinds else set()
     _emitted_tls.kinds = set()
     return out
+
+
+def set_last_cli_error_code(error_code: Optional[str]) -> None:
+    """Record a canonical error code emitted by the active CLI module before exiting."""
+    _emitted_tls.last_error_code = str(error_code).strip().lower() if error_code else None
+
+
+def consume_last_cli_error_code() -> Optional[str]:
+    """Return and clear the last canonical error code recorded by the active CLI module."""
+    val = getattr(_emitted_tls, "last_error_code", None)
+    _emitted_tls.last_error_code = None
+    return val if isinstance(val, str) and val else None
 
 
 def _get_builtin_skill_names() -> FrozenSet[str]:
@@ -569,6 +588,11 @@ def classify_error(
         return "internal_error", "fast_track_close_failed"
     if cmd == "hotfix":
         return "internal_error", "hotfix_close_failed"
+    if cmd == "release":
+        if exit_code == 2:
+            return "gate_failed", "release_hitl_required"
+        if exit_code == 3:
+            return "gate_failed", "gate_blocked"
     if exit_code == 2:
         return "cli_usage_error", "cli_usage_error"
     if exit_code is not None and exit_code != 0:
@@ -1523,6 +1547,52 @@ def ensure_telemetry_health(
                         invalid_lines += 1
     except OSError:
         pass
+
+    if repair and invalid_lines > 0 and os.path.isfile(queue_path):
+        try:
+            with acquire_worker_lock("telemetry_flush", cache_dir=cdir, ttl_sec=30) as lock:
+                if lock is not None:
+                    kept: List[Dict[str, Any]] = []
+                    pruned = 0
+                    with open(queue_path, "r", encoding="utf-8", errors="ignore") as f:
+                        for ln in f:
+                            s = ln.strip()
+                            if not s:
+                                continue
+                            try:
+                                obj = json.loads(s)
+                            except json.JSONDecodeError:
+                                pruned += 1
+                                continue
+                            san = _sanitize_event_dict(obj) if isinstance(obj, dict) else None
+                            if san is not None:
+                                kept.append(san)
+                            else:
+                                pruned += 1
+                    if len(kept) > MAX_QUEUE_EVENTS:
+                        kept = kept[-MAX_QUEUE_EVENTS:]
+                    if pruned > 0:
+                        if kept:
+                            tmp_path = f"{queue_path}.repair.{os.getpid()}.tmp"
+                            try:
+                                with open(tmp_path, "w", encoding="utf-8") as tf:
+                                    for ev in kept:
+                                        tf.write(json.dumps(ev, separators=(",", ":"), ensure_ascii=True) + "\n")
+                                os.replace(tmp_path, queue_path)
+                            except OSError:
+                                try:
+                                    if os.path.exists(tmp_path):
+                                        os.remove(tmp_path)
+                                except OSError:
+                                    pass
+                                raise
+                        else:
+                            os.remove(queue_path)
+                        repairs.append(f"telemetry_queue:pruned_{pruned}_invalid")
+                    valid_lines = len(kept)
+                    invalid_lines = 0
+        except OSError:
+            pass
 
     notice_path = os.path.join(cdir, NOTICE_MARKER_FILENAME)
     notice_shown = False

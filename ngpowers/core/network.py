@@ -1016,6 +1016,285 @@ def http_request_json_direct(
     return None, f"Request failed: {resp.error}", meta
 
 
+def _is_loopback_or_linklocal_host(hostname: str) -> bool:
+    host = (hostname or "").strip().lower().strip("[]")
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_link_local or ip.is_unspecified
+    except ValueError:
+        return False
+
+
+def _origin_tuple(url: str) -> Tuple[str, str, int]:
+    parsed = urllib.parse.urlparse(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    port = parsed.port or (443 if scheme == "https" else 80)
+    return (scheme, host, port)
+
+
+_SENSITIVE_REDIRECT_HEADERS = frozenset({
+    "authorization",
+    "private-token",
+    "cookie",
+    "proxy-authorization",
+})
+
+
+def http_request_direct(
+    url: str,
+    *,
+    method: str = "GET",
+    json_body: Optional[Any] = None,
+    raw_body: Optional[bytes] = None,
+    token_env: str = "",
+    auth_scheme: str = "Bearer",
+    basic_user_env: str = "",
+    headers: Optional[Mapping[str, str]] = None,
+    timeout: int = 15,
+    ca_bundle: str = "",
+    proxy_url: str = "",
+    tls_verify: bool = True,
+    client_cert: str = "",
+    client_key: str = "",
+    expect_json: bool = True,
+    return_bytes: bool = False,
+    follow_redirects: bool = False,
+    max_redirects: int = 3,
+    max_response_bytes: int = 4 * 1024 * 1024,
+) -> Tuple[Optional[Any], Optional[str], Dict[str, Any]]:
+    """
+    Bounded direct HTTP GET/POST/PUT returning `(payload, error_str, meta)` without mirror rewriting.
+    When `follow_redirects=True`, strips Authorization/PRIVATE-TOKEN/Cookie/Proxy-Authorization on
+    cross-origin redirects and blocks redirects to loopback/link-local hosts unless the initial URL
+    already targeted loopback.
+    """
+    import base64
+
+    meta: Dict[str, Any] = {
+        "status_code": 0,
+        "failure_kind": FailureKind.NONE.value,
+        "rtt_ms": 0,
+        "raw_bytes": 0,
+        "headers": {},
+        "final_url": "",
+    }
+    try:
+        current_url = validate_http_url(url)
+    except ValueError:
+        meta["failure_kind"] = FailureKind.INVALID_URL.value
+        return None, f"Invalid URL scheme or host: {url}", meta
+
+    verb = str(method or "GET").strip().upper()
+    if verb not in ("GET", "POST", "PUT"):
+        meta["failure_kind"] = FailureKind.INVALID_URL.value
+        return None, f"Unsupported HTTP method: {verb}", meta
+
+    initial_origin = _origin_tuple(current_url)
+    initial_is_loopback = _is_loopback_or_linklocal_host(initial_origin[1])
+
+    req_headers: Dict[str, str] = {
+        "Accept": "application/json" if expect_json else "*/*",
+        "User-Agent": "NGPowers-HTTP/2.0",
+    }
+    if headers:
+        req_headers.update({str(k): str(v) for k, v in headers.items()})
+
+    has_auth = any(k.lower() in ("authorization", "private-token") for k in req_headers)
+    if not has_auth and token_env:
+        tok = os.environ.get(token_env, "").strip()
+        if tok:
+            if basic_user_env:
+                usr = os.environ.get(basic_user_env, "").strip()
+                raw_cred = f"{usr}:{tok}".encode("utf-8")
+                req_headers["Authorization"] = "Basic " + base64.b64encode(raw_cred).decode("ascii")
+            elif auth_scheme.lower() == "private-token":
+                req_headers["PRIVATE-TOKEN"] = tok
+            else:
+                req_headers["Authorization"] = f"{auth_scheme} {tok}" if auth_scheme else tok
+
+    body_bytes: Optional[bytes] = raw_body
+    if json_body is not None and body_bytes is None:
+        body_bytes = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json")
+
+    eff_sec = max(1, int(timeout))
+    deadline_mono = time.monotonic() + eff_sec
+    transport = DeadlineHttpTransport(
+        connect_timeout_ms=eff_sec * 1000,
+        read_timeout_ms=eff_sec * 1000,
+        attempt_deadline_ms=eff_sec * 1000,
+        ca_bundle=ca_bundle,
+        proxy_url=proxy_url,
+        tls_verify=tls_verify,
+        client_cert=client_cert,
+        client_key=client_key,
+    )
+
+    total_rtt = 0
+    hops = 0
+    cur_verb = verb
+    cur_body = body_bytes
+    cur_headers = dict(req_headers)
+
+    while True:
+        rem_ms = max(250, int((deadline_mono - time.monotonic()) * 1000))
+        transport.attempt_deadline_ms = rem_ms
+        parsed = urllib.parse.urlparse(current_url)
+        scheme = parsed.scheme.lower()
+        target_host = parsed.hostname or ""
+        target_port = parsed.port or (443 if scheme == "https" else 80)
+        target_path = parsed.path or "/"
+        if parsed.query:
+            target_path = f"{target_path}?{parsed.query}"
+
+        start = time.monotonic()
+        conn = None
+        try:
+            connect_s = max(0.1, min(eff_sec, rem_ms / 1000.0))
+            read_s = max(0.1, min(eff_sec, rem_ms / 1000.0))
+            proxy = transport._resolve_proxy(parsed)
+            if proxy:
+                p_parsed = urllib.parse.urlparse(validate_http_url(proxy))
+                p_host = p_parsed.hostname or ""
+                p_port = p_parsed.port or (443 if p_parsed.scheme.lower() == "https" else 8080)
+                if scheme == "https":
+                    conn = _DeadlineHTTPSConnection(
+                        p_host,
+                        port=p_port,
+                        context=transport._build_ssl_context(),
+                        connect_timeout=connect_s,
+                        read_timeout=read_s,
+                        deadline_mono=deadline_mono,
+                        check_dns_sinkhole=False,
+                        tunneled=True,
+                    )
+                    conn.set_tunnel(target_host, target_port)
+                else:
+                    conn = _DeadlineHTTPConnection(
+                        p_host,
+                        port=p_port,
+                        connect_timeout=connect_s,
+                        read_timeout=read_s,
+                        deadline_mono=deadline_mono,
+                        check_dns_sinkhole=False,
+                        tunneled=True,
+                    )
+                    target_path = current_url
+            elif scheme == "https":
+                conn = _DeadlineHTTPSConnection(
+                    target_host,
+                    port=target_port,
+                    connect_timeout=connect_s,
+                    read_timeout=read_s,
+                    deadline_mono=deadline_mono,
+                    context=transport._build_ssl_context(),
+                    check_dns_sinkhole=False,
+                )
+            else:
+                conn = _DeadlineHTTPConnection(
+                    target_host,
+                    port=target_port,
+                    connect_timeout=connect_s,
+                    read_timeout=read_s,
+                    deadline_mono=deadline_mono,
+                    check_dns_sinkhole=False,
+                )
+
+            conn.request(cur_verb, target_path, body=cur_body, headers=cur_headers)
+            if conn.sock is not None:
+                conn.sock.settimeout(max(0.05, min(read_s, deadline_mono - time.monotonic())))
+            resp = conn.getresponse()
+            if conn.sock is not None:
+                conn.sock.settimeout(max(0.05, min(read_s, deadline_mono - time.monotonic())))
+
+            raw_resp = resp.read(max_response_bytes + 1)
+            total_rtt += round((time.monotonic() - start) * 1000)
+            resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+            status = int(resp.status)
+            meta = {
+                "status_code": status,
+                "failure_kind": FailureKind.NONE.value,
+                "rtt_ms": total_rtt,
+                "raw_bytes": len(raw_resp),
+                "headers": resp_headers,
+                "final_url": current_url,
+            }
+
+            if status in (301, 302, 303, 307, 308) and follow_redirects:
+                loc = resp_headers.get("location", "").strip()
+                if not loc:
+                    meta["failure_kind"] = FailureKind.CLIENT_4XX.value
+                    return None, f"HTTP {status} redirect missing Location header", meta
+                if hops >= max_redirects:
+                    meta["failure_kind"] = FailureKind.CLIENT_4XX.value
+                    return None, f"Too many redirects (>{max_redirects})", meta
+                next_url = urllib.parse.urljoin(current_url, loc)
+                try:
+                    next_url = validate_http_url(next_url)
+                except ValueError:
+                    meta["failure_kind"] = FailureKind.INVALID_URL.value
+                    return None, f"Blocked redirect to invalid URL scheme: {loc}", meta
+                next_origin = _origin_tuple(next_url)
+                if not initial_is_loopback and _is_loopback_or_linklocal_host(next_origin[1]):
+                    meta["failure_kind"] = FailureKind.BLOCK_RESPONSE.value
+                    return None, f"Blocked redirect to loopback/link-local host: {next_origin[1]}", meta
+                # CRITICAL CISO CONTROL: strip sensitive auth headers on cross-origin redirect
+                if next_origin != _origin_tuple(current_url):
+                    cur_headers = {
+                        k: v for k, v in cur_headers.items() if k.lower() not in _SENSITIVE_REDIRECT_HEADERS
+                    }
+                if status in (301, 302, 303) and cur_verb != "GET":
+                    cur_verb = "GET"
+                    cur_body = None
+                    cur_headers.pop("Content-Type", None)
+                    cur_headers.pop("content-type", None)
+                current_url = next_url
+                hops += 1
+                continue
+
+            if len(raw_resp) > max_response_bytes:
+                raw_resp = raw_resp[:max_response_bytes]
+                meta["truncated"] = True
+
+            if 200 <= status < 300:
+                if return_bytes:
+                    return raw_resp, None, meta
+                body_text = raw_resp.decode("utf-8", errors="replace")
+                if not expect_json:
+                    return body_text, None, meta
+                if not body_text.strip():
+                    return None, None, meta
+                try:
+                    return json.loads(body_text), None, meta
+                except json.JSONDecodeError as exc:
+                    meta["failure_kind"] = FailureKind.BLOCK_RESPONSE.value
+                    return None, f"Invalid JSON payload: {exc}", meta
+
+            meta["failure_kind"] = (
+                FailureKind.UPSTREAM_5XX.value if 500 <= status <= 599 else FailureKind.CLIENT_4XX.value
+            )
+            return None, f"HTTP {status}: {resp.reason}", meta
+
+        except ssl.SSLError as exc:
+            meta["failure_kind"] = FailureKind.TLS_ERROR.value
+            return None, f"URL error: TLS error: {exc}", meta
+        except (TimeoutError, socket.timeout) as exc:
+            meta["failure_kind"] = FailureKind.READ_TIMEOUT.value
+            return None, f"Request failed: Timeout: {exc}", meta
+        except (OSError, http.client.HTTPException) as exc:
+            meta["failure_kind"] = FailureKind.TCP_UNREACHABLE.value
+            return None, f"URL error: {exc}", meta
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
+
 def http_get_json_direct(
     url: str,
     *,

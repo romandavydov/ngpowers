@@ -146,7 +146,8 @@ flowchart LR
 * **Живые спецификации и анти-дрейф (`ngpowers validate-spec`, `sync-delta-spec`, `detect-spec-drift`):** держат `service_spec.md` в актуальном состоянии с проверкой `file:///` ссылок и двуязычного паритета (`check-doc-slop --parity`).
 * **Lean Harness и Multi-IDE хуки (`ngpowers agy-hooks`, `dispatch`, `context-audit`):** контролируют бюджет Turn-0, `in_scope_files` Scope Guard, редакцию секретов, сжатие логов `run-compact` и самотесты `harness-eval`.
 * **Качество, TDD и безопасность (`ngpowers test-honesty`, `enforce-coverage`, `owasp-scan`, `mutate`):** diff-first верификация, `6` декларативных политик (`PREVENT/DETECT/ENFORCE`), SHA-256 цепочка `audit.jsonl` и lockfile-аудит `skill-audit`.
-* **CLI-first и опциональный MCP 2.0 (`110` команд, `9` групп):** используйте `ngpowers --help` или `ngpowers help --search <keyword>` (короткий алиас `ngp`). MCP по умолчанию `off` (`0` тулов); при необходимости включите `--mcp-mode resources` (`5` read-only `ngpowers://` URI) или `--mcp-mode bridge` (`1` динамический тул `ngpowers_cli`).
+* **CI-независимый релизный мост (`ngpowers release`):** запускает, ожидает без траты LLM-токенов, сжимает упавшие логи CI (`<= 2 KB`) и откатывает релизы в GitHub Actions, Gitea/Forgejo/GitVerse, GitLab CI, Jenkins, Bitbucket Pipelines и `custom_cli` по контракту `ReleaseVerdict v1` (`release-verdict.json` / `NGP_RELEASE_VERDICT_V1`).
+* **CLI-first и опциональный MCP 2.0 (`111` команд, `9` групп):** используйте `ngpowers --help` или `ngpowers help --search <keyword>` (короткий алиас `ngp`). MCP по умолчанию `off` (`0` тулов); при необходимости включите `--mcp-mode resources` (`5` read-only `ngpowers://` URI) или `--mcp-mode bridge` (`1` динамический тул `ngpowers_cli`).
 * **Ортогональные аддоны (`events`, `templates`):** опциональный Pull-First демон событий (`--events on|off`) с дедупом и веб-кокпитом, а также пакеты шаблонов EN/RU/custom (`ngpowers templates`).
 
 ---
@@ -168,6 +169,7 @@ flowchart LR
 | Кейс 08 — Адверсариальный аудит безопасности CISO | [08-ciso-security-audit](https://ngpowers.dev/docs/cases/08-ciso-adversarial-security-audit/) | [docs/cases/08-ciso-adversarial-security-audit.ru.md](docs/cases/08-ciso-adversarial-security-audit.ru.md) |
 | Кейс 09 — Событийный демон и дедупликация | [09-event-driven-daemon](https://ngpowers.dev/docs/cases/09-event-driven-daemon-and-dedup/) | [docs/cases/09-event-driven-daemon-and-dedup.ru.md](docs/cases/09-event-driven-daemon-and-dedup.ru.md) |
 | Кейс 10 — Lean Harness, бюджет контекста и хуки | [10-lean-harness](https://ngpowers.dev/docs/cases/10-lean-harness-context-budget-and-hooks/) | [docs/cases/10-lean-harness-context-budget-and-hooks.ru.md](docs/cases/10-lean-harness-context-budget-and-hooks.ru.md) |
+| Кейс 11 — CI/CD Release Bridge и ReleaseVerdict v1 | [11-cicd-release-bridge](https://ngpowers.dev/docs/cases/11-cicd-release-bridge-and-verdict/) | [docs/cases/11-cicd-release-bridge-and-verdict.ru.md](docs/cases/11-cicd-release-bridge-and-verdict.ru.md) |
 
 ---
 

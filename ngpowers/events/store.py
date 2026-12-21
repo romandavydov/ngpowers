@@ -905,42 +905,32 @@ class EventStore:
         rollback_reason: str = "",
         now_utc: Optional[datetime] = None,
     ) -> Dict[str, Any]:
-        dep_id = f"DEP-{uuid.uuid4().hex[:8].upper()}"
+        from ngpowers.ops.deployments_repo import record_deployment_unified
+
         now_s = fmt_dt(now_utc)
-        norm_status = status.strip().lower()
-        rb_at = now_s if norm_status == "rolled_back" else None
-        self.db.run_query(
-            """
-            INSERT INTO deployments (
-                deployment_id, task_id, service_id, environment, status,
-                deployed_at, commit_sha, release_version, rolled_back_at, rollback_reason
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-            """,
-            (
-                dep_id,
-                task_id,
-                service_id,
-                environment.strip().lower(),
-                norm_status,
-                now_s,
-                commit_sha.strip(),
-                release_version.strip(),
-                rb_at,
-                rollback_reason.strip(),
-            ),
-            commit=True,
+        rec = record_deployment_unified(
+            service_id,
+            environment=environment,
+            commit_sha=commit_sha,
+            release_version=release_version,
+            task_id=task_id,
+            status=status,
+            rollback_reason=rollback_reason,
+            deployed_at=now_s,
+            emit_audit=False,
+            project_root=self.project_root,
+            db_path=self.db_path,
         )
         return {
-            "deployment_id": dep_id,
+            "deployment_id": rec["deployment_id"],
             "service_id": service_id,
-            "environment": environment.strip().lower(),
-            "commit_sha": commit_sha.strip(),
-            "release_version": release_version.strip(),
-            "status": norm_status,
-            "deployed_at": now_s,
-            "rolled_back_at": rb_at,
-            "rollback_reason": rollback_reason.strip(),
+            "environment": rec["environment"],
+            "commit_sha": rec["commit_sha"],
+            "release_version": rec["release_version"],
+            "status": rec["status"],
+            "deployed_at": rec["deployed_at"],
+            "rolled_back_at": rec["rolled_back_at"],
+            "rollback_reason": rec["rollback_reason"],
         }
 
     def get_latest_deployment(self, service_id: str, environment: str = "prod") -> Optional[Dict[str, Any]]:
@@ -973,16 +963,17 @@ class EventStore:
     def is_commit_rolled_back(self, service_id: str, commit_sha: str, environment: str = "prod") -> bool:
         if not commit_sha:
             return False
-        row = self.db.run_query(
+        from ngpowers.ops.deployments_repo import commits_match
+
+        rows = self.db.run_query(
             """
-            SELECT 1 FROM deployments
-            WHERE service_id = ? AND environment = ? AND commit_sha = ? AND status = 'rolled_back'
-            LIMIT 1;
+            SELECT commit_sha FROM deployments
+            WHERE service_id = ? AND environment = ? AND status = 'rolled_back' AND commit_sha != '';
             """,
-            (service_id, environment.strip().lower(), commit_sha.strip()),
-            fetch_all=False,
-        )
-        return row is not None
+            (service_id, environment.strip().lower()),
+            fetch_all=True,
+        ) or []
+        return any(commits_match(str(r[0] or ""), commit_sha) for r in rows)
 
     # ------------------------------------------------------------------
     # Daemon Runtime State & Transactional Outbox (Crash Recovery)

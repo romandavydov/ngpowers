@@ -834,6 +834,23 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         aliases=("pslc-bridge",),
         examples=("ngpowers bridge --help",),
     ),
+    CommandSpec(
+        name="release",
+        group="ops",
+        summary="Trigger, watch, verify, and roll back CI/CD release pipelines",
+        module="ngpowers.ops.release_bridge",
+        usage="ngpowers release <status|promote|watch|rollback|ingest|doctor> [options]",
+        examples=(
+            "ngpowers release doctor --json",
+            "ngpowers release status --service orders-api --env prod --json",
+            "ngpowers release promote --service orders-api --env prod --digest sha256:... --hitl-token HITL-... --wait --json",
+            "ngpowers release promote --services orders-api web-ui --env prod --hitl-token HITL-... --wait --json",
+            "ngpowers release watch --service orders-api --run 12345 --json",
+            "ngpowers release rollback --service orders-api --env prod --to sha256:... --hitl-token HITL-... --wait --json",
+            "ngpowers release ingest --file release-verdict.json --json",
+        ),
+        common=False,
+    ),
 
     # ------------------------------------------------------------------
     # observability

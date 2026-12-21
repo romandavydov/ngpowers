@@ -1,100 +1,88 @@
-# Unified Deployment & Rollout Protocol (Runtime-Agnostic)
+# Unified Deployment & Rollout Protocol (CI-Agnostic & Runtime-Agnostic)
 
-Standardized 2-layer release, artifact verification, and automatic rollback workflow aligned with `pslc.runtime.mode` (`kubernetes`, `docker_compose`, `docker_swarm`, `systemd` / bare-metal, `release_artifact`). Works uniformly across pull-based GitOps (ArgoCD/Flux on K8s/Talos) and push-based CI/CD (Jenkins, Bitbucket Pipelines, GitHub Actions, GitLab CI, Ansible/SSH).
+Standardized 2-layer release, immutable artifact promotion, and automatic rollback workflow aligned with `pslc.environments.<env>.runtime_mode` (with fallback to `pslc.runtime.mode`: `kubernetes`, `docker_compose`, `docker_swarm`, `systemd` / bare-metal, `release_artifact`). Works uniformly across pull-based GitOps (ArgoCD/Flux) and push-based CI/CD (GitHub Actions, Gitea/Forgejo/GitVerse Actions, GitLab CI, Jenkins, Bitbucket Pipelines, or `custom_cli` for SourceCraft / Azure DevOps / enterprise CI).
+
+---
+
+## Core Operating Model: Thin Agent, Fat Deterministic Pipeline
+
+- **No direct prod mutations by AI agents:** Release mechanics (artifact promotion, GitOps/host apply, rollout watch, passive health verification, auto-rollback) execute **deterministically inside CI/CD**. Agents act strictly through `ngpowers release` with scoped CI credentials (never cluster-admin `kubeconfig` or direct prod-branch write access).
+- **Authoritative Trust Boundary:** Local `HITL-*` tokens act as a pre-flight brake and audit correlation ID (`NGP_APPROVAL_ID`). Native CI gates (protected environments, required human reviewers, manual jobs) remain the authoritative production authorization boundary.
+- **Zero-Token Waiting:** `ngpowers release promote --wait` / `watch` polls externally with bounded backoff (0 LLM tokens consumed while waiting) and wakes the agent once with a compact `ReleaseVerdict v1` summary (`<= 2 KB`) or top-3 extracted failure lines.
 
 ---
 
 ## Layer 1: Universal 5-Stage Invariant Pipeline
 
-Every production or staging rollout MUST follow these 5 stages in exact order, regardless of orchestrator or CI tool:
+Every production or staging rollout follows these 5 stages in exact order:
 
-### Stage 1 — Clean VCS & Version Tag Gate
-- Verify all target component repositories have a clean working tree (`git status --porcelain` empty) and zero unpushed commits (`git log @{u}..HEAD --oneline` empty).
-- Tag strategy:
-  - **Staging:** short commit SHA (`git rev-parse --short HEAD`) or staging tag.
-  - **Production:** explicit SemVer tag (`vX.Y.Z`) pushed to `origin` (`git tag -a "vX.Y.Z" -m "Release vX.Y.Z" && git push origin "vX.Y.Z"`).
+### Stage 1 — Clean VCS & Build Once, Promote by Digest
+- Verify target component repositories have a clean working tree (`git status --porcelain` empty) and zero unpushed commits.
+- **Build Once, Promote by Digest (no redundant rebuild-on-tag):**
+  - Build and test immutable artifacts once (OCI image digest `sha256:...` or checksum-verified binary/archive).
+  - Promote the already-tested digest/artifact (`crane`/`skopeo` for OCI images, SHA-256 verification for binaries/packages) using **isolated fast-lane release runners/queues** so urgent prod releases and rollbacks never queue behind heavy build jobs.
+  - Release tags (`vX.Y.Z`) are optional metadata labels applied to already-promoted commits, never triggers for redundant full rebuilds.
 
 ### Stage 2 — Artifact Readiness Pre-Flight Gate (CRITICAL INVARIANT)
-- **MUST NOT** update GitOps manifests (`workloads.yaml`, Helm `values.yaml`), symlink targets (`current`), or server unit configs **until the target artifact or container image is physically built by CI and verified present in the registry/artifact store.**
-- Violating this gate causes `ErrImagePull`/`ImagePullBackOff` in Kubernetes or broken symlinks on bare-metal servers.
-- If the pre-flight probe fails (non-zero exit or missing digest/checksum), **STOP** the rollout immediately.
+- **MUST NOT** update GitOps manifests, symlink targets (`current`), or server unit configs until the target artifact digest or checksum is verified present in the registry/artifact store.
+- On missing digest/checksum, **STOP** immediately before mutating target state.
 
-### Stage 3 — NGPowers Pre-Deploy Risk & Error Budget Gate
+### Stage 3 — NGPowers Pre-Deploy Risk, Error Budget & ACP Gate
 ```bash
-ngpowers change pre-deploy --service <service_id> --env prod --json
+ngpowers change pre-deploy --service <service_id> --env prod --hitl-token HITL-... --json
+# Or integrated directly via the CI release bridge:
+ngpowers release promote --service <service_id> --env prod --digest sha256:... --sha <full_sha> --hitl-token HITL-... --wait --json
 ```
-- Exit `3` (`RELEASE_FREEZE`): Error budget exhausted; block feature releases (allow only reliability fixes, rollbacks, or security patches).
-- Exit `2` (`HITL`): High/Critical risk requires explicit human sign-off and verified rollback reference.
+- Exit `3` (`RELEASE_FREEZE`): Error budget exhausted; block feature releases (allow only rollbacks, reliability fixes, or security patches).
+- Exit `2` (`HITL`): High/Critical risk or prod policy requires explicit human approval token and verified rollback target.
 
-### Stage 4 — Runtime Driver Apply & Bounded Rollout Watch
-Execute the runtime-specific apply command from **Layer 2** and watch rollout health within a bounded timeout (e.g., `180s`), checking both process/pod readiness and `/healthz`.
+### Stage 4 — Deterministic CI Runtime Apply & Bounded Rollout Watch
+Execute the runtime driver from **Layer 2** **inside the CI/CD job** with a bounded timeout (e.g., `180s`), checking process/pod readiness and passive health endpoints (`/healthz`, `/readyz` — strictly `NO SYNTHETIC IN PROD`).
 
-### Stage 5 — Post-Deploy Verify & Automatic Rollback Gate
-```bash
-ngpowers change post-deploy --service <service_id> --task <TASK-ID> --env prod \
-  --connector <name> --verify-cmd "<health_probe_cmd>" --json
-```
-- If `status == "DEGRADED"`, health probe fails, or fatal runtime crash states appear, execute the Layer 2 rollback immediately and open an incident (`ngpowers incident open`).
+### Stage 5 — `ReleaseVerdict v1` Emission, Auto-Ingest & Auto-Rollback
+Every release job emits `ReleaseVerdict v1` (`schema_version: "1.0"`) with **zero mandatory NGPowers install inside CI containers**, using either or both channels:
+1. **Artifact file:** `release-verdict.json` (`<= 2 KB` single-service, `<= 16 KB` batch/release-train).
+2. **Structured log marker (universal fallback):** single stdout line `NGP_RELEASE_VERDICT_V1:{...}` (works on Bitbucket, Gitea/GitVerse, SourceCraft, and any `custom_cli`).
+
+Canonical status values: `succeeded | partial_failure | failed | rolled_back | canceled | timed_out`.
+On `DEGRADED`/failed rollout, CI executes Layer 2 rollback immediately, records `rollback_status: "succeeded" | "failed"`, and emits the verdict. `ngpowers release watch` / `ingest` automatically records deployments into `state.db` (`deployments`, `tasks.deployed_at`, `audit.jsonl`) so DORA metrics and `EventDoctor` stay accurate without manual steps.
 
 ---
 
-## Layer 2: Runtime Driver Matrix (`pslc.runtime.mode`)
+## Layer 2: CI-Side Runtime Driver Matrix (`pslc.environments.<env>.runtime_mode`)
 
-Select the driver matching `.ngpowers/config.yml -> pslc.runtime.mode`:
+Implement the driver matching the target environment's effective `runtime_mode` **inside your CI job**:
 
-### 1. `kubernetes` (K8s / Talos / ArgoCD / Flux GitOps)
-- **Pre-Flight Artifact Gate:**
-  ```bash
-  docker manifest inspect "<REGISTRY>/<NAMESPACE>/<SERVICE>:<TAG>" > /dev/null
-  # Or OCI registry digest check (crane / skopeo):
-  crane digest "<REGISTRY>/<NAMESPACE>/<SERVICE>:<TAG>"
-  ```
-- **Apply:** Update GitOps manifest (`workloads.yaml` / Helm values) with `<TAG>`, commit, and push.
-- **Watch:**
-  ```bash
-  kubectl rollout status deployment/<SERVICE> -n <NAMESPACE> --timeout=180s
-  kubectl get pods -n <NAMESPACE> -l app=<SERVICE>
-  ```
-- **Auto-Rollback Trigger & Action:** On `ErrImagePull`, `ImagePullBackOff`, `CrashLoopBackOff`, or rollout timeout:
-  ```bash
-  git revert HEAD --no-edit && git push origin HEAD
-  kubectl rollout undo deployment/<SERVICE> -n <NAMESPACE>
-  ```
+### 1. `kubernetes` (K8s / ArgoCD / Flux GitOps)
+- **Pre-Flight Artifact Gate:** `crane digest "<REGISTRY>/<SERVICE>@<DIGEST>"` (or `skopeo inspect` / `docker manifest inspect`).
+- **Promote & Apply:** Retag/promote the verified immutable digest and update the GitOps manifest (`workloads.yaml` / Helm `values.yaml`).
+- **Watch:** `kubectl rollout status deployment/<SERVICE> -n <NAMESPACE> --timeout=180s`.
+- **Auto-Rollback:** On `ErrImagePull`, `ImagePullBackOff`, `CrashLoopBackOff`, or rollout timeout, revert the GitOps commit or promote `previous_digest` and run `kubectl rollout undo deployment/<SERVICE> -n <NAMESPACE>`.
 
 ### 2. `docker_compose` / `docker_swarm`
-- **Pre-Flight Artifact Gate:** `docker manifest inspect "<IMAGE>:<TAG>" > /dev/null` (or local `docker image inspect` for single-host builds).
+- **Pre-Flight Artifact Gate:** `docker manifest inspect "<IMAGE>@<DIGEST>" > /dev/null`.
 - **Apply & Watch:**
-  - Compose: `docker compose pull <SERVICE> && docker compose up -d --no-deps <SERVICE>` -> verify `docker compose ps` (`healthy`) + `/healthz`.
+  - Compose: `docker compose pull <SERVICE> && docker compose up -d --no-deps <SERVICE>` -> verify healthy state + `/healthz`.
   - Swarm: `docker stack deploy -c <compose.yml> <STACK>` -> `docker service ps <STACK>_<SERVICE>`.
-- **Auto-Rollback:** Revert image tag in `.env`/compose manifest and run `docker compose up -d --no-deps --force-recreate <SERVICE>` (or `docker service rollback <STACK>_<SERVICE>`).
+- **Auto-Rollback:** Revert to `previous_digest` and recreate (`docker compose up -d --no-deps --force-recreate <SERVICE>` or `docker service rollback <STACK>_<SERVICE>`).
 
-### 3. `systemd` / Bare-Metal (Jenkins / Bitbucket Pipelines / Ansible / SSH)
-- **Pre-Flight Artifact Gate:** Verify built archive/binary and SHA-256 checksum exist in artifact repository (Nexus/Artifactory/Bitbucket Downloads/Jenkins archive) before touching target host state:
-  ```bash
-  curl -fsSL -O "<ARTIFACT_URL>/<SERVICE>-<TAG>.tar.gz"
-  curl -fsSL -O "<ARTIFACT_URL>/<SERVICE>-<TAG>.tar.gz.sha256"
-  sha256sum -c "<SERVICE>-<TAG>.tar.gz.sha256"
-  ```
-- **Apply & Watch (Atomic Symlink Swap):**
-  ```bash
-  mkdir -p "/opt/<SERVICE>/releases/<TAG>"
-  tar -xzf "<SERVICE>-<TAG>.tar.gz" -C "/opt/<SERVICE>/releases/<TAG>"
-  ln -sfn "/opt/<SERVICE>/releases/<TAG>" "/opt/<SERVICE>/current"
-  systemctl restart "<SERVICE>.service"
-  systemctl is-active --quiet "<SERVICE>.service"
-  curl -fsS "http://127.0.0.1:<PORT>/healthz"
-  ```
-- **Auto-Rollback:** Keep the previous release directory under `releases/<PREV_TAG>`; on failed `is-active` or `/healthz`, atomically re-point `/opt/<SERVICE>/current` to `<PREV_TAG>`, run `systemctl restart "<SERVICE>.service"`, and inspect `journalctl -u <SERVICE>.service -n 100 --no-pager`.
+### 3. `systemd` / Bare-Metal (Ansible / SSH / Push CI)
+- **Pre-Flight Artifact Gate:** Download built archive + `.sha256` from artifact store and verify `sha256sum -c`.
+- **Apply & Watch (Atomic Symlink Swap):** Unpack to `/opt/<SERVICE>/releases/<TAG>`, atomically update `/opt/<SERVICE>/current`, restart unit, check `systemctl is-active` and passive `/healthz`.
+- **Auto-Rollback:** Re-point `current` to `<PREV_TAG>`, restart unit, inspect `journalctl -u <SERVICE>.service -n 100 --no-pager`.
 
 ### 4. `release_artifact` (CLI / SDK / Desktop Binary / Package)
-- **Pre-Flight Artifact Gate:** Verify signed package/binary checksum and clean test matrix before publishing release notes/tag.
-- **Apply & Watch:** Publish package/release; run clean-environment install + `--version` / smoke test.
-- **Auto-Rollback:** Yank/deprecate broken version or ship immediate hotfix patch tag.
+- **Pre-Flight Artifact Gate:** Verify signed package checksum and clean test matrix before publication.
+- **Apply & Watch:** Publish release artifact; run clean-environment install + `--version` smoke check.
+- **Auto-Rollback:** Yank/deprecate broken version or ship immediate hotfix release.
 
 ---
 
-## GitOps Pull vs Push CI Integration (Jenkins / Bitbucket / GitHub Actions)
-
-- **Pull-based GitOps (K8s / Talos):** Jenkins/Bitbucket/GHA builds & pushes the container image -> runs Stage 2 (`docker manifest inspect`) -> commits tag update to the GitOps repo -> ArgoCD/Flux syncs -> Stage 4/5 watch & verify.
-- **Push-based Bare-Metal/VM (Jenkins / Bitbucket):** Jenkins/Bitbucket builds & uploads tarball + `.sha256` -> runs Stage 2 checksum verify on target host -> performs atomic `current` symlink swap + `systemctl restart` -> Stage 5 `ngpowers change post-deploy` verifies `/healthz` and logs.
-- Ready-to-use CI wrappers are in `templates/ci/` (`deploy-pslc-gate.sh`, `deploy-pslc-gate.ps1`, `github-actions-pslc.yml`, `gitlab-ci-pslc.yml`).
+## Reference CI Templates (`templates/ci/`)
+- `github-actions-pslc.yml` — Hardened `env:` inputs, protected environment, digest promote, zero-install `release-verdict.json` artifact + log marker.
+- `gitea-gitverse-release.yml` — Gitea / Forgejo / GitVerse Actions workflow emitting `NGP_RELEASE_VERDICT_V1`.
+- `gitlab-ci-pslc.yml` — Fast-lane `.ngpowers_release_promote` + legacy `.ngpowers_pslc_*` gate jobs.
+- `jenkins-release-verdict.Jenkinsfile` — Parameterized promote/rollback pipeline archiving `release-verdict.json`.
+- `bitbucket-pipelines-release.yml` — Custom pipeline emitting `NGP_RELEASE_VERDICT_V1` in step logs.
+- `custom-cli-sourcecraft-azure.yml` — Shell-free `pslc.ci.custom_cli` configs for SourceCraft and Azure DevOps.
+- `deploy-pslc-gate.sh`, `deploy-pslc-gate.ps1`, `makefile-pslc-gate.mk` — Optional in-pipeline gate wrappers when `ngpowers` is installed on runners.

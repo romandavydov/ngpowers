@@ -395,16 +395,31 @@ def verify_post_deploy(
     cmd_output = ""
 
     if verify_cmd.strip():
-        proc = subprocess.run(
-            verify_cmd,
-            shell=True,
-            cwd=root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=30,
-        )
+        from ngpowers.events.config import _split_argv
+
+        argv, parse_err = _split_argv(verify_cmd)
+        if not parse_err and argv:
+            proc = subprocess.run(
+                argv,
+                shell=False,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+        else:
+            proc = subprocess.run(
+                verify_cmd,
+                shell=True,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
         cmd_output = (proc.stdout + "\n" + proc.stderr).strip()[:300]
         if proc.returncode != 0:
             violations.append(f"Health/smoke verify command failed (rc={proc.returncode}).")
@@ -466,6 +481,7 @@ def run_pre_deploy_gate(
     task_id: str = "",
     rollback_plan_ref: str = "",
     allow_high_risk: bool = False,
+    hitl_token: str = "",
     dry_run: bool = False,
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
@@ -516,11 +532,32 @@ def run_pre_deploy_gate(
         blocked = not dry_run
         exit_code = 0 if dry_run else 3
         reason = "Error budget exhausted in target environment: hard RELEASE_FREEZE."
+    elif has_hitl and hitl_token.strip():
+        from ngpowers.core.acp_gate import verify_hitl_token
+
+        tok_res = verify_hitl_token(
+            hitl_token.strip(),
+            target_resource=clean_services[0],
+            target_env=target_env,
+            consume=not dry_run,
+            project_root=root,
+            db_path=resolved_db,
+        )
+        if tok_res.get("valid"):
+            recommended_mode = "HITL_APPROVED"
+            blocked = False
+            exit_code = 0
+            reason = f"HITL token verified and bound to ({clean_services[0]}, {target_env})."
+        else:
+            recommended_mode = "HITL"
+            blocked = not dry_run
+            exit_code = 0 if dry_run else 2
+            reason = f"Invalid HITL token: {tok_res.get('message', 'rejected')}."
     elif has_hitl and not allow_high_risk:
         recommended_mode = "HITL"
         blocked = not dry_run
         exit_code = 0 if dry_run else 2
-        reason = "HITL approval required; re-run with --allow-high-risk after explicit human review."
+        reason = "HITL approval required; re-run with --hitl-token HITL-... (preferred) or --allow-high-risk after explicit human review."
     elif has_hitl and allow_high_risk:
         recommended_mode = "HITL_OVERRIDDEN"
         blocked = False
@@ -562,6 +599,7 @@ def run_post_deploy_gate(
     observed_error_rate_pct: Optional[float] = None,
     observed_p99_ms: Optional[float] = None,
     publish_readiness: bool = True,
+    emit_verdict_path: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -570,8 +608,10 @@ def run_post_deploy_gate(
     record-deploy -> (optional connector log fetch) -> verify-deploy -> publish-readiness (ChangePassport).
     Marks deployment 'degraded' and returns passed=False if verification fails.
     """
+    from ngpowers.core.config import resolve_runtime_mode
     from ngpowers.ops.metrics_exporter import record_deployment
     from ngpowers.ops.pslc_bridge import publish_ops_readiness
+    from ngpowers.ops.release_verdict import build_release_verdict
 
     root = os.path.abspath(project_root or get_project_root())
     resolved_db = resolve_db_path(db_path, project_root=root)
@@ -581,6 +621,7 @@ def run_post_deploy_gate(
         task_id=task_id,
         environment=target_env,
         status="succeeded",
+        commit_sha=commit_sha,
         project_root=root,
         db_path=resolved_db,
     )
@@ -628,6 +669,34 @@ def run_post_deploy_gate(
     }
     if connector_hints:
         out["connector_hints"] = connector_hints
+    if emit_verdict_path:
+        eff_status = "succeeded" if ver.get("passed") else "failed"
+        violations = list(ver.get("violations") or [])
+        err_sum = (
+            {"stage": "post_deploy", "code": "verify_failed", "top_errors": [str(v)[:200] for v in violations[:3]]}
+            if violations
+            else None
+        )
+        verdict = build_release_verdict(
+            service=service_id,
+            env=target_env,
+            provider="manual",
+            run_id=dep.get("deployment_id", ""),
+            status=eff_status,
+            trigger_type="promote",
+            commit_sha=commit_sha,
+            task_ids=[task_id] if task_id else [],
+            rollout_verified=bool(ver.get("passed")),
+            verify_method="healthz" if verify_cmd else "passive_smoke",
+            runtime_mode=resolve_runtime_mode(root, env=target_env) or None,
+            error_summary=err_sum,
+        )
+        out_path = emit_verdict_path if os.path.isabs(emit_verdict_path) else os.path.join(root, emit_verdict_path)
+        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as vf:
+            json.dump(verdict, vf, indent=2, ensure_ascii=False)
+        out["verdict_file"] = out_path
+        out["release_verdict"] = verdict
     return out
 
 
@@ -649,6 +718,8 @@ def main() -> None:
     parser.add_argument("--observed-error-rate", type=float, default=None, help="Observed error rate (%%)")
     parser.add_argument("--observed-p99-ms", type=float, default=None, help="Observed p99 latency (ms)")
     parser.add_argument("--allow-high-risk", action="store_true", help="Acknowledge HITL risk in pre-deploy gate")
+    parser.add_argument("--hitl-token", default="", help="Approved single-use HITL-* token for pre-deploy gate")
+    parser.add_argument("--emit-verdict", default="", help="Write ReleaseVerdict v1 JSON artifact on post-deploy")
     parser.add_argument("--dry-run", action="store_true", help="Evaluate pre-deploy risk without blocking exit code")
     parser.add_argument("--no-publish-readiness", action="store_true", help="Skip ChangePassport publish in post-deploy")
     parser.add_argument("--json", action="store_true", help="Output JSON")
@@ -668,6 +739,7 @@ def main() -> None:
             task_id=args.task,
             rollback_plan_ref=args.rollback,
             allow_high_risk=args.allow_high_risk,
+            hitl_token=args.hitl_token,
             dry_run=args.dry_run,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
@@ -699,6 +771,7 @@ def main() -> None:
             observed_error_rate_pct=args.observed_error_rate,
             observed_p99_ms=args.observed_p99_ms,
             publish_readiness=not args.no_publish_readiness,
+            emit_verdict_path=args.emit_verdict,
         )
     else:
         res = verify_post_deploy(

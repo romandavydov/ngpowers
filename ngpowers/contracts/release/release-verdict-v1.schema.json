@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ngpowers.dev/schemas/release-verdict-v1.schema.json",
+  "title": "NGPowers ReleaseVerdict v1",
+  "description": "CI/CD-agnostic release verdict contract emitted by any release job (single-service or batch/release-train).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "release_id",
+    "mode",
+    "trigger_type",
+    "env",
+    "provider",
+    "status",
+    "services"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "release_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "mode": { "type": "string", "enum": ["single", "batch"] },
+    "trigger_type": { "type": "string", "enum": ["promote", "rollback", "auto_deploy", "hotfix"] },
+    "env": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "runtime_mode": {
+      "type": ["string", "null"],
+      "enum": ["kubernetes", "docker_compose", "docker_swarm", "systemd", "release_artifact", "local_dev", "", null]
+    },
+    "provider": {
+      "type": "string",
+      "enum": [
+        "github_actions",
+        "gitea_actions",
+        "gitlab_ci",
+        "jenkins",
+        "bitbucket_pipelines",
+        "custom_cli",
+        "manual"
+      ]
+    },
+    "run_id": { "type": ["string", "null"], "maxLength": 128 },
+    "status": {
+      "type": "string",
+      "enum": ["succeeded", "partial_failure", "failed", "rolled_back", "canceled", "timed_out"]
+    },
+    "started_at": { "type": ["string", "null"] },
+    "finished_at": { "type": ["string", "null"] },
+    "duration_sec": { "type": ["integer", "null"], "minimum": 0 },
+    "pipeline_url": { "type": ["string", "null"], "maxLength": 512 },
+    "job_url": { "type": ["string", "null"], "maxLength": 512 },
+    "approval": {
+      "type": ["object", "null"],
+      "properties": {
+        "ngp_approval_id": { "type": ["string", "null"], "maxLength": 64 },
+        "ngp_risk_score": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "mechanism": {
+          "type": ["string", "null"],
+          "enum": ["protected_env", "manual_job", "hitl_token", "none", null]
+        },
+        "ci_approver": { "type": ["string", "null"], "maxLength": 128 }
+      }
+    },
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "status"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "status": {
+            "type": "string",
+            "enum": ["succeeded", "failed", "rolled_back", "skipped", "canceled", "timed_out"]
+          },
+          "commit_sha": { "type": ["string", "null"], "pattern": "^([0-9a-fA-F]{7,40})?$" },
+          "release_tag": { "type": ["string", "null"], "maxLength": 128 },
+          "artifact_digest": { "type": ["string", "null"], "pattern": "^(sha256:[0-9a-fA-F]{12,64})?$" },
+          "previous_digest": { "type": ["string", "null"], "pattern": "^(sha256:[0-9a-fA-F]{12,64})?$" },
+          "task_ids": {
+            "type": "array",
+            "items": { "type": "string", "maxLength": 64 }
+          },
+          "rollout_verified": { "type": "boolean" },
+          "verify_method": {
+            "type": "string",
+            "enum": ["rollout_status", "healthz", "passive_smoke", "slo_window", "none"]
+          },
+          "rollback_triggered": { "type": "boolean" },
+          "rollback_status": {
+            "type": "string",
+            "enum": ["not_required", "succeeded", "failed"]
+          },
+          "error_summary": {
+            "oneOf": [
+              { "type": "null" },
+              { "type": "string", "maxLength": 500 },
+              {
+                "type": "object",
+                "properties": {
+                  "stage": { "type": "string", "maxLength": 64 },
+                  "code": { "type": "string", "maxLength": 64 },
+                  "top_errors": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": { "type": "string", "maxLength": 200 }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "services_omitted": { "type": "integer", "minimum": 0 },
+    "error_summary": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "maxLength": 500 },
+        {
+          "type": "object",
+          "properties": {
+            "stage": { "type": "string", "maxLength": 64 },
+            "code": { "type": "string", "maxLength": 64 },
+            "top_errors": {
+              "type": "array",
+              "maxItems": 3,
+              "items": { "type": "string", "maxLength": 200 }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

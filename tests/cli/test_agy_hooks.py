@@ -64,6 +64,123 @@ class TestAgyHooks(unittest.TestCase):
             )
             self.assertEqual(allow_doc, {"decision": "allow"})
 
+    def test_pretooluse_skips_non_git_addon_when_workspace_is_git_backed(self):
+        # 1. Polyrepo: root has no .git, services/api has .git, addons/local does not.
+        poly = os.path.join(self.tmp.name, "poly")
+        api_dir = os.path.join(poly, "services", "api")
+        addon_dir = os.path.join(poly, "addons", "local")
+        os.makedirs(os.path.join(api_dir, ".git"), exist_ok=True)
+        os.makedirs(addon_dir, exist_ok=True)
+        os.makedirs(os.path.join(poly, ".ngpowers"), exist_ok=True)
+        with open(os.path.join(poly, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump(
+                {
+                    "version": "2.0",
+                    "worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"},
+                    "components": {
+                        "api": {"path": "services/api", "language": "python"},
+                        "addon": {"path": "addons/local", "language": "python"},
+                    },
+                },
+                f,
+                sort_keys=False,
+            )
+
+        res_api = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(api_dir, "app.py")}}},
+            project_root=poly,
+        )
+        res_addon = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(addon_dir, "helper.py")}}},
+            project_root=poly,
+        )
+        self.assertEqual(res_api.get("decision"), "deny")
+        self.assertEqual(res_addon.get("decision"), "allow")
+
+        # 2. Monorepo: root has .git, services/api is inside root, ../ext-addon is outside without .git.
+        mono = os.path.join(self.tmp.name, "mono")
+        mono_api = os.path.join(mono, "services", "api")
+        ext_addon = os.path.join(self.tmp.name, "ext-addon")
+        os.makedirs(os.path.join(mono, ".git"), exist_ok=True)
+        os.makedirs(mono_api, exist_ok=True)
+        os.makedirs(ext_addon, exist_ok=True)
+        os.makedirs(os.path.join(mono, ".ngpowers"), exist_ok=True)
+        with open(os.path.join(mono, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump(
+                {
+                    "version": "2.0",
+                    "worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"},
+                    "components": {
+                        "api": {"path": "services/api", "language": "python"},
+                        "ext": {"path": "../ext-addon", "language": "python"},
+                    },
+                },
+                f,
+                sort_keys=False,
+            )
+
+        res_mono_api = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(mono_api, "app.py")}}},
+            project_root=mono,
+        )
+        res_ext = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(ext_addon, "tool.py")}}},
+            project_root=mono,
+        )
+        self.assertEqual(res_mono_api.get("decision"), "deny")
+        self.assertEqual(res_ext.get("decision"), "allow")
+
+    def test_pretooluse_detects_parent_monorepo_git_root(self):
+        # Hybrid: outer/.git exists, project_root is outer/subproj (no .git inside subproj),
+        # poly-dep has its own .git, ext-addon is outside outer with no .git.
+        outer = os.path.join(self.tmp.name, "outer")
+        subproj = os.path.join(outer, "subproj")
+        api_dir = os.path.join(subproj, "services", "api")
+        poly_dep = os.path.join(self.tmp.name, "poly-dep")
+        ext_addon = os.path.join(self.tmp.name, "parent-ext-addon")
+        os.makedirs(os.path.join(outer, ".git"), exist_ok=True)
+        os.makedirs(api_dir, exist_ok=True)
+        os.makedirs(os.path.join(poly_dep, ".git"), exist_ok=True)
+        os.makedirs(ext_addon, exist_ok=True)
+        os.makedirs(os.path.join(subproj, ".ngpowers"), exist_ok=True)
+        with open(os.path.join(subproj, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump(
+                {
+                    "version": "2.0",
+                    "worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"},
+                    "components": {
+                        "api": {"path": "services/api", "language": "python"},
+                        "poly": {"path": "../../poly-dep", "language": "python"},
+                        "ext": {"path": "../../parent-ext-addon", "language": "python"},
+                    },
+                },
+                f,
+                sort_keys=False,
+            )
+
+        res_api = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(api_dir, "app.py")}}},
+            project_root=subproj,
+        )
+        res_poly = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(poly_dep, "lib.py")}}},
+            project_root=subproj,
+        )
+        res_ext = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(ext_addon, "tool.py")}}},
+            project_root=subproj,
+        )
+        self.assertEqual(res_api.get("decision"), "deny")
+        self.assertEqual(res_poly.get("decision"), "deny")
+        self.assertEqual(res_ext.get("decision"), "allow")
+
     def test_pretooluse_blocks_universal_and_config_driven_commands(self):
         # Universal guard blocks rm -rf .ngpowers
         res_rm = agy_hooks.evaluate_hook(
