@@ -45,10 +45,10 @@ def get_framework_version(framework_root: Optional[str] = None) -> str:
         return "0.0.0-dev"
 
 def bump_framework_version(new_version: str, framework_root: Optional[str] = None) -> Dict[str, Any]:
-    """Validate SemVer and atomically update VERSION SSOT, plugin.json, and README.md."""
+    """Validate SemVer and atomically update SSOT version files across manifests, docs, issue template, and golden fixtures."""
     clean_ver = str(new_version or "").strip().lstrip("vV")
     if not _SEMVER_RE.match(clean_ver):
-        raise ValueError(f"Invalid SemVer version '{new_version}'. Expected X.Y.Z (e.g. 2.1.0).")
+        raise ValueError(f"Invalid SemVer version '{new_version}'. Expected X.Y.Z (e.g. 2.3.0).")
 
     fw_root = os.path.abspath(framework_root or _cfg().get_framework_root())
     old_ver = get_framework_version(fw_root)
@@ -75,16 +75,68 @@ def bump_framework_version(new_version: str, framework_root: Optional[str] = Non
             with open(readme_path, "r", encoding="utf-8") as f:
                 readme_text = f.read()
             new_readme, count = re.subn(
-                r"^(#\s+NGPowers\s+\(`v)[^`]+(`\))",
+                r"(\bNGPowers\s+\(`v)[^`]+(`\))",
                 rf"\g<1>{clean_ver}\g<2>",
                 readme_text,
-                count=1,
-                flags=re.MULTILINE,
             )
             if count > 0 and new_readme != readme_text:
                 with open(readme_path, "w", encoding="utf-8", newline="\n") as f:
                     f.write(new_readme)
                 updated_files.append(readme_name)
+
+    for doc_rel in ("docs/README.md", "docs/README.ru.md"):
+        doc_path = os.path.join(fw_root, *doc_rel.split("/"))
+        if os.path.isfile(doc_path):
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            new_doc, count = re.subn(
+                r"^(#\s+[^\n`]+\(`v)[^`]+(`\))",
+                rf"\g<1>{clean_ver}\g<2>",
+                doc_text,
+                count=1,
+                flags=re.MULTILINE,
+            )
+            if count > 0 and new_doc != doc_text:
+                with open(doc_path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(new_doc)
+                updated_files.append(doc_rel)
+
+    issue_tpl_rel = ".github/ISSUE_TEMPLATE/bug_report.yml"
+    issue_tpl_path = os.path.join(fw_root, *issue_tpl_rel.split("/"))
+    if os.path.isfile(issue_tpl_path):
+        with open(issue_tpl_path, "r", encoding="utf-8") as f:
+            tpl_text = f.read()
+        new_tpl, count = re.subn(
+            r'(id:\s*version\b[\s\S]*?placeholder:\s*")[^"]+(")',
+            rf"\g<1>{clean_ver}\g<2>",
+            tpl_text,
+            count=1,
+        )
+        if count > 0 and new_tpl != tpl_text:
+            with open(issue_tpl_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(new_tpl)
+            updated_files.append(issue_tpl_rel)
+
+    golden_dir = os.path.join(fw_root, "ngpowers", "contracts", "telemetry", "golden")
+    if os.path.isdir(golden_dir):
+        for fname in sorted(os.listdir(golden_dir)):
+            if not (fname.startswith("valid_") and fname.endswith(".json")):
+                continue
+            fpath = os.path.join(golden_dir, fname)
+            if not os.path.isfile(fpath):
+                continue
+            with open(fpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            changed = False
+            for ev in data.get("events", []):
+                if isinstance(ev, dict) and "app_version" in ev and ev["app_version"] != clean_ver:
+                    ev["app_version"] = clean_ver
+                    changed = True
+            if changed:
+                with open(fpath, "w", encoding="utf-8", newline="\n") as f:
+                    json.dump(data, f, indent=2, ensure_ascii=False)
+                    f.write("\n")
+                updated_files.append(f"ngpowers/contracts/telemetry/golden/{fname}")
 
     return {
         "status": "success",

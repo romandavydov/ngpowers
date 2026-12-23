@@ -1,10 +1,10 @@
 [English](08-ciso-adversarial-security-audit.md) | [Русский](08-ciso-adversarial-security-audit.ru.md)
 
-# Кейс 8 (CISO v3.0: Maximum Security by Default): Adversarial 6-Phase Security Audit, Zero Theater и мост в Product Owner
+# Кейс 8 (Adversarial CISO: Maximum Security by Default): Adversarial 6-Phase Security Audit, Zero Theater и мост в Product Owner
 
 **Контекст команды:** продуктовая или платформенная команда, для которой критически важно выпускать приложения без скрытых уязвимостей (IDOR/BOLA, обходы authZ, многошаговый SSRF/SQLi, race conditions/TOCTOU, утечки секретов, MCP Tool Poisoning) и не полагаться на формальные «зелёные» regex-отчёты.
 
-**Принцип NGPowers v3.0:** строгость безопасности (`security.strictness: maximum`, `ASVS 5.0 L3`) включена **по умолчанию во всех пресетах** (даже в `pdlc-lite`) ортогонально `pdlc_depth`. При `security.risk_adaptive: true` выбирается полный `maximum` (ASVS L3 6 фаз) на высокорисковых диффах (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/удалённые проверки) и облегчённый проход `balanced`/`minimal` на правках UI/документации. Скилл `ngpowers-security-ciso` монтируется везде, diff-first гейты (`validate-verify`, `test-honesty`) проверяют прежде всего изменённые файлы, а любое понижение строгости фиксируется в `.ngpowers/audit.jsonl`.
+**Принцип Maximum-by-Default Security:** строгость безопасности (`security.strictness: maximum`, `ASVS 5.0 L3`) включена **по умолчанию во всех пресетах** (даже в `pdlc-lite`) ортогонально `pdlc_depth`. При `security.risk_adaptive: true` выбирается полный `maximum` (ASVS L3 6 фаз) на высокорисковых диффах (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/удалённые проверки) и облегчённый проход `balanced`/`minimal` на правках UI/документации. Скилл `ngpowers-security-ciso` монтируется везде, diff-first гейты (`validate-verify`, `test-honesty`) проверяют прежде всего изменённые файлы, а любое понижение строгости фиксируется в `.ngpowers/audit.jsonl`.
 
 ---
 

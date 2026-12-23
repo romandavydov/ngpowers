@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-knowledge_mesh.py - Queryable Operational Knowledge Mesh for AI-PSLC v2.0.
+knowledge_mesh.py - Queryable Operational Knowledge Mesh for AI-PSLC.
 Manages service operational knowledge nodes (runbooks, postmortems, known errors,
 incident feedback, architecture guides) with lineage tracking, keyword/tag search,
 and review SLA staleness enforcement.

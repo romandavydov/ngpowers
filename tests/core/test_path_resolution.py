@@ -398,8 +398,8 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         from ngpowers.core.config import get_component_test_roots, get_external_test_roots
 
         meta_dir = os.path.join(self.temp_root, "meta-repo")
-        sibling_svc = os.path.join(self.temp_root, "cardmate", "services", "auth-svc")
-        sibling_e2e = os.path.join(self.temp_root, "cardmate", "test", "e2e")
+        sibling_svc = os.path.join(self.temp_root, "demo-platform", "services", "auth-svc")
+        sibling_e2e = os.path.join(self.temp_root, "demo-platform", "test", "e2e")
         local_pkg = os.path.join(meta_dir, "packages", "shared")
         os.makedirs(os.path.join(meta_dir, ".ngpowers"), exist_ok=True)
         os.makedirs(sibling_svc, exist_ok=True)
@@ -415,12 +415,12 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
                 "    unit: { enabled: true, min_coverage: 80 }\n"
                 "    api_e2e:\n"
                 "      enabled: true\n"
-                '      path: "../cardmate/test/e2e"\n'
+                '      path: "../demo-platform/test/e2e"\n'
                 "components:\n"
                 '  core: { path: "." }\n'
-                '  auth-svc: { path: "../cardmate/services/auth-svc" }\n'
+                '  auth-svc: { path: "../demo-platform/services/auth-svc" }\n'
                 '  shared: { path: "packages/shared" }\n'
-                '  missing-svc: { path: "../cardmate/services/missing-svc" }\n'
+                '  missing-svc: { path: "../demo-platform/services/missing-svc" }\n'
             )
 
         # E2E helper returns only verify.testing_tiers (not components)
@@ -447,7 +447,7 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
                 "  testing_tiers:\n"
                 "    unit: { enabled: false }\n"
                 "components:\n"
-                '  auth-svc: { path: "../cardmate/services/auth-svc" }\n'
+                '  auth-svc: { path: "../demo-platform/services/auth-svc" }\n'
             )
         self.assertEqual(get_component_test_roots(meta_dir), [])
 

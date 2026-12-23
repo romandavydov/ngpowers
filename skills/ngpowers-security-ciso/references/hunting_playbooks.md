@@ -1,4 +1,4 @@
-# 4-Hunter Semantic Auditing Playbooks (CISO v3.0)
+# 4-Hunter Semantic Auditing Playbooks (Adversarial CISO)
 
 Synthesized from top open-source AppSec skills (`cloudflare/security-audit-skill`, `trailofbits/skills`, `Code-VulnScan-Skill`, `Agentic-Bug-Hunter`, `anthropics/claude-code-security-review`).
 

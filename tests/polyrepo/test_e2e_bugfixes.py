@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Regression tests for all 7 NGPowers v2.0 polyrepo, status, spec drift, and entry-doc URI bugfixes.
+Regression tests for all 7 NGPowers polyrepo, status, spec drift, and entry-doc URI bugfixes.
 """
 
 import json
@@ -88,7 +88,7 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         poly = self.tmp / name
         poly.mkdir(parents=True, exist_ok=True)
         (poly / ".ngpowers").mkdir(parents=True, exist_ok=True)
-        sdk = poly / "quant-sdk"
+        sdk = poly / "core-sdk"
         e2e = poly / "e2e"
         _init_git_repo(sdk, branch="master", files={"Cargo.toml": "[package]\nname='sdk'\n", "src/lib.rs": "pub fn f() {}\n"})
         _init_git_repo(e2e, branch="master", files={"src/main.rs": "fn main() {}\n"})
@@ -96,7 +96,7 @@ class TestPolyrepo7Bugs(unittest.TestCase):
             "version": "2.0",
             "git": {"target_branch": "master"},
             "components": {
-                "quant-sdk": {"path": "quant-sdk", "spec": "service_spec.md"},
+                "core-sdk": {"path": "core-sdk", "spec": "service_spec.md"},
                 "e2e": {"path": "e2e", "spec": "service_spec.md"},
             },
         }
@@ -107,16 +107,16 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         poly, sdk, e2e = self._make_polyrepo("bug1_poly")
         ws_root = poly / ".ngpowers" / "workspaces"
 
-        # TASK-10: plan_done with sub-worktree in TASK-10/quant-sdk
-        wt10 = ws_root / "TASK-10" / "quant-sdk"
+        # TASK-10: plan_done with sub-worktree in TASK-10/core-sdk
+        wt10 = ws_root / "TASK-10" / "core-sdk"
         self.assertEqual(_git(sdk, "worktree", "add", "-b", "feat/TASK-10_parity", str(wt10)).returncode, 0)
         (wt10 / ".ngpowers_task.json").write_text(
             json.dumps({"task_id": "TASK-10", "branch": "feat/TASK-10_parity"}),
             encoding="utf-8",
         )
 
-        # TASK-12: verify_done with sub-worktrees in TASK-12/{quant-sdk,e2e}
-        wt12_sdk = ws_root / "TASK-12" / "quant-sdk"
+        # TASK-12: verify_done with sub-worktrees in TASK-12/{core-sdk,e2e}
+        wt12_sdk = ws_root / "TASK-12" / "core-sdk"
         wt12_e2e = ws_root / "TASK-12" / "e2e"
         self.assertEqual(_git(sdk, "worktree", "add", "-b", "feat/TASK-12_perf", str(wt12_sdk)).returncode, 0)
         self.assertEqual(_git(e2e, "worktree", "add", "-b", "feat/TASK-12_perf", str(wt12_e2e)).returncode, 0)
@@ -162,7 +162,7 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         db.close()
 
         # Genuine untracked polyrepo workspace TASK-99 -> ORPHAN_WORKTREE_DIR
-        wt99 = ws_root / "TASK-99" / "quant-sdk"
+        wt99 = ws_root / "TASK-99" / "core-sdk"
         self.assertEqual(_git(sdk, "worktree", "add", "-b", "feat/TASK-99_orphan", str(wt99)).returncode, 0)
 
         report2 = engine.run_diagnostics()
@@ -198,7 +198,7 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         detected = profile_manager.detect_repo_profile(str(poly))
         self.assertTrue(detected["has_git"])
         self.assertEqual(detected["default_branch"], "master")
-        self.assertEqual(detected["repo_branches"].get("quant-sdk"), "master")
+        self.assertEqual(detected["repo_branches"].get("core-sdk"), "master")
         self.assertEqual(detected["repo_branches"].get("e2e"), "master")
 
         install_agent_env.install_ngpowers(
@@ -210,14 +210,14 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         )
         cfg = yaml.safe_load((poly / ".ngpowers" / "config.yml").read_text(encoding="utf-8"))
         self.assertEqual(cfg["git"]["target_branch"], "master")
-        self.assertEqual(cfg["components"]["quant-sdk"]["target_branch"], "master")
+        self.assertEqual(cfg["components"]["core-sdk"]["target_branch"], "master")
         self.assertEqual(cfg["components"]["e2e"]["target_branch"], "master")
 
     def test_bug3_worktree_dashboard_polyrepo_worktrees_and_task_id_matching(self):
         poly, sdk, e2e = self._make_polyrepo("bug3_poly")
         ws_root = poly / ".ngpowers" / "workspaces"
 
-        wt_sdk = ws_root / "TASK-12" / "quant-sdk"
+        wt_sdk = ws_root / "TASK-12" / "core-sdk"
         wt_e2e = ws_root / "TASK-12" / "e2e"
         self.assertEqual(_git(sdk, "worktree", "add", "-b", "feat/TASK-12_perf", str(wt_sdk)).returncode, 0)
         self.assertEqual(_git(e2e, "worktree", "add", "-b", "feat/TASK-12_perf", str(wt_e2e)).returncode, 0)
@@ -225,9 +225,9 @@ class TestPolyrepo7Bugs(unittest.TestCase):
             json.dumps({"task_id": "TASK-12", "branch": "feat/TASK-12_perf", "title": "Perf V4"}),
             encoding="utf-8",
         )
-        # Also simulate standalone clone inside .ngpowers/workspaces/TASK-12/signaliq-hft-core
-        hft_clone = ws_root / "TASK-12" / "signaliq-hft-core"
-        _init_git_repo(hft_clone, branch="master")
+        # Also simulate standalone clone inside .ngpowers/workspaces/TASK-12/engine-core
+        engine_clone = ws_root / "TASK-12" / "engine-core"
+        _init_git_repo(engine_clone, branch="master")
 
         # Modifying service_spec.md in two different component repos must NOT create a false overlap
         (wt_sdk / "service_spec.md").write_text("# sdk\n", encoding="utf-8")
@@ -252,13 +252,13 @@ class TestPolyrepo7Bugs(unittest.TestCase):
             self.assertEqual(item["status"], "verify_done")
             self.assertEqual(item["phase"], "Phase 4")
 
-        # Real overlap when a second task edits the same file in the same component repo (quant-sdk)
-        wt_sdk_13 = ws_root / "TASK-13" / "quant-sdk"
+        # Real overlap when a second task edits the same file in the same component repo (core-sdk)
+        wt_sdk_13 = ws_root / "TASK-13" / "core-sdk"
         self.assertEqual(_git(sdk, "worktree", "add", "-b", "feat/TASK-13_fix", str(wt_sdk_13)).returncode, 0)
         (wt_sdk_13 / "service_spec.md").write_text("# sdk v2\n", encoding="utf-8")
         overlaps = worktree_dashboard.get_cross_worktree_overlaps(str(poly))
-        self.assertIn("quant-sdk/service_spec.md", overlaps)
-        self.assertEqual(overlaps["quant-sdk/service_spec.md"], ["TASK-12/quant-sdk", "TASK-13/quant-sdk"])
+        self.assertIn("core-sdk/service_spec.md", overlaps)
+        self.assertEqual(overlaps["core-sdk/service_spec.md"], ["TASK-12/core-sdk", "TASK-13/core-sdk"])
 
     def test_bug4_active_tasks_counts_all_non_terminal_statuses(self):
         proj = self.tmp / "bug4_status"
@@ -299,21 +299,21 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         (poly / ".ngpowers").mkdir(parents=True, exist_ok=True)
 
         ds = poly / "design-system"
-        _init_git_repo(ds, branch="master", files={"tokens.css": ":root {}\n"}, author_name="Alice", author_email="alice@quant.io")
+        _init_git_repo(ds, branch="master", files={"tokens.css": ":root {}\n"}, author_name="Alice", author_email="alice@example.com")
         (ds / "tokens.css").write_text(":root { --x: 1; }\n", encoding="utf-8")
         _git(ds, "config", "user.name", "Bob")
-        _git(ds, "config", "user.email", "bob@quant.io")
+        _git(ds, "config", "user.email", "bob@example.com")
         _git(ds, "add", "tokens.css")
         _git(ds, "commit", "-m", "update tokens")
 
-        sdk = poly / "quant-sdk"
-        _init_git_repo(sdk, branch="master", files={"crates/core/lib.rs": "pub fn x() {}\n"}, author_name="Carol", author_email="carol@quant.io")
+        sdk = poly / "core-sdk"
+        _init_git_repo(sdk, branch="master", files={"crates/core/lib.rs": "pub fn x() {}\n"}, author_name="Carol", author_email="carol@example.com")
 
         cfg = {
             "version": "2.0",
             "components": {
                 "design-system": {"path": "design-system"},
-                "quant-core": {"path": "quant-sdk/crates/core"},
+                "sdk-core": {"path": "core-sdk/crates/core"},
             },
         }
         (poly / ".ngpowers" / "config.yml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -323,9 +323,9 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         m = metrics_exporter.compute_metrics(project_root=str(poly), db_path=db_path)
         bf = m["competency"]["bus_factor_by_component"]
         self.assertEqual(bf["design-system"], 2)
-        self.assertEqual(bf["quant-core"], 1)
+        self.assertEqual(bf["sdk-core"], 1)
         self.assertEqual(m["competency"]["spof_count"], 1)
-        self.assertEqual(m["competency"]["spof_warnings"][0]["component"], "quant-core")
+        self.assertEqual(m["competency"]["spof_warnings"][0]["component"], "sdk-core")
 
     def test_bug6_detect_spec_drift_ignores_build_dirs_child_specs_and_uses_nearest_git(self):
         for expected_dir in ("target", "bin", "obj", ".venv", ".pytest_cache"):
@@ -551,9 +551,9 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         ws_root = poly / ".ngpowers" / "workspaces"
         ws_root.mkdir(parents=True, exist_ok=True)
 
-        # TASK-223: branch_name is feat/TASK-223_tf_x_y_fullscreen, worktree is polyrepo <ws>/<task_id>/signaliq-web
-        (ws_root / "TASK-223" / "signaliq-web").mkdir(parents=True, exist_ok=True)
-        (ws_root / "TASK-223" / "signaliq-web" / ".git").write_text("gitdir: ../../signaliq-web/.git/worktrees/TASK-223\n", encoding="utf-8")
+        # TASK-223: branch_name is feat/TASK-223_layout_toggle, worktree is polyrepo <ws>/<task_id>/web-ui
+        (ws_root / "TASK-223" / "web-ui").mkdir(parents=True, exist_ok=True)
+        (ws_root / "TASK-223" / "web-ui" / ".git").write_text("gitdir: ../../web-ui/.git/worktrees/TASK-223\n", encoding="utf-8")
 
         # TASK-224: empty <ws>/TASK-224 dir without any .git -> SHOULD report ORPHAN_DB_RECORD
         (ws_root / "TASK-224").mkdir(parents=True, exist_ok=True)
@@ -563,7 +563,7 @@ class TestPolyrepo7Bugs(unittest.TestCase):
 
         db_path = str(poly / ".ngpowers" / "state.db")
         db = state_db.StateDB(db_path)
-        db.init_task("TASK-223", "feat/TASK-223_tf_x_y_fullscreen")
+        db.init_task("TASK-223", "feat/TASK-223_layout_toggle")
         db.update_task_state("TASK-223", phase=3, status="in_progress")
         db.init_task("TASK-224", "feat/TASK-224_deleted_wt")
         db.update_task_state("TASK-224", phase=3, status="in_progress")

@@ -1,6 +1,6 @@
 [English](05-pslc-only-ops-triage-and-runbooks.md) | [Русский](05-pslc-only-ops-triage-and-runbooks.ru.md)
 
-# Case 5 (AI-PSLC Only v2.0): Full Service Operations Lifecycle Day 0 – Day N
+# Case 5 (AI-PSLC Only): Full Service Operations Lifecycle Day 0 – Day N
 
 **Team context:** An SRE / On-Call Operations team (`checkout-svc`) responsible for operational readiness, safe deployments, incidents, chronic problems, Knowledge Mesh, and service decommissioning. Feature delivery teams can keep their own workflow with zero PDLC skills installed.
 

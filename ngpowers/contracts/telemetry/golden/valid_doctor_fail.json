@@ -10,7 +10,7 @@
       "ide": "cursor",
       "os": "windows",
       "python_minor": "3.13",
-      "app_version": "2.1.0",
+      "app_version": "2.3.0",
       "error_category": "environment_error",
       "error_code": "env_doctor_failed",
       "exit_code": 1,

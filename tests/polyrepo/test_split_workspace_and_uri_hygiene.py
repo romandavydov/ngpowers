@@ -70,7 +70,7 @@ class TestSplitWorkspaceAndUriHygiene(unittest.TestCase):
 
         res = backlog_engine.setup_product_and_observability(
             owner="dev",
-            product_name="Cardmate",
+            product_name="DemoPlatform",
             skip_observability=True,
             project_root=str(proj),
         )
@@ -214,8 +214,8 @@ class TestSplitWorkspaceAndUriHygiene(unittest.TestCase):
     # ------------------------------------------------------------------
 
     def test_split_workspace_discovery_profile_and_hooks(self):
-        gov_root = self.tmp / "cardmate-ngpowers"
-        sib_root = self.tmp / "cardmate"
+        gov_root = self.tmp / "demo-ngpowers"
+        sib_root = self.tmp / "demo-platform"
         _init_git_repo(gov_root)
         _init_git_repo(sib_root)
 
@@ -228,16 +228,16 @@ class TestSplitWorkspaceAndUriHygiene(unittest.TestCase):
             "version: '2.0'\n"
             "components:\n"
             "  auth:\n"
-            "    path: ../cardmate/services/auth\n"
+            "    path: ../demo-platform/services/auth\n"
             "    spec: service_spec.md\n",
             encoding="utf-8",
         )
-        (gov_root / "cardmate.code-workspace").write_text(
+        (gov_root / "demo-platform.code-workspace").write_text(
             "{\n"
             "  // Split workspace config (JSONC)\n"
             "  \"folders\": [\n"
             "    {\"name\": \"governance\", \"path\": \".\"},\n"
-            "    {\"name\": \"auth\", \"path\": \"../cardmate/services/auth\"},\n"
+            "    {\"name\": \"auth\", \"path\": \"../demo-platform/services/auth\"},\n"
             "  ],\n"
             "}\n",
             encoding="utf-8",
@@ -245,7 +245,7 @@ class TestSplitWorkspaceAndUriHygiene(unittest.TestCase):
 
         ws_folders = load_config.discover_code_workspace_folders(str(gov_root))
         raw_paths = [f["raw_path"] for f in ws_folders]
-        self.assertIn("../cardmate/services/auth", raw_paths)
+        self.assertIn("../demo-platform/services/auth", raw_paths)
 
         split_roots = load_config.discover_split_workspace_roots(str(gov_root))
         self.assertEqual(len(split_roots), 1)
@@ -266,7 +266,7 @@ class TestSplitWorkspaceAndUriHygiene(unittest.TestCase):
         _init_git_repo(gov_root)
         _init_git_repo(sib_root)
         (sib_root / "cmd" / "app").mkdir(parents=True)
-        (sib_root / "go.mod").write_text("module example.com/cardmate\ngo 1.22\n", encoding="utf-8")
+        (sib_root / "go.mod").write_text("module example.com/demo-platform\ngo 1.22\n", encoding="utf-8")
 
         (gov_root / "proj.code-workspace").write_text(
             json.dumps({
@@ -282,7 +282,7 @@ class TestSplitWorkspaceAndUriHygiene(unittest.TestCase):
         (gov_root / ".agents" / "templates").mkdir(parents=True)
         (gov_root / ".agents" / "templates" / "prd.md").write_text("# Old v1.0 PRD\n", encoding="utf-8")
 
-        # Simulate split sibling repo having mounted v2.0 ngpowers-coder + ngpowers-code-review
+        # Simulate split sibling repo having mounted framework ngpowers-coder + ngpowers-code-review
         # (referencing ../../templates/security/INDEX.md, ../ngpowers-security-ciso/SKILL.md, and
         # ../ngpowers-agent-team/SKILL.md), legacy v1.0 unlinked templates with a custom user file,
         # missing dependent skills, and legacy v1.0 workflows/*.md.
@@ -317,7 +317,7 @@ class TestSplitWorkspaceAndUriHygiene(unittest.TestCase):
         self.assertTrue((gov_root / ".agents" / "templates" / "security" / "go.md").is_file())
         self.assertTrue((gov_root / ".agents" / "skills" / "ngpowers-agent-team" / "SKILL.md").is_file())
 
-        # 2. Split sibling repo: custom file preserved, templates/security & missing v2.0 templates repaired,
+        # 2. Split sibling repo: custom file preserved, templates/security & missing current templates repaired,
         #    ngpowers-agent-team & ngpowers-security-ciso repaired, pre-commit hook installed, legacy workflow flagged
         self.assertTrue((sib_agents / "templates" / "custom_company_template.md").is_file())
         self.assertTrue((sib_agents / "templates" / "security" / "INDEX.md").is_file())

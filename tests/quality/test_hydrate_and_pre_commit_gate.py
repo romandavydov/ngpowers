@@ -107,13 +107,13 @@ class TestHydrateAndPreCommitGateRegressions(unittest.TestCase):
         )
 
     def test_hydrate_state_preserves_other_tasks_and_phase_in_worktree(self):
-        repo = self.tmp_dir / "quant_repo"
+        repo = self.tmp_dir / "demo_repo"
         _init_git_repo(
             repo,
             branch="main",
             files={
                 ".ngpowers/config.yml": "version: '2.0'\ngit:\n  target_branch: main\n",
-                "README.md": "# Quant\n",
+                "README.md": "# Demo Repo\n",
             },
         )
         _write_task_docs(repo, "TASK-13", with_checkboxes=True, checked=1)

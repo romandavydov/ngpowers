@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-profile_manager.py - Modular pack selector, repo auto-scanner, and skill catalog resolver for NGPowers v2.0.
+profile_manager.py - Modular pack selector, repo auto-scanner, and skill catalog resolver for NGPowers.
 Resolves enabled skills, MCP profiles (pdlc | pslc | e2e), presets, and persisted .ngpowers/profile.yml state.
 """
 

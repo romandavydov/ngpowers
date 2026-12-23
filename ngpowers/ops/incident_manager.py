@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-incident_manager.py - Day 2 Full Incident Lifecycle FSM & Problem Management for AI-PSLC v2.0.
+incident_manager.py - Day 2 Full Incident Lifecycle FSM & Problem Management for AI-PSLC.
 - Incident FSM: open -> triaged -> mitigating -> mitigated -> postmortem_pending -> closed
 - Integrates multi-source ops_triage, ACP-gated runbook mitigation, Blameless Postmortem
   generation/approval, bidirectional PSLC->PDLC regression feedback, and automatic

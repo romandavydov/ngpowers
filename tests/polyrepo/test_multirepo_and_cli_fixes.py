@@ -100,12 +100,12 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
             self.assertNotIn("No SQL migration files found", cp_db.stdout)
 
     def test_update_preserves_user_testing_tiers_and_detects_multirepo_components(self):
-        ws = self.tmp / "cardmate-ngpowers"
-        ext_repo = self.tmp / "cardmate"
+        ws = self.tmp / "demo-ngpowers"
+        ext_repo = self.tmp / "demo-platform"
         _init_git_repo(ext_repo, branch="master")
 
         svc_dir = ext_repo / "services" / "admin-svc"
-        ui_dir = ext_repo / "web" / "cardmate-ui"
+        ui_dir = ext_repo / "web" / "web-ui"
         e2e_dir = ext_repo / "test" / "e2e"
         (svc_dir / "migrations").mkdir(parents=True)
         ui_dir.mkdir(parents=True)
@@ -127,16 +127,16 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
         cfg_payload = {
             "version": "2.0",
             "components": {
-                "admin-svc": {"path": "../cardmate/services/admin-svc", "spec": "service_spec.md"},
-                "cardmate-ui": {"path": "../cardmate/web/cardmate-ui", "spec": "service_spec.md"},
-                "e2e": {"path": "../cardmate/test/e2e", "spec": "service_spec.md"},
-                "missing-comp": {"path": "../cardmate/does-not-exist", "spec": "service_spec.md"},
+                "admin-svc": {"path": "../demo-platform/services/admin-svc", "spec": "service_spec.md"},
+                "web-ui": {"path": "../demo-platform/web/web-ui", "spec": "service_spec.md"},
+                "e2e": {"path": "../demo-platform/test/e2e", "spec": "service_spec.md"},
+                "missing-comp": {"path": "../demo-platform/does-not-exist", "spec": "service_spec.md"},
             },
             "verify": {
                 "testing_tiers": {
                     "unit": {"enabled": True, "min_coverage": 85.0},
                     "api_e2e": {"enabled": True, "path": "", "command": "go test ./qaapi/..."},
-                    "ui_e2e": {"enabled": False, "path": "../cardmate/web/cardmate-ui", "command": "npx playwright test"},
+                    "ui_e2e": {"enabled": False, "path": "../demo-platform/web/web-ui", "command": "npx playwright test"},
                 }
             },
         }
@@ -152,7 +152,7 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
         self.assertTrue(detected["detected_testing"]["unit"])
         self.assertTrue(detected["detected_testing"]["api_e2e"])
         self.assertTrue(detected["detected_testing"]["ui_e2e"])
-        self.assertEqual(detected["repo_branches"].get("../cardmate/services/admin-svc"), "master")
+        self.assertEqual(detected["repo_branches"].get("../demo-platform/services/admin-svc"), "master")
 
         # Update must preserve user-configured testing_tiers (enabled=True with empty path, and explicit enabled=False)
         upd = install_agent_env.update_ngpowers(
@@ -169,7 +169,7 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
         self.assertEqual(tiers["api_e2e"]["path"], "")
         self.assertEqual(tiers["api_e2e"]["command"], "go test ./qaapi/...")
         self.assertFalse(tiers["ui_e2e"]["enabled"])
-        self.assertEqual(tiers["ui_e2e"]["path"], "../cardmate/web/cardmate-ui")
+        self.assertEqual(tiers["ui_e2e"]["path"], "../demo-platform/web/web-ui")
         # api_e2e.path was empty while e2e candidate exists -> verification item surfaced for user confirmation
         verif = upd.get("testing_tiers_verification") or []
         self.assertTrue(any(v["tier"] == "api_e2e" and v["reason"] == "unconfirmed_candidate" for v in verif), verif)
@@ -181,9 +181,9 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
             yaml.safe_dump({
                 "version": "2.0",
                 "components": {
-                    "admin-svc": {"path": "../cardmate/services/admin-svc"},
-                    "cardmate-ui": {"path": "../cardmate/web/cardmate-ui"},
-                    "e2e": {"path": "../cardmate/test/e2e"},
+                    "admin-svc": {"path": "../demo-platform/services/admin-svc"},
+                    "web-ui": {"path": "../demo-platform/web/web-ui"},
+                    "e2e": {"path": "../demo-platform/test/e2e"},
                 },
             }, sort_keys=False),
             encoding="utf-8",

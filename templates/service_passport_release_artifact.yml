@@ -1,4 +1,4 @@
-# NGPowers AI-PSLC v2.0 Service Passport (Release-Artifact / Local-Dev / CLI / Library Mode)
+# NGPowers AI-PSLC Service Passport (Release-Artifact / Local-Dev / CLI / Library Mode)
 # Sync into .ngpowers/state.db via: ngpowers service sync --file .ngpowers/services/<service>.yml
 
 service_id: "example-cli"

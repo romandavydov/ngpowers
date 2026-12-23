@@ -121,8 +121,8 @@ class TestContextAudit(unittest.TestCase):
 
     def test_context_audit_skips_active_worktrees_and_dedups_relative_specs(self):
         proj = os.path.join(self.tmp.name, "poly_proj")
-        os.makedirs(os.path.join(proj, ".ngpowers", "workspaces", "TASK-15", "quant-sdk", "target", "debug", "out"), exist_ok=True)
-        Path(proj, ".ngpowers", "workspaces", "TASK-15", "quant-sdk", ".git").write_text("gitdir: ...\n", encoding="utf-8")
+        os.makedirs(os.path.join(proj, ".ngpowers", "workspaces", "TASK-15", "core-sdk", "target", "debug", "out"), exist_ok=True)
+        Path(proj, ".ngpowers", "workspaces", "TASK-15", "core-sdk", ".git").write_text("gitdir: ...\n", encoding="utf-8")
         os.makedirs(os.path.join(proj, ".ngpowers", "workspaces", "stale-empty"), exist_ok=True)
         os.makedirs(os.path.join(proj, "sub-ui"), exist_ok=True)
 

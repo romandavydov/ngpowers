@@ -53,13 +53,13 @@ class TrackerDetectorTests(unittest.TestCase):
 
     def test_no_git_and_conventional_commits_detect_local_ephemeral_with_ngp_default(self):
         root = self._tmp_dir()
-        proj = root / "CardMate"
+        proj = root / "OrderHub"
         proj.mkdir()
         rep_no_git = tracker_detector.detect_tracker_topology(str(proj))
         self.assertFalse(rep_no_git["has_git"])
         self.assertEqual(rep_no_git["detected_mode"], "local_ephemeral")
         self.assertEqual(rep_no_git["recommended_config"]["tracker"]["default_prefix"], "NGP")
-        self.assertEqual(rep_no_git["suggested_project_prefix"], "CM")
+        self.assertEqual(rep_no_git["suggested_project_prefix"], "OH")
         self.assertEqual(len(rep_no_git["onboarding_questions"]), 2)
 
         # Conventional commits without issue keys (noise like UTF-8 / 152-FZ ignored)

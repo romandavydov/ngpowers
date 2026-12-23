@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T18:07:05.994718+00:00",
+  "generated_at": "2026-12-23T18:33:18.244884+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -175,10 +175,10 @@
       "SKILL.md": "3ccd92364d19833f269e8189b2f896b06b33e08c94eb2f8314768b152515c296"
     },
     "ngpowers-security-ciso": {
-      "SKILL.md": "e6245f76239b828376dc07124cf76c2f70e171a2de732eac7b7bcdb401d81636",
+      "SKILL.md": "f6c767884deddc4fa71e587868f02a505ac60334d1a9254add5decb6d667183d",
       "references/asvs_and_agentic_security.md": "309f65abbe264220a2b3ba53cd04191179156b8155b1171483d04bfa30ed0167",
-      "references/fp_check_and_variants.md": "57e28ad4c67a9e20da0cbfd3aec032182b996a073955ce459fc14aa77c21cb31",
-      "references/hunting_playbooks.md": "a19a245bcac079e9e95851a0a5a0aa4d06cae9611fa6ecbbafb0f588f32ac416"
+      "references/fp_check_and_variants.md": "b43a203513e7d5e0fd4a4cb6350aa3d86bd71a3af9365cf5678dfdeab3f7080b",
+      "references/hunting_playbooks.md": "053975c49bc46a4388384faf54a18e967d4dbf033c6cc87e3d9e8f8acbb175c9"
     },
     "ngpowers-skill-creator": {
       "SKILL.md": "4831ed89976daa28074f608ad83509fad8c14822c85c284376e204665b06c0d4",
@@ -201,7 +201,7 @@
       "SKILL.md": "86a627de7bf1e96f4b8f312b885a7c88ecd67b0b2da2f208b6e38cf2df9dd4ef"
     },
     "ngpowers-worktrees": {
-      "SKILL.md": "cec6f763e92433f45d670a3947a703f040008cfa7058c598c20a8d798c36891a",
+      "SKILL.md": "3477cea182cb872a5d3c47b70031d53a492d8560e1018340ec73c55d62f11eda",
       "apps.md": "7f863ee1401908f11386f4e2e18bec89aff83161b1c83826a3d0ff68f93d9dbd"
     }
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Regression tests for 6 reproducible NGPowers v2.0 framework bugs:
+Regression tests for 6 reproducible NGPowers framework bugs:
 1. Cursor .cursor/rules junction overwriting FRAMEWORK_ROOT/rules/ngpowers.mdc
 2. change_risk.py --help crashing on unescaped '%' in argparse help string
 3. profile_manager skipping depth-1 repos in repo_branches and depth-2 repos in _detect_default_git_branch
@@ -178,7 +178,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
         _init_git_repo(poly / "docs", branch="master")
         _init_git_repo(poly / "devops", branch="develop")
         _init_git_repo(poly / "proto", branch="main")
-        _init_git_repo(poly / "services" / "edge-exchange", branch="develop")
+        _init_git_repo(poly / "services" / "edge-gateway", branch="develop")
         _init_git_repo(poly / "services" / "billing-core", branch="develop")
 
         detected = profile_manager.detect_repo_profile(str(poly))
@@ -187,7 +187,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
         self.assertEqual(detected["repo_branches"].get("docs"), "master")
         self.assertEqual(detected["repo_branches"].get("devops"), "develop")
         self.assertEqual(detected["repo_branches"].get("proto"), "main")
-        self.assertEqual(detected["repo_branches"].get("services/edge-exchange"), "develop")
+        self.assertEqual(detected["repo_branches"].get("services/edge-gateway"), "develop")
         self.assertEqual(detected["repo_branches"].get("services/billing-core"), "develop")
 
         # Verify install_ngpowers applies per-component target_branch from depth-1 & depth-2 repos
@@ -200,7 +200,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
             "  proto:\n"
             "    path: ./proto\n"
             "  edge:\n"
-            "    path: services/edge-exchange\n",
+            "    path: services/edge-gateway\n",
             encoding="utf-8",
         )
         install_agent_env.install_ngpowers(
@@ -332,7 +332,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
         self.assertNotEqual(proc_mono.returncode, 0)
         self.assertIn("Unresolved bug in state.db", proc_mono.stderr)
 
-        # Case B: Polyrepo without root .git; commit runs inside services/edge-exchange/.git
+        # Case B: Polyrepo without root .git; commit runs inside services/edge-gateway/.git
         poly = self.tmp_dir / "poly_gate"
         poly.mkdir(parents=True, exist_ok=True)
         (poly / ".ngpowers").mkdir(parents=True, exist_ok=True)
@@ -341,7 +341,7 @@ class TestPolyrepoAndCursorRegressions(unittest.TestCase):
             "version: '2.0'\ngovernance:\n  fail_mode: closed\ngit:\n  target_branch: main\n",
             encoding="utf-8",
         )
-        edge = poly / "services" / "edge-exchange"
+        edge = poly / "services" / "edge-gateway"
         _init_git_repo(edge, branch="feat/POLY-GATE", files={"src/lib.rs": "pub fn ok() -> i32 { 1 }\n"})
 
         # B1: Open defect in root .ngpowers/state.db blocks commit inside child repo

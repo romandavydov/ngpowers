@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-service_lifecycle.py - Day 0 & Day N Service Lifecycle Manager for AI-PSLC v2.0.
+service_lifecycle.py - Day 0 & Day N Service Lifecycle Manager for AI-PSLC.
 Manages Git-as-Code Service Passports, Operational Readiness Review (ORR) gates,
 transitive dependency / blast-radius graphs, SLO Error Budget burn calculation,
 and safe Day N deprecation & decommissioning (sunset) gates.

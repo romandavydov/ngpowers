@@ -93,8 +93,43 @@ class TestRegistryConsistency(unittest.TestCase):
             tmp = Path(td)
             (tmp / "VERSION").write_text("2.1.0\n", encoding="utf-8")
             (tmp / "plugin.json").write_text(json.dumps({"name": "ngpowers", "version": "2.1.0"}, indent=2), encoding="utf-8")
-            (tmp / "README.md").write_text("[English](README.md) | [Русский](README.ru.md)\n\n# NGPowers (`v2.1.0`)\n", encoding="utf-8")
-            (tmp / "README.ru.md").write_text("[English](README.md) | [Русский](README.ru.md)\n\n# NGPowers (`v2.1.0`)\n", encoding="utf-8")
+            (tmp / "README.md").write_text(
+                "[English](README.md) | [Русский](README.ru.md)\n\n"
+                "# NGPowers (`v2.1.0`)\n\n"
+                "| Dimension | Baseline | With NGPowers (`v2.1.0`) |\n",
+                encoding="utf-8",
+            )
+            (tmp / "README.ru.md").write_text(
+                "[English](README.md) | [Русский](README.ru.md)\n\n"
+                "# NGPowers (`v2.1.0`)\n\n"
+                "| Параметр | База | С NGPowers (`v2.1.0`) |\n",
+                encoding="utf-8",
+            )
+            (tmp / "docs").mkdir(parents=True, exist_ok=True)
+            (tmp / "docs" / "README.md").write_text(
+                "[English](README.md) | [Русский](README.ru.md)\n\n# NGPowers Documentation (`v2.1.0`)\n",
+                encoding="utf-8",
+            )
+            (tmp / "docs" / "README.ru.md").write_text(
+                "[English](README.md) | [Русский](README.ru.md)\n\n# Документация NGPowers (`v2.1.0`)\n",
+                encoding="utf-8",
+            )
+            issue_tpl = tmp / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml"
+            issue_tpl.parent.mkdir(parents=True, exist_ok=True)
+            issue_tpl.write_text(
+                '  - type: input\n    id: version\n    attributes:\n      label: NGPowers version\n      placeholder: "2.1.0"\n',
+                encoding="utf-8",
+            )
+            golden_dir = tmp / "ngpowers" / "contracts" / "telemetry" / "golden"
+            golden_dir.mkdir(parents=True, exist_ok=True)
+            (golden_dir / "valid_sample.json").write_text(
+                json.dumps({"schema_version": 1, "events": [{"app_version": "2.1.0"}]}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            (golden_dir / "invalid_legacy.json").write_text(
+                json.dumps({"ngpowers_version": "2.0.0"}, indent=2) + "\n",
+                encoding="utf-8",
+            )
 
             with self.assertRaises(ValueError):
                 load_config.bump_framework_version("not-a-semver", framework_root=str(tmp))
@@ -102,12 +137,106 @@ class TestRegistryConsistency(unittest.TestCase):
             res = load_config.bump_framework_version("2.2.0", framework_root=str(tmp))
             self.assertEqual(res["old_version"], "2.1.0")
             self.assertEqual(res["new_version"], "2.2.0")
-            self.assertEqual(set(res["updated_files"]), {"VERSION", "plugin.json", "README.md", "README.ru.md"})
+            self.assertEqual(
+                set(res["updated_files"]),
+                {
+                    "VERSION",
+                    "plugin.json",
+                    "README.md",
+                    "README.ru.md",
+                    "docs/README.md",
+                    "docs/README.ru.md",
+                    ".github/ISSUE_TEMPLATE/bug_report.yml",
+                    "ngpowers/contracts/telemetry/golden/valid_sample.json",
+                },
+            )
             self.assertEqual((tmp / "VERSION").read_text(encoding="utf-8").strip(), "2.2.0")
             self.assertEqual(json.loads((tmp / "plugin.json").read_text(encoding="utf-8"))["version"], "2.2.0")
-            self.assertIn("`v2.2.0`", "\n".join((tmp / "README.md").read_text(encoding="utf-8").splitlines()[:5]))
-            self.assertIn("`v2.2.0`", "\n".join((tmp / "README.ru.md").read_text(encoding="utf-8").splitlines()[:5]))
+            readme_en = (tmp / "README.md").read_text(encoding="utf-8")
+            readme_ru = (tmp / "README.ru.md").read_text(encoding="utf-8")
+            self.assertEqual(readme_en.count("`v2.2.0`"), 2)
+            self.assertEqual(readme_ru.count("`v2.2.0`"), 2)
+            self.assertIn("`v2.2.0`", (tmp / "docs" / "README.md").read_text(encoding="utf-8"))
+            self.assertIn("`v2.2.0`", (tmp / "docs" / "README.ru.md").read_text(encoding="utf-8"))
+            self.assertIn('placeholder: "2.2.0"', issue_tpl.read_text(encoding="utf-8"))
+            self.assertEqual(
+                json.loads((golden_dir / "valid_sample.json").read_text(encoding="utf-8"))["events"][0]["app_version"],
+                "2.2.0",
+            )
+            self.assertEqual(
+                json.loads((golden_dir / "invalid_legacy.json").read_text(encoding="utf-8"))["ngpowers_version"],
+                "2.0.0",
+            )
             self.assertEqual(load_config.get_framework_version(str(tmp)), "2.2.0")
+
+    def test_neutral_naming_and_version_hygiene_across_repo(self):
+        ssot_ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        forbidden_tokens = (
+            "card" + "mate",
+            "signal" + "iq",
+            "quant-" + "sdk",
+            "quant-" + "core",
+            "quant." + "io",
+            "quant_" + "repo",
+            "quant-" + "test",
+            "tf_x_y_" + "fullscreen",
+            "FAST-" + "B16421",
+            "PVS5xx" + "Spike",
+            "edge-" + "exchange",
+            "NGPowers " + "v3.0",
+            "NGPowers " + "v2.0",
+            "CISO " + "v3.0",
+            "AI-PSLC " + "v2.0",
+            "AI-PSLC Only " + "v2.0",
+        )
+        scan_dirs = ("ngpowers", "skills", "agents", "templates", "docs", "tests", ".github")
+        scan_exact = ("README.md", "README.ru.md")
+        skip_dirs = {"__pycache__", ".git", ".pytest_cache", ".venv", "node_modules"}
+        skip_suffixes = (".png", ".jpg", ".gif", ".ico", ".svg", ".woff", ".woff2", ".pdf", ".cast", ".pyc")
+        skip_exact = {"skills/skill-audit-lock.json", "docs/skill-audit-report.md"}
+
+        candidate_files = []
+        for rel in scan_exact:
+            p = ROOT / rel
+            if p.is_file():
+                candidate_files.append((rel, p))
+        for top in scan_dirs:
+            base = ROOT / top
+            if not base.is_dir():
+                continue
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+                for fname in filenames:
+                    p = Path(dirpath) / fname
+                    rel = p.relative_to(ROOT).as_posix()
+                    if rel in skip_exact or rel.endswith(skip_suffixes):
+                        continue
+                    candidate_files.append((rel, p))
+
+        hits = []
+        for rel, fpath in candidate_files:
+            content_low = fpath.read_text(encoding="utf-8", errors="replace").lower()
+            for tok in forbidden_tokens:
+                if tok.lower() in content_low:
+                    hits.append(f"{rel}: forbidden token '{tok}'")
+
+        self.assertEqual(hits, [], "Neutral-naming / version hygiene violations found:\n" + "\n".join(hits))
+
+        # Every valid golden telemetry fixture must match SSOT VERSION
+        golden_dir = ROOT / "ngpowers" / "contracts" / "telemetry" / "golden"
+        for gf in sorted(golden_dir.glob("valid_*.json")):
+            payload = json.loads(gf.read_text(encoding="utf-8"))
+            for idx, ev in enumerate(payload.get("events", [])):
+                if "app_version" in ev:
+                    self.assertEqual(
+                        ev["app_version"],
+                        ssot_ver,
+                        f"{gf.name} event[{idx}].app_version={ev['app_version']} != VERSION {ssot_ver}",
+                    )
+
+        # Bug report issue template placeholder must match SSOT VERSION
+        bug_tpl = (ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8")
+        self.assertIn(f'placeholder: "{ssot_ver}"', bug_tpl)
 
     def test_declarative_agent_profiles_are_valid_and_packaged(self):
         import yaml

@@ -1,6 +1,6 @@
 ---
 name: ngpowers-security
-description: Adversarial Security Engineer and CISO Auditor (v3.0, Maximum Strictness by Default) for multi-phase Attack Surface mapping, 4-Hunter semantic auditing (IDOR/AuthZ, Multi-Step Taint, Business Logic/Race, Supply Chain/IaC/AI), Skeptic FP-Check, Variant Analysis, and deterministic Anti-Rubber-Stamp gating.
+description: Adversarial Security Engineer and CISO Auditor (Maximum Strictness by Default) for multi-phase Attack Surface mapping, 4-Hunter semantic auditing (IDOR/AuthZ, Multi-Step Taint, Business Logic/Race, Supply Chain/IaC/AI), Skeptic FP-Check, Variant Analysis, and deterministic Anti-Rubber-Stamp gating.
 ---
 
 # Role: NGPowers Adversarial Security & CISO Auditor

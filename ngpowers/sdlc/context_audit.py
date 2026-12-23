@@ -742,7 +742,7 @@ def _audit_split_workspace_and_junctions(
             if not installed_ng_skills:
                 continue
 
-            # 2. Verify templates/security & v2.0 template integrity when NGPowers skills are mounted
+            # 2. Verify templates/security & framework template integrity when NGPowers skills are mounted
             tpl_dir = os.path.join(env_dir, "templates")
             sec_dir = os.path.join(tpl_dir, "security")
             sec_ok = os.path.isdir(sec_dir) and all(
@@ -761,7 +761,7 @@ def _audit_split_workspace_and_junctions(
                 if not sec_ok:
                     msg = (
                         f"{rel_env}/templates is an unlinked directory missing security/ cards"
-                        + (f" and v2.0 templates ({', '.join(missing_tpls)})" if missing_tpls else "")
+                        + (f" and framework templates ({', '.join(missing_tpls)})" if missing_tpls else "")
                         + "; run 'ngpowers update'."
                         if rule_name == "LEGACY_TEMPLATES_DRIFT"
                         else f"{rel_env}/templates/security is missing or incomplete; run 'ngpowers update'."
@@ -769,7 +769,7 @@ def _audit_split_workspace_and_junctions(
                     target_lbl = f"{rel_env}/templates/security"
                 else:
                     msg = (
-                        f"{rel_env}/templates is a legacy unlinked directory missing v2.0 template(s): "
+                        f"{rel_env}/templates is a legacy unlinked directory missing framework template(s): "
                         f"{', '.join(missing_tpls)}; run 'ngpowers update'."
                     )
                     target_lbl = f"{rel_env}/templates"

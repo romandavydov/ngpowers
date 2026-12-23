@@ -62,12 +62,12 @@ class TestAuditDedupAndHygiene(unittest.TestCase):
         # Empty worktree dir pruning skips active git worktrees and build/cache trees
         empty_wt = os.path.join(self.repo, ".ngpowers", "workspaces", "feat", "stale-empty")
         non_empty_wt = os.path.join(self.repo, ".ngpowers", "workspaces", "feat", "active")
-        git_wt_out = os.path.join(self.repo, ".ngpowers", "workspaces", "TASK-15", "quant-sdk", "target", "debug", "out")
+        git_wt_out = os.path.join(self.repo, ".ngpowers", "workspaces", "TASK-15", "core-sdk", "target", "debug", "out")
         os.makedirs(empty_wt, exist_ok=True)
         os.makedirs(non_empty_wt, exist_ok=True)
         os.makedirs(git_wt_out, exist_ok=True)
         Path(non_empty_wt, "file.txt").write_text("keep", encoding="utf-8")
-        Path(self.repo, ".ngpowers", "workspaces", "TASK-15", "quant-sdk", ".git").write_text("gitdir: ...\n", encoding="utf-8")
+        Path(self.repo, ".ngpowers", "workspaces", "TASK-15", "core-sdk", ".git").write_text("gitdir: ...\n", encoding="utf-8")
 
         prune_res = hygiene.prune_empty_worktrees(self.repo)
         self.assertGreaterEqual(prune_res["count"], 1)

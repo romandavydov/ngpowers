@@ -1,4 +1,4 @@
-# Skeptic FP-Check, Variant Analysis & Audit JSON Schema (CISO v3.0)
+# Skeptic FP-Check, Variant Analysis & Audit JSON Schema (Adversarial CISO)
 
 Synthesized from `cloudflare/security-audit-skill` (Phase 3–5 Verifier + Schema) and `trailofbits/skills` (`fp-check` + `variant-analysis`).
 

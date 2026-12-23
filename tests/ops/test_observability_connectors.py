@@ -165,7 +165,7 @@ class _MockObsHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(403, {"error": "missing osd proxy headers"})
                 return
             if "alerting" in self.path:
-                self._send_json(200, {"hits": {"hits": [{"_id": "mon-1", "_source": {"name": "PVS5xxSpike", "enabled": True}}]}})
+                self._send_json(200, {"hits": {"hits": [{"_id": "mon-1", "_source": {"name": "Orders5xxSpike", "enabled": True}}]}})
             else:
                 self._send_json(200, {
                     "hits": {"total": {"value": 18}, "hits": []},

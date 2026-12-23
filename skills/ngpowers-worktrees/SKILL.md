@@ -21,7 +21,7 @@ ngpowers worktree spawn <branch-name> --task-id TASK-105 --title "User Auth Serv
 ```
 - **Multi-Repo / Microservices:** When the Git repo lives in a subdirectory (e.g., `services/notify-svc`), MUST pass `--repo-dir` (and `--link-task <dep>=<UPSTREAM-TASK-ID>` for lockstep polyrepo waves):
   ```bash
-  ngpowers worktree spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc --link-task quant-sdk=TASK-104
+  ngpowers worktree spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc --link-task core-sdk=TASK-104
   ```
 - **Shared Rust Cargo Cache:** `worktrees.cargo_target_dir` (`auto` by default, or `--cargo-target-dir`) links `target/` (both at repo root and in nested monorepo Cargo workspaces) to `.ngpowers/cache/cargo-target/<slug>`, preventing multi-GB `target/` duplication across worktrees.
 - **Shared Python Virtualenv (`worktrees.python_venv_mode`):** `auto` by default (`--python-venv-mode auto|symlink|off`) links existing `.venv`/`venv` directories from the main repo into each worktree via junction/symlink, adds `git info/exclude` rules, and unlinks safely on teardown without deleting the main venv.

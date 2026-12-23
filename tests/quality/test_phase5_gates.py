@@ -292,8 +292,8 @@ class TestPhase5QualityGates(unittest.TestCase):
         self.assertTrue(res_acc["passed"], res_acc)
 
     def test_validate_verify_metarepo_unit_components_e2e_and_worktree_override(self):
-        meta = self.tmp / "cardmate-ngpowers"
-        sibling = self.tmp / "cardmate"
+        meta = self.tmp / "demo-ngpowers"
+        sibling = self.tmp / "demo-platform"
         _init_repo(
             sibling,
             {
@@ -330,10 +330,10 @@ class TestPhase5QualityGates(unittest.TestCase):
                     "    unit: { enabled: true, min_coverage: 80.0 }\n"
                     "    api_e2e:\n"
                     "      enabled: true\n"
-                    '      path: "../cardmate/test/e2e"\n'
+                    '      path: "../demo-platform/test/e2e"\n'
                     "components:\n"
                     "  auth-svc:\n"
-                    '    path: "../cardmate/services/auth-svc"\n'
+                    '    path: "../demo-platform/services/auth-svc"\n'
                 ),
                 "docs/active/TASK-900/purpose.md": "# Purpose\n",
                 "docs/active/TASK-900/prd.md": (

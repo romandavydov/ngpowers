@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NGPowers v2.0 Adaptive Multi-IDE Lifecycle Manager (`init` / `reconfigure` / `install` / `update` / `uninstall`)."""
+"""NGPowers Adaptive Multi-IDE Lifecycle Manager (`init` / `reconfigure` / `install` / `update` / `uninstall`)."""
 
 import argparse
 import hashlib
@@ -110,7 +110,7 @@ from ngpowers.core.config import (
 def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
     """7-step adaptive interactive setup wizard ('what is needed & how strictly')."""
     detected = detect_repo_profile(target_dir)
-    print("\n=== NGPowers v2.0 Interactive Installer ===")
+    print(f"\n=== NGPowers v{get_framework_version()} Interactive Installer ===")
     print(f"Detected stacks: {', '.join(detected['detected_stacks']) or 'none'}")
     print(f"Detected IDEs  : {', '.join(detected['detected_ides']) or 'none'}\n")
 
@@ -1578,7 +1578,7 @@ def uninstall_ngpowers(target_dir: str) -> Dict[str, Any]:
     return {"status": "success"}
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NGPowers v2.0 Adaptive Multi-IDE Lifecycle Manager.")
+    parser = argparse.ArgumentParser(description="NGPowers Adaptive Multi-IDE Lifecycle Manager.")
     parser.add_argument("action", choices=["install", "init", "reconfigure", "update", "uninstall"], default="install", nargs="?")
     parser.add_argument("--dir", "--target", dest="dir", default=".", help="Target project directory")
     parser.add_argument("--env", "--agent", dest="env", nargs="*", choices=list(SUPPORTED_ENVS.keys()) + ["all"], help="Target IDE environments")

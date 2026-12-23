@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-runbook_engine.py - Executable YAML Runbook Engine for AI-PSLC v2.0 (Base / Custom / Dynamic).
+runbook_engine.py - Executable YAML Runbook Engine for AI-PSLC (Base / Custom / Dynamic).
 Enforces protected_processes pre-flight, ACP R0-R5 gate with real single-use HITL token
 verification, safe AST condition evaluation, context_fetch & knowledge_lookup nodes,
 post_verify with automatic rollback execution, dynamic CANDIDATE -> dry-run -> review
@@ -608,7 +608,7 @@ def execute_runbook(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NGPowers Executable YAML Runbook Engine v2.0")
+    parser = argparse.ArgumentParser(description="NGPowers Executable YAML Runbook Engine")
     parser.add_argument("action", choices=["exec", "propose", "approve", "list"])
     parser.add_argument("--id", default="", help="Runbook ID")
     parser.add_argument("--service", default="generic-service", help="Service ID")

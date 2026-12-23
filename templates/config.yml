@@ -1,4 +1,4 @@
-# NGPowers Unified Project Configuration Manifest (v2.0)
+# NGPowers Unified Project Configuration Manifest (schema v2.0)
 # Defines modular packs, specs topology, unified Git workflow, governance, harness, and PSLC controls.
 
 version: "2.0" # Config schema version expected by load_config.py
@@ -339,7 +339,7 @@ product:
   require_evidence_for_promotion: true # Enforced in standard/strict, advisory in lite (POL-PROD-001)
   outcome_review_after_days: 14 # Days post-release to schedule Outcome Review against target KPIs
 
-# --- Adversarial Security & CISO v3.0 ---
+# --- Adversarial Security & CISO ---
 security:
   strictness: "maximum" # maximum (DEFAULT everywhere, orthogonal to pdlc_depth) | balanced | minimal
   risk_adaptive: true # Auto-select maximum (ASVS L3 6-phase) on high-risk diffs (auth/crypto/iam/sql/k8s/trading/removed-controls) vs balanced/minimal on low-risk UI/docs/refactor diffs

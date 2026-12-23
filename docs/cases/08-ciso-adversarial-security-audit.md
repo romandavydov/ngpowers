@@ -1,10 +1,10 @@
 [English](08-ciso-adversarial-security-audit.md) | [Русский](08-ciso-adversarial-security-audit.ru.md)
 
-# Case 8 (CISO v3.0: Maximum Security by Default): Adversarial 6-Phase Audit, Zero Theater & PO Bridge
+# Case 8 (Adversarial CISO: Maximum Security by Default): Adversarial 6-Phase Audit, Zero Theater & PO Bridge
 
 **Team context:** A product or platform team that needs high confidence against hidden vulnerabilities (IDOR/BOLA, authZ bypasses, multi-hop SSRF/SQLi, TOCTOU races, secret leaks, MCP Tool Poisoning) instead of formal green regex checks.
 
-**NGPowers v3.0 Principle:** `security.strictness: maximum` (`ASVS 5.0 L3`) is **enabled by default across all presets** (even `pdlc-lite`), orthogonal to `pdlc_depth`. When `security.risk_adaptive: true` is active, NGPowers runs full `maximum` (ASVS L3 6-phase audit) on high-risk diffs (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/removed controls) and scales to `balanced`/`minimal` on low-risk UI/doc changes. `ngpowers-security-ciso` mounts everywhere, diff-first gates (`validate-verify`, `test-honesty`) prioritize task diffs, and any manual downgrade is logged to `.ngpowers/audit.jsonl`.
+**Maximum-by-Default Security Principle:** `security.strictness: maximum` (`ASVS 5.0 L3`) is **enabled by default across all presets** (even `pdlc-lite`), orthogonal to `pdlc_depth`. When `security.risk_adaptive: true` is active, NGPowers runs full `maximum` (ASVS L3 6-phase audit) on high-risk diffs (`high_risk_path_patterns`: auth/iam/crypto/sql/k8s/trading/removed controls) and scales to `balanced`/`minimal` on low-risk UI/doc changes. `ngpowers-security-ciso` mounts everywhere, diff-first gates (`validate-verify`, `test-honesty`) prioritize task diffs, and any manual downgrade is logged to `.ngpowers/audit.jsonl`.
 
 ---
 

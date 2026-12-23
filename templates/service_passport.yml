@@ -1,4 +1,4 @@
-# NGPowers AI-PSLC v2.0 Service Passport (Git-as-Code)
+# NGPowers AI-PSLC Service Passport (Git-as-Code)
 # Sync into .ngpowers/state.db via: ngpowers service sync --file service_passport.yml
 
 service_id: "example-service"

@@ -90,7 +90,7 @@ class TestFastTrackPolyrepo(unittest.TestCase):
     def _make_polyrepo(self, name: str = "poly_ft") -> tuple[Path, Path, Path]:
         poly = self.tmp / name
         (poly / ".ngpowers").mkdir(parents=True, exist_ok=True)
-        web = poly / "signaliq-web"
+        web = poly / "web-ui"
         ds = poly / "design-system"
         _init_git_repo(web, branch="master", files={".gitignore": "node_modules/\n", "app/main.ts": "export const x = 1;\n"})
         _init_git_repo(ds, branch="master", files={"tokens.css": ":root { --bg: #000; }\n"})
@@ -98,8 +98,8 @@ class TestFastTrackPolyrepo(unittest.TestCase):
             "version": "2.0",
             "git": {"target_branch": "master"},
             "components": {
-                "signaliq-web": {
-                    "path": "signaliq-web",
+                "web-ui": {
+                    "path": "web-ui",
                     "target_branch": "master",
                     "depends_on": ["design-system"],
                 },
@@ -124,9 +124,9 @@ class TestFastTrackPolyrepo(unittest.TestCase):
             "--desc",
             "ignore vitest coverage directory",
             "--file",
-            "signaliq-web/.gitignore",
+            "web-ui/.gitignore",
             "--task",
-            "FAST-B16421",
+            "FAST-101",
             "--json",
             ng_home=self.ng_home,
         )
@@ -134,13 +134,13 @@ class TestFastTrackPolyrepo(unittest.TestCase):
         self.assertNotIn("does not exist yet in worktree", cp_start.stdout)
 
         start_data = _extract_json(cp_start.stdout)
-        expected_ws = os.path.abspath(str(poly / ".ngpowers" / "workspaces" / "FAST-B16421" / "signaliq-web"))
+        expected_ws = os.path.abspath(str(poly / ".ngpowers" / "workspaces" / "FAST-101" / "web-ui"))
         self.assertEqual(os.path.normcase(os.path.abspath(start_data["workspace_dir"])), os.path.normcase(expected_ws))
         self.assertEqual(os.path.normcase(os.path.abspath(start_data["repo_dir"])), os.path.normcase(os.path.abspath(str(web))))
         self.assertEqual(start_data["target_branch"], "master")
         self.assertTrue(os.path.isdir(expected_ws))
-        # Sibling junction exists in workspaces/FAST-B16421/design-system and must not confuse close
-        self.assertTrue(os.path.exists(str(poly / ".ngpowers" / "workspaces" / "FAST-B16421" / "design-system")))
+        # Sibling junction exists in workspaces/FAST-101/design-system and must not confuse close
+        self.assertTrue(os.path.exists(str(poly / ".ngpowers" / "workspaces" / "FAST-101" / "design-system")))
 
         # Edit target file inside polyrepo worktree without committing manually
         (Path(expected_ws) / ".gitignore").write_text("node_modules/\ncoverage/\n", encoding="utf-8")
@@ -152,21 +152,21 @@ class TestFastTrackPolyrepo(unittest.TestCase):
             "--action",
             "close",
             "--task",
-            "FAST-B16421",
+            "FAST-101",
             "--json",
             ng_home=self.ng_home,
         )
         self.assertEqual(cp_close.returncode, 0, cp_close.stdout + cp_close.stderr)
         close_data = _extract_json(cp_close.stdout)
-        self.assertEqual(close_data["task_id"], "FAST-B16421")
+        self.assertEqual(close_data["task_id"], "FAST-101")
         self.assertEqual(close_data["changed_files"], [".gitignore"])
         self.assertEqual(close_data["target_branch"], "master")
         self.assertIn("coverage/", (web / ".gitignore").read_text(encoding="utf-8"))
-        self.assertFalse(os.path.exists(str(poly / ".ngpowers" / "workspaces" / "FAST-B16421")))
+        self.assertFalse(os.path.exists(str(poly / ".ngpowers" / "workspaces" / "FAST-101")))
 
         db = state_db.StateDB(str(poly / ".ngpowers" / "state.db"))
-        self.assertEqual(db.get_task_worktrees("FAST-B16421", active_only=True), [])
-        row = db.run_query("SELECT status FROM tasks WHERE task_id = ?;", ("FAST-B16421",), fetch_all=False)
+        self.assertEqual(db.get_task_worktrees("FAST-101", active_only=True), [])
+        row = db.run_query("SELECT status FROM tasks WHERE task_id = ?;", ("FAST-101",), fetch_all=False)
         self.assertEqual(row[0], "completed")
 
     def test_polyrepo_explicit_repo_dir_and_close_by_branch_only(self) -> None:
@@ -230,7 +230,7 @@ class TestFastTrackPolyrepo(unittest.TestCase):
             "--desc",
             "add helper script",
             "--file",
-            "signaliq-web/scripts/check.py",
+            "web-ui/scripts/check.py",
             "--task",
             "FAST-PY1",
             "--json",
@@ -322,16 +322,16 @@ class TestFastTrackPolyrepo(unittest.TestCase):
                 args=[
                     "--action", "start",
                     "--desc", "update gitignore",
-                    "--file", "signaliq-web/.gitignore",
-                    "--task-id", "FAST-B16421",
-                    "--repo-dir", "signaliq-web",
+                    "--file", "web-ui/.gitignore",
+                    "--task-id", "FAST-101",
+                    "--repo-dir", "web-ui",
                 ],
             )
             mocked.assert_called_once()
             cmd_list = mocked.call_args[0][0]
             self.assertIn("ngpowers.sdlc.fast_track_change", cmd_list)
             self.assertIn("--repo-dir", cmd_list)
-            self.assertIn("signaliq-web", cmd_list)
+            self.assertIn("web-ui", cmd_list)
 
 
 if __name__ == "__main__":

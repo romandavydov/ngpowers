@@ -83,7 +83,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
     def _make_polyrepo(self, name: str = "poly_ws") -> tuple[Path, Path, Path]:
         poly = self.tmp / name
         (poly / ".ngpowers").mkdir(parents=True, exist_ok=True)
-        sdk = poly / "quant-sdk"
+        sdk = poly / "core-sdk"
         ds = poly / "design-system"
         _init_git_repo(sdk, branch="master", files={"src/lib.rs": "pub fn v() -> i32 { 1 }\n"})
         _init_git_repo(ds, branch="master", files={"tokens.css": ":root { --bg: #000; }\n"})
@@ -91,7 +91,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
             "version": "2.0",
             "git": {"target_branch": "master"},
             "components": {
-                "quant-sdk": {"path": "quant-sdk", "target_branch": "master"},
+                "core-sdk": {"path": "core-sdk", "target_branch": "master"},
                 "design-system": {"path": "design-system", "target_branch": "master"},
             },
         }
@@ -116,7 +116,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         self.assertEqual(msg, "Branch does not exist")
 
         # Archive task that mentions design-system in task.md while feat/TASK-45 was fast-forward merged
-        # & deleted in quant-sdk (and quant-sdk also has parallel WIP on master)
+        # & deleted in core-sdk (and core-sdk also has parallel WIP on master)
         self.assertEqual(_git(sdk, "checkout", "-b", "feat/TASK-45_fix").returncode, 0)
         (sdk / "src" / "lib.rs").write_text("pub fn v() -> i32 { 2 }\n", encoding="utf-8")
         self.assertEqual(_git(sdk, "add", "src/lib.rs").returncode, 0)
@@ -132,7 +132,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         art_dir = poly / "docs" / "active" / "TASK-45"
         art_dir.mkdir(parents=True)
         (art_dir / "task.md").write_text(
-            "# TASK-45\nTouched quant-sdk and checked design-system.\n",
+            "# TASK-45\nTouched core-sdk and checked design-system.\n",
             encoding="utf-8",
         )
 
@@ -156,7 +156,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
             "feat/TASK-46_merged",
             repo_dir=str(sdk),
             workspace_root=str(poly),
-            component="quant-sdk",
+            component="core-sdk",
         )
         self.assertTrue(ok, msg)
 
@@ -164,14 +164,14 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         poly, sdk, _ = self._make_polyrepo("gate_dirty_safety")
 
         # Case A: Dedicated linked worktree is dirty (even if branch is already merged) -> MUST block
-        wt_dir = poly / ".ngpowers" / "workspaces" / "TASK-47" / "quant-sdk"
+        wt_dir = poly / ".ngpowers" / "workspaces" / "TASK-47" / "core-sdk"
         self.assertEqual(_git(sdk, "worktree", "add", "-b", "feat/TASK-47_wt", str(wt_dir)).returncode, 0)
         (wt_dir / "dirty_wt.txt").write_text("uncommitted worktree edit\n", encoding="utf-8")
         ok_wt, msg_wt = manage_worktree.verify_pre_archival_gate(
             "feat/TASK-47_wt",
             repo_dir=str(sdk),
             workspace_root=str(poly),
-            component="quant-sdk",
+            component="core-sdk",
         )
         self.assertFalse(ok_wt)
         self.assertIn("Uncommitted changes in worktree", msg_wt)
@@ -247,7 +247,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         (sdk / ".ngpowers" / "state.db").write_text("", encoding="utf-8")
         (sdk / ".ngpowers" / "telemetry.jsonl").write_text("", encoding="utf-8")
 
-        # Checkout TASK-51 feature branch in child quant-sdk and run CLI hydrate-state (like git hook)
+        # Checkout TASK-51 feature branch in child core-sdk and run CLI hydrate-state (like git hook)
         self.assertEqual(_git(sdk, "checkout", "-b", "feat/TASK-51_hydration").returncode, 0)
 
         self.assertEqual(os.path.normcase(load_config.get_project_root(str(sdk))), os.path.normcase(str(poly)))
@@ -312,12 +312,12 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
 
     def test_validate_coder_polyrepo_multiwave_merged_and_custom_workspace_dir(self) -> None:
         poly, sdk, ds = self._make_polyrepo("poly_validate_coder")
-        gw = poly / "signaliq-gateway"
+        gw = poly / "gateway-svc"
         _init_git_repo(gw, branch="master", files={"src/main.rs": "fn main() {}\n", "service_spec.md": "# gw\n"})
         cfg_path = poly / ".ngpowers" / "config.yml"
         cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
         cfg["worktrees"] = {"mandatory": True, "workspace_dir": ".custom_ws"}
-        cfg["components"]["signaliq-gateway"] = {"path": "signaliq-gateway", "target_branch": "master"}
+        cfg["components"]["gateway-svc"] = {"path": "gateway-svc", "target_branch": "master"}
         cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
 
         branch = "feat/TASK-54_release_hardening"
@@ -347,7 +347,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         self.assertFalse(res_empty_br["passed"], res_empty_br)
         self.assertEqual(_git(sdk, "branch", "-D", branch).returncode, 0)
 
-        # Wave 1 (quant-sdk) already merged into master and branch deleted; Wave 2 (signaliq-gateway) active in .custom_ws/TASK-54/signaliq-gateway
+        # Wave 1 (core-sdk) already merged into master and branch deleted; Wave 2 (gateway-svc) active in .custom_ws/TASK-54/gateway-svc
         self.assertEqual(_git(sdk, "checkout", "-b", branch).returncode, 0)
         (sdk / "src" / "lib.rs").write_text("pub fn v() -> i32 { 54 }\n", encoding="utf-8")
         self.assertEqual(_git(sdk, "add", "src/lib.rs").returncode, 0)
@@ -356,7 +356,7 @@ class TestPolyrepoWorktreeAndHydrationFixes(unittest.TestCase):
         self.assertEqual(_git(sdk, "merge", "--ff-only", branch).returncode, 0)
         self.assertEqual(_git(sdk, "branch", "-d", branch).returncode, 0)
 
-        wt_gw = poly / ".custom_ws" / "TASK-54" / "signaliq-gateway"
+        wt_gw = poly / ".custom_ws" / "TASK-54" / "gateway-svc"
         self.assertEqual(_git(gw, "worktree", "add", "-b", branch, str(wt_gw)).returncode, 0)
         (wt_gw / "src" / "main.rs").write_text("fn main() { println!(\"54\"); }\n", encoding="utf-8")
         (wt_gw / "README.md").write_text("# gw updated readme\n", encoding="utf-8")

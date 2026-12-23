@@ -1049,7 +1049,7 @@ def main() -> None:
     if cmd == "version":
         import argparse
         vp = argparse.ArgumentParser(prog="ngpowers version", description="Show or bump NGPowers SSOT version")
-        vp.add_argument("--bump", default="", help="New SemVer version (e.g. 2.3.0) to update VERSION, plugin.json, README.md, and README.ru.md")
+        vp.add_argument("--bump", default="", help="New SemVer version (e.g. 2.3.0) to update VERSION, plugin.json, README*.md, docs/README*.md, issue template, and telemetry golden fixtures")
         vp.add_argument("--json", action="store_true", help="Output JSON")
         v_args = vp.parse_args(rest)
         if v_args.bump:

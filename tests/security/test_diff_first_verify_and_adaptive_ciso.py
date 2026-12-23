@@ -65,7 +65,7 @@ class TestDiffFirstVerifyAndAdaptiveCiso(unittest.TestCase):
         (repo / ".ngpowers").mkdir(parents=True, exist_ok=True)
         (repo / ".ngpowers" / "config.yml").write_text(
             "version: '2.0'\n"
-            "project:\n  name: quant-test\n  type: monorepo\n  primary_language: rust\n"
+            "project:\n  name: demo-monorepo\n  type: monorepo\n  primary_language: rust\n"
             "git:\n  target_branch: master\n",
             encoding="utf-8",
         )
