@@ -9,7 +9,7 @@ import os
 import subprocess
 import sys
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from ngpowers.cli.catalog import build_command_aliases, normalize_alias_args
 from ngpowers.core.acp_gate import is_kill_switch_active, is_mutating_script_call
@@ -46,17 +46,34 @@ except ImportError:
                 self.name = name
                 self._registered_tools: Dict[str, Callable[..., Any]] = {}
                 self._registered_resources: Dict[str, Callable[..., Any]] = {}
+                self._registered_tool_meta: Dict[str, Dict[str, Any]] = {}
+                self._registered_resource_meta: Dict[str, Dict[str, Any]] = {}
 
-            def tool(self):
+            def tool(self, name: Optional[str] = None, title: Optional[str] = None, meta: Optional[Dict[str, Any]] = None, **_kwargs: Any):
                 def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
-                    self._registered_tools[fn.__name__] = fn
+                    key = name or fn.__name__
+                    self._registered_tools[key] = fn
+                    self._registered_tool_meta[key] = {"title": title, "meta": meta or {}}
                     return fn
 
                 return decorator
 
-            def resource(self, uri: str):
+            def resource(
+                self,
+                uri: str,
+                *,
+                name: Optional[str] = None,
+                mime_type: Optional[str] = None,
+                meta: Optional[Dict[str, Any]] = None,
+                **_kwargs: Any,
+            ):
                 def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
                     self._registered_resources[uri] = fn
+                    self._registered_resource_meta[uri] = {
+                        "name": name,
+                        "mime_type": mime_type,
+                        "meta": meta or {},
+                    }
                     return fn
 
                 return decorator
@@ -317,8 +334,14 @@ def get_registered_resource_uris(server: Optional[Any] = None) -> List[str]:
     return sorted(uris)
 
 
-def apply_mcp_mode(mode: Optional[str] = DEFAULT_MCP_MODE) -> Dict[str, Any]:
-    """Configure FastMCP tools and read-only resources in-place according to mode."""
+def apply_mcp_mode(
+    mode: Optional[str] = DEFAULT_MCP_MODE,
+    *,
+    project_root: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    mount_board_app: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Configure FastMCP tools and read-only resources in-place according to mode and triple-gated MCP App."""
     eff_mode = normalize_mcp_mode(mode)
 
     tool_mgr = getattr(mcp, "_tool_manager", None)
@@ -327,6 +350,9 @@ def apply_mcp_mode(mode: Optional[str] = DEFAULT_MCP_MODE) -> Dict[str, Any]:
     reg_tools = getattr(mcp, "_registered_tools", None)
     if isinstance(reg_tools, dict):
         reg_tools.clear()
+    reg_tool_meta = getattr(mcp, "_registered_tool_meta", None)
+    if isinstance(reg_tool_meta, dict):
+        reg_tool_meta.clear()
 
     res_mgr = getattr(mcp, "_resource_manager", None)
     if res_mgr is not None:
@@ -337,12 +363,36 @@ def apply_mcp_mode(mode: Optional[str] = DEFAULT_MCP_MODE) -> Dict[str, Any]:
     reg_res = getattr(mcp, "_registered_resources", None)
     if isinstance(reg_res, dict):
         reg_res.clear()
+    reg_res_meta = getattr(mcp, "_registered_resource_meta", None)
+    if isinstance(reg_res_meta, dict):
+        reg_res_meta.clear()
 
     if eff_mode in ("resources", "bridge"):
         for uri, handler in _RESOURCE_HANDLERS.items():
             mcp.resource(uri)(handler)
     if eff_mode == "bridge":
         mcp.tool()(ngpowers_cli)
+
+    want_board_app = False
+    if mount_board_app is True:
+        want_board_app = True
+    elif mount_board_app is False or eff_mode == "off":
+        want_board_app = False
+    else:
+        try:
+            from ngpowers.board.mcp_app import should_mount_board_mcp_app
+
+            want_board_app = should_mount_board_mcp_app(project_root=project_root, env=env)
+        except ImportError:
+            want_board_app = False
+
+    if want_board_app:
+        try:
+            from ngpowers.board.mcp_app import mount_board_mcp_app
+
+            mount_board_mcp_app(mcp, project_root=project_root)
+        except ImportError:
+            pass
 
     return {
         "mode": eff_mode,
@@ -370,7 +420,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     active_mode = normalize_mcp_mode(
         args.mode or os.environ.get("NGPOWERS_MCP_MODE") or prof_obj.get("mcp_mode")
     )
-    if active_mode == "off":
+    board_app_ready = False
+    try:
+        from ngpowers.board.mcp_app import should_mount_board_mcp_app
+
+        board_app_ready = should_mount_board_mcp_app()
+    except ImportError:
+        board_app_ready = False
+
+    if active_mode == "off" and not board_app_ready:
         print("[NGPowers MCP] mcp_mode=off (CLI-first mode); FastMCP server not started.", file=sys.stderr)
         return 0
 
@@ -382,7 +440,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         except Exception:
             pass
 
-    apply_mcp_mode(active_mode)
+    apply_mcp_mode(active_mode, mount_board_app=board_app_ready)
     mcp.run()
     return 0
 

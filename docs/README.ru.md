@@ -2,7 +2,7 @@
 
 # Документация NGPowers (`v2.3.0`)
 
-Этот раздел объединяет подробное описание архитектуры, доказанных инженерных преимуществ фреймворка, матрицу режимов внедрения (от минимального `PDLC Lite` до связки `PDLC + AI-PSLC`) и 11 пошаговых практических кейсов с рабочими командами CLI и MCP.
+Этот раздел объединяет подробное описание архитектуры, доказанных инженерных преимуществ фреймворка, матрицу режимов внедрения (от минимального `PDLC Lite` до связки `PDLC + AI-PSLC`) и 12 пошаговых практических кейсов с рабочими командами CLI и MCP.
 
 ---
 
@@ -23,7 +23,8 @@
 | Подключить **Event-Driven Continuous AI (Pull-First Daemon, Dedup + Event Doctor, 3-канальный бэклог)** поверх PDLC/PSLC | [09-event-driven-daemon-and-dedup.ru.md](cases/09-event-driven-daemon-and-dedup.ru.md) | Любой пресет + `--events on` (`addon: events`) |
 | Оптимизировать **Turn-0 бюджет, CLI-First (`mcp_mode: off`), мульти-IDE хуки и Harness Eval** | [10-lean-harness-context-budget-and-hooks.ru.md](cases/10-lean-harness-context-budget-and-hooks.ru.md) | Любой пресет (`mcp_mode: off \| resources \| bridge`, `agent_roster: lean`) |
 | Запускать, ждать за **0 LLM-токенов**, триажить и откатывать **внешние CI/CD-релизы (`ReleaseVerdict v1`)** | [11-cicd-release-bridge-and-verdict.ru.md](cases/11-cicd-release-bridge-and-verdict.ru.md) | `pslc-supervised` / `e2e-standard` / `e2e-strict` |
-| Проверить **безопасность, честность и целостность навыков (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | Все `54` навыка + SHA-256 lockfile |
+| Запустить **оффлайн Kanban-доску (Beta, `ngpowers board`)**, HITL-синхронизацию `ngpowers prompt` и opt-in Antigravity MCP App | [12-local-kanban-board-and-hitl.ru.md](cases/12-local-kanban-board-and-hitl.ru.md) | Любой пресет + `--board on` (`addon: board`) |
+| Проверить **безопасность, честность и целостность навыков (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | Все `55` навыков + SHA-256 lockfile |
 | Провести Security / Code Review с привязкой к стандартам **CWE / OWASP Top 10:2025 / AI AppSec 2026** | [../templates/security/INDEX.md](../templates/security/INDEX.md) | `triage-security auto` / `security-surface` |
 
 ---
@@ -47,6 +48,7 @@ flowchart LR
     MODES -->|"Addon --events on"| C9["09: Event-Driven Daemon & Dedup"]
     MODES -->|"Lean Harness"| C10["10: Turn-0, Hooks & Harness Eval"]
     MODES -->|"CI/CD Bridge"| C11["11: Release Bridge & Verdict v1"]
+    MODES -->|"Addon --board on"| C12["12: Локальный Kanban (Beta)"]
 ```
 
 ---
@@ -64,8 +66,8 @@ flowchart LR
   7. Внутренняя безопасность фреймворка (Guardrails, Kill-Switch, защита от Path Traversal и Command Injection, SQLite `WAL`, ограниченный по таймауту фоллбэк зеркал `.dev` -> `.ru` через `ngpowers network`, non-editable wheel).
   8. Наблюдаемость (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, `Delegation ROI`, `CLI Friction`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
   9. Lean Harness & CLI-First: `mcp_mode: off` (`0` MCP-инструментов по умолчанию, плюс `resources` на `5` read-only URI и `bridge` с `1` мостом `ngpowers_cli`), `agent_roster: lean`, мульти-IDE хуки `ngpowers agy-hooks` (Antigravity, Claude Code, Cursor) + поддержка GigaCode, аппаратный и post-hoc `git diff` Scope Guard (`in_scope_files` / `out_of_scope_files`), `max_parallel_dev_subagents`, авто-evals и `ngpowers test` (в репозитории NGPowers).
-* **[adoption-modes.ru.md](adoption-modes.ru.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`10–32` базовых навыков при `include_admin_skills: false`, до `37` с `admin` и до `54` со стеками/events), сравнение `--scope project` и `--scope global`, режимы MCP 2.0 (`off`: `0`, `resources`: `0` тулов / `5` read-only URI, `bridge`: `1` тул `ngpowers_cli` / `5` URI), `agent_roster: lean | full`, мульти-IDE цели (`antigravity`, `claude`, `cursor`, `opencode`, `gigacode`), сценарии апгрейда и отключения.
-* **[skill-audit-report.md](skill-audit-report.md)** — итоговый отчёт гибридного аудита всех `54` навыков (`ngpowers skill-audit`: встроенный движок `SPEC/ERR/HON/SEC` + `SkillSpector` + `cisco-ai-skill-scanner`, `--fail-on low` с `0` активных замечаний, контроль устаревшего бейзлайна `--prune-baseline`/`--fail-on-stale-baseline`, исключения пользовательских `data/`) и эталонная проверка по SHA-256 lockfile.
+* **[adoption-modes.ru.md](adoption-modes.ru.md)** — практическое руководство по выбору степени интеграции: матрица всех `10` пресетов (`10–32` базовых навыков при `include_admin_skills: false`, до `37` с `admin` и до `55` со стеками/events/board), сравнение `--scope project` и `--scope global`, режимы MCP 2.0 (`off`: `0`, `resources`: `0` тулов / `5` read-only URI, `bridge`: `1` тул `ngpowers_cli` / `5` URI), `agent_roster: lean | full`, мульти-IDE цели (`antigravity`, `claude`, `cursor`, `opencode`, `gigacode`), сценарии апгрейда и отключения.
+* **[skill-audit-report.md](skill-audit-report.md)** — итоговый отчёт гибридного аудита всех `55` навыков (`ngpowers skill-audit`: встроенный движок `SPEC/ERR/HON/SEC` + `SkillSpector` + `cisco-ai-skill-scanner`, `--fail-on low` с `0` активных замечаний, контроль устаревшего бейзлайна `--prune-baseline`/`--fail-on-stale-baseline`, исключения пользовательских `data/`) и эталонная проверка по SHA-256 lockfile.
 
 ### Практические кейсы использования
 1. **[01-solo-and-fast-pdlc-lite.ru.md](cases/01-solo-and-fast-pdlc-lite.ru.md)** — минимизация рутины в маленькой команде: `pdlc-lite`, `Intent-Lite`, двухфазный `Fast Track` (включая polyrepo `--repo-dir` и автовывод репо по `--file`) и экстренный `Hotfix` с автопостмортемом.
@@ -79,6 +81,7 @@ flowchart LR
 9. **[09-event-driven-daemon-and-dedup.ru.md](cases/09-event-driven-daemon-and-dedup.ru.md)** — ортогональный модуль Event-Driven Continuous AI (`--events on`): Pull-First демон без ОС-автозапуска (`auto_respawn_on_ide`), 2-уровневая дедупликация с `Event Doctor`, 3-канальный бэклог рекомендаций (`Cockpit`/`CLI`/`MCP`), L1–L5 политики и строгое правило `NO SYNTHETIC IN PROD`.
 10. **[10-lean-harness-context-budget-and-hooks.ru.md](cases/10-lean-harness-context-budget-and-hooks.ru.md)** — тонкая настройка Lean Harness & CLI-First: `mcp_mode: off | resources | bridge`, `agent_roster: lean`, `include_admin_skills: false`, мульти-IDE хуки (`ngpowers agy-hooks --format <antigravity|claude|cursor>` + `run-compact` guard), аппаратный Scope Guard, лимит `max_parallel_dev_subagents`, авто-обновление `code-map`, bloat-аудиты (`context-audit`/`hygiene`) и автопроверка `harness-eval`.
 11. **[11-cicd-release-bridge-and-verdict.ru.md](cases/11-cicd-release-bridge-and-verdict.ru.md)** — сквозной **CI/CD Release Bridge (`ngpowers release`)**: шаги `0 -> 5` от установки и настройки ограниченных `token_env` для 6 провайдеров (`github_actions`, `gitea_actions` / Gitea / Forgejo / GitVerse, `gitlab_ci` вкл. `job_name:`, `jenkins`, `bitbucket_pipelines`, `custom_cli`), zero-install `ReleaseVerdict v1`, HITL `R2` подтверждения, ожидания за 0 токенов, триажа логов `<= 2 KB`, авто-инжеста в `state.db` / `EventDoctor` и отката.
+12. **[12-local-kanban-board-and-hitl.ru.md](cases/12-local-kanban-board-and-hitl.ru.md)** — оффлайн **Kanban-доска (Beta, `ngpowers board`)**, read/визуализация статусов задач, HITL-синхронизация `ngpowers prompt` (`409` first-writer-wins), пресет-зависимый Drag & Drop, обратная связь `board pickup --start|--complete|--task-status`, `4` драйвера исполнения и opt-in Antigravity MCP App под тройным гейтом.
 
 ### Агентные инварианты безопасности (Стандарт 2026)
 * **[../templates/security/INDEX.md](../templates/security/INDEX.md)** — компактные проверочные карточки инвариантов безопасности для ИИ-агентов (**Go**, **JS/TS/React**, **Python**, **Rust**, **C#**, **DevOps/CI/K8s** и **QA/AppSec**).

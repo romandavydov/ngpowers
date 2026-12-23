@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fill="none">
+  <defs>
+    <linearGradient id="ngp-wrl-dark" x1="8" y1="48" x2="56" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8,8) scale(0.75)">
+    <path d="M8 42H24L19 52H8V42Z" fill="#F8FAFC"/>
+    <path d="M18 27H42L37 37H13L18 27Z" fill="#94A3B8"/>
+    <path d="M28 12H56L51 22H23L28 12Z" fill="url(#ngp-wrl-dark)"/>
+  </g>
+  <text x="68" y="42" fill="#F8FAFC" font-family="Manrope, Inter, system-ui, sans-serif" font-size="30" letter-spacing="-0.03em">
+    <tspan font-weight="800">NG</tspan><tspan font-weight="600">Powers</tspan>
+  </text>
+</svg>

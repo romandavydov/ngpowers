@@ -92,7 +92,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 | :--- | :--- | :--- |
 | **Turn-0 MCP Overhead** | Raw MCP tool schemas loaded into every prompt | **`0` MCP tools** (`mcp_mode: off` default); opt-in `resources` (`5` URIs) or `bridge` (`1` `ngpowers_cli` tool `<= 1500 B`) |
 | **Large Files & Logs** | `>300`-line files and build logs flood context | **`-70–85%` tokens** via AST `ngpowers repo-skeletonizer`, `code-map`, `context-slice`, and `triage-*` digests |
-| **Instruction Layer** | Verbose prompts and bloated agent rosters | **`-41%` tokens** via EN Agent Layer (`54` `SKILL.md` + `RULES.md`) and `agent_roster: lean` (`<= 5` subagents) |
+| **Instruction Layer** | Verbose prompts and bloated agent rosters | **`-41%` tokens** via EN Agent Layer (`55` `SKILL.md` + `RULES.md`) and `agent_roster: lean` (`<= 5` subagents) |
 | **Spec Sync** | Static `docs/` silently drift behind commits | **Zero Spec Drift** via `.delta.md` merges (`sync-delta-spec`), `detect-spec-drift`, and `check-doc-slop --parity` |
 | **Tests & Security** | Skipped assertions, weak checks, silent errors | **Test Honesty (`<0.5s`)**, `traceability`, diff-`mutate`, Risk-Adaptive CISO (up to ASVS `L3`), and `Circuit Breaker` (`5` attempts) |
 | **Runtime Operations** | Ad-hoc debugging and unsafe production edits | **AI-PSLC** (`R0–R5` ACP gates), `<40`-line `ops-triage`, executable YAML runbooks, and `Kill-Switch` |
@@ -111,7 +111,7 @@ Start with the track matching your team today and grow smoothly without rewritin
 | **Team SDD 2.0** | `pdlc-standard` | Phases `0–4`, living `.delta.md` specs, parallel waves, full verify gates | [Web](https://ngpowers.dev/docs/tracks/team-sdd-2/) · [Case 02](docs/cases/02-full-pdlc-feature-lifecycle.md) |
 | **Ops & CISO Guardrails** | `pslc-supervised` | `R2` HITL approvals, YAML runbooks, ops triage, CISO threat modeling | [Web](https://ngpowers.dev/docs/tracks/ops-ciso-guardrails/) · [Case 05](docs/cases/05-pslc-only-ops-triage-and-runbooks.md) |
 
-### All 10 Presets (`54` skills, MCP 2.0 `off` by default)
+### All 10 Presets (`55` skills, MCP 2.0 `off` by default)
 
 | Preset | Contour | Depth / ACP | Skills | MCP 2.0 (`off` \| `resources` \| `bridge`) | Best For |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -147,8 +147,8 @@ flowchart LR
 * **Lean Harness & Multi-IDE Hooks (`ngpowers agy-hooks`, `dispatch`, `context-audit`):** Enforces Turn-0 budgets, `in_scope_files` Scope Guard, secret redaction, `run-compact` log truncation, and `harness-eval` self-tests.
 * **Quality, TDD & Security Gates (`ngpowers test-honesty`, `enforce-coverage`, `owasp-scan`, `mutate`):** Diff-first verification, `6` declarative policies (`PREVENT/DETECT/ENFORCE`), SHA-256 hash-chained `audit.jsonl`, and `skill-audit` lockfile checks.
 * **CI-Agnostic Release Bridge (`ngpowers release`):** Triggers, polls with zero LLM tokens, triages failing CI logs (`<= 2 KB`), and rolls back releases across GitHub Actions, Gitea/Forgejo/GitVerse, GitLab CI, Jenkins, Bitbucket Pipelines, and `custom_cli` using the `ReleaseVerdict v1` contract (`release-verdict.json` / `NGP_RELEASE_VERDICT_V1`).
-* **CLI-First & Optional MCP 2.0 (`111` commands, `9` groups):** Run `ngpowers --help` or `ngpowers help --search <keyword>` (short alias `ngp`). MCP defaults to `off` (`0` tools); enable `--mcp-mode resources` (`5` read-only `ngpowers://` URIs) or `--mcp-mode bridge` (`1` dynamic `ngpowers_cli` tool) when needed.
-* **Orthogonal Addons (`events`, `templates`):** Optional Pull-First event daemon (`--events on|off`) with dedup and cockpit dashboard, plus directory-based EN/RU/custom template packs (`ngpowers templates`).
+* **CLI-First & Optional MCP 2.0 (`113` commands, `9` groups):** Run `ngpowers --help` or `ngpowers help --search <keyword>` (short alias `ngp`). MCP defaults to `off` (`0` tools); enable `--mcp-mode resources` (`5` read-only `ngpowers://` URIs) or `--mcp-mode bridge` (`1` dynamic `ngpowers_cli` tool) when needed.
+* **Orthogonal Addons (`events`, `board`, `templates`):** Optional Pull-First event daemon (`--events on|off`) with dedup and cockpit dashboard, optional local Kanban board addon (**Beta**, read/visual status tracking, `--board on|off`, default port `27420`, `ngpowers board pickup --start|--complete|--task-status` agent sync, `ngpowers prompt` HITL sync, Context Brief prompt preview, and opt-in Antigravity `board.mcp_app: true`), plus directory-based EN/RU/custom template packs (`ngpowers templates`).
 
 ---
 
@@ -170,6 +170,7 @@ flowchart LR
 | Case 09 — Event-Driven Daemon & Dedup | [09-event-driven-daemon](https://ngpowers.dev/docs/cases/09-event-driven-daemon-and-dedup/) | [docs/cases/09-event-driven-daemon-and-dedup.md](docs/cases/09-event-driven-daemon-and-dedup.md) |
 | Case 10 — Lean Harness, Context Budget & Hooks | [10-lean-harness](https://ngpowers.dev/docs/cases/10-lean-harness-context-budget-and-hooks/) | [docs/cases/10-lean-harness-context-budget-and-hooks.md](docs/cases/10-lean-harness-context-budget-and-hooks.md) |
 | Case 11 — CI/CD Release Bridge & ReleaseVerdict v1 | [11-cicd-release-bridge](https://ngpowers.dev/docs/cases/11-cicd-release-bridge-and-verdict/) | [docs/cases/11-cicd-release-bridge-and-verdict.md](docs/cases/11-cicd-release-bridge-and-verdict.md) |
+| Case 12 — Local Kanban Board, HITL & Antigravity MCP App (Beta) | [12-local-kanban-board](https://ngpowers.dev/docs/cases/12-local-kanban-board-and-hitl/) | [docs/cases/12-local-kanban-board-and-hitl.md](docs/cases/12-local-kanban-board-and-hitl.md) |
 
 ---
 

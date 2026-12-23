@@ -1,0 +1,11 @@
+{
+  "latest": "1.0.0",
+  "versions": {
+    "1.0.0": {
+      "path": "/brand/1.0.0/style.css",
+      "sha256": "8af754277c64db2b9cc560bd7007936fa5bf65b248481b7b2f26c96152183faf",
+      "bytes": 11930,
+      "theme_default": "dark"
+    }
+  }
+}

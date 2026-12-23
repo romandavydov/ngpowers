@@ -475,6 +475,33 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         aliases=("activate-task",),
         examples=("ngpowers activate-subtask --help",),
     ),
+    CommandSpec(
+        name="board",
+        group="sdlc",
+        summary="Configure and manage the local Kanban board addon (beta)",
+        module="ngpowers.board.cli",
+        examples=(
+            "ngpowers board init --port 27420 --mcp-app on",
+            "ngpowers board up --background",
+            "ngpowers board down",
+            "ngpowers board status --json",
+            "ngpowers board url",
+            "ngpowers board pickup CMD-12345678",
+            "ngpowers board pickup CMD-12345678 --complete --task-status waiting_human",
+        ),
+    ),
+    CommandSpec(
+        name="prompt",
+        group="sdlc",
+        summary="Create, list, answer, or cancel structured HITL prompts",
+        module="ngpowers.board.cli",
+        examples=(
+            'ngpowers prompt create --task NGP-1 --kind gate_approval --payload-json \'{"title":"Approve plan"}\' --json',
+            "ngpowers prompt list --status PENDING --json",
+            "ngpowers prompt answer --id PRM-12345678 --decision approve --via cli",
+            "ngpowers prompt cancel --id PRM-12345678 --json",
+        ),
+    ),
 
     # ------------------------------------------------------------------
     # specs

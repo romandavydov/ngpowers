@@ -1,17 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-17 22:05:03 UTC
-- **Skills Audited:** 54
-- **Summary:** PASS `54` | WARN `0` | FAIL `0` | Average Score **100/100**
+- **Generated:** 2026-12-23 18:01:55 UTC
+- **Skills Audited:** 55
+- **Summary:** PASS `55` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `21`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 839 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 20 | 21590 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 6879 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 1088 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 20 | 28010 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 10233 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -23,6 +23,7 @@
 | `ngpowers-architecture-resilience-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 199 | 0 |
 | `ngpowers-artifact-reverse-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 192 | 0 |
 | `ngpowers-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 70 | 190 | 0 |
+| `ngpowers-board` | **PASS** | 100 | 100 | 100 | 100 | 100 | 51 | 174 | 0 |
 | `ngpowers-bootstrap` | **PASS** | 100 | 100 | 100 | 100 | 100 | 68 | 181 | 0 |
 | `ngpowers-bundle-optimizer` | **PASS** | 100 | 100 | 100 | 100 | 100 | 129 | 216 | 0 |
 | `ngpowers-business-alignment` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 160 | 0 |
@@ -34,11 +35,11 @@
 | `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 178 | 179 | 0 |
 | `ngpowers-design` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 208 | 0 |
 | `ngpowers-diagnostics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 165 | 0 |
-| `ngpowers-doc-craft` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 194 | 0 |
+| `ngpowers-doc-craft` | **PASS** | 100 | 100 | 100 | 100 | 100 | 51 | 194 | 0 |
 | `ngpowers-events-ops` | **PASS** | 100 | 100 | 100 | 100 | 100 | 43 | 191 | 0 |
 | `ngpowers-events-setup` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 183 | 0 |
 | `ngpowers-frontend` | **PASS** | 100 | 100 | 100 | 100 | 100 | 84 | 178 | 0 |
-| `ngpowers-git` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 178 | 0 |
+| `ngpowers-git` | **PASS** | 100 | 100 | 100 | 100 | 100 | 108 | 178 | 0 |
 | `ngpowers-go` | **PASS** | 100 | 100 | 100 | 100 | 100 | 123 | 167 | 0 |
 | `ngpowers-go-optimization` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 217 | 0 |
 | `ngpowers-go-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 200 | 0 |
@@ -51,13 +52,13 @@
 | `ngpowers-playwright-e2e` | **PASS** | 100 | 100 | 100 | 100 | 100 | 67 | 186 | 0 |
 | `ngpowers-prd-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 161 | 0 |
 | `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 192 | 0 |
-| `ngpowers-pslc-change-risk` | **PASS** | 100 | 100 | 100 | 100 | 100 | 69 | 145 | 0 |
+| `ngpowers-pslc-change-risk` | **PASS** | 100 | 100 | 100 | 100 | 100 | 78 | 145 | 0 |
 | `ngpowers-pslc-drills` | **PASS** | 100 | 100 | 100 | 100 | 100 | 58 | 214 | 0 |
 | `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 68 | 152 | 0 |
 | `ngpowers-pslc-knowledge` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 151 | 0 |
 | `ngpowers-pslc-runbooks` | **PASS** | 100 | 100 | 100 | 100 | 100 | 74 | 145 | 0 |
 | `ngpowers-pslc-service-readiness` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 218 | 0 |
-| `ngpowers-pslc-triage` | **PASS** | 100 | 100 | 100 | 100 | 100 | 60 | 145 | 0 |
+| `ngpowers-pslc-triage` | **PASS** | 100 | 100 | 100 | 100 | 100 | 61 | 145 | 0 |
 | `ngpowers-purpose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 213 | 0 |
 | `ngpowers-python` | **PASS** | 100 | 100 | 100 | 100 | 100 | 45 | 179 | 0 |
 | `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 219 | 0 |

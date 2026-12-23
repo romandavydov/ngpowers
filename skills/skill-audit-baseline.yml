@@ -31,6 +31,10 @@ suppressions:
   rule_id: EXT-SP-EA2
   path: SKILL.md
   reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
+- skill: ngpowers-pslc-change-risk
+  rule_id: EXT-SP-PE3
+  path: references/deploy-and-rollout-protocol.md
+  reason: Guardrail prose explicitly prohibits cluster-admin kubeconfig access; no credential files are read.
 - skill: ngpowers-pslc-runbooks
   rule_id: EXT-SP-EA2
   path: SKILL.md

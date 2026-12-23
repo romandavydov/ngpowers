@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T20:17:52.369953+00:00",
+  "generated_at": "2026-12-23T18:01:40.180517+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -25,6 +25,9 @@
       "references/stacks/python.md": "54d92f3349b2e1029c56cf25781cb034b5a6181f9f8c743d23c4462376e263c2",
       "references/stacks/rust.md": "64027704fe55b609b2b8b94e5c75cfc058ee0eb4c08fb96b100a71b5c41e3557",
       "references/stacks/ts-js-web.md": "9445ee9e452e8246a379d588b06a0483e516856277b67926d1121db91987681a"
+    },
+    "ngpowers-board": {
+      "SKILL.md": "afe0b7399a8f71766b4f31f6d2030e85b926f20665e0752ca9b7caae8b69d9f6"
     },
     "ngpowers-bootstrap": {
       "SKILL.md": "3767a8fc899f0de48f6014def4c3a2fbc9ddb3f1288cd633046b5393bc3963c4",

@@ -3,7 +3,7 @@
 
 import sqlite3
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -14,7 +14,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         current_ver = int(ver_row[0]) if ver_row and ver_row[0] is not None else 0
         if current_ver == SCHEMA_VERSION:
             sentinel = cursor.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='event_cursors' LIMIT 1;"
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='board_commands' LIMIT 1;"
             ).fetchone()
             if sentinel:
                 return
@@ -37,6 +37,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             item_type TEXT DEFAULT 'task',
             parent_id TEXT DEFAULT '',
             title TEXT DEFAULT '',
+            description TEXT DEFAULT '',
+            constraints_text TEXT DEFAULT '',
+            acceptance_criteria TEXT DEFAULT '',
             service_id TEXT DEFAULT '',
             external_key TEXT DEFAULT '',
             wave INTEGER,
@@ -62,6 +65,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             ("item_type", "TEXT DEFAULT 'task'"),
             ("parent_id", "TEXT DEFAULT ''"),
             ("title", "TEXT DEFAULT ''"),
+            ("description", "TEXT DEFAULT ''"),
+            ("constraints_text", "TEXT DEFAULT ''"),
+            ("acceptance_criteria", "TEXT DEFAULT ''"),
             ("service_id", "TEXT DEFAULT ''"),
             ("external_key", "TEXT DEFAULT ''"),
             ("wave", "INTEGER"),
@@ -894,6 +900,42 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         if "stream" not in existing_wt_cols:
             cursor.execute("ALTER TABLE task_worktrees ADD COLUMN stream TEXT NOT NULL DEFAULT '';")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_task_worktrees_task ON task_worktrees(task_id, status);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS human_prompts (
+            prompt_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            run_id TEXT DEFAULT '',
+            node_id TEXT DEFAULT '',
+            task_version INTEGER DEFAULT 1,
+            prompt_kind TEXT NOT NULL DEFAULT 'gate_approval',
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            answer_json TEXT DEFAULT '{}',
+            answered_via TEXT DEFAULT '',
+            answered_by TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            answered_at TEXT DEFAULT '',
+            expires_at TEXT DEFAULT ''
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_human_prompts_task_status ON human_prompts(task_id, status);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_human_prompts_status ON human_prompts(status, expires_at);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS board_commands (
+            cmd_id TEXT PRIMARY KEY,
+            task_id TEXT DEFAULT '',
+            command_type TEXT NOT NULL,
+            driver TEXT NOT NULL DEFAULT 'auto',
+            args_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            pid INTEGER,
+            log_path TEXT DEFAULT '',
+            error_text TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );""")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_board_commands_status ON board_commands(status, created_at);")
 
         cursor.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         conn.commit()

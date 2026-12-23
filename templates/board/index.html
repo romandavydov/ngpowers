@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" class="ngp" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NGPowers Board</title>
+  <link rel="stylesheet" href="/assets/brand.css" />
+  <link rel="stylesheet" href="/assets/board.css" />
+</head>
+<body class="ngp" data-theme="dark">
+  <header class="site-header">
+    <div class="site-header-inner">
+      <div class="header-left">
+        <a href="#kanban" class="site-logo-link" id="logo-home" aria-label="NGPowers Board">
+          <img src="/assets/lockup-dark.svg" alt="NGPowers" height="28" class="site-logo-dark logo-desktop" />
+          <img src="/assets/lockup-light.svg" alt="NGPowers" height="28" class="site-logo-light logo-desktop" />
+          <img src="/assets/mark-dark.svg" alt="NGPowers" height="26" class="site-logo-dark logo-mobile" />
+          <img src="/assets/mark-light.svg" alt="NGPowers" height="26" class="site-logo-light logo-mobile" />
+          <span class="ngp-badge ngp-mono header-project-badge" id="project-name">—</span>
+          <span class="ngp-badge ngp-badge-warning ngp-mono" id="board-beta-badge" title="Beta: read &amp; visual task tracking">BETA</span>
+        </a>
+
+        <nav class="header-links" id="view-tabs" role="tablist" aria-label="Board views"></nav>
+      </div>
+
+      <div class="header-utils">
+        <span class="sse-indicator" id="sse-badge" title="Live SSE">
+          <span class="ngp-dot" id="sse-dot" data-state="offline"></span>
+          <span class="sse-text" id="sse-label">Live</span>
+        </span>
+
+        <button type="button" class="header-icon-text-btn" id="btn-audit" aria-label="Task Audit">
+          <span id="btn-audit-label">Audit</span>
+          <span class="ngp-badge ngp-badge-warning ngp-tabular" id="audit-count" hidden>0</span>
+        </button>
+
+        <button type="button" class="header-icon-btn" id="btn-config" aria-label="Configuration" title="Configuration">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+          </svg>
+        </button>
+
+        <div class="lang-switcher" role="group" aria-label="Language">
+          <button type="button" class="lang-pill" id="lang-en" data-lang="en">EN</button>
+          <button type="button" class="lang-pill" id="lang-ru" data-lang="ru">RU</button>
+        </div>
+
+        <button type="button" class="header-icon-btn" id="btn-theme" aria-label="Toggle theme" title="Toggle theme">
+          <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+          </svg>
+          <svg id="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+          </svg>
+        </button>
+
+        <button type="button" class="ngp-btn ngp-btn-sm ngp-btn-primary header-new-btn" id="btn-new" aria-label="Create item">
+          <span aria-hidden="true">+</span>
+          <span class="new-btn-text" id="btn-new-text">New</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="banners"></div>
+  <div id="toolbar"></div>
+  <div class="mobile-col-pills" id="mobile-col-pills" hidden></div>
+
+  <main class="ngp-main" id="board-root" aria-live="polite"></main>
+
+  <div class="quick-drop-dock" id="quick-drop-dock" hidden>
+    <div class="quick-drop-zone quick-drop-cancel" data-quick-drop="cancelled" id="drop-cancel">
+      <span id="drop-cancel-label">✕ Cancel task</span>
+    </div>
+    <div class="quick-drop-zone quick-drop-done" data-quick-drop="completed" id="drop-done">
+      <span id="drop-done-label">✓ Complete / Archive</span>
+    </div>
+  </div>
+
+  <div class="ngp-drawer-backdrop" id="drawer-backdrop" hidden>
+    <aside class="ngp-drawer" role="dialog" aria-modal="true" id="drawer-panel">
+      <div class="ngp-drawer-hdr">
+        <div>
+          <div class="ngp-task-id" id="drawer-id"></div>
+          <h2 id="drawer-title" style="margin: 4px 0 0; font-size: 1.05rem;"></h2>
+        </div>
+        <button type="button" class="header-icon-btn" id="drawer-close" aria-label="Close">×</button>
+      </div>
+      <div class="ngp-drawer-body" id="drawer-body"></div>
+    </aside>
+  </div>
+
+  <div class="ngp-modal-backdrop" id="modal-backdrop" hidden>
+    <div class="ngp-modal" role="dialog" aria-modal="true" id="modal-panel"></div>
+  </div>
+
+  <div class="ngp-toasts" id="toast-stack"></div>
+
+  <script>window.__NGP_BOARD_TOKEN__ = "{{NGP_API_TOKEN}}";</script>
+  <script src="/assets/i18n.js"></script>
+  <script src="/assets/views.js"></script>
+  <script src="/assets/board.js"></script>
+  <script src="/assets/modals.js"></script>
+  <script src="/assets/prompt_panel.js"></script>
+  <script src="/assets/runner_panel.js"></script>
+</body>
+</html>

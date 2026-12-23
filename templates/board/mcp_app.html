@@ -1,0 +1,1590 @@
+<!doctype html>
+<html lang="en" class="ngp" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NGPowers Board</title>
+  <style>
+/*{{NGP_BRAND_CSS}}*/
+
+:root {
+  --ma-bg: var(--color-background-primary, #0b0e13);
+  --ma-surface: var(--color-background-secondary, #121720);
+  --ma-card: var(--color-background-tertiary, #181f2b);
+  --ma-fg: var(--color-text-primary, #f3f5f8);
+  --ma-muted: var(--color-text-secondary, #9aa4b2);
+  --ma-border: var(--color-border-primary, #253041);
+  --ma-accent: #22d3ee;
+  --ma-danger: #ef4444;
+  --ma-warn: #f59e0b;
+  --ma-ok: #10b981;
+}
+html[data-theme="light"] {
+  --ma-bg: var(--color-background-primary, #f8fafc);
+  --ma-surface: var(--color-background-secondary, #ffffff);
+  --ma-card: var(--color-background-tertiary, #f1f5f9);
+  --ma-fg: var(--color-text-primary, #0f172a);
+  --ma-muted: var(--color-text-secondary, #475569);
+  --ma-border: var(--color-border-primary, #cbd5e1);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--ma-bg);
+  color: var(--ma-fg);
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.ma-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ma-border);
+  background: var(--ma-surface);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex-wrap: wrap;
+}
+.ma-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ma-title { font-weight: 700; font-size: 14px; }
+.ma-btn {
+  border: 1px solid var(--ma-border);
+  background: var(--ma-card);
+  color: var(--ma-fg);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ma-btn:hover { border-color: var(--ma-accent); }
+.ma-btn-primary { background: var(--ma-accent); color: #06121a; border-color: var(--ma-accent); font-weight: 600; }
+.ma-btn-danger { border-color: var(--ma-danger); color: var(--ma-danger); }
+.ma-btn-active { border-color: var(--ma-accent); color: var(--ma-accent); }
+.ma-badge {
+  display: inline-block;
+  border: 1px solid var(--ma-border);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 11px;
+  color: var(--ma-muted);
+}
+.ma-badge-danger { border-color: var(--ma-danger); color: var(--ma-danger); }
+.ma-badge-warn { border-color: var(--ma-warn); color: var(--ma-warn); }
+.ma-main { padding: 12px; }
+.ma-banner {
+  border: 1px solid var(--ma-danger);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  color: var(--ma-danger);
+  font-size: 12px;
+}
+.ma-lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.ma-lane {
+  background: var(--ma-surface);
+  border: 1px solid var(--ma-border);
+  border-radius: 8px;
+  padding: 8px;
+}
+.ma-lane-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.ma-card {
+  background: var(--ma-card);
+  border: 1px solid var(--ma-border);
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+.ma-card:hover { border-color: var(--ma-accent); }
+.ma-card-id { font-family: ui-monospace, monospace; font-size: 11px; color: var(--ma-muted); }
+.ma-card-title { margin-top: 3px; font-weight: 600; font-size: 12px; overflow-wrap: anywhere; word-break: break-word; }
+.ma-drawer-title { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; word-break: break-word; }
+.ma-text-wrap { white-space: pre-wrap; font-size: 12px; overflow-wrap: anywhere; word-break: break-word; }
+.ma-empty, .ma-state {
+  text-align: center;
+  padding: 28px 16px;
+  color: var(--ma-muted);
+  border: 1px dashed var(--ma-border);
+  border-radius: 8px;
+}
+.ma-drawer {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 30;
+}
+.ma-drawer[hidden] { display: none; }
+.ma-drawer-panel {
+  width: min(440px, 96vw);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--ma-surface);
+  border-left: 1px solid var(--ma-border);
+  padding: 14px;
+}
+.ma-section {
+  border: 1px solid var(--ma-border);
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 10px;
+  background: var(--ma-card);
+}
+.ma-section h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ma-muted); }
+.ma-pre {
+  background: var(--ma-bg);
+  border: 1px solid var(--ma-border);
+  border-radius: 6px;
+  padding: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
+.ma-textarea {
+  width: 100%;
+  min-height: 52px;
+  border: 1px solid var(--ma-border);
+  background: var(--ma-bg);
+  color: var(--ma-fg);
+  border-radius: 6px;
+  padding: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.ma-toast {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  background: var(--ma-surface);
+  border: 1px solid var(--ma-accent);
+  color: var(--ma-fg);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  z-index: 50;
+}
+  </style>
+</head>
+<body class="ngp" data-theme="dark">
+  <header class="ma-header">
+    <div class="ma-row">
+      <span class="ma-title" id="ma-title">NGPowers Board</span>
+      <span class="ma-badge" id="ma-project">—</span>
+      <span class="ma-badge ma-badge-warn" id="ma-beta" title="Beta: read &amp; visual task tracking">BETA</span>
+    </div>
+    <div class="ma-row">
+      <button type="button" class="ma-btn ma-btn-active" id="tab-kanban">Kanban</button>
+      <button type="button" class="ma-btn" id="tab-waiting">Waiting</button>
+      <button type="button" class="ma-btn ma-btn-primary" id="btn-new">+</button>
+      <button type="button" class="ma-btn" id="btn-refresh">↻</button>
+      <button type="button" class="ma-btn" id="lang-en">EN</button>
+      <button type="button" class="ma-btn" id="lang-ru">RU</button>
+    </div>
+  </header>
+
+  <main class="ma-main" id="ma-root"></main>
+
+  <div class="ma-drawer" id="ma-drawer" hidden>
+    <div class="ma-drawer-panel" id="ma-drawer-panel"></div>
+  </div>
+
+  <div class="ma-toast" id="ma-toast" hidden></div>
+
+  <script>
+  (function () {
+    "use strict";
+
+    var DICT = {
+      en: {
+        title: "NGPowers Board",
+        tab_kanban: "Kanban",
+        tab_waiting: "Waiting Human",
+        loading: "Loading board state...",
+        empty_title: "No tasks yet",
+        empty_desc: "Create or activate a task to see it here.",
+        error_title: "Unable to load board",
+        retry: "Retry",
+        kill_switch: "ACP Kill-Switch active — execution paused.",
+        col_discovery: "Discovery",
+        col_ready: "Ready",
+        col_in_progress: "In Progress",
+        col_waiting_human: "Waiting Human",
+        col_verify: "Verify",
+        col_done: "Done",
+        prompts_empty: "No pending human decisions.",
+        approve: "Approve",
+        rework: "Request Rework",
+        cancel: "Cancel",
+        comment_ph: "Optional comment...",
+        actions: "Actions",
+        run_in_chat: "Run in Chat",
+        run_in_new_chat: "Run in New Chat",
+        run_full_cycle: "Run Full Cycle (Guided)",
+        open_spec: "Open Spec",
+        mark_done: "Mark Done",
+        move_in_progress: "Move to In Progress",
+        spec_preview: "Spec Preview",
+        close: "Close",
+        prompts: "Pending Decisions",
+        conflict_409: "Already answered via {via}.",
+        updated: "Updated",
+        dispatched: "Dispatched",
+        chat_sent: "Sent to conversation",
+        context_files: "Context specs",
+        pol_title: "POL-PROD-001 Evidence Gate",
+        pol_desc: "Linked to an unvalidated hypothesis. Confirm to proceed as an experiment.",
+        proceed_exp: "Proceed as Experiment",
+        pickup_title: "Manual IDE Pickup",
+        send_cmd_chat: "Send Command to Chat",
+        description: "Description",
+        constraints: "Constraints / Non-Goals",
+        ac: "Acceptance Criteria",
+        st_backlog: "Backlog",
+        st_proposed: "Proposed",
+        st_draft: "Draft",
+        st_approved: "Approved",
+        st_planned: "Planned",
+        st_purpose_done: "Purpose",
+        st_design_done: "Design",
+        st_plan_done: "Plan Ready",
+        st_active: "Active",
+        st_in_progress: "In Progress",
+        st_code_done: "Code Ready",
+        st_waiting_human: "Waiting Human",
+        st_blocked: "Blocked",
+        st_in_review: "In Review",
+        st_verify_done: "Verified",
+        st_completed: "Completed",
+        st_merged: "Merged",
+        st_archived: "Archived",
+        st_closed: "Closed",
+        st_cancelled: "Cancelled",
+        ch_board_ui: "Board UI",
+        ch_cli: "CLI",
+        ch_ide_chat: "IDE Chat",
+        ch_agent: "Agent",
+        ch_timeout: "Timeout",
+        btn_new: "+ New",
+        create_title: "Create Item",
+        mode_task: "Task / Request",
+        mode_hypothesis: "Hypothesis (-1)",
+        title_ph: "Short title (optional)...",
+        desc_ph: "Describe the task or hypothesis...",
+        btn_create: "Create",
+        btn_create_send: "Create & Send to Chat",
+        promote_ready: "Move to Ready",
+        reject_hyp: "Reject Hypothesis",
+        st_needs_validation: "Needs Validation",
+        st_rejected: "Rejected",
+        st_pruned: "Pruned",
+        send_po: "Send to PO",
+        move_ready: "Approve → Ready",
+        move_verify: "Move to Verify",
+        rework_in_progress: "Rework (In Progress)",
+        reopen_ready: "Reopen (Ready)",
+        archive_task: "Archive",
+        cancel_task: "Cancel Task",
+        run_epic_dag: "Run Epic DAG",
+        chat_new_sent: "Started new chat",
+        chat_err: "Chat error: {msg}",
+        err_generic: "Error: {msg}"
+      },
+      ru: {
+        title: "NGPowers Board",
+        tab_kanban: "Канбан",
+        tab_waiting: "Ждут ответа",
+        loading: "Загрузка состояния доски...",
+        empty_title: "Задач пока нет",
+        empty_desc: "Создайте или активируйте задачу, чтобы увидеть её здесь.",
+        error_title: "Не удалось загрузить доску",
+        retry: "Повторить",
+        kill_switch: "Активен ACP Kill-Switch — запуск приостановлен.",
+        col_discovery: "Идеи",
+        col_ready: "К работе",
+        col_in_progress: "В работе",
+        col_waiting_human: "Ждут ответа",
+        col_verify: "Проверка",
+        col_done: "Завершено",
+        prompts_empty: "Ожидающих решений нет.",
+        approve: "Одобрить",
+        rework: "На доработку",
+        cancel: "Отменить",
+        comment_ph: "Необязательный комментарий...",
+        actions: "Действия",
+        run_in_chat: "Запустить в чате",
+        run_in_new_chat: "В новом чате",
+        run_full_cycle: "Пройти цикл (Guided)",
+        open_spec: "Открыть спеку",
+        mark_done: "Завершить",
+        move_in_progress: "В работу",
+        spec_preview: "Превью спеки",
+        close: "Закрыть",
+        prompts: "Ожидающие решения",
+        conflict_409: "Уже отвечено через {via}.",
+        updated: "Обновлено",
+        dispatched: "Отправлено",
+        chat_sent: "Передано в чат",
+        context_files: "Связанные спеки",
+        pol_title: "Гейт доказательств POL-PROD-001",
+        pol_desc: "Задача связана с неподтверждённой гипотезой. Подтвердите запуск как эксперимент.",
+        proceed_exp: "Запустить как эксперимент",
+        pickup_title: "Нужен подхват в IDE",
+        send_cmd_chat: "Отправить команду в чат",
+        description: "Описание",
+        constraints: "Ограничения / Не трогать",
+        ac: "Критерии готовности",
+        st_backlog: "Бэклог",
+        st_proposed: "Предложено",
+        st_draft: "Черновик",
+        st_approved: "Одобрено",
+        st_planned: "Запланировано",
+        st_purpose_done: "Цель готова",
+        st_design_done: "Дизайн готов",
+        st_plan_done: "План готов",
+        st_active: "Активна",
+        st_in_progress: "В работе",
+        st_code_done: "Код готов",
+        st_waiting_human: "Ждёт человека",
+        st_blocked: "Заблокировано",
+        st_in_review: "На проверке",
+        st_verify_done: "Проверено",
+        st_completed: "Завершено",
+        st_merged: "Влито",
+        st_archived: "В архиве",
+        st_closed: "Закрыто",
+        st_cancelled: "Отменено",
+        ch_board_ui: "веб-доску",
+        ch_cli: "CLI",
+        ch_ide_chat: "чат IDE",
+        ch_agent: "агента",
+        ch_timeout: "таймаут",
+        btn_new: "+ Создать",
+        create_title: "Создать элемент",
+        mode_task: "Задача / Запрос",
+        mode_hypothesis: "Гипотеза (-1)",
+        title_ph: "Короткий заголовок (необязательно)...",
+        desc_ph: "Опишите задачу или гипотезу...",
+        btn_create: "Создать",
+        btn_create_send: "Создать и в чат",
+        promote_ready: "В работу (К работе)",
+        reject_hyp: "Отклонить гипотезу",
+        st_needs_validation: "Нужна проверка",
+        st_rejected: "Отклонено",
+        st_pruned: "Отсеяно",
+        send_po: "Отдать PO",
+        move_ready: "Одобрить → К работе",
+        move_verify: "На проверку",
+        rework_in_progress: "На доработку",
+        reopen_ready: "Переоткрыть",
+        archive_task: "В архив",
+        cancel_task: "Отменить задачу",
+        run_epic_dag: "Запустить DAG эпика",
+        chat_new_sent: "Запущен новый чат",
+        chat_err: "Ошибка чата: {msg}",
+        err_generic: "Ошибка: {msg}"
+      }
+    };
+
+    var state = {
+      lang: "en",
+      userLangChosen: false,
+      view: "kanban",
+      loading: true,
+      error: "",
+      projectRoot: "",
+      snapshot: null,
+      prompts: [],
+      selectedTaskId: "",
+      selectedBlId: "",
+      showCreateModal: false,
+      createKind: "task",
+      specContent: "",
+      polPendingTaskId: "",
+      polPendingBlId: "",
+      lastPickupCli: "",
+      hostCapabilities: {},
+      hostContext: {}
+    };
+
+    function t(key, vars) {
+      var tbl = DICT[state.lang] || DICT.en;
+      var s = tbl[key] != null ? tbl[key] : (DICT.en[key] != null ? DICT.en[key] : key);
+      if (vars) {
+        Object.keys(vars).forEach(function (k) {
+          s = s.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
+        });
+      }
+      return s;
+    }
+
+    function tEnum(prefix, val) {
+      var raw = String(val == null ? "" : val).trim().toLowerCase().replace(/[\s-]+/g, "_");
+      if (!raw) return "";
+      var key = prefix + "_" + raw;
+      var tbl = DICT[state.lang] || DICT.en;
+      return tbl[key] != null ? tbl[key] : (DICT.en[key] != null ? DICT.en[key] : String(val));
+    }
+
+    function esc(val) {
+      return String(val == null ? "" : val)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function toast(msg) {
+      var el = document.getElementById("ma-toast");
+      if (!el) return;
+      el.textContent = msg;
+      el.hidden = false;
+      window.setTimeout(function () { el.hidden = true; }, 3200);
+    }
+
+    function applyTheme(theme) {
+      var mode = theme === "light" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", mode);
+      document.body.setAttribute("data-theme", mode);
+    }
+
+    function applyHostVariables(vars) {
+      if (!vars || typeof vars !== "object") return;
+      Object.keys(vars).forEach(function (k) {
+        if (k.indexOf("--") === 0) {
+          document.documentElement.style.setProperty(k, String(vars[k]));
+        }
+      });
+    }
+
+    function unwrapToolResult(res) {
+      if (!res || typeof res !== "object") return {};
+      if (res.structuredContent && typeof res.structuredContent === "object") {
+        if (res.structuredContent.result && typeof res.structuredContent.result === "object") {
+          return res.structuredContent.result;
+        }
+        return res.structuredContent;
+      }
+      if (Array.isArray(res.content) && res.content[0] && typeof res.content[0].text === "string") {
+        try { return JSON.parse(res.content[0].text); } catch (_e) { return {}; }
+      }
+      return res;
+    }
+
+    /* SEP-1865 MCP Apps JSON-RPC 2.0 bridge */
+    function McpAppBridge() {
+      this._seq = 1;
+      this._pending = {};
+      this.ontoolinput = null;
+      this.ontoolresult = null;
+      this.ontoolcancelled = null;
+      this.onhostcontextchanged = null;
+      var self = this;
+      window.addEventListener("message", function (ev) { self._onMessage(ev); });
+    }
+
+    McpAppBridge.prototype._post = function (msg) {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(msg, "*");
+      }
+    };
+
+    McpAppBridge.prototype._onMessage = function (ev) {
+      var msg = ev && ev.data;
+      if (!msg || msg.jsonrpc !== "2.0") return;
+      if (msg.id != null && !msg.method && this._pending[msg.id]) {
+        var entry = this._pending[msg.id];
+        delete this._pending[msg.id];
+        if (msg.error) entry.reject(msg.error);
+        else entry.resolve(msg.result);
+        return;
+      }
+      if (msg.method === "ping") {
+        this._post({ jsonrpc: "2.0", id: msg.id, result: {} });
+        return;
+      }
+      if (msg.method === "ui/notifications/tool-input" && this.ontoolinput) {
+        this.ontoolinput(msg.params || {});
+      } else if (msg.method === "ui/notifications/tool-result" && this.ontoolresult) {
+        this.ontoolresult(msg.params || {});
+      } else if (msg.method === "ui/notifications/tool-cancelled" && this.ontoolcancelled) {
+        this.ontoolcancelled(msg.params || {});
+      } else if (msg.method === "ui/notifications/host-context-changed" && this.onhostcontextchanged) {
+        this.onhostcontextchanged(msg.params || {});
+      }
+    };
+
+    McpAppBridge.prototype.request = function (method, params) {
+      var self = this;
+      var id = this._seq++;
+      return new Promise(function (resolve, reject) {
+        self._pending[id] = { resolve: resolve, reject: reject };
+        self._post({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
+        window.setTimeout(function () {
+          if (self._pending[id]) {
+            delete self._pending[id];
+            reject({ code: -32000, message: "Request timeout: " + method });
+          }
+        }, 12000);
+      });
+    };
+
+    McpAppBridge.prototype.connect = async function () {
+      var initRes = await this.request("ui/initialize", {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "NGPowers Board", version: "1.0.0" },
+        appCapabilities: {}
+      });
+      this._post({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
+      state.hostCapabilities = (initRes && initRes.hostCapabilities) || {};
+      state.hostContext = (initRes && initRes.hostContext) || {};
+      return initRes;
+    };
+
+    McpAppBridge.prototype.callServerTool = function (name, args) {
+      return this.request("tools/call", { name: name, arguments: args || {} });
+    };
+
+    McpAppBridge.prototype.sendMessage = function (text, isNewConversation) {
+      var params = { role: "user", content: [{ type: "text", text: text }] };
+      if (isNewConversation) {
+        params._meta = { "com.google.antigravity/message": { target: "new" } };
+      }
+      return this.request("ui/message", params);
+    };
+
+    var bridge = new McpAppBridge();
+
+    function ingestPayload(payload) {
+      if (!payload || typeof payload !== "object") return false;
+      if (payload.project_root) state.projectRoot = String(payload.project_root);
+      if (payload.view === "waiting_human" || payload.view === "kanban") state.view = payload.view;
+      if (payload.task_id) state.selectedTaskId = String(payload.task_id);
+      if (!state.userLangChosen) {
+        var lang = "";
+        if (payload.snapshot && payload.snapshot.ui_capabilities && payload.snapshot.ui_capabilities.language) {
+          lang = String(payload.snapshot.ui_capabilities.language).toLowerCase();
+        } else if (payload.summary && payload.summary.language) {
+          lang = String(payload.summary.language).toLowerCase();
+        }
+        if (lang && DICT[lang]) state.lang = lang;
+      }
+      if (payload.snapshot) {
+        state.snapshot = payload.snapshot;
+        if (Array.isArray(payload.prompts)) state.prompts = payload.prompts;
+        state.loading = false;
+        state.error = "";
+        return true;
+      }
+      return false;
+    }
+
+    async function refreshBoard() {
+      state.loading = true;
+      state.error = "";
+      render();
+      try {
+        var raw = await bridge.callServerTool("board_app_snapshot", {});
+        ingestPayload(unwrapToolResult(raw));
+      } catch (err) {
+        state.loading = false;
+        state.error = (err && err.message) || String(err);
+      }
+      render();
+    }
+
+    function fileUri(relPath) {
+      var base = String(state.projectRoot || "").replace(/\\/g, "/").replace(/\/+$/, "");
+      var rel = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+      var combined = base ? (base + "/" + rel) : rel;
+      return combined.indexOf("/") === 0 ? ("file://" + combined) : ("file:///" + combined);
+    }
+
+    async function openSpec(relPath) {
+      state.specContent = "";
+      try {
+        var res = await bridge.request("com.google.antigravity/toggle-aux-pane", {
+          tabType: "fileView",
+          uri: fileUri(relPath)
+        });
+        if (!res || !res.isError) return;
+      } catch (err) {
+        /* Fallback to inline preview when host answers -32601 or global view has no side pane */
+        if (!err || (err.code !== -32601 && !err.message)) {
+          /* continue to fallback */
+        }
+      }
+      try {
+        var artRaw = await bridge.callServerTool("board_app_artifact", { path: relPath });
+        var art = unwrapToolResult(artRaw);
+        state.specContent = art.content || art.message || "";
+      } catch (err2) {
+        state.specContent = (err2 && err2.message) || String(err2);
+      }
+      renderDrawer();
+    }
+
+    function canMessageHost() {
+      return Boolean(state.hostCapabilities && state.hostCapabilities.message);
+    }
+
+    var FALLBACK_WF_TRANS = {
+      discovery: ["ready", "cancelled"],
+      ready: ["in_progress", "discovery", "cancelled"],
+      in_progress: ["verify", "ready", "cancelled"],
+      waiting_human: ["ready", "in_progress", "verify", "discovery", "cancelled"],
+      verify: ["done", "in_progress", "cancelled"],
+      done: ["ready", "done"]
+    };
+
+    function extractErrorText(res, fallback) {
+      if (!res) return fallback || "Unknown error";
+      if (typeof res === "string") return res;
+      if (res.message) return String(res.message);
+      if (res.error) return String(res.error);
+      if (Array.isArray(res.content) && res.content[0] && res.content[0].text) {
+        return String(res.content[0].text);
+      }
+      return fallback || "Unknown error";
+    }
+
+    function buildFallbackPrompt(id, title, description, constraints, ac, kind) {
+      var header = kind === "hypothesis"
+        ? ("Analyze hypothesis " + id + ": " + (title || description || id))
+        : ("Work on task " + id + ": " + (title || description || id));
+      var parts = [header];
+      if (description && description !== title) parts.push("Context:\n" + description);
+      if (constraints) parts.push("Constraints / Non-Goals:\n" + constraints);
+      if (ac) parts.push("Acceptance Criteria:\n" + ac);
+      return parts.join("\n\n");
+    }
+
+    function appendBoardSyncFooter(promptText, cmdId) {
+      var cleanCmd = String(cmdId || "").trim().toUpperCase();
+      if (!cleanCmd) return String(promptText || "");
+      var base = String(promptText || "").trim();
+      var footer = [
+        "---",
+        "Board command: `" + cleanCmd + "`",
+        "Sync status back to `.ngpowers/state.db`:",
+        "- Start: `ngpowers board pickup " + cleanCmd + " --start`",
+        "- Asking questions in chat: `ngpowers board pickup " + cleanCmd + " --complete --task-status waiting_human`",
+        "- Finished: `ngpowers board pickup " + cleanCmd + " --complete`"
+      ].join("\n");
+      return base ? (base + "\n\n" + footer) : footer;
+    }
+
+    async function sendItemToChat(promptArgs, fallbackText, isNew, cmdId) {
+      var text = fallbackText || "";
+      try {
+        var rawPv = await bridge.callServerTool("board_app_prompt_preview", promptArgs);
+        if (rawPv && !rawPv.isError) {
+          var pv = unwrapToolResult(rawPv);
+          if (pv && !(pv.http_status >= 400) && pv.prompt) {
+            text = String(pv.prompt);
+          }
+        }
+      } catch (_pvErr) {
+        /* Fallback cleanly when running MCP server lacks board_app_prompt_preview */
+      }
+      if (cmdId) {
+        text = appendBoardSyncFooter(text, cmdId);
+      }
+      try {
+        var msgRes = await bridge.sendMessage(text, Boolean(isNew));
+        if (msgRes && msgRes.isError) {
+          toast(t("chat_err", { msg: extractErrorText(msgRes, "rejected by host") }));
+          return false;
+        }
+        toast(isNew ? t("chat_new_sent") : t("chat_sent"));
+        return true;
+      } catch (err) {
+        toast(t("chat_err", { msg: extractErrorText(err, String(err)) }));
+        return false;
+      }
+    }
+
+    function renderHeader() {
+      document.getElementById("ma-title").textContent = t("title");
+      var caps = (state.snapshot && state.snapshot.ui_capabilities) || {};
+      document.getElementById("ma-project").textContent = caps.project_name || "—";
+      var tk = document.getElementById("tab-kanban");
+      var tw = document.getElementById("tab-waiting");
+      tk.textContent = t("tab_kanban");
+      tw.textContent = t("tab_waiting") + (state.prompts.length ? " (" + state.prompts.length + ")" : "");
+      tk.className = "ma-btn" + (state.view === "kanban" ? " ma-btn-active" : "");
+      tw.className = "ma-btn" + (state.view === "waiting_human" ? " ma-btn-active" : "");
+      document.getElementById("lang-en").className = "ma-btn" + (state.lang === "en" ? " ma-btn-active" : "");
+      document.getElementById("lang-ru").className = "ma-btn" + (state.lang === "ru" ? " ma-btn-active" : "");
+    }
+
+    var _BOOL_PROPS = { hidden: true, selected: true, disabled: true, checked: true, open: true };
+
+    function appendChildSafe(parent, child) {
+      if (child == null || child === false || child === true) return;
+      if (Array.isArray(child)) {
+        for (var i = 0; i < child.length; i += 1) {
+          appendChildSafe(parent, child[i]);
+        }
+        return;
+      }
+      if (typeof Node !== "undefined" && child instanceof Node) {
+        parent.appendChild(child);
+        return;
+      }
+      parent.appendChild(document.createTextNode(String(child)));
+    }
+
+    function el(tag, attrs) {
+      var node = document.createElement(tag);
+      var hasValue = false;
+      var pendingValue = "";
+      if (attrs && typeof attrs === "object") {
+        Object.keys(attrs).forEach(function (k) {
+          var v = attrs[k];
+          if (v === undefined || v === null) return;
+          if (k === "class" || k === "className") {
+            node.className = String(v);
+          } else if (k === "text") {
+            node.textContent = String(v);
+          } else if (k === "style") {
+            if (typeof v === "string") {
+              node.setAttribute("style", v);
+            } else if (typeof v === "object") {
+              Object.keys(v).forEach(function (sk) {
+                node.style[sk] = v[sk];
+              });
+            }
+          } else if (_BOOL_PROPS[k]) {
+            node[k] = Boolean(v);
+          } else if (k === "value") {
+            hasValue = true;
+            pendingValue = String(v);
+          } else if (k.indexOf("on") === 0 && typeof v === "function") {
+            node.addEventListener(k.slice(2).toLowerCase(), v);
+          } else {
+            node.setAttribute(k, String(v));
+          }
+        });
+      }
+      for (var i = 2; i < arguments.length; i += 1) {
+        appendChildSafe(node, arguments[i]);
+      }
+      if (hasValue) {
+        node.value = pendingValue;
+      }
+      return node;
+    }
+
+    function setContent(container, content) {
+      if (!container) return;
+      while (container.firstChild) {
+        container.removeChild(container.firstChild);
+      }
+      appendChildSafe(container, content);
+    }
+
+    function renderCard(task) {
+      var pCount = task.pending_prompts || 0;
+      return el(
+        "div",
+        {
+          class: "ma-card",
+          "data-tid": task.task_id,
+          onClick: function () {
+            state.selectedBlId = "";
+            state.showCreateModal = false;
+            state.selectedTaskId = task.task_id;
+            state.specContent = "";
+            state.polPendingTaskId = "";
+            state.polPendingBlId = "";
+            state.lastPickupCli = "";
+            renderDrawer();
+          }
+        },
+        el(
+          "div",
+          { class: "ma-row", style: "justify-content:space-between;" },
+          el("span", { class: "ma-card-id", text: task.task_id }),
+          pCount
+            ? el("span", { class: "ma-badge ma-badge-danger", text: String(pCount) })
+            : el("span", { class: "ma-badge", text: tEnum("st", task.status) })
+        ),
+        el("div", { class: "ma-card-title", text: task.title })
+      );
+    }
+
+    function renderDrawer() {
+      var wrap = document.getElementById("ma-drawer");
+      var panel = document.getElementById("ma-drawer-panel");
+      if (state.showCreateModal) {
+        var capsCr = (state.snapshot && state.snapshot.ui_capabilities) || {};
+        var hasDiscCr = capsCr.has_discovery !== false;
+        var modeNode = hasDiscCr
+          ? el(
+              "div",
+              { class: "ma-row", style: "margin-bottom:8px;" },
+              el("button", {
+                type: "button",
+                class: "ma-btn" + (state.createKind !== "hypothesis" ? " ma-btn-active" : ""),
+                id: "cr-mode-task",
+                text: t("mode_task"),
+                onClick: function () { state.createKind = "task"; renderDrawer(); }
+              }),
+              el("button", {
+                type: "button",
+                class: "ma-btn" + (state.createKind === "hypothesis" ? " ma-btn-active" : ""),
+                id: "cr-mode-hyp",
+                text: t("mode_hypothesis"),
+                onClick: function () { state.createKind = "hypothesis"; renderDrawer(); }
+              })
+            )
+          : null;
+        var msgOkCr = canMessageHost();
+        async function submitCr(sendToChat) {
+          var titleV = panel.querySelector("#cr-title").value.trim();
+          var descV = panel.querySelector("#cr-desc").value.trim();
+          if (!titleV && !descV) return;
+          var kindV = hasDiscCr ? state.createKind : "task";
+          var crRes;
+          try {
+            crRes = unwrapToolResult(await bridge.callServerTool("board_app_create", {
+              kind: kindV, title: titleV, description: descV
+            }));
+          } catch (err) {
+            toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+            return;
+          }
+          if (crRes.http_status >= 400) {
+            toast(extractErrorText(crRes, "Error"));
+            return;
+          }
+          var itemObj = crRes.item || {};
+          var newId = itemObj.task_id || itemObj.item_id || "";
+          state.showCreateModal = false;
+          wrap.hidden = true;
+          toast(t("updated") + (newId ? " (" + newId + ")" : ""));
+          if (sendToChat && canMessageHost()) {
+            var pArgs = kindV === "hypothesis"
+              ? { backlog_item_id: newId, kind: "hypothesis", title: titleV, description: descV, language: state.lang }
+              : { task_id: newId, kind: "task", title: titleV, description: descV, language: state.lang };
+            var fbText = buildFallbackPrompt(newId, titleV, descV, "", "", kindV);
+            await sendItemToChat(pArgs, fbText, false);
+          }
+          await refreshBoard();
+        }
+        setContent(panel, [
+          el(
+            "div",
+            { class: "ma-row", style: "justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;" },
+            el("div", { class: "ma-drawer-title", text: t("create_title") }),
+            el("button", {
+              type: "button",
+              class: "ma-btn",
+              id: "dr-close",
+              style: "flex-shrink:0;",
+              text: t("close"),
+              onClick: function () { state.showCreateModal = false; wrap.hidden = true; }
+            })
+          ),
+          el(
+            "div",
+            { class: "ma-section" },
+            modeNode,
+            el("input", { id: "cr-title", class: "ma-textarea", style: "min-height:34px;height:34px;", placeholder: t("title_ph") }),
+            el("textarea", { id: "cr-desc", class: "ma-textarea", style: "min-height:92px;", placeholder: t("desc_ph") }),
+            el(
+              "div",
+              { class: "ma-row" },
+              el("button", { type: "button", class: "ma-btn", id: "cr-submit", text: t("btn_create"), onClick: function () { submitCr(false); } }),
+              msgOkCr ? el("button", { type: "button", class: "ma-btn ma-btn-primary", id: "cr-submit-send", text: t("btn_create_send"), onClick: function () { submitCr(true); } }) : null
+            )
+          )
+        ]);
+        wrap.hidden = false;
+        return;
+      }
+      if (state.selectedBlId && state.snapshot) {
+        var bls = state.snapshot.backlog_items || [];
+        var hyp = bls.find(function (x) { return x.item_id === state.selectedBlId; });
+        if (!hyp) { state.selectedBlId = ""; wrap.hidden = true; return; }
+        var msgOkBl = canMessageHost();
+        async function sendHypPrompt(isNew) {
+          var pArgs = {
+            backlog_item_id: hyp.item_id, kind: "hypothesis", title: hyp.title,
+            description: hyp.hypothesis || "", service_id: hyp.service_id || "",
+            constraints_text: hyp.out_of_scope || "", acceptance_criteria: hyp.target_kpi || "",
+            language: state.lang
+          };
+          var fbText = buildFallbackPrompt(hyp.item_id, hyp.title, hyp.hypothesis || "", hyp.out_of_scope || "", hyp.target_kpi || "", "hypothesis");
+          await sendItemToChat(pArgs, fbText, isNew);
+        }
+        var polBlNode = (state.polPendingBlId === hyp.item_id)
+          ? el(
+              "div",
+              { class: "ma-section", style: "border-color:var(--ma-warn);" },
+              el("h4", { text: t("pol_title") }),
+              el("div", { style: "margin-bottom:8px;font-size:12px;", text: t("pol_desc") }),
+              el("button", {
+                type: "button",
+                class: "ma-btn ma-btn-primary",
+                id: "bl-pol-confirm",
+                text: t("proceed_exp"),
+                onClick: async function () {
+                  try {
+                    var r = unwrapToolResult(await bridge.callServerTool("board_app_move", { task_id: hyp.item_id, to_status: "ready", allow_experiment: true }));
+                    if (r.http_status >= 400) { toast(t("err_generic", { msg: extractErrorText(r, "Error") })); return; }
+                    state.polPendingBlId = "";
+                    state.selectedBlId = "";
+                    toast(r.task_id ? (hyp.item_id + " -> " + r.task_id) : extractErrorText(r, t("updated")));
+                    await refreshBoard();
+                  } catch (err) {
+                    toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+                  }
+                }
+              })
+            )
+          : null;
+        var pickupBlNode = state.lastPickupCli
+          ? el(
+              "div",
+              { class: "ma-section" },
+              el("h4", { text: t("pickup_title") }),
+              el("pre", { class: "ma-pre", text: state.lastPickupCli }),
+              msgOkBl
+                ? el("button", {
+                    type: "button",
+                    class: "ma-btn ma-btn-primary",
+                    id: "dr-pickup-send",
+                    text: t("send_cmd_chat"),
+                    onClick: async function () {
+                      try {
+                        var pRes = await bridge.sendMessage("Run command: " + state.lastPickupCli, false);
+                        if (pRes && pRes.isError) toast(t("chat_err", { msg: extractErrorText(pRes, "rejected by host") }));
+                        else { state.lastPickupCli = ""; toast(t("chat_sent")); renderDrawer(); }
+                      } catch (err) {
+                        toast(t("chat_err", { msg: extractErrorText(err, String(err)) }));
+                      }
+                    }
+                  })
+                : null
+            )
+          : null;
+        setContent(panel, [
+          el(
+            "div",
+            { class: "ma-row", style: "justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;" },
+            el(
+              "div",
+              { style: "min-width:0;flex:1 1 auto;" },
+              el("div", { class: "ma-card-id", text: hyp.item_id + " · " + tEnum("st", hyp.status) }),
+              el("div", { class: "ma-drawer-title", text: hyp.title })
+            ),
+            el("button", {
+              type: "button",
+              class: "ma-btn",
+              id: "dr-close",
+              style: "flex-shrink:0;",
+              text: t("close"),
+              onClick: function () { state.selectedBlId = ""; state.polPendingBlId = ""; state.lastPickupCli = ""; wrap.hidden = true; }
+            })
+          ),
+          el(
+            "div",
+            { class: "ma-section" },
+            el("h4", { text: t("actions") }),
+            el(
+              "div",
+              { class: "ma-row" },
+              el("button", {
+                type: "button",
+                class: "ma-btn ma-btn-primary",
+                id: "bl-promote",
+                text: t("promote_ready"),
+                onClick: async function () {
+                  try {
+                    var r = unwrapToolResult(await bridge.callServerTool("board_app_move", { task_id: hyp.item_id, to_status: "ready" }));
+                    if (r.http_status === 422 && r.error === "POL_PROD_001") { state.polPendingBlId = hyp.item_id; renderDrawer(); return; }
+                    if (r.http_status >= 400) { toast(t("err_generic", { msg: extractErrorText(r, "Error") })); return; }
+                    state.polPendingBlId = "";
+                    state.selectedBlId = "";
+                    toast(r.task_id ? (hyp.item_id + " -> " + r.task_id) : extractErrorText(r, t("updated")));
+                    await refreshBoard();
+                  } catch (err) {
+                    toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+                  }
+                }
+              }),
+              el("button", {
+                type: "button",
+                class: "ma-btn",
+                id: "bl-send-po",
+                text: t("send_po"),
+                onClick: async function () {
+                  try {
+                    var r = unwrapToolResult(await bridge.callServerTool("board_app_dispatch", {
+                      command_type: "po_refine", task_id: hyp.item_id, note: hyp.hypothesis || hyp.title
+                    }));
+                    if (r.http_status >= 400) { toast(t("err_generic", { msg: extractErrorText(r, "Error") })); return; }
+                    if (canMessageHost()) {
+                      var pArgs = {
+                        backlog_item_id: hyp.item_id, kind: "hypothesis", title: hyp.title,
+                        description: hyp.hypothesis || "", service_id: hyp.service_id || "",
+                        constraints_text: hyp.out_of_scope || "", acceptance_criteria: hyp.target_kpi || "",
+                        language: state.lang
+                      };
+                      var fbText = buildFallbackPrompt(hyp.item_id, hyp.title, hyp.hypothesis || "", hyp.out_of_scope || "", hyp.target_kpi || "", "hypothesis");
+                      var sent = await sendItemToChat(pArgs, fbText, false, r.cmd_id);
+                      state.lastPickupCli = sent ? "" : (r.pickup_cli || "");
+                    } else {
+                      state.lastPickupCli = r.pickup_cli || "";
+                      toast(r.cmd_id ? (t("dispatched") + ": " + r.cmd_id) : extractErrorText(r, t("dispatched")));
+                    }
+                    await refreshBoard();
+                  } catch (err) {
+                    toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+                  }
+                }
+              }),
+              msgOkBl ? el("button", { type: "button", class: "ma-btn", id: "bl-chat", text: t("run_in_chat"), onClick: function () { sendHypPrompt(false); } }) : null,
+              msgOkBl ? el("button", { type: "button", class: "ma-btn", id: "bl-new-chat", text: t("run_in_new_chat"), onClick: function () { sendHypPrompt(true); } }) : null,
+              el("button", {
+                type: "button",
+                class: "ma-btn ma-btn-danger",
+                id: "bl-reject",
+                text: t("reject_hyp"),
+                onClick: async function () {
+                  try {
+                    var r = unwrapToolResult(await bridge.callServerTool("board_app_move", { task_id: hyp.item_id, to_status: "cancelled" }));
+                    if (r.http_status >= 400) { toast(t("err_generic", { msg: extractErrorText(r, "Error") })); return; }
+                    state.selectedBlId = "";
+                    toast(r.to_status ? (hyp.item_id + " -> " + tEnum("st", r.to_status)) : extractErrorText(r, t("updated")));
+                    await refreshBoard();
+                  } catch (err) {
+                    toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+                  }
+                }
+              })
+            )
+          ),
+          polBlNode,
+          pickupBlNode,
+          hyp.hypothesis ? el("div", { class: "ma-section" }, el("h4", { text: t("description") }), el("div", { class: "ma-text-wrap", text: hyp.hypothesis })) : null,
+          hyp.out_of_scope ? el("div", { class: "ma-section" }, el("h4", { text: t("constraints") }), el("div", { class: "ma-text-wrap", text: hyp.out_of_scope })) : null,
+          hyp.target_kpi ? el("div", { class: "ma-section" }, el("h4", { text: t("ac") }), el("div", { class: "ma-text-wrap", text: hyp.target_kpi })) : null
+        ]);
+        wrap.hidden = false;
+        return;
+      }
+      if (!state.selectedTaskId || !state.snapshot) {
+        wrap.hidden = true;
+        return;
+      }
+      var tasks = state.snapshot.tasks || [];
+      var task = tasks.find(function (x) { return x.task_id === state.selectedTaskId; });
+      if (!task) { wrap.hidden = true; return; }
+      var taskPrompts = state.prompts.filter(function (p) { return p.task_id === task.task_id; });
+      var msgAllowed = canMessageHost();
+
+      function closeDrawer() {
+        state.selectedTaskId = "";
+        state.specContent = "";
+        state.polPendingTaskId = "";
+        state.lastPickupCli = "";
+        wrap.hidden = true;
+      }
+
+      async function moveTask(toStatus, allowExperiment) {
+        try {
+          var args = { task_id: task.task_id, to_status: toStatus, expected_version: task.version };
+          if (allowExperiment) args.allow_experiment = true;
+          var r = unwrapToolResult(await bridge.callServerTool("board_app_move", args));
+          if (r.http_status === 422 && r.error === "POL_PROD_001") {
+            state.polPendingTaskId = task.task_id;
+            renderDrawer();
+            return;
+          }
+          if (r.http_status >= 400) {
+            toast(t("err_generic", { msg: extractErrorText(r, "Error") }));
+            return;
+          }
+          state.polPendingTaskId = "";
+          state.lastPickupCli = r.pickup_cli || "";
+          toast(r.to_status ? (task.task_id + " -> " + tEnum("st", r.to_status)) : extractErrorText(r, t("updated")));
+          await refreshBoard();
+        } catch (err) {
+          toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+        }
+      }
+
+      async function dispatchTask(cmdType, extraArgs, sendToChatPrompt) {
+        try {
+          var dArgs = { command_type: cmdType, task_id: task.task_id };
+          if (extraArgs) {
+            Object.keys(extraArgs).forEach(function (k) { dArgs[k] = extraArgs[k]; });
+          }
+          var r = unwrapToolResult(await bridge.callServerTool("board_app_dispatch", dArgs));
+          if (r.http_status >= 400) {
+            toast(t("err_generic", { msg: extractErrorText(r, "Error") }));
+            return;
+          }
+          if (sendToChatPrompt && canMessageHost()) {
+            var sent = await sendItemToChat(sendToChatPrompt.args, sendToChatPrompt.fallback, false, r.cmd_id);
+            state.lastPickupCli = sent ? "" : (r.pickup_cli || "");
+          } else {
+            state.lastPickupCli = r.pickup_cli || "";
+            toast(r.cmd_id ? (t("dispatched") + ": " + r.cmd_id) : extractErrorText(r, t("dispatched")));
+          }
+          await refreshBoard();
+        } catch (err) {
+          toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+        }
+      }
+
+      async function sendTaskPrompt(isNew) {
+        var pArgs = {
+          task_id: task.task_id, kind: "task", title: task.title,
+          description: task.description || "",
+          constraints_text: task.constraints_text || "",
+          acceptance_criteria: task.acceptance_criteria || "",
+          language: state.lang
+        };
+        var fbText = buildFallbackPrompt(
+          task.task_id, task.title, task.description || "",
+          task.constraints_text || "", task.acceptance_criteria || "", "task"
+        );
+        await sendItemToChat(pArgs, fbText, isNew);
+      }
+
+      var promptNodes = taskPrompts.map(function (prm) {
+        var payload = prm.payload || {};
+        var title = payload.title || prm.prompt_id;
+        var ctxFiles = Array.isArray(payload.context_files) ? payload.context_files : [];
+        var questions = Array.isArray(payload.questions) ? payload.questions : [];
+        var filesNode = ctxFiles.length
+          ? el(
+              "div",
+              { style: "margin-bottom:8px;" },
+              el("div", { class: "ma-card-id", text: t("context_files") }),
+              el(
+                "div",
+                { class: "ma-row", style: "margin-top:4px;" },
+                ctxFiles.map(function (fp) {
+                  return el("button", { type: "button", class: "ma-btn", "data-prm-file": fp, text: fp, onClick: function () { openSpec(fp); } });
+                })
+              )
+            )
+          : null;
+        var qsNodes = questions.map(function (q, idx) {
+          var qid = q.id || ("q" + idx);
+          var inputType = q.multi ? "checkbox" : "radio";
+          var opts = Array.isArray(q.options) ? q.options : [];
+          return el(
+            "div",
+            { style: "margin:8px 0;" },
+            el("div", { style: "font-weight:600;margin-bottom:4px;", text: q.question || qid }),
+            opts.map(function (opt) {
+              var oid = opt.id || opt.label || "";
+              return el(
+                "label",
+                { style: "display:flex;gap:6px;align-items:flex-start;margin:3px 0;cursor:pointer;" },
+                el("input", { type: inputType, name: "ma_" + prm.prompt_id + "_" + qid, "data-prm-q": qid, value: oid }),
+                el(
+                  "span",
+                  null,
+                  el("strong", { text: opt.label || oid }),
+                  opt.description ? [el("br"), el("span", { style: "color:var(--ma-muted);font-size:11px;", text: opt.description })] : null
+                )
+              );
+            })
+          );
+        });
+        async function answerPrompt(dec) {
+          try {
+            var card = panel.querySelector('[data-prm="' + prm.prompt_id + '"]');
+            var cEl = panel.querySelector('[data-prm-comment="' + prm.prompt_id + '"]');
+            var answers = {};
+            if (card) {
+              card.querySelectorAll("[data-prm-q]").forEach(function (inp) {
+                if (!inp.checked) return;
+                var qid = inp.getAttribute("data-prm-q");
+                if (inp.type === "checkbox") {
+                  if (!Array.isArray(answers[qid])) answers[qid] = [];
+                  answers[qid].push(inp.value);
+                } else {
+                  answers[qid] = inp.value;
+                }
+              });
+            }
+            var r = unwrapToolResult(await bridge.callServerTool("board_app_answer_prompt", {
+              prompt_id: prm.prompt_id,
+              decision: dec,
+              answers_json: JSON.stringify(answers),
+              comment: cEl ? cEl.value.trim() : ""
+            }));
+            if (r.http_status === 409) toast(t("conflict_409", { via: tEnum("ch", r.answered_via || "cli") }));
+            else if (r.http_status >= 400) toast(t("err_generic", { msg: extractErrorText(r, "Error") }));
+            else toast(t("updated"));
+            await refreshBoard();
+          } catch (err) {
+            toast(t("err_generic", { msg: extractErrorText(err, String(err)) }));
+          }
+        }
+        return el(
+          "div",
+          { class: "ma-section", "data-prm": prm.prompt_id },
+          el("h4", { text: title }),
+          filesNode,
+          qsNodes,
+          el("textarea", { class: "ma-textarea", "data-prm-comment": prm.prompt_id, placeholder: t("comment_ph") }),
+          el(
+            "div",
+            { class: "ma-row" },
+            el("button", { type: "button", class: "ma-btn ma-btn-primary", "data-prm-id": prm.prompt_id, "data-prm-dec": "approve", text: t("approve"), onClick: function () { answerPrompt("approve"); } }),
+            el("button", { type: "button", class: "ma-btn", "data-prm-id": prm.prompt_id, "data-prm-dec": "rework", text: t("rework"), onClick: function () { answerPrompt("rework"); } }),
+            el("button", { type: "button", class: "ma-btn ma-btn-danger", "data-prm-id": prm.prompt_id, "data-prm-dec": "cancel", text: t("cancel"), onClick: function () { answerPrompt("cancel"); } })
+          )
+        );
+      });
+
+      var polNode = (state.polPendingTaskId === task.task_id)
+        ? el(
+            "div",
+            { class: "ma-section", style: "border-color:var(--ma-warn);" },
+            el("h4", { text: t("pol_title") }),
+            el("div", { style: "margin-bottom:8px;font-size:12px;", text: t("pol_desc") }),
+            el("button", { type: "button", class: "ma-btn ma-btn-primary", id: "dr-pol-confirm", text: t("proceed_exp"), onClick: function () { moveTask("in_progress", true); } })
+          )
+        : null;
+
+      var pickupNode = state.lastPickupCli
+        ? el(
+            "div",
+            { class: "ma-section" },
+            el("h4", { text: t("pickup_title") }),
+            el("pre", { class: "ma-pre", text: state.lastPickupCli }),
+            msgAllowed
+              ? el("button", {
+                  type: "button",
+                  class: "ma-btn ma-btn-primary",
+                  id: "dr-pickup-send",
+                  text: t("send_cmd_chat"),
+                  onClick: async function () {
+                    try {
+                      var pRes = await bridge.sendMessage("Run command: " + state.lastPickupCli, false);
+                      if (pRes && pRes.isError) toast(t("chat_err", { msg: extractErrorText(pRes, "rejected by host") }));
+                      else { state.lastPickupCli = ""; toast(t("chat_sent")); renderDrawer(); }
+                    } catch (err) {
+                      toast(t("chat_err", { msg: extractErrorText(err, String(err)) }));
+                    }
+                  }
+                })
+              : null
+          )
+        : null;
+
+      var caps = (state.snapshot && state.snapshot.ui_capabilities) || {};
+      var wfTrans = (caps.workflow && caps.workflow.task_transitions) || {};
+      var allowedCol = Array.isArray(wfTrans[task.column]) ? wfTrans[task.column] : (FALLBACK_WF_TRANS[task.column] || []);
+      var col = task.column;
+      var taskStatus = String(task.status || "").toLowerCase();
+      var canReady = allowedCol.indexOf("ready") !== -1 && (col === "discovery" || col === "waiting_human");
+      var canInProg = allowedCol.indexOf("in_progress") !== -1 && col !== "in_progress";
+      var canVerify = allowedCol.indexOf("verify") !== -1 && col !== "verify";
+      var canDone = allowedCol.indexOf("done") !== -1 && col !== "done";
+      var canReopen = col === "done" && allowedCol.indexOf("ready") !== -1;
+      var canArchive = col === "done" && taskStatus !== "archived";
+      var canCancel = allowedCol.indexOf("cancelled") !== -1 && col !== "done";
+      var canPo = col !== "done";
+      var canCycle = col === "ready" || col === "in_progress";
+      var canDag = task.item_type === "epic" && col !== "done";
+      var inProgLabel = col === "verify" ? t("rework_in_progress") : t("move_in_progress");
+
+      setContent(panel, [
+        el(
+          "div",
+          { class: "ma-row", style: "justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;" },
+          el(
+            "div",
+            { style: "min-width:0;flex:1 1 auto;" },
+            el("div", { class: "ma-card-id", text: task.task_id + " · " + tEnum("st", task.status) }),
+            el("div", { class: "ma-drawer-title", text: task.title })
+          ),
+          el("button", { type: "button", class: "ma-btn", id: "dr-close", style: "flex-shrink:0;", text: t("close"), onClick: closeDrawer })
+        ),
+        el(
+          "div",
+          { class: "ma-section" },
+          el("h4", { text: t("actions") }),
+          el(
+            "div",
+            { class: "ma-row" },
+            canReady ? el("button", { type: "button", class: "ma-btn" + (col === "discovery" ? " ma-btn-primary" : ""), id: "dr-ready", text: t("move_ready"), onClick: function () { moveTask("planned", false); } }) : null,
+            canInProg ? el("button", { type: "button", class: "ma-btn" + (col === "ready" ? " ma-btn-primary" : ""), id: "dr-inprog", text: inProgLabel, onClick: function () { moveTask("in_progress", false); } }) : null,
+            canVerify ? el("button", { type: "button", class: "ma-btn" + (col === "in_progress" ? " ma-btn-primary" : ""), id: "dr-verify", text: t("move_verify"), onClick: function () { moveTask("in_review", false); } }) : null,
+            canDone ? el("button", { type: "button", class: "ma-btn" + (col === "verify" ? " ma-btn-primary" : ""), id: "dr-done", text: t("mark_done"), onClick: function () { moveTask("completed", false); } }) : null,
+            canCycle ? el("button", { type: "button", class: "ma-btn", id: "dr-cycle", text: t("run_full_cycle"), onClick: function () { dispatchTask("run_full_cycle", { mode: "guided" }); } }) : null,
+            canDag ? el("button", { type: "button", class: "ma-btn", id: "dr-dag", text: t("run_epic_dag"), onClick: function () { dispatchTask("run_epic_dag", {}); } }) : null,
+            canPo
+              ? el("button", {
+                  type: "button",
+                  class: "ma-btn",
+                  id: "dr-po",
+                  text: t("send_po"),
+                  onClick: function () {
+                    var pArgs = {
+                      task_id: task.task_id, kind: "task", title: task.title,
+                      description: task.description || "",
+                      constraints_text: task.constraints_text || "",
+                      acceptance_criteria: task.acceptance_criteria || "",
+                      language: state.lang
+                    };
+                    var fbText = buildFallbackPrompt(
+                      task.task_id, task.title, task.description || "",
+                      task.constraints_text || "", task.acceptance_criteria || "", "task"
+                    );
+                    dispatchTask("po_refine", { note: task.description || task.title }, { args: pArgs, fallback: fbText });
+                  }
+                })
+              : null,
+            canReopen ? el("button", { type: "button", class: "ma-btn", id: "dr-reopen", text: t("reopen_ready"), onClick: function () { moveTask("planned", false); } }) : null,
+            canArchive ? el("button", { type: "button", class: "ma-btn", id: "dr-archive", text: t("archive_task"), onClick: function () { moveTask("archived", false); } }) : null,
+            task.spec_path ? el("button", { type: "button", class: "ma-btn", id: "dr-spec", text: t("open_spec"), onClick: function () { openSpec(task.spec_path); } }) : null,
+            msgAllowed ? el("button", { type: "button", class: "ma-btn", id: "dr-chat", text: t("run_in_chat"), onClick: function () { sendTaskPrompt(false); } }) : null,
+            msgAllowed ? el("button", { type: "button", class: "ma-btn", id: "dr-new-chat", text: t("run_in_new_chat"), onClick: function () { sendTaskPrompt(true); } }) : null,
+            canCancel ? el("button", { type: "button", class: "ma-btn ma-btn-danger", id: "dr-cancel", text: t("cancel_task"), onClick: function () { moveTask("cancelled", false); } }) : null
+          )
+        ),
+        polNode,
+        pickupNode,
+        task.description ? el("div", { class: "ma-section" }, el("h4", { text: t("description") }), el("div", { class: "ma-text-wrap", text: task.description })) : null,
+        task.constraints_text ? el("div", { class: "ma-section" }, el("h4", { text: t("constraints") }), el("div", { class: "ma-text-wrap", text: task.constraints_text })) : null,
+        task.acceptance_criteria ? el("div", { class: "ma-section" }, el("h4", { text: t("ac") }), el("div", { class: "ma-text-wrap", text: task.acceptance_criteria })) : null,
+        promptNodes,
+        state.specContent ? el("div", { class: "ma-section" }, el("h4", { text: t("spec_preview") }), el("pre", { class: "ma-pre", text: state.specContent })) : null
+      ]);
+
+      wrap.hidden = false;
+    }
+
+    function render() {
+      renderHeader();
+      var root = document.getElementById("ma-root");
+      if (state.loading) {
+        setContent(root, el("div", { class: "ma-state", text: t("loading") }));
+        return;
+      }
+      if (state.error) {
+        setContent(
+          root,
+          el(
+            "div",
+            { class: "ma-state" },
+            el("div", null, el("strong", { text: t("error_title") })),
+            el("div", { style: "margin:6px 0;", text: state.error }),
+            el("button", { type: "button", class: "ma-btn ma-btn-primary", id: "ma-retry", text: t("retry"), onClick: refreshBoard })
+          )
+        );
+        return;
+      }
+      var snap = state.snapshot;
+      var closedBl = { promoted: true, completed: true, archived: true, closed: true, cancelled: true, rejected: true };
+      var activeHyps = ((snap && snap.backlog_items) || []).filter(function (it) {
+        return !closedBl[String(it.status || "").toLowerCase()] && !it.promoted_task_id;
+      });
+      if (!snap || (!(snap.tasks || []).length && !activeHyps.length)) {
+        setContent(
+          root,
+          el("div", { class: "ma-empty" }, el("strong", { text: t("empty_title") }), el("br"), t("empty_desc"))
+        );
+        return;
+      }
+      var bannerNode = snap.kill_switch ? el("div", { class: "ma-banner", text: t("kill_switch") }) : null;
+      if (state.view === "waiting_human") {
+        if (!state.prompts.length) {
+          setContent(root, [bannerNode, el("div", { class: "ma-empty", text: t("prompts_empty") })]);
+          return;
+        }
+        setContent(root, [
+          bannerNode,
+          state.prompts.map(function (p) {
+            return el(
+              "div",
+              {
+                class: "ma-card",
+                "data-tid": p.task_id,
+                onClick: function () {
+                  state.selectedBlId = "";
+                  state.showCreateModal = false;
+                  state.selectedTaskId = p.task_id;
+                  state.specContent = "";
+                  state.polPendingTaskId = "";
+                  state.polPendingBlId = "";
+                  state.lastPickupCli = "";
+                  renderDrawer();
+                }
+              },
+              el("div", { class: "ma-card-id", text: p.task_id + " · " + p.prompt_id }),
+              el("div", { class: "ma-card-title", text: (p.payload && p.payload.title) || p.prompt_kind })
+            );
+          })
+        ]);
+      } else {
+        var caps = snap.ui_capabilities || {};
+        var cols = (snap.columns || []).filter(function (col) {
+          if (caps.pdlc_subscope === "discovery") {
+            return col.id === "discovery" || col.id === "ready" || col.id === "waiting_human";
+          }
+          if (caps.has_discovery === false || caps.pdlc_subscope === "delivery") {
+            return col.id !== "discovery";
+          }
+          return true;
+        });
+        var tasks = snap.tasks || [];
+        setContent(root, [
+          bannerNode,
+          el(
+            "div",
+            { class: "ma-lanes" },
+            cols.map(function (col) {
+              var colTasks = tasks.filter(function (tk) { return tk.column === col.id; }).slice(0, col.id === "done" ? 10 : 40);
+              var colHyps = col.id === "discovery" ? activeHyps.slice(0, 20) : [];
+              var hypNodes = colHyps.map(function (h) {
+                var lc = h.last_command;
+                var badgeCls = (lc && (lc.status === "PENDING" || lc.status === "DISPATCHED")) ? "ma-badge ma-badge-warn" : "ma-badge";
+                return el(
+                  "div",
+                  {
+                    class: "ma-card",
+                    "data-bl-id": h.item_id,
+                    onClick: function () {
+                      state.selectedTaskId = "";
+                      state.selectedBlId = h.item_id;
+                      state.showCreateModal = false;
+                      state.polPendingBlId = "";
+                      state.polPendingTaskId = "";
+                      state.lastPickupCli = "";
+                      state.specContent = "";
+                      renderDrawer();
+                    }
+                  },
+                  el(
+                    "div",
+                    { class: "ma-row", style: "justify-content:space-between;" },
+                    el("span", { class: "ma-card-id", text: h.item_id }),
+                    el("span", { class: badgeCls, text: tEnum("st", h.status) })
+                  ),
+                  el("div", { class: "ma-card-title", text: h.title })
+                );
+              });
+              return el(
+                "div",
+                { class: "ma-lane" },
+                el(
+                  "div",
+                  { class: "ma-lane-hdr" },
+                  el("span", { text: t("col_" + col.id) }),
+                  el("span", { class: "ma-badge", text: String(colTasks.length + colHyps.length) })
+                ),
+                hypNodes,
+                colTasks.map(renderCard)
+              );
+            })
+          )
+        ]);
+      }
+      renderDrawer();
+    }
+
+    document.getElementById("tab-kanban").addEventListener("click", function () { state.view = "kanban"; render(); });
+    document.getElementById("tab-waiting").addEventListener("click", function () { state.view = "waiting_human"; render(); });
+    document.getElementById("btn-new").addEventListener("click", function () {
+      state.selectedTaskId = "";
+      state.selectedBlId = "";
+      state.showCreateModal = true;
+      state.createKind = "task";
+      state.lastPickupCli = "";
+      state.polPendingTaskId = "";
+      state.polPendingBlId = "";
+      renderDrawer();
+    });
+    document.getElementById("btn-refresh").addEventListener("click", refreshBoard);
+    document.getElementById("lang-en").addEventListener("click", function () { state.lang = "en"; state.userLangChosen = true; render(); });
+    document.getElementById("lang-ru").addEventListener("click", function () { state.lang = "ru"; state.userLangChosen = true; render(); });
+    document.getElementById("ma-drawer").addEventListener("click", function (ev) {
+      if (ev.target && ev.target.id === "ma-drawer") {
+        state.selectedTaskId = "";
+        state.selectedBlId = "";
+        state.showCreateModal = false;
+        state.specContent = "";
+        state.polPendingTaskId = "";
+        state.polPendingBlId = "";
+        state.lastPickupCli = "";
+        ev.currentTarget.hidden = true;
+      }
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        var dr = document.getElementById("ma-drawer");
+        if (dr && !dr.hidden) {
+          state.selectedTaskId = "";
+          state.selectedBlId = "";
+          state.showCreateModal = false;
+          state.specContent = "";
+          state.polPendingTaskId = "";
+          state.polPendingBlId = "";
+          state.lastPickupCli = "";
+          dr.hidden = true;
+        }
+      }
+    });
+
+    bridge.ontoolinput = function () { state.loading = true; render(); };
+    bridge.ontoolresult = function (result) {
+      var hasSnap = ingestPayload(unwrapToolResult(result));
+      if (!hasSnap) {
+        refreshBoard();
+      } else {
+        render();
+      }
+    };
+    bridge.ontoolcancelled = function () { state.loading = false; render(); };
+    bridge.onhostcontextchanged = function (ctx) {
+      if (ctx.theme) applyTheme(ctx.theme);
+      if (ctx.styles && ctx.styles.variables) applyHostVariables(ctx.styles.variables);
+    };
+
+    render();
+    bridge.connect().then(function () {
+      var ctx = state.hostContext || {};
+      if (ctx.theme) applyTheme(ctx.theme);
+      if (ctx.styles && ctx.styles.variables) applyHostVariables(ctx.styles.variables);
+      if (!state.userLangChosen && ctx.locale && String(ctx.locale).toLowerCase().indexOf("ru") === 0) state.lang = "ru";
+      return refreshBoard();
+    }).catch(function () {
+      state.loading = false;
+      render();
+    });
+  })();
+  </script>
+</body>
+</html>

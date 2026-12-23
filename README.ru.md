@@ -92,7 +92,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 | :--- | :--- | :--- |
 | **Turn-0 накладные MCP** | Сырые схемы MCP-тулов грузятся в каждый промпт | **`0` MCP-тулов** (`mcp_mode: off` по умолчанию); опционально `resources` (`5` URI) или `bridge` (`1` тул `ngpowers_cli` `<= 1500 B`) |
 | **Крупные файлы и логи** | Файлы `>300` строк и логи сборок забивают контекст | **`-70–85%` токенов** за счёт AST `ngpowers repo-skeletonizer`, `code-map`, `context-slice` и `triage-*` дайджестов |
-| **Слой инструкций** | Длинные промпты и раздутый штат агентов | **`-41%` токенов** за счёт EN Agent Layer (`54` `SKILL.md` + `RULES.md`) и `agent_roster: lean` (`<= 5` субагентов) |
+| **Слой инструкций** | Длинные промпты и раздутый штат агентов | **`-41%` токенов** за счёт EN Agent Layer (`55` `SKILL.md` + `RULES.md`) и `agent_roster: lean` (`<= 5` субагентов) |
 | **Синхронизация спецификаций** | Статичные `docs/` тихо устаревают после коммитов | **Zero Spec Drift** через слияние `.delta.md` (`sync-delta-spec`), `detect-spec-drift` и `check-doc-slop --parity` |
 | **Тесты и безопасность** | Пропущенные ассерты, слабые проверки, тихие ошибки | **Test Honesty (`<0.5s`)**, `traceability`, diff-`mutate`, Risk-Adaptive CISO (до ASVS `L3`) и `Circuit Breaker` (`5` попыток) |
 | **Эксплуатация** | Хаотичный дебаг и небезопасные правки прода | **AI-PSLC** (`R0–R5` ACP-гейты), `<40`-строчный `ops-triage`, YAML-ранбуки и `Kill-Switch` |
@@ -111,7 +111,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 | **Командный SDD 2.0** | `pdlc-standard` | Фазы `0–4`, живые `.delta.md`-спецификации, параллельные волны и полные гейты | [Сайт](https://ngpowers.dev/docs/tracks/team-sdd-2/) · [Кейс 02](docs/cases/02-full-pdlc-feature-lifecycle.ru.md) |
 | **Ops и CISO-контроль** | `pslc-supervised` | `R2` HITL-одобрения, YAML-ранбуки, ops-триаж и модель угроз CISO | [Сайт](https://ngpowers.dev/docs/tracks/ops-ciso-guardrails/) · [Кейс 05](docs/cases/05-pslc-only-ops-triage-and-runbooks.ru.md) |
 
-### Все 10 пресетов (`54` навыка, MCP 2.0 `off` по умолчанию)
+### Все 10 пресетов (`55` навыков, MCP 2.0 `off` по умолчанию)
 
 | Пресет | Контур | Глубина / ACP | Навыки | MCP 2.0 (`off` \| `resources` \| `bridge`) | Для чего лучше |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -147,8 +147,8 @@ flowchart LR
 * **Lean Harness и Multi-IDE хуки (`ngpowers agy-hooks`, `dispatch`, `context-audit`):** контролируют бюджет Turn-0, `in_scope_files` Scope Guard, редакцию секретов, сжатие логов `run-compact` и самотесты `harness-eval`.
 * **Качество, TDD и безопасность (`ngpowers test-honesty`, `enforce-coverage`, `owasp-scan`, `mutate`):** diff-first верификация, `6` декларативных политик (`PREVENT/DETECT/ENFORCE`), SHA-256 цепочка `audit.jsonl` и lockfile-аудит `skill-audit`.
 * **CI-независимый релизный мост (`ngpowers release`):** запускает, ожидает без траты LLM-токенов, сжимает упавшие логи CI (`<= 2 KB`) и откатывает релизы в GitHub Actions, Gitea/Forgejo/GitVerse, GitLab CI, Jenkins, Bitbucket Pipelines и `custom_cli` по контракту `ReleaseVerdict v1` (`release-verdict.json` / `NGP_RELEASE_VERDICT_V1`).
-* **CLI-first и опциональный MCP 2.0 (`111` команд, `9` групп):** используйте `ngpowers --help` или `ngpowers help --search <keyword>` (короткий алиас `ngp`). MCP по умолчанию `off` (`0` тулов); при необходимости включите `--mcp-mode resources` (`5` read-only `ngpowers://` URI) или `--mcp-mode bridge` (`1` динамический тул `ngpowers_cli`).
-* **Ортогональные аддоны (`events`, `templates`):** опциональный Pull-First демон событий (`--events on|off`) с дедупом и веб-кокпитом, а также пакеты шаблонов EN/RU/custom (`ngpowers templates`).
+* **CLI-first и опциональный MCP 2.0 (`113` команд, `9` групп):** используйте `ngpowers --help` или `ngpowers help --search <keyword>` (короткий алиас `ngp`). MCP по умолчанию `off` (`0` тулов); при необходимости включите `--mcp-mode resources` (`5` read-only `ngpowers://` URI) или `--mcp-mode bridge` (`1` динамический тул `ngpowers_cli`).
+* **Ортогональные аддоны (`events`, `board`, `templates`):** опциональный Pull-First демон событий (`--events on|off`) с дедупом и веб-кокпитом, опциональный локальный Kanban-аддон (**Beta**, read/визуализация статусов задач, `--board on|off`, порт по умолчанию `27420`, синхронизация агента `ngpowers board pickup --start|--complete|--task-status`, HITL-синхронизация `ngpowers prompt`, Context Brief превью промпта и opt-in Antigravity `board.mcp_app: true`), а также пакеты шаблонов EN/RU/custom (`ngpowers templates`).
 
 ---
 
@@ -170,6 +170,7 @@ flowchart LR
 | Кейс 09 — Событийный демон и дедупликация | [09-event-driven-daemon](https://ngpowers.dev/docs/cases/09-event-driven-daemon-and-dedup/) | [docs/cases/09-event-driven-daemon-and-dedup.ru.md](docs/cases/09-event-driven-daemon-and-dedup.ru.md) |
 | Кейс 10 — Lean Harness, бюджет контекста и хуки | [10-lean-harness](https://ngpowers.dev/docs/cases/10-lean-harness-context-budget-and-hooks/) | [docs/cases/10-lean-harness-context-budget-and-hooks.ru.md](docs/cases/10-lean-harness-context-budget-and-hooks.ru.md) |
 | Кейс 11 — CI/CD Release Bridge и ReleaseVerdict v1 | [11-cicd-release-bridge](https://ngpowers.dev/docs/cases/11-cicd-release-bridge-and-verdict/) | [docs/cases/11-cicd-release-bridge-and-verdict.ru.md](docs/cases/11-cicd-release-bridge-and-verdict.ru.md) |
+| Кейс 12 — Локальный Kanban-аддон, HITL и Antigravity MCP App (Beta) | [12-local-kanban-board](https://ngpowers.dev/docs/cases/12-local-kanban-board-and-hitl/) | [docs/cases/12-local-kanban-board-and-hitl.ru.md](docs/cases/12-local-kanban-board-and-hitl.ru.md) |
 
 ---
 

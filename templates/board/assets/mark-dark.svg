@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ngp-wr-dark" x1="8" y1="48" x2="56" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+  <!-- Wave Runner #29 — Swiss Graphite (Dark theme) -->
+  <path d="M8 42H24L19 52H8V42Z" fill="#F8FAFC"/>
+  <path d="M18 27H42L37 37H13L18 27Z" fill="#94A3B8"/>
+  <path d="M28 12H56L51 22H23L28 12Z" fill="url(#ngp-wr-dark)"/>
+</svg>

@@ -16,7 +16,7 @@ from ngpowers.core.config import bootstrap_framework_paths, get_project_root, lo
 bootstrap_framework_paths()
 
 RE_SECRET_PATTERNS = [
-    re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),

@@ -336,3 +336,9 @@ skills:
     min_depth: lite
     stack: null
     addon: events
+  ngpowers-board:
+    pack: addons
+    subscope: all
+    min_depth: lite
+    stack: null
+    addon: board

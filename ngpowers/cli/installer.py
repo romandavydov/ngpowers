@@ -207,13 +207,42 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
     default_stacks = ",".join(detected["detected_stacks"])
     raw_stacks = ask("  Stacks (comma-separated)", default_stacks)
     stacks = [s.strip() for s in raw_stacks.split(",") if s.strip()]
-    raw_addons = ask("  Optional addons (comma-separated, if any)", "")
-    addons = [a.strip() for a in raw_addons.split(",") if a.strip()]
+    raw_addons = ask("  Optional addons (comma-separated, e.g. events,board)", "")
+    addons = [a.strip().lower() for a in raw_addons.split(",") if a.strip()]
+
+    board_setup: Optional[Dict[str, Any]] = None
+    if "board" in addons:
+        print("  [Board Addon] Local Kanban cockpit configuration:")
+        raw_port = ask("    Board port (1024-65535)", "27420")
+        try:
+            b_port = int(raw_port)
+            if not (1024 <= b_port <= 65535):
+                b_port = 27420
+        except ValueError:
+            b_port = 27420
+        b_launch = {"1": "on_demand", "2": "auto_on_ide"}.get(
+            ask("    Launch mode (1=on_demand, 2=auto_on_ide)", "1"),
+            "on_demand",
+        )
+        b_driver = ask(
+            "    Execution driver (auto / antigravity / cli_runner / builtin_llm / ide_pickup)",
+            "auto",
+        ).strip().lower() or "auto"
+        board_setup = {
+            "port": b_port,
+            "launch_mode": b_launch,
+            "execution_driver": b_driver,
+            "mcp_app": False,
+        }
 
     print("\nStep 5 - Target IDEs & Base Branch:")
     default_ides = ",".join(detected["detected_ides"] or ["antigravity"])
     raw_ides = ask(f"  IDEs ({', '.join(SUPPORTED_ENVS)})", default_ides)
     ides = [i.strip() for i in raw_ides.split(",") if i.strip() in SUPPORTED_ENVS] or ["antigravity"]
+    # Double-gate: prompt for Antigravity MCP App ONLY when BOTH board addon AND antigravity IDE are selected
+    if board_setup is not None and "antigravity" in ides:
+        ans_mcp_app = ask("  Enable native Antigravity MCP App board panel (aux_pane/global)? [y/N]", "n")
+        board_setup["mcp_app"] = ans_mcp_app.strip().lower() in ("y", "yes", "true", "1")
     target_branch = ask("  Target Git Branch (main / master / develop)", detected.get("default_branch") or "main")
 
     detected_testing = detected.get("detected_testing") or {}
@@ -360,6 +389,7 @@ def run_interactive_wizard(target_dir: str) -> Dict[str, Any]:
             "deploy_target": "local",
         } if runtime_mode else None,
         "observability_setup": obs_setup,
+        "board_setup": board_setup,
         "init_product_context": init_product_ctx,
         "bridge_transport": "local_db",
         "stacks": stacks,
@@ -397,6 +427,11 @@ def install_ngpowers(
     quiet: bool = False,
     onboard_pslc: bool = False,
     events_toggle: Optional[str] = None,
+    board_toggle: Optional[str] = None,
+    board_port: Optional[int] = None,
+    board_launch: Optional[str] = None,
+    board_driver: Optional[str] = None,
+    board_mcp_app: Optional[str] = None,
     org_mode: Optional[str] = None,
     agent_roster: Optional[str] = None,
     include_admin_skills: Optional[bool] = None,
@@ -430,7 +465,9 @@ def install_ngpowers(
     elif selected_envs:
         selected_envs = list(selected_envs)
     else:
-        selected_envs = (profile or {}).get("ides") or auto_discover_envs(target_dir)
+        raw_prof = existing_raw_cfg.get("profile") if isinstance(existing_raw_cfg.get("profile"), dict) else {}
+        existing_ides = [str(i).strip().lower() for i in (raw_prof.get("ides") or []) if str(i).strip()]
+        selected_envs = (profile or {}).get("ides") or existing_ides or auto_discover_envs(target_dir)
 
     ngpowers_dir = os.path.join(target_dir, ".ngpowers")
     os.makedirs(ngpowers_dir, exist_ok=True)
@@ -534,6 +571,12 @@ def install_ngpowers(
             addons_list.append("events")
     elif events_toggle == "off":
         addons_list = [a for a in addons_list if a != "events"]
+    # Orthogonal ngpowers-board addon toggle (`--board on|off`; independent of events)
+    if board_toggle == "on":
+        if "board" not in addons_list:
+            addons_list.append("board")
+    elif board_toggle == "off":
+        addons_list = [a for a in addons_list if a != "board"]
     resolved_profile["addons"] = addons_list
 
     effective_scope = str(resolved_profile.get("install_scope", "project")).lower()
@@ -759,11 +802,49 @@ def install_ngpowers(
     elif events_toggle == "off":
         ev_section["enabled"] = False
 
+    # Sync orthogonal board addon settings into config.yml non-destructively (independent of events)
+    board_wizard_setup = (profile or {}).get("board_setup")
+    board_section = cfg_data.setdefault("board", {})
+    if board_toggle == "on" or "board" in addons_list:
+        board_section["enabled"] = True
+    elif board_toggle == "off":
+        board_section["enabled"] = False
+        board_section["mcp_app"] = False
+
+    if isinstance(board_wizard_setup, dict):
+        if board_wizard_setup.get("port") is not None:
+            board_section["port"] = int(board_wizard_setup["port"])
+        if board_wizard_setup.get("launch_mode"):
+            board_section["launch_mode"] = str(board_wizard_setup["launch_mode"])
+        if board_wizard_setup.get("execution_driver"):
+            board_section["execution_driver"] = str(board_wizard_setup["execution_driver"])
+        if board_wizard_setup.get("mcp_app") is not None:
+            board_section["mcp_app"] = bool(board_wizard_setup["mcp_app"])
+
+    if board_port is not None:
+        if not (1024 <= int(board_port) <= 65535):
+            raise ValueError(f"Invalid --board-port '{board_port}'. Must be between 1024 and 65535.")
+        board_section["port"] = int(board_port)
+    if board_launch is not None:
+        board_section["launch_mode"] = str(board_launch)
+    if board_driver is not None:
+        board_section["execution_driver"] = str(board_driver)
+
+    eff_ides = [str(e).strip().lower() for e in (selected_envs or resolved_profile.get("ides") or [])]
+    if board_mcp_app == "off":
+        board_section["mcp_app"] = False
+    elif board_mcp_app == "on":
+        # Double-gate: allow mcp_app ONLY when BOTH board addon AND antigravity IDE are active
+        board_section["mcp_app"] = ("board" in addons_list) and ("antigravity" in eff_ides)
+    elif not ("board" in addons_list and "antigravity" in eff_ides):
+        board_section["mcp_app"] = False
+
     # Remove transient wizard helper keys from saved profile
     obs_wizard_setup = (profile or {}).get("observability_setup")
     init_prod_ctx_wizard = bool((profile or {}).get("init_product_context", False))
     resolved_profile.pop("pslc_runtime", None)
     resolved_profile.pop("observability_setup", None)
+    resolved_profile.pop("board_setup", None)
     resolved_profile.pop("init_product_context", None)
     cfg_data["profile"] = dict(resolved_profile)
     cfg_data.setdefault("templates", {})["pack"] = eff_pack
@@ -1153,6 +1234,7 @@ def install_ngpowers(
             include_stdio_type=False,
             mcp_mode=mcp_mode,
             ephemeral_uvx=ephemeral_uvx,
+            ide_key="vscode",
         )
         mcp_config["servers"]["ngpowers-triage"] = _mcp_server_entry(
             ngpowers_root,
@@ -1160,6 +1242,7 @@ def install_ngpowers(
             include_stdio_type=True,
             mcp_mode=mcp_mode,
             ephemeral_uvx=ephemeral_uvx,
+            ide_key="vscode",
         )
         with open(mcp_json_path, "w", encoding="utf-8") as f:
             json.dump(mcp_config, f, indent=2)
@@ -1513,6 +1596,11 @@ def main() -> None:
     parser.add_argument("--no-cli", dest="cli", action="store_false", help="Skip pip editable CLI registration")
     parser.add_argument("--onboard-pslc", action="store_true", help="Automatically run AI-PSLC operational onboarding for pslc/e2e profiles")
     parser.add_argument("--events", choices=["on", "off"], default=None, help="Enable or disable the orthogonal ngpowers-events addon")
+    parser.add_argument("--board", choices=["on", "off"], default=None, help="Enable or disable the orthogonal ngpowers-board Kanban addon")
+    parser.add_argument("--board-port", type=int, default=None, help="Default loopback port for the local Kanban board (default: 27420)")
+    parser.add_argument("--board-launch", choices=["on_demand", "auto_on_ide"], default=None, help="Board launch mode (on_demand | auto_on_ide)")
+    parser.add_argument("--board-driver", choices=["auto", "antigravity", "cli_runner", "builtin_llm", "ide_pickup"], default=None, help="Execution driver for board commands")
+    parser.add_argument("--board-mcp-app", choices=["on", "off"], default=None, help="Enable opt-in Antigravity MCP App board panel (requires --board on and antigravity IDE)")
     parser.add_argument(
         "--org-mode",
         choices=["solo", "small_team", "platform_enabling"],
@@ -1568,7 +1656,20 @@ def main() -> None:
     )
 
     has_explicit_override = any(
-        v is not None for v in (args.org_mode, args.agent_roster, args.include_admin_skills, args.mcp_mode, args.lang, args.template_pack)
+        v is not None
+        for v in (
+            args.org_mode,
+            args.agent_roster,
+            args.include_admin_skills,
+            args.mcp_mode,
+            args.lang,
+            args.template_pack,
+            args.board,
+            args.board_port,
+            args.board_launch,
+            args.board_driver,
+            args.board_mcp_app,
+        )
     )
     wizard_profile = None
     use_wizard = (
@@ -1576,6 +1677,7 @@ def main() -> None:
         and not args.non_interactive
         and not args.preset
         and not args.events
+        and not args.board
         and sys.stdin.isatty()
     )
     if use_wizard:
@@ -1592,6 +1694,11 @@ def main() -> None:
             quiet=args.quiet,
             onboard_pslc=args.onboard_pslc,
             events_toggle=args.events,
+            board_toggle=args.board,
+            board_port=args.board_port,
+            board_launch=args.board_launch,
+            board_driver=args.board_driver,
+            board_mcp_app=args.board_mcp_app,
             org_mode=args.org_mode,
             agent_roster=args.agent_roster,
             include_admin_skills=args.include_admin_skills,

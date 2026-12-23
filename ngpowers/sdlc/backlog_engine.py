@@ -695,6 +695,9 @@ def promote_backlog_item(
     appetite_norm = str(row[6] or "").strip().upper()
     item_type = "epic" if appetite_norm in ("M", "L") else "task"
     svc_id = str(row[2] or "").strip()
+    hypothesis_raw = str(row[5] or "").strip()
+    kpi_raw = str(row[10] or "").strip()
+    out_scope_raw = str(row[11] or "").strip()
 
     if task_id:
         allocated_task_id = validate_safe_identifier(task_id, "task_id")
@@ -708,6 +711,9 @@ def promote_backlog_item(
             backlog_item_id=item_id,
             accountable_human=eff_approver,
             owner_role="ngpowers-product-owner",
+            description=hypothesis_raw,
+            constraints_text=out_scope_raw,
+            acceptance_criteria=kpi_raw,
         )
         allocated_task_id = created["task_id"]
     slug = _slugify(row[3])
@@ -716,6 +722,7 @@ def promote_backlog_item(
     artifact_rel = f"{rel_active_base}/{allocated_task_id}_{slug}"
     artifact_abs = ensure_within_root(root, artifact_rel, label="artifact_dir")
     os.makedirs(artifact_abs, exist_ok=True)
+    spec_rel = f"{artifact_rel}/purpose.md"
 
     branch_name = f"feat/{allocated_task_id}_{slug}"
     effective_track = "lite" if (depth == "lite" or appetite_norm in ("XS", "S")) else "full"
@@ -729,7 +736,22 @@ def promote_backlog_item(
         item_type=item_type,
         title=row[3],
         service_id=svc_id,
+        spec_path=spec_rel,
         status="active",
+    )
+    db.run_query(
+        """
+        UPDATE tasks
+        SET description = CASE WHEN COALESCE(description, '') = '' THEN ? ELSE description END,
+            constraints_text = CASE WHEN COALESCE(constraints_text, '') = '' THEN ? ELSE constraints_text END,
+            acceptance_criteria = CASE WHEN COALESCE(acceptance_criteria, '') = '' THEN ? ELSE acceptance_criteria END,
+            spec_path = CASE WHEN COALESCE(spec_path, '') = '' THEN ? ELSE spec_path END,
+            backlog_item_id = CASE WHEN COALESCE(backlog_item_id, '') = '' THEN ? ELSE backlog_item_id END,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE task_id = ?;
+        """,
+        (hypothesis_raw, out_scope_raw, kpi_raw, spec_rel, item_id, allocated_task_id),
+        commit=True,
     )
 
     from ngpowers.core.config import resolve_project_language

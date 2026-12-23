@@ -257,6 +257,19 @@ def run_hygiene(
     if prune_worktrees:
         result["worktrees"] = prune_empty_worktrees(root)
     result["worktrees_usage"] = inspect_worktree_usage(root, stale_days=eff_stale_days)
+
+    try:
+        from ngpowers.core.config import get_board_config
+        from ngpowers.core.state_db import StateDB, resolve_db_path
+
+        db_path = resolve_db_path(project_root=root)
+        if os.path.isfile(db_path):
+            ttl_hours = float(get_board_config(root).get("prompt_ttl_hours", 24))
+            with StateDB(db_path) as db:
+                cleaned_prompts = db.cleanup_human_prompts(older_than_hours=ttl_hours)
+            result["human_prompts"] = {"cleaned": cleaned_prompts, "ttl_hours": ttl_hours}
+    except Exception:
+        pass
     return result
 
 

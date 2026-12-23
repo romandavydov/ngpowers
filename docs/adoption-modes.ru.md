@@ -33,7 +33,7 @@ flowchart TD
 
 ## 2. Матрица всех 10 пресетов
 
-| Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 54) | Режим MCP 2.0 | Ссылка на кейс |
+| Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 55) | Режим MCP 2.0 | Ссылка на кейс |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `off` / `resources` / `bridge` | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.ru.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.ru.md) |
 | **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `off` / `resources` / `bridge` | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.ru.md) |
@@ -46,7 +46,7 @@ flowchart TD
 | **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **31** | `off` / `resources` / `bridge` | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.ru.md), [Кейс 7: AI PO](cases/07-ai-product-owner-continuous-discovery.ru.md) |
 | **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **32** | `off` / `resources` / `bridge` | [Кейс 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.ru.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.ru.md) |
 
-> Остальные навыки до `54` — admin/meta пакет (`+5` навыков при `include_admin_skills: true`, по умолчанию `false` для экономии Turn-0 контекста), языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональный аддон `events` (`ngpowers-events-setup`, `ngpowers-events-ops`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
+> Остальные навыки до `55` — admin/meta пакет (`+5` навыков при `include_admin_skills: true`, по умолчанию `false` для экономии Turn-0 контекста), языковые и доменные паки (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`) и ортогональные аддоны (`events`: `ngpowers-events-setup`, `ngpowers-events-ops`; `board`: `ngpowers-board`), которые подключаются профилем в `.ngpowers/profile.yml` или автодетектом.
 
 ---
 
@@ -77,8 +77,9 @@ flowchart TD
 * `circuit_breaker.max_parallel_dev_subagents`: `5` (ограничение одновременного fan-out при запуске волн и стримов через `/ngpowers-run` и `ngpowers run-preflight`).
 * `security.risk_adaptive`: `true` — автоматический выбор максимальной глубины CISO ASVS L3 на высокорисковых диффах (`high_risk_path_patterns`) и облегчённого прохода на UI/доках.
 * `context_budget:` задаёт пороги для `ngpowers context-audit` (включая `scoped_rule_warn_bytes: 12288` и bloat-аудит worktrees/skills/артефактов) и `ngpowers hygiene`.
+* `board:` настраивает локальный оффлайн Kanban-аддон (**Beta**, read/визуализация статусов задач, порт по умолчанию `27420`, `host: "127.0.0.1"`, `execution_driver`, `dnd_execution_policy`, синхронизацию агента `ngpowers board pickup --start|--complete|--task-status`, HITL-синхронизацию `ngpowers prompt`, Context Brief превью промпта через `POST /api/prompt-preview` и opt-in `board.mcp_app: false` для Antigravity).
 
-Практический пример настройки и проверки — в [Кейсе 10: Lean Harness](cases/10-lean-harness-context-budget-and-hooks.ru.md).
+Практические примеры настройки и проверки — в [Кейсе 10: Lean Harness](cases/10-lean-harness-context-budget-and-hooks.ru.md) и [Кейсе 12: Локальный Kanban-аддон и HITL](cases/12-local-kanban-board-and-hitl.ru.md).
 
 ---
 
@@ -120,10 +121,18 @@ ngpowers events init --dir .
 
 # Отключение событийного аддона без потери истории state.db:
 ngpowers reconfigure --dir . --events off --env cursor antigravity vscode
+
+# 5. (Опционально) Подключаем ортогональный локальный Kanban-аддон (Beta)
+ngpowers reconfigure --dir . --board on --board-port 27420 --board-mcp-app on --env antigravity
+ngpowers board up --background
+
+# Отключение Kanban-аддона без потери истории state.db:
+ngpowers reconfigure --dir . --board off --env antigravity
 ```
 При `reconfigure`:
 * добавляются новые навыки и обновляется `.vscode/mcp.json` под новый профиль (`pdlc` -> `e2e`);
 * при `--events on` монтируются навыки `ngpowers-events-setup` и `ngpowers-events-ops` (управление через `ngpowers events ...` CLI, а при `mcp_mode: resources|bridge` также доступен ресурс `ngpowers://events/inbox`); при `--events off` они полностью очищаются;
+* при `--board on` монтируется `ngpowers-board` и включается секция `board:` (с opt-in `board.mcp_app: true` только при выбранной IDE Antigravity); при `--board off` он аккуратно отключается;
 * удаляются ссылки IDE, которые были исключены из `--env`;
 * пользовательский `.ngpowers/config.yml` и история `state.db` сохраняются.
 

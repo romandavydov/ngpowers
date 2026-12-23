@@ -848,6 +848,13 @@ def get_events_config(project_root=None):
     events = cfg.get("events")
     return events if isinstance(events, dict) else get_default_config()["events"]
 
+
+def get_board_config(project_root=None):
+    """Returns the merged `board` configuration block with defaults applied."""
+    cfg = load_config(project_root)
+    board = cfg.get("board")
+    return board if isinstance(board, dict) else get_default_config()["board"]
+
 _NODE_MODULES_MODE_ALIASES = {
     "auto": "auto",
     "isolate": "isolate",

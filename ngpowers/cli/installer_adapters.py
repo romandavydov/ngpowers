@@ -458,12 +458,21 @@ def _mcp_server_entry(
     include_stdio_type: bool = False,
     mcp_mode: str = "resources",
     ephemeral_uvx: bool = False,
+    ide_key: Optional[str] = None,
+    allow_off: bool = False,
 ) -> Dict[str, Any]:
-    """Build MCP 2.0 server entry (--mode resources | bridge)."""
+    """Build MCP 2.0 server entry (--mode resources | bridge, or off when opt-in MCP App is mounted)."""
     mode = str(mcp_mode or "resources").strip().lower()
-    if mode not in ("resources", "bridge"):
+    allowed_modes = ("off", "resources", "bridge") if allow_off else ("resources", "bridge")
+    if mode not in allowed_modes:
         mode = "resources"
     if ephemeral_uvx:
+        env_map: Dict[str, str] = {
+            "PROJECT_ROOT": target_dir,
+            "NGPOWERS_MCP_MODE": mode,
+        }
+        if ide_key:
+            env_map["NGPOWERS_IDE"] = str(ide_key).strip().lower()
         entry: Dict[str, Any] = {
             "command": "ngpowers",
             "args": [
@@ -471,12 +480,17 @@ def _mcp_server_entry(
                 "--mode",
                 mode,
             ],
-            "env": {
-                "PROJECT_ROOT": target_dir,
-                "NGPOWERS_MCP_MODE": mode,
-            },
+            "env": env_map,
         }
     else:
+        env_map = {
+            "FRAMEWORK_ROOT": ngpowers_root,
+            "PROJECT_ROOT": target_dir,
+            "PYTHONPATH": ngpowers_root,
+            "NGPOWERS_MCP_MODE": mode,
+        }
+        if ide_key:
+            env_map["NGPOWERS_IDE"] = str(ide_key).strip().lower()
         entry = {
             "command": sys.executable,
             "args": [
@@ -485,12 +499,7 @@ def _mcp_server_entry(
                 "--mode",
                 mode,
             ],
-            "env": {
-                "FRAMEWORK_ROOT": ngpowers_root,
-                "PROJECT_ROOT": target_dir,
-                "PYTHONPATH": ngpowers_root,
-                "NGPOWERS_MCP_MODE": mode,
-            },
+            "env": env_map,
         }
     if include_stdio_type:
         entry = {"type": "stdio", **entry}
@@ -608,8 +617,15 @@ def _sync_antigravity_discovery(
     with open(os.path.join(plugin_dir, "plugin.json"), "w", encoding="utf-8") as f:
         json.dump(plugin_meta, f, indent=2)
 
+    cfg = load_config(target_dir) or {}
+    prof_cfg = cfg.get("profile") if isinstance(cfg.get("profile"), dict) else {}
+    board_cfg = cfg.get("board") if isinstance(cfg.get("board"), dict) else {}
+    cfg_addons = {str(a).strip().lower() for a in (prof_cfg.get("addons") or []) if str(a).strip()}
+    board_mcp_app_active = ("board" in cfg_addons) and bool(board_cfg.get("enabled", False)) and bool(board_cfg.get("mcp_app", False))
+    eff_mcp_mode = str(mcp_mode or "off").strip().lower()
+
     mcp_cfg_path = os.path.join(plugin_dir, "mcp_config.json")
-    if str(mcp_mode or "off").strip().lower() == "off":
+    if eff_mcp_mode == "off" and not board_mcp_app_active:
         if os.path.lexists(mcp_cfg_path):
             try:
                 os.unlink(mcp_cfg_path)
@@ -622,15 +638,16 @@ def _sync_antigravity_discovery(
                     ngpowers_root,
                     target_dir,
                     include_stdio_type=False,
-                    mcp_mode=mcp_mode,
+                    mcp_mode=eff_mcp_mode,
                     ephemeral_uvx=ephemeral_uvx,
+                    ide_key="antigravity",
+                    allow_off=board_mcp_app_active,
                 )
             }
         }
         with open(mcp_cfg_path, "w", encoding="utf-8") as f:
             json.dump(mcp_cfg, f, indent=2)
 
-    cfg = load_config(target_dir) or {}
     hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
     hooks_enabled = hooks_cfg.get("enabled", True) is not False
 

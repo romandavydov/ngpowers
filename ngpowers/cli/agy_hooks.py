@@ -538,6 +538,58 @@ def _handle_session_start(project_root: str) -> Dict[str, Any]:
         f"Active tasks: {', '.join(active_tasks) if active_tasks else 'none'}",
         f"Open worktrees: {wt_count} (mandatory={bool(wt_cfg.get('mandatory', False))})",
     ]
+    board_cfg = cfg.get("board") if isinstance(cfg.get("board"), dict) else {}
+    if bool(board_cfg.get("enabled", False)):
+        try:
+            from ngpowers.board.server import ensure_board_running, is_board_running
+
+            if str(board_cfg.get("launch_mode") or "on_demand").strip().lower() == "auto_on_ide":
+                wake = ensure_board_running(project_root)
+                rt = wake.get("runtime") if isinstance(wake, dict) else None
+                if rt and rt.get("url"):
+                    lines.append(f"Board: {rt['url']}")
+                else:
+                    lines.append("Board: starting (run `ngpowers board url`)")
+            else:
+                rt = is_board_running(project_root)
+                if rt and rt.get("url"):
+                    lines.append(f"Board: {rt['url']}")
+        except Exception:
+            pass
+        if os.path.isfile(db_path):
+            try:
+                from ngpowers.core.state_db import StateDB
+
+                with StateDB(db_path) as db:
+                    pending_cmds_raw = db.list_board_commands(status="PENDING", limit=5)
+                    dispatched_raw = db.list_board_commands(status="DISPATCHED", limit=5)
+                    seen_cmd_ids = set()
+                    pickup_cmds = []
+                    for cmd in list(pending_cmds_raw) + [
+                        c for c in dispatched_raw if str(c.get("driver") or "").lower() in ("antigravity", "ide_pickup")
+                    ]:
+                        cid = str(cmd.get("cmd_id") or "")
+                        if cid and cid not in seen_cmd_ids:
+                            seen_cmd_ids.add(cid)
+                            pickup_cmds.append(cmd)
+                    pending_prompts = db.list_human_prompts(status="PENDING", limit=5)
+                if pickup_cmds:
+                    cmd_summary = ", ".join(
+                        f"{c['cmd_id']}({c['command_type']}:{c.get('task_id') or '-'})"
+                        for c in pickup_cmds[:3]
+                    )
+                    lines.append(
+                        f"Board queued commands ({len(pickup_cmds)}): {cmd_summary} — run `ngpowers board pickup <CMD-ID>`"
+                    )
+                if pending_prompts:
+                    prm_summary = ", ".join(
+                        f"{p['prompt_id']}({p['task_id']})" for p in pending_prompts[:3]
+                    )
+                    lines.append(
+                        f"Board pending HITL prompts ({len(pending_prompts)}): {prm_summary} — run `ngpowers prompt list`"
+                    )
+            except Exception:
+                pass
     if warnings:
         lines.append(f"Budget warnings: {', '.join(warnings)} (run `ngpowers context-audit` / `ngpowers hygiene`)")
 

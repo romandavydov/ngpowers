@@ -2,7 +2,7 @@
 
 # NGPowers Documentation (`v2.3.0`)
 
-This hub brings together architecture details, measured engineering benefits, the adoption matrix (from minimal `PDLC Lite` to closed-loop `PDLC + AI-PSLC`), and 11 step-by-step workflows with exact CLI and MCP commands.
+This hub brings together architecture details, measured engineering benefits, the adoption matrix (from minimal `PDLC Lite` to closed-loop `PDLC + AI-PSLC`), and 12 step-by-step workflows with exact CLI and MCP commands.
 
 ---
 
@@ -23,7 +23,8 @@ This hub brings together architecture details, measured engineering benefits, th
 | Enable **Event-Driven Continuous AI (Pull-First Daemon, Dedup + Event Doctor, 3-channel backlog)** on top of PDLC/PSLC | [09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md) | Any preset + `--events on` (`addon: events`) |
 | Tune **Turn-0 context budget, CLI-First (`mcp_mode: off`), multi-IDE hooks, and Harness Eval** | [10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md) | Any preset (`mcp_mode: off \| resources \| bridge`, `agent_roster: lean`) |
 | Trigger, wait at **0 LLM tokens**, triage, and roll back **external CI/CD releases (`ReleaseVerdict v1`)** | [11-cicd-release-bridge-and-verdict.md](cases/11-cicd-release-bridge-and-verdict.md) | `pslc-supervised` / `e2e-standard` / `e2e-strict` |
-| Inspect **skill security, honesty, and SHA-256 integrity (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | All `54` skills + SHA-256 lockfile |
+| Run the **offline Local Kanban Board (Beta, `ngpowers board`)**, `ngpowers prompt` HITL sync, and opt-in Antigravity MCP App | [12-local-kanban-board-and-hitl.md](cases/12-local-kanban-board-and-hitl.md) | Any preset + `--board on` (`addon: board`) |
+| Inspect **skill security, honesty, and SHA-256 integrity (`ngpowers skill-audit`)** | [skill-audit-report.md](skill-audit-report.md) | All `55` skills + SHA-256 lockfile |
 | Run Security / Code Review aligned with **CWE / OWASP Top 10:2025 / AI AppSec 2026** | [../templates/security/INDEX.md](../templates/security/INDEX.md) | `triage-security auto` / `security-surface` |
 
 ---
@@ -47,6 +48,7 @@ flowchart LR
     MODES -->|"Addon --events on"| C9["09: Event-Driven Daemon & Dedup"]
     MODES -->|"Lean Harness"| C10["10: Turn-0, Hooks & Harness Eval"]
     MODES -->|"CI/CD Bridge"| C11["11: Release Bridge & Verdict v1"]
+    MODES -->|"Addon --board on"| C12["12: Local Kanban Board (Beta)"]
 ```
 
 ---
@@ -64,8 +66,8 @@ flowchart LR
   7. Internal framework hardening (Guardrails, Kill-Switch, Path Traversal and Command Injection guards, SQLite `WAL`, bounded `.dev` -> `.ru` mirror failover via `ngpowers network`, non-editable wheel).
   8. Observability (`DORA`, `SDD Ratio`, `Bus-Factor/SPOF`, `Delegation ROI`, `CLI Friction`, OpenTelemetry, `ONTOLOGY.yml`, `Portfolio Radar`).
   9. Lean Harness & CLI-First: `mcp_mode: off` (`0` MCP tools by default, plus `resources` with `5` read-only URIs and `bridge` with `1` `ngpowers_cli` bridge), `agent_roster: lean`, multi-IDE hooks `ngpowers agy-hooks` (Antigravity, Claude Code, Cursor) + GigaCode support, hardware and post-hoc `git diff` Scope Guard (`in_scope_files` / `out_of_scope_files`), `max_parallel_dev_subagents`, self-evals, and `ngpowers test` (from an NGPowers source checkout).
-* **[adoption-modes.md](adoption-modes.md)** — practical guide to choosing integration depth: matrix of all `10` presets (`10–32` base skills with `include_admin_skills: false`, up to `37` with `admin`, and `54` total with stacks/events), `--scope project` vs. `--scope global`, MCP 2.0 modes (`off`: `0`, `resources`: `0` tools / `5` read-only URIs, `bridge`: `1` tool `ngpowers_cli` / `5` URIs), `agent_roster: lean | full`, multi-IDE targets (`antigravity`, `claude`, `cursor`, `opencode`, `gigacode`), upgrade paths, and clean uninstall.
-* **[skill-audit-report.md](skill-audit-report.md)** — hybrid audit scorecard across all `54` skills (`ngpowers skill-audit`: built-in `SPEC/ERR/HON/SEC` engine + `SkillSpector` + `cisco-ai-skill-scanner`, `--fail-on low` with `0` active findings, `--prune-baseline` / `--fail-on-stale-baseline`, local `data/` exclusions) and SHA-256 lockfile integrity check.
+* **[adoption-modes.md](adoption-modes.md)** — practical guide to choosing integration depth: matrix of all `10` presets (`10–32` base skills with `include_admin_skills: false`, up to `37` with `admin`, and `55` total with stacks/events/board), `--scope project` vs. `--scope global`, MCP 2.0 modes (`off`: `0`, `resources`: `0` tools / `5` read-only URIs, `bridge`: `1` tool `ngpowers_cli` / `5` URIs), `agent_roster: lean | full`, multi-IDE targets (`antigravity`, `claude`, `cursor`, `opencode`, `gigacode`), upgrade paths, and clean uninstall.
+* **[skill-audit-report.md](skill-audit-report.md)** — hybrid audit scorecard across all `55` skills (`ngpowers skill-audit`: built-in `SPEC/ERR/HON/SEC` engine + `SkillSpector` + `cisco-ai-skill-scanner`, `--fail-on low` with `0` active findings, `--prune-baseline` / `--fail-on-stale-baseline`, local `data/` exclusions) and SHA-256 lockfile integrity check.
 
 ### Real-World Use Cases
 1. **[01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md)** — minimal overhead for small teams: `pdlc-lite`, `Intent-Lite`, two-phase `Fast Track` (with polyrepo `--repo-dir` and `--file` repo inference), and emergency `Hotfix` with automatic postmortem.
@@ -79,6 +81,7 @@ flowchart LR
 9. **[09-event-driven-daemon-and-dedup.md](cases/09-event-driven-daemon-and-dedup.md)** — orthogonal Event-Driven Continuous AI (`--events on`): Pull-First daemon with zero OS autostart (`auto_respawn_on_ide`), 2-tier deduplication with `Event Doctor`, 3-channel recommendation backlog (`Cockpit`/`CLI`/`MCP`), L1–L5 policies, and strict `NO SYNTHETIC IN PROD` enforcement.
 10. **[10-lean-harness-context-budget-and-hooks.md](cases/10-lean-harness-context-budget-and-hooks.md)** — tuning Lean Harness & CLI-First: `mcp_mode: off | resources | bridge`, `agent_roster: lean`, `include_admin_skills: false`, multi-IDE hooks (`ngpowers agy-hooks --format <antigravity|claude|cursor>` + `run-compact` guard), hardware Scope Guard, `max_parallel_dev_subagents` cap, auto-updated `code-map`, bloat audits (`context-audit`/`hygiene`), and `harness-eval`.
 11. **[11-cicd-release-bridge-and-verdict.md](cases/11-cicd-release-bridge-and-verdict.md)** — end-to-end **CI/CD Release Bridge (`ngpowers release`)**: Steps `0 -> 5` from installation and scoped `token_env` setup across 6 providers (`github_actions`, `gitea_actions` / Gitea / Forgejo / GitVerse, `gitlab_ci` incl. `job_name:`, `jenkins`, `bitbucket_pipelines`, `custom_cli`), zero-install `ReleaseVerdict v1`, HITL `R2` approval, zero-token blocking wait, `<= 2 KB` CI log triage, auto-ingest into `state.db` / `EventDoctor`, and rollback.
+12. **[12-local-kanban-board-and-hitl.md](cases/12-local-kanban-board-and-hitl.md)** — offline **Local Kanban Board (Beta, `ngpowers board`)**, read/visual task tracking, `ngpowers prompt` HITL sync (`409` first-writer-wins), preset-aware workflow Drag & Drop, `board pickup --start|--complete|--task-status` feedback loop, `4` execution drivers, and opt-in triple-gated Antigravity MCP App.
 
 ### Agent Security Invariants (2026 Standard)
 * **[../templates/security/INDEX.md](../templates/security/INDEX.md)** — concise security invariant checklists for AI coding agents (**Go**, **JS/TS/React**, **Python**, **Rust**, **C#**, **DevOps/CI/K8s**, and **QA/AppSec**).

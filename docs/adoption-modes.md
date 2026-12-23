@@ -33,7 +33,7 @@ flowchart TD
 
 ## 2. Matrix of All 10 Presets
 
-| Preset | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Skills (of 54) | MCP 2.0 Mode | Case Link |
+| Preset | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Skills (of 55) | MCP 2.0 Mode | Case Link |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `off` / `resources` / `bridge` | [Case 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 | **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `off` / `resources` / `bridge` | [Case 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
@@ -46,7 +46,7 @@ flowchart TD
 | **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **31** | `off` / `resources` / `bridge` | [Case 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Case 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
 | **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **32** | `off` / `resources` / `bridge` | [Case 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 
-> The remaining skills up to `54` belong to the `admin`/meta pack (`+5` skills when `include_admin_skills: true`, default `false` to preserve Turn-0 budget), language/domain packs (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`), and the orthogonal `events` addon (`ngpowers-events-setup`, `ngpowers-events-ops`), activated via `.ngpowers/profile.yml` or repository auto-detection.
+> The remaining skills up to `55` belong to the `admin`/meta pack (`+5` skills when `include_admin_skills: true`, default `false` to preserve Turn-0 budget), language/domain packs (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`), and orthogonal addons (`events`: `ngpowers-events-setup`, `ngpowers-events-ops`; `board`: `ngpowers-board`), activated via `.ngpowers/profile.yml` or repository auto-detection.
 
 ---
 
@@ -77,8 +77,9 @@ Turn-0 surface and hook behavior live in `.ngpowers/config.yml` (applied via `ng
 * `circuit_breaker.max_parallel_dev_subagents`: `5` (caps concurrent wave/stream fan-out in `/ngpowers-run` and `ngpowers run-preflight`).
 * `security.risk_adaptive`: `true` — triggers full ASVS L3 CISO depth on high-risk diffs (`high_risk_path_patterns`) and lighter passes on UI/docs edits.
 * `context_budget:` configures `ngpowers context-audit` thresholds (including `scoped_rule_warn_bytes: 12288` and worktree/skill/artifact bloat checks) and `ngpowers hygiene`.
+* `board:` configures the local offline Kanban board addon (**Beta**, read/visual status tracking, default port `27420`, `host: "127.0.0.1"`, `execution_driver`, `dnd_execution_policy`, `ngpowers board pickup --start|--complete|--task-status` agent sync, `ngpowers prompt` HITL sync, Context Brief prompt preview via `POST /api/prompt-preview`, and opt-in `board.mcp_app: false` for Antigravity).
 
-See the hands-on walkthrough in [Case 10: Lean Harness](cases/10-lean-harness-context-budget-and-hooks.md).
+See the hands-on walkthroughs in [Case 10: Lean Harness](cases/10-lean-harness-context-budget-and-hooks.md) and [Case 12: Local Kanban Board & HITL](cases/12-local-kanban-board-and-hitl.md).
 
 ---
 
@@ -120,10 +121,18 @@ ngpowers events init --dir .
 
 # Disable the events addon without losing state.db history:
 ngpowers reconfigure --dir . --events off --env cursor antigravity vscode
+
+# 5. (Optional) Enable orthogonal local Kanban board addon (Beta)
+ngpowers reconfigure --dir . --board on --board-port 27420 --board-mcp-app on --env antigravity
+ngpowers board up --background
+
+# Disable the board addon without losing state.db history:
+ngpowers reconfigure --dir . --board off --env antigravity
 ```
 During `reconfigure`:
 * new skills and `.vscode/mcp.json` update to match the new profile (`pdlc` -> `e2e`);
 * `--events on` mounts `ngpowers-events-setup` and `ngpowers-events-ops` (managed via `ngpowers events ...` CLI, plus `ngpowers://events/inbox` when `mcp_mode: resources|bridge`); `--events off` removes them cleanly;
+* `--board on` mounts `ngpowers-board` and enables `board:` settings (plus opt-in `board.mcp_app: true` only when Antigravity is selected); `--board off` removes it cleanly;
 * links for IDEs dropped from `--env` are removed;
 * user `.ngpowers/config.yml` overrides and `state.db` history remain intact.
 

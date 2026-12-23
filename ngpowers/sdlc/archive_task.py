@@ -473,6 +473,13 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
     db.set_artifact_dir(task_id, archive_rel_dir_posix)
     db.update_task_state(task_id, phase=4, status="completed")
 
+    cleaned_prompts = 0
+    try:
+        db.cancel_human_prompts(task_id=task_id, answered_via="system")
+        cleaned_prompts = db.cleanup_human_prompts(task_id=task_id)
+    except Exception:
+        cleaned_prompts = 0
+
     refreshed_maps = []
     try:
         from ngpowers.sdlc.repo_skeletonizer import refresh_component_code_maps
@@ -546,6 +553,8 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
         out_payload["ops_readiness"] = readiness_pkg
     if refreshed_maps:
         out_payload["refreshed_code_maps"] = refreshed_maps
+    if cleaned_prompts > 0:
+        out_payload["cleaned_human_prompts"] = cleaned_prompts
     _emit_close("completed")
     return out_payload
 

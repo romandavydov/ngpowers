@@ -203,6 +203,15 @@ CANONICAL_ERROR_CODES: Dict[str, str] = {
     "permission_denied": "io_error",
     "io_failed": "io_error",
     "sqlite_busy": "io_error",
+    "board_port_unavailable": "io_error",
+    "board_driver_config_invalid": "config_error",
+    "board_discovery_disabled": "validation_error",
+    "board_kill_switch_active": "gate_failed",
+    "board_dependency_blocked": "gate_failed",
+    "board_pol_prod_001_blocked": "gate_failed",
+    "board_workflow_transition_invalid": "validation_error",
+    "prompt_already_answered": "validation_error",
+    "prompt_not_found": "validation_error",
     "operation_timeout": "timeout_error",
     "cli_usage_error": "cli_usage_error",
     "cli_unknown_command": "cli_usage_error",
@@ -593,6 +602,13 @@ def classify_error(
             return "gate_failed", "release_hitl_required"
         if exit_code == 3:
             return "gate_failed", "gate_blocked"
+    if cmd == "prompt":
+        if exit_code == 4:
+            return "validation_error", "prompt_already_answered"
+        if exit_code == 1:
+            return "validation_error", "prompt_not_found"
+    if cmd == "board" and exit_code == 1:
+        return "validation_error", "validation_failed"
     if exit_code == 2:
         return "cli_usage_error", "cli_usage_error"
     if exit_code is not None and exit_code != 0:

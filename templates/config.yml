@@ -391,3 +391,21 @@ circuit_breaker:
   max_file_edits_without_check: 5 # Max consecutive source edits without running build/lint/test
   max_triage_errors: 5 # Halt and escalate after N consecutive identical triage failures
   max_parallel_dev_subagents: 5 # Maximum parallel dev subagents spawned per component/repository
+
+# --- Local Kanban Board Addon (profile.addons: ["board"]) ---
+board:
+  enabled: false # Enable local zero-Node Kanban cockpit (independent of events addon)
+  mcp_app: false # Opt-in Antigravity MCP App panel (requires board addon + antigravity IDE)
+  host: "127.0.0.1" # Loopback-only bind host
+  port: 27420 # Default port (outside common OSS & OS ephemeral ranges)
+  port_fallback: true # Auto-select next free port if default is busy (multi-project support)
+  port_range_end: 27439 # Upper bound for port fallback scan
+  launch_mode: "on_demand" # on_demand | auto_on_ide (SessionStart opportunistic wakeup, no OS autostart)
+  execution_driver: "auto" # auto | antigravity | cli_runner | builtin_llm | ide_pickup
+  dnd_execution_policy: "pickup_modal" # pickup_modal | require_autonomous (honest DnD when no autonomous driver)
+  cli_runner:
+    preset: "claude" # claude | codex | opencode | gemini | custom
+    cmd_template: [] # Optional custom command argv template when preset == "custom"
+    timeout_sec: 900 # Hard timeout for background CLI runs
+  prompt_ttl_hours: 24 # TTL before answered/expired human_prompts rows are pruned by hygiene
+  sse_poll_ms: 400 # SQLite WAL cursor polling interval (ms) for live SSE updates

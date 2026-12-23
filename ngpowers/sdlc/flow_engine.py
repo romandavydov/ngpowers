@@ -172,6 +172,107 @@ class FlowEngine:
                     commit=True,
                 )
 
+    def _collect_task_context_files(self, task_id: str) -> List[str]:
+        files: List[str] = []
+        if not task_id:
+            return files
+        try:
+            row = self.db.run_query(
+                "SELECT spec_path FROM tasks WHERE task_id = ? LIMIT 1;",
+                (task_id,),
+                fetch_all=False,
+            )
+            if row and row[0]:
+                sp = str(row[0]).strip().replace("\\", "/")
+                if sp and sp not in files:
+                    files.append(sp)
+        except Exception:
+            pass
+        active_root = os.path.join(self.project_root, "docs", "active")
+        if os.path.isdir(active_root):
+            prefix = f"{task_id}"
+            for entry in sorted(os.listdir(active_root)):
+                if entry == prefix or entry.startswith(f"{prefix}_") or entry.startswith(f"{prefix}-"):
+                    entry_dir = os.path.join(active_root, entry)
+                    if os.path.isdir(entry_dir):
+                        for fn in sorted(os.listdir(entry_dir)):
+                            if fn.endswith(".md"):
+                                rel = f"docs/active/{entry}/{fn}"
+                                if rel not in files:
+                                    files.append(rel)
+        return files[:10]
+
+    def _ensure_human_gate_prompt(
+        self,
+        task_id: str,
+        run_id: str,
+        node_id: str,
+        node_cfg: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        if node_cfg.get("type") != "human_gate" or not task_id:
+            return None
+        try:
+            existing = self.db.list_human_prompts(
+                task_id=task_id,
+                status="PENDING",
+                run_id=run_id,
+                node_id=node_id,
+            )
+            if existing:
+                return existing[0]
+            from ngpowers.core.config import get_board_config
+
+            ttl_hours = float(get_board_config(self.project_root).get("prompt_ttl_hours", 24))
+            ctx_files = self._collect_task_context_files(task_id)
+            return self.db.create_human_prompt(
+                task_id=task_id,
+                prompt_kind="gate_approval",
+                run_id=run_id,
+                node_id=node_id,
+                ttl_hours=ttl_hours,
+                payload={
+                    "title": f"Human approval required: {node_id}",
+                    "context_files": ctx_files,
+                    "actions": ["approve", "rework", "cancel"],
+                    "questions": [],
+                },
+            )
+        except Exception:
+            return None
+
+    def _close_human_gate_prompts(
+        self,
+        run_id: str,
+        node_id: str,
+        decision: str,
+        summary: str = "",
+        actor: str = "human",
+        answered_via: str = "ide_chat",
+    ) -> int:
+        if not run_id or not node_id:
+            return 0
+        closed = 0
+        try:
+            pending = self.db.list_human_prompts(
+                status="PENDING",
+                run_id=run_id,
+                node_id=node_id,
+            )
+            for p in pending:
+                try:
+                    self.db.answer_human_prompt(
+                        p["prompt_id"],
+                        answer={"decision": decision, "comment": str(summary or "").strip()},
+                        answered_via=answered_via,
+                        answered_by=actor,
+                    )
+                    closed += 1
+                except Exception:
+                    continue
+        except Exception:
+            return 0
+        return closed
+
     def _is_fanout_bypassed(self, task_id: str) -> bool:
         try:
             prof = load_profile(self.project_root) or {}
@@ -375,6 +476,8 @@ class FlowEngine:
             commit=True,
         )
         self._sync_task_board_state(task_id, node_cfg, init_status, run_id=run_id, node_id=init_node)
+        if init_status == "WAITING_HUMAN":
+            self._ensure_human_gate_prompt(task_id, run_id, init_node, node_cfg)
         bundle_dir = _write_run_console_bundle(
             self.project_root, run_id, init_node, node_cfg, init_status, summary="Flow started", artifacts=initial_context
         )
@@ -600,6 +703,15 @@ class FlowEngine:
                 "current_node": curr_id,
                 "message": f"Node '{curr_id}' is a human_gate; pass --actor human after approval.",
             }
+        if curr_cfg.get("type") == "human_gate" and actor != "agent":
+            self._close_human_gate_prompts(
+                run_id,
+                curr_id,
+                decision="approve",
+                summary=summary or "Approved",
+                actor=actor,
+                answered_via="ide_chat",
+            )
 
         if curr_cfg.get("type") == "parallel_fanout":
             if inline_override:
@@ -651,6 +763,8 @@ class FlowEngine:
             commit=True,
         )
         self._sync_task_board_state(run["task_id"], next_cfg, next_status, run_id=run_id, node_id=next_id)
+        if next_status == "WAITING_HUMAN":
+            self._ensure_human_gate_prompt(run["task_id"], run_id, next_id, next_cfg)
         _write_run_console_bundle(
             self.project_root, run_id, next_id, next_cfg, next_status, summary="Entered node", artifacts=artifacts
         )
@@ -711,6 +825,16 @@ class FlowEngine:
                 run_id,
                 reason=f"Max rework retries ({max_retries}) exceeded at node '{curr_id}'. Last instruction: {instr}",
                 actor=actor,
+            )
+
+        if curr_cfg.get("type") == "human_gate":
+            self._close_human_gate_prompts(
+                run_id,
+                curr_id,
+                decision="rework",
+                summary=instr,
+                actor=actor,
+                answered_via="ide_chat",
             )
 
         self.db.run_query(

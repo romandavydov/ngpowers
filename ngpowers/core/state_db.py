@@ -16,6 +16,7 @@ from ngpowers.core.config import (
     validate_safe_identifier,
 )
 from ngpowers.core.state_db_schema import SCHEMA_VERSION, ensure_schema
+from ngpowers.core.state_db_board import PromptAlreadyAnsweredError, StateDBBoardMixin
 from ngpowers.core.state_db_events import StateDBEventsMixin, VALID_EVENT_SOURCES, VALID_TASK_STATUSES
 from ngpowers.core.state_db_reports import StateDBReportsMixin
 
@@ -107,7 +108,7 @@ def resolve_db_path(db_arg=None, project_root=None):
 
     return os.path.join(project_root, db_folder, "state.db")
 
-class StateDB(StateDBEventsMixin, StateDBReportsMixin):
+class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
     def __init__(self, db_path):
         self.db_path = db_path
         self.conn = None
@@ -1552,6 +1553,9 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin):
         accountable_human="",
         owner_role="",
         task_id="",
+        description="",
+        constraints_text="",
+        acceptance_criteria="",
     ):
         """Atomically allocate an ID (or validate an explicit one) and insert a unified work item into tasks."""
         norm_type = str(item_type or "task").strip().lower()
@@ -1605,10 +1609,11 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin):
                 INSERT INTO tasks (
                     task_id, branch_name, current_phase, status, track,
                     accountable_human, owner_role, sdd_spec_id,
-                    item_type, parent_id, title, service_id, external_key,
+                    item_type, parent_id, title, description, constraints_text,
+                    acceptance_criteria, service_id, external_key,
                     wave, spec_path, backlog_item_id, created_at, updated_at
                 )
-                VALUES (?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+                VALUES (?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
                 """,
                 (
                     allocated_id,
@@ -1620,6 +1625,9 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin):
                     norm_type,
                     clean_parent,
                     str(title or "").strip(),
+                    str(description or "").strip(),
+                    str(constraints_text or "").strip(),
+                    str(acceptance_criteria or "").strip(),
                     str(service_id or "").strip(),
                     str(external_key or "").strip(),
                     int(wave) if wave is not None else None,
@@ -1649,6 +1657,9 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin):
             "parent_id": clean_parent,
             "item_status": norm_status,
             "title": str(title or "").strip(),
+            "description": str(description or "").strip(),
+            "constraints_text": str(constraints_text or "").strip(),
+            "acceptance_criteria": str(acceptance_criteria or "").strip(),
             "service_id": str(service_id or "").strip(),
             "external_key": str(external_key or "").strip(),
             "wave": int(wave) if wave is not None else None,
