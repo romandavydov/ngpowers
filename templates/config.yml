@@ -195,6 +195,7 @@ pslc:
     user_env: "" # ENV variable name holding CI username (used by jenkins / basic auth)
     project: "" # Repository/project identifier (e.g. owner/repo, group/project, workspace/repo, job path)
     default_workflow: "" # Default workflow file, job name, or custom pipeline pattern
+    rollback_workflow: "" # Optional rollback workflow file, job name, or custom pipeline pattern
     default_ref: "" # Optional default git ref override (falls back to git.target_branch, then "main")
     batch_mode: "per_service" # per_service (N triggers) | single_pipeline (1 trigger with NGP_SERVICES)
     batch_service: "" # Optional orchestrator key under pslc.ci.services for single_pipeline mode

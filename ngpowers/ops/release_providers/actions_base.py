@@ -23,6 +23,7 @@ from ngpowers.ops.release_providers.base import (
     ReleaseRunStatus,
     VerdictFetchResult,
     _RE_SAFE_VAR_NAME,
+    probe_http_log_size_via_range,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
@@ -156,9 +157,12 @@ class ActionsBaseProvider(ReleaseProvider):
         scheme = str(cfg.get("auth_scheme") or self.default_auth_scheme).strip()
         return tok_env, scheme
 
-    def _workflow(self, service: str) -> str:
+    def _workflow(self, service: str, workflow_override: Optional[str] = None) -> str:
         cfg = self.service_cfg(service)
-        wf = str(cfg.get("default_workflow") or "release.yml").strip()
+        if workflow_override is not None:
+            wf = str(workflow_override).strip() or "release.yml"
+        else:
+            wf = str(cfg.get("default_workflow") or "release.yml").strip()
         return urllib.parse.quote(wf, safe="")
 
     def _headers(self) -> Dict[str, str]:
@@ -173,10 +177,11 @@ class ActionsBaseProvider(ReleaseProvider):
         env: str,
         ref: str,
         inputs: Dict[str, str],
+        workflow_override: Optional[str] = None,
     ) -> ReleaseRunRef:
         base, prefix = self._base_and_prefix(service)
         owner, repo = self._repo(service)
-        wf = self._workflow(service)
+        wf = self._workflow(service, workflow_override=workflow_override)
         tok_env, scheme = self._auth_params(service)
         url = f"{base}{prefix}/repos/{owner}/{repo}/actions/workflows/{wf}/dispatches"
         body = {
@@ -303,10 +308,21 @@ class ActionsBaseProvider(ReleaseProvider):
         risk_score: Optional[int] = None,
         task_id: str = "",
     ) -> ReleaseRunRef:
+        cfg = self.service_cfg(service)
+        rb_wf = str(cfg.get("rollback_workflow") or "").strip()
+        services_map = self.ci_cfg.get("services")
+        svc_override = services_map.get(service) if isinstance(services_map, dict) else None
+        explicit_empty_rb = (
+            isinstance(svc_override, dict)
+            and "rollback_workflow" in svc_override
+            and svc_override.get("rollback_workflow") == ""
+        )
+        wf_override: Optional[str] = "" if explicit_empty_rb else (rb_wf or None)
         return self._dispatch(
             service=service,
             env=env,
             ref=self.resolve_default_ref(service, ref),
+            workflow_override=wf_override,
             inputs={
                 "service_id": service,
                 "target_env": env,
@@ -521,6 +537,18 @@ class GiteaActionsProvider(ActionsBaseProvider):
             raw_cl = hdrs.get("content-length", "").strip()
             if raw_cl.isdigit() and int(raw_cl) > 0:
                 return (int(raw_cl), "head_content_length")
+            range_size = probe_http_log_size_via_range(
+                self.http_fn,
+                url,
+                timeout=min(5, self._timeout()),
+                token_env=tok_env,
+                auth_scheme=scheme,
+                headers=self._headers(),
+                follow_redirects=True,
+                reject_binary=True,
+            )
+            if range_size is not None and range_size > 0:
+                return (range_size, "range_probe")
             return None
         except Exception:
             return None

@@ -16,11 +16,14 @@ from ngpowers.ops.release_providers.base import (
     ReleaseProviderError,
     ReleaseRunRef,
     ReleaseRunStatus,
+    TERMINAL_STATES,
     VerdictFetchResult,
+    probe_http_log_size_via_range,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
 _MAX_LOG_BYTES = 256 * 1024
+_LOG_SIZE_SOURCE_ORDER = ("head_content_length", "job_metadata", "range_probe")
 _STATE_MAP = {
     "created": "queued",
     "waiting_for_resource": "queued",
@@ -42,6 +45,33 @@ class GitLabCIProvider(ReleaseProvider):
     def __init__(self, ci_cfg: Dict[str, Any], project_root: str, http_fn=None):
         super().__init__(ci_cfg, project_root, http_fn=http_fn)
         self._job_ids_cache: Dict[Tuple[str, str], List[str]] = {}
+        self._job_trace_sizes_cache: Dict[Tuple[str, str], int] = {}
+
+    @staticmethod
+    def _extract_trace_size_from_job(job: Dict[str, Any]) -> int:
+        artifacts = job.get("artifacts")
+        if not isinstance(artifacts, list):
+            return 0
+        for art in artifacts:
+            if not isinstance(art, dict):
+                continue
+            if str(art.get("file_type") or "").strip().lower() != "trace":
+                continue
+            raw_size = art.get("size")
+            if isinstance(raw_size, int) and not isinstance(raw_size, bool) and raw_size > 0:
+                return raw_size
+            if isinstance(raw_size, str) and raw_size.strip().isdigit() and int(raw_size.strip()) > 0:
+                return int(raw_size.strip())
+        return 0
+
+    def _cache_job_trace_size(self, service: str, job_id: str, job: Dict[str, Any]) -> None:
+        jid = str(job_id or "").strip()
+        if not jid:
+            return
+        trace_size = self._extract_trace_size_from_job(job)
+        raw_st = str(job.get("status") or "").strip().lower()
+        if trace_size > 0 or _STATE_MAP.get(raw_st, "unknown") in TERMINAL_STATES:
+            self._job_trace_sizes_cache[(str(service or "").strip(), jid)] = trace_size
 
     def _base(self, service: str) -> str:
         cfg = self.service_cfg(service)
@@ -148,13 +178,13 @@ class GitLabCIProvider(ReleaseProvider):
         ref: str,
         variables: Dict[str, str],
         sha: str = "",
-        workflow_override: str = "",
+        workflow_override: Optional[str] = None,
     ) -> ReleaseRunRef:
         base = self._base(service)
         proj = self._enc_project(service)
         tok_env = self._tok_env(service)
         cfg = self.service_cfg(service)
-        wf = str(workflow_override or cfg.get("default_workflow") or "").strip()
+        wf = str(workflow_override if workflow_override is not None else (cfg.get("default_workflow") or "")).strip()
 
         eff_ref = self.resolve_default_ref(service, ref)
         var_list: List[Dict[str, str]] = [{"key": k, "value": v} for k, v in variables.items() if v != ""]
@@ -259,13 +289,21 @@ class GitLabCIProvider(ReleaseProvider):
     ) -> ReleaseRunRef:
         cfg = self.service_cfg(service)
         rb_wf = str(cfg.get("rollback_workflow") or "").strip()
+        services_map = self.ci_cfg.get("services")
+        svc_override = services_map.get(service) if isinstance(services_map, dict) else None
+        explicit_empty_rb = (
+            isinstance(svc_override, dict)
+            and "rollback_workflow" in svc_override
+            and svc_override.get("rollback_workflow") == ""
+        )
+        wf_override: Optional[str] = "" if explicit_empty_rb else (rb_wf or None)
         target_sha = to_ref if (to_ref and not to_ref.startswith("sha256:")) else ""
         return self._trigger(
             service=service,
             env=env,
             ref=self.resolve_default_ref(service, ref),
             sha=target_sha,
-            workflow_override=rb_wf,
+            workflow_override=wf_override,
             variables={
                 "SERVICE_ID": service,
                 "TARGET_ENV": env,
@@ -308,6 +346,8 @@ class GitLabCIProvider(ReleaseProvider):
         else:
             return ReleaseRunStatus(provider=self.provider_id, run_id=rid, state="unknown")
         raw_st = str(obj.get("status") or "").strip().lower()
+        if rid.startswith("job:") and rid[4:]:
+            self._cache_job_trace_size(service, rid[4:], obj)
         user_obj = obj.get("user") if isinstance(obj.get("user"), dict) else {}
         return ReleaseRunStatus(
             provider=self.provider_id,
@@ -358,6 +398,8 @@ class GitLabCIProvider(ReleaseProvider):
             return (tier, jid_num)
 
         valid_jobs.sort(key=_job_priority)
+        for job in valid_jobs:
+            self._cache_job_trace_size(service, str(job["id"]), job)
         resolved = [str(j["id"]) for j in valid_jobs]
         if resolved:
             self._job_ids_cache[cache_key] = resolved
@@ -398,12 +440,43 @@ class GitLabCIProvider(ReleaseProvider):
     def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
         return self.fetch_verdict_result(service=service, env=env, run_id=run_id).verdict
 
+    def _fetch_job_trace_size(self, service: str, jid: str) -> int:
+        cache_key = (str(service or "").strip(), jid)
+        if cache_key in self._job_trace_sizes_cache:
+            return self._job_trace_sizes_cache[cache_key]
+        base = self._base(service)
+        proj = self._enc_project(service)
+        tok_env = self._tok_env(service)
+        url = f"{base}/api/v4/projects/{proj}/jobs/{urllib.parse.quote(jid, safe='')}"
+        data, err, meta = self.http_fn(
+            url,
+            method="GET",
+            token_env=tok_env,
+            auth_scheme="PRIVATE-TOKEN",
+            timeout=min(5, self._timeout()),
+            expect_json=True,
+        )
+        if err or int(meta.get("status_code") or 0) >= 400 or not isinstance(data, dict):
+            return 0
+        self._cache_job_trace_size(service, jid, data)
+        return self._extract_trace_size_from_job(data)
+
+    def _probe_trace_size_via_range(self, url: str, tok_env: str) -> Optional[int]:
+        return probe_http_log_size_via_range(
+            self.http_fn,
+            url,
+            timeout=min(5, self._timeout()),
+            token_env=tok_env,
+            auth_scheme="PRIVATE-TOKEN",
+        )
+
     def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
         try:
             base = self._base(service)
             proj = self._enc_project(service)
             tok_env = self._tok_env(service)
             total = 0
+            used_sources: List[str] = []
             for jid in self._resolve_job_ids(service, run_id):
                 url = f"{base}/api/v4/projects/{proj}/jobs/{urllib.parse.quote(jid, safe='')}/trace"
                 _data, err, meta = self.http_fn(
@@ -420,7 +493,22 @@ class GitLabCIProvider(ReleaseProvider):
                 raw_cl = hdrs.get("content-length", "").strip()
                 if raw_cl.isdigit() and int(raw_cl) > 0:
                     total += int(raw_cl)
-            return (total, "head_content_length") if total > 0 else None
+                    used_sources.append("head_content_length")
+                    continue
+                # GitLab CE may respond HTTP 200 Content-Length: 0 on HEAD /trace for finished jobs.
+                meta_size = self._fetch_job_trace_size(service, jid)
+                if meta_size > 0:
+                    total += meta_size
+                    used_sources.append("job_metadata")
+                    continue
+                range_size = self._probe_trace_size_via_range(url, tok_env)
+                if range_size is not None and range_size > 0:
+                    total += range_size
+                    used_sources.append("range_probe")
+            if total <= 0:
+                return None
+            source = max(set(used_sources), key=_LOG_SIZE_SOURCE_ORDER.index)
+            return (total, source)
         except Exception:
             return None
 

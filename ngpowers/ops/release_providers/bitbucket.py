@@ -16,6 +16,7 @@ from ngpowers.ops.release_providers.base import (
     ReleaseRunRef,
     ReleaseRunStatus,
     VerdictFetchResult,
+    probe_http_log_size_via_range,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
@@ -242,6 +243,7 @@ class BitbucketPipelinesProvider(ReleaseProvider):
             if err or not isinstance(data, dict):
                 return None
             total = 0
+            used_sources: List[str] = []
             for step in data.get("values") or []:
                 suuid = urllib.parse.quote(str(step.get("uuid") or ""), safe="{}")
                 if not suuid:
@@ -261,7 +263,22 @@ class BitbucketPipelinesProvider(ReleaseProvider):
                 raw_cl = hdrs.get("content-length", "").strip()
                 if raw_cl.isdigit() and int(raw_cl) > 0:
                     total += int(raw_cl)
-            return (total, "head_content_length") if total > 0 else None
+                    used_sources.append("head_content_length")
+                    continue
+                range_size = probe_http_log_size_via_range(
+                    self.http_fn,
+                    log_url,
+                    timeout=min(5, self._timeout()),
+                    follow_redirects=True,
+                    **auth,
+                )
+                if range_size is not None and range_size > 0:
+                    total += range_size
+                    used_sources.append("range_probe")
+            if total <= 0:
+                return None
+            source = "range_probe" if "range_probe" in used_sources else "head_content_length"
+            return (total, source)
         except Exception:
             return None
 

@@ -28,7 +28,7 @@ pslc:
     provider: "gitlab_ci" # github_actions | gitea_actions (gitea/forgejo/gitverse) | gitlab_ci | jenkins | bitbucket_pipelines | custom_cli
     base_url: "https://ci.example.com"
     project: "demo-org/orders-api"
-    default_workflow: "job_name:promote-to-prod" # либо уберите для запуска POST /pipeline
+    default_workflow: "job_name:promote-to-prod" # уберите или переопределите в "" для сервиса для запуска POST /pipeline
     default_ref: "main" # опциональный override; fallback на git.target_branch, затем "main"
     batch_mode: "per_service" # per_service | single_pipeline
     batch_service: "" # опциональный ключ оркестратора в pslc.ci.services
@@ -112,7 +112,7 @@ ngpowers release promote --service orders-api --env prod --digest sha256:0123456
 ```
 
 Что происходит внутри:
-1. `verify_hitl_token()` сверяет scope, действие, привязку к digest/SHA и TTL, после чего сразу гасит токен (`token_consumed_at`), исключая повторное использование.
+1. `verify_hitl_token()` сверяет scope, действие, привязку к digest/SHA и TTL с `consume=False`, а атомарно гасит токен (`token_consumed_at`) только после того, как `provider.trigger_*()` вернёт валидный run reference — ошибки pre-flight не сжигают подтверждение.
 2. В GitLab при `default_workflow: "job_name:promote-to-prod"` адаптер находит пайплайн по `--sha`, выбирает manual-джобу по имени и вызывает `POST /jobs/{id}/play` с `NGP_APPROVAL_ID`, `NGP_RISK_SCORE` и `NGP_ARTIFACT_DIGEST`.
 3. Локальный Python-процесс опрашивает статус с экспоненциальным backoff (`10s -> 15s -> 22.5s -> ... -> 60s`) в пределах `watch_timeout_sec`. **Во время ожидания LLM не вызывается (`0` токенов).**
 
@@ -122,7 +122,7 @@ ngpowers release promote --service orders-api --env prod --digest sha256:0123456
 
 По завершении пайплайна `ngpowers release watch` сам обрабатывает результат и будит агента **ровно один раз** с компактным JSON `<= 2 KB`:
 
-* **Получение вердикта и честная ROI-телеметрия:** сначала читается `release-verdict.json` из артефактов CI, при отсутствии — маркер `NGP_RELEASE_VERDICT_V1` из логов джобы. Каждый спан `release.watch` и JSON-ответ фиксируют точный `verdict_source` (`artifact | log_marker | synthesized`), `verdict_tokens_estimated`, `summary_tokens_estimated` и `polls_offloaded`. На артефактном пути опциональный fail-soft `HEAD`-запрос (`Content-Length` в GitLab/Bitbucket/Gitea или `X-Text-Size` в Jenkins; отключён для сжатых zip-архивов GitHub Actions) считает `raw_tokens_estimated` и `tokens_saved` без скачивания raw-лога.
+* **Получение вердикта и честная ROI-телеметрия:** сначала читается `release-verdict.json` из артефактов CI, при отсутствии — маркер `NGP_RELEASE_VERDICT_V1` из логов джобы. Каждый спан `release.watch` и JSON-ответ фиксируют точный `verdict_source` (`artifact | log_marker | synthesized`), `verdict_tokens_estimated`, `summary_tokens_estimated` и `polls_offloaded`. На артефактном пути опциональный fail-soft `HEAD`-запрос (`Content-Length` в GitLab/Bitbucket/Gitea или `X-Text-Size` в Jenkins; отключён для сжатых zip-архивов GitHub Actions) считает `raw_tokens_estimated` и `tokens_saved` без скачивания raw-лога. Если `HEAD` возвращает `HTTP 200` с отсутствующим или нулевым `Content-Length`, GitLab сначала проверяет размер `trace`-артефакта в метаданных джобы (`job_metadata`), а GitLab/Bitbucket/Gitea используют 1-байтовый запрос `Range: bytes=0-0` (`range_probe`).
 * **Триаж логов при сбое:** берётся только хвост (`256 KB` / `500` строк), вырезаются CI-секреты (`glpat-*`, `github_pat_*`, `ATBB*`, `PRIVATE-TOKEN`, `Bearer`, `Basic`) и prompt-injection шаблоны; отредактированный хвост сохраняется в `.ngpowers/logs/release-<run_id>.log`, агенту возвращаются **до 3 корневых ошибок** (`<= 200` символов каждая), а экономия `tokens_saved` пишется в `.ngpowers/telemetry.jsonl`.
 * **Синхронизация `state.db`:** каждая запись `services[]` идемпотентно сохраняется в `deployments` (по `idempotency_key`), при `succeeded` обновляется `tasks.deployed_at` для DORA Lead Time, `EventDoctor` получает `commit_sha` и время завершения для `post_deploy_grace_minutes`, а в хэш-цепь `.ngpowers/audit.jsonl` пишется `release_verdict_ingested`.
 

@@ -9,11 +9,13 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 from ngpowers.core.config import bootstrap_framework_paths, get_project_root, get_pslc_config
@@ -410,6 +412,7 @@ def verify_hitl_token(
     consume: bool = True,
     expected_action: str = "",
     expected_ref: str = "",
+    expected_services: Optional[List[str]] = None,
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -455,11 +458,26 @@ def verify_hitl_token(
                 "code": "TOKEN_ACTION_MISMATCH",
                 "message": f"HITL token '{token}' is scoped to action '{action_name}', not '{expected_action}'.",
             }
-        if expected_ref:
+        details: Dict[str, Any] = {}
+        if expected_ref or expected_services:
             try:
-                details = json.loads(details_raw or "{}")
+                parsed_details = json.loads(details_raw or "{}")
+                if isinstance(parsed_details, dict):
+                    details = parsed_details
             except (ValueError, TypeError):
                 details = {}
+        if expected_services:
+            bound_services = details.get("services")
+            if isinstance(bound_services, list) and bound_services:
+                bound_sorted = sorted({str(s).strip() for s in bound_services if str(s).strip()})
+                expected_sorted = sorted({str(s).strip() for s in expected_services if str(s).strip()})
+                if bound_sorted != expected_sorted:
+                    return {
+                        "valid": False,
+                        "code": "TOKEN_SCOPE_MISMATCH",
+                        "message": f"HITL token '{token}' is bound to services {bound_sorted}, not {expected_sorted}.",
+                    }
+        if expected_ref:
             bound_digest = str(details.get("artifact_digest") or "").strip().lower()
             bound_sha = str(details.get("commit_sha") or "").strip().lower()
             exp_ref = expected_ref.strip().lower()
@@ -480,11 +498,18 @@ def verify_hitl_token(
                     }
 
         if consume:
-            db.run_query(
-                "UPDATE acp_audit_log SET token_consumed_at = CURRENT_TIMESTAMP WHERE action_id = ?;",
+            cur = db.conn.execute(
+                "UPDATE acp_audit_log SET token_consumed_at = CURRENT_TIMESTAMP "
+                "WHERE action_id = ? AND token_consumed_at IS NULL;",
                 (action_id,),
-                commit=True,
             )
+            db.conn.commit()
+            if cur.rowcount != 1:
+                return {
+                    "valid": False,
+                    "code": "TOKEN_ALREADY_CONSUMED",
+                    "message": f"HITL token '{token}' was already consumed concurrently.",
+                }
             append_audit_event(
                 "acp_hitl_consumed",
                 {
@@ -578,6 +603,34 @@ def get_acp_status(
     }
 
 
+_SHELL_OPERATOR_TOKENS = frozenset({";", "&&", "||", "|", ">", ">>", "<", "&", "`"})
+
+
+def _parse_verify_argv(verify_cmd: Any) -> Tuple[Optional[List[str]], str]:
+    """Parse a post-action verify command into argv for strict shell=False execution."""
+    if isinstance(verify_cmd, (list, tuple)):
+        tokens = [str(item) for item in verify_cmd if str(item).strip()]
+    elif isinstance(verify_cmd, str) and verify_cmd.strip():
+        try:
+            tokens = shlex.split(verify_cmd.strip(), posix=(os.name != "nt"))
+        except ValueError as exc:
+            return None, f"Invalid verify command syntax: {exc}"
+    else:
+        return None, "Empty verify command."
+
+    out: List[str] = []
+    for tok in tokens:
+        if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ("'", '"'):
+            tok = tok[1:-1]
+        if tok in _SHELL_OPERATOR_TOKENS:
+            return None, f"Shell operator '{tok}' is forbidden in post_action_verify."
+        if tok:
+            out.append(tok)
+    if not out:
+        return None, "Empty verify command after tokenization."
+    return out, ""
+
+
 def post_action_verify(
     action_id: str,
     verify_cmd: Optional[str] = None,
@@ -589,18 +642,31 @@ def post_action_verify(
     output = ""
     ok = passed if passed is not None else True
     if verify_cmd:
-        proc = subprocess.run(
-            verify_cmd,
-            shell=True,
-            cwd=root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=30,
-        )
-        ok = proc.returncode == 0
-        output = (proc.stdout + "\n" + proc.stderr).strip()[:400]
+        argv, parse_err = _parse_verify_argv(verify_cmd)
+        if parse_err or not argv:
+            ok = False
+            output = (parse_err or "Invalid verify command.")[:400]
+        elif os.name == "nt" and argv[0].lower() == "echo" and shutil.which(argv[0]) is None:
+            # Windows has no standalone `echo` binary; handle it in-process without invoking cmd.exe.
+            ok = True
+            output = " ".join(argv[1:])[:400]
+        else:
+            try:
+                proc = subprocess.run(
+                    argv,
+                    shell=False,
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30,
+                )
+                ok = proc.returncode == 0
+                output = (proc.stdout + "\n" + proc.stderr).strip()[:400]
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                ok = False
+                output = str(exc)[:400]
 
     v_status = "verified_ok" if ok else "verified_failed"
     with StateDB(resolve_db_path(db_path, project_root=root)) as db:

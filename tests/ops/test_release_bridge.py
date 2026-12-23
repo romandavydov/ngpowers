@@ -1709,6 +1709,922 @@ class TestReleaseBridgeEpic(unittest.TestCase):
         self.assertEqual(sz, (9600, "head_content_length"))
         self.assertEqual(len(jobs_lookups), 1)
 
+    # ------------------------------------------------------------------
+    # Release Bridge v1.1 live dogfooding regression fixes
+    # ------------------------------------------------------------------
+    def test_v12_resolve_service_ci_config_empty_overrides_and_gitlab_pipeline_route(self):
+        from ngpowers.ops.release_providers.base import resolve_service_ci_config
+        from ngpowers.ops.release_bridge import promote_batch_release
+
+        merged = resolve_service_ci_config(
+            {
+                "base_url": "https://ci.example.com",
+                "project": "demo-org/orders-api",
+                "token_env": "CUSTOM_GL_TOKEN",
+                "default_ref": "release",
+                "default_workflow": "job_name:promote-to-prod",
+                "rollback_workflow": "job_name:rollback-prod",
+                "services_var": "SERVICES",
+                "services": {
+                    "devops": {
+                        "base_url": "",
+                        "project": "demo-org/cicd",
+                        "token_env": "",
+                        "default_ref": "",
+                        "default_workflow": "",
+                        "rollback_workflow": "",
+                        "services_var": "",
+                    },
+                    "none-svc": {
+                        "default_workflow": None,
+                        "rollback_workflow": None,
+                    },
+                },
+            },
+            "devops",
+        )
+        # Clearable overrides accept explicit "" while non-clearable keys keep top-level defaults.
+        self.assertEqual(merged["default_workflow"], "")
+        self.assertEqual(merged["rollback_workflow"], "")
+        self.assertEqual(merged["services_var"], "")
+        self.assertEqual(merged["base_url"], "https://ci.example.com")
+        self.assertEqual(merged["token_env"], "CUSTOM_GL_TOKEN")
+        self.assertEqual(merged["default_ref"], "release")
+        self.assertEqual(merged["project"], "demo-org/cicd")
+
+        merged_none = resolve_service_ci_config(
+            {
+                "default_workflow": "job_name:promote-to-prod",
+                "services": {"none-svc": {"default_workflow": None}},
+            },
+            "none-svc",
+        )
+        self.assertEqual(merged_none["default_workflow"], "job_name:promote-to-prod")
+
+        # GitLab single_pipeline with top-level job_name:* and orchestrator default_workflow: "" routes to POST /pipeline.
+        seen_calls = []
+
+        def fake_gl(url, method="GET", json_body=None, **kw):
+            seen_calls.append((method, url, json_body))
+            if method == "POST" and url.endswith("/pipeline"):
+                return {"id": 10002, "web_url": "https://ci.example.com/p/10002"}, None, {"status_code": 201, "headers": {}}
+            if "/pipelines?sha=" in url or "/pipelines?ref=" in url:
+                return [{"id": 500}], None, {"status_code": 200, "headers": {}}
+            if "/pipelines/500/jobs" in url:
+                return [{"id": 602, "name": "promote-to-prod", "status": "manual"}], None, {"status_code": 200, "headers": {}}
+            if url.endswith("/jobs/602/play"):
+                return {"id": 602, "web_url": "https://ci.example.com/j/602", "pipeline": {"web_url": "https://ci.example.com/p/500"}}, None, {"status_code": 200, "headers": {}}
+            return None, "unexpected", {"status_code": 404, "headers": {}}
+
+        gl = GitLabCIProvider(
+            {
+                "base_url": "https://ci.example.com",
+                "project": "demo-org/orders-api",
+                "token_env": "TEST_GL",
+                "default_ref": "master",
+                "default_workflow": "job_name:promote-to-prod",
+                "rollback_workflow": "job_name:rollback-prod",
+                "batch_mode": "single_pipeline",
+                "batch_service": "devops",
+                "services": {
+                    "devops": {
+                        "project": "demo-org/cicd",
+                        "default_workflow": "",
+                        "rollback_workflow": "",
+                    },
+                },
+            },
+            str(self.tmp),
+            http_fn=fake_gl,
+        )
+        res, rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="stage",
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            wait=False,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["batch_mode"], "single_pipeline")
+        self.assertEqual(res["orchestrator"], "devops")
+        self.assertEqual(res["run_id"], "10002")
+        self.assertEqual(seen_calls[0][0], "POST")
+        self.assertTrue(seen_calls[0][1].endswith("/demo-org%2Fcicd/pipeline"))
+        self.assertFalse(any("/jobs/" in u and u.endswith("/play") for _, u, _ in seen_calls))
+
+        # Per-service rollback_workflow: "" overrides top-level default_workflow & rollback_workflow.
+        seen_calls.clear()
+        gl_rb_clear = GitLabCIProvider(
+            {
+                "base_url": "https://ci.example.com",
+                "project": "demo-org/orders-api",
+                "token_env": "TEST_GL",
+                "default_ref": "master",
+                "default_workflow": "job_name:promote-to-prod",
+                "rollback_workflow": "job_name:rollback-prod",
+                "services": {"devops": {"project": "demo-org/cicd", "rollback_workflow": ""}},
+            },
+            str(self.tmp),
+            http_fn=fake_gl,
+        )
+        rb_ref = gl_rb_clear.trigger_rollback(service="devops", env="prod", to_ref="sha256:" + "a" * 64)
+        self.assertEqual(rb_ref.run_id, "10002")
+        self.assertTrue(seen_calls[0][1].endswith("/demo-org%2Fcicd/pipeline"))
+
+        # Top-level empty rollback_workflow (without per-service override) still falls back to top-level default_workflow.
+        seen_calls.clear()
+        gl_top_empty_rb = GitLabCIProvider(
+            {
+                "base_url": "https://ci.example.com",
+                "project": "demo-org/orders-api",
+                "token_env": "TEST_GL",
+                "default_ref": "master",
+                "default_workflow": "job_name:promote-to-prod",
+                "rollback_workflow": "",
+            },
+            str(self.tmp),
+            http_fn=fake_gl,
+        )
+        rb_fallback_ref = gl_top_empty_rb.trigger_rollback(service="orders-api", env="prod", to_ref="deadbeef1234")
+        self.assertEqual(rb_fallback_ref.run_id, "job:602")
+        self.assertTrue(any(u.endswith("/jobs/602/play") for _, u, _ in seen_calls))
+
+    def test_v12_hitl_token_consumed_only_after_trigger_success(self):
+        from ngpowers.ops.release_bridge import promote_batch_release
+
+        class FlakyProvider:
+            provider_id = "gitlab_ci"
+
+            def __init__(self, fail_mode="none", on_trigger=None):
+                self.fail_mode = fail_mode
+                self.on_trigger = on_trigger
+                self.calls = []
+
+            def trigger_promote(self, **kw):
+                self.calls.append(("promote", kw["service"]))
+                if self.on_trigger:
+                    self.on_trigger(kw)
+                if self.fail_mode == "raise":
+                    raise ReleaseProviderError("gitlab_ci manual job 'promote-to-prod' not found in ref=master.")
+                if self.fail_mode == "empty_ref":
+                    return ReleaseRunRef(provider="gitlab_ci", run_id="", service=kw["service"], env=kw["env"])
+                if self.fail_mode == "fail_second" and len(self.calls) == 2:
+                    raise ReleaseProviderError("second service failed")
+                return ReleaseRunRef(provider="gitlab_ci", run_id=f"run-{len(self.calls)}", service=kw["service"], env=kw["env"])
+
+            def trigger_rollback(self, **kw):
+                self.calls.append(("rollback", kw["service"]))
+                if self.fail_mode == "raise":
+                    raise ReleaseProviderError("rollback pre-flight error")
+                return ReleaseRunRef(provider="gitlab_ci", run_id="rb-ok", service=kw["service"], env=kw["env"])
+
+        digest = "sha256:" + "c" * 64
+
+        # 1. Single promote: exception and empty run_id must NOT consume token; retry succeeds and consumes.
+        wait_res, rc = promote_release(
+            service="orders-api",
+            env="prod",
+            digest=digest,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        self.assertEqual(rc, 2)
+        tok = wait_res["approval_token"]
+        approve_hitl_token(tok, approver="alice", project_root=str(self.tmp), db_path=self.db_path)
+
+        with self.assertRaises(ReleaseProviderError):
+            promote_release(
+                service="orders-api",
+                env="prod",
+                digest=digest,
+                hitl_token=tok,
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: FlakyProvider(fail_mode="raise"),
+            )
+        self.assertTrue(
+            verify_hitl_token(tok, "orders-api", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["valid"]
+        )
+
+        with self.assertRaises(ReleaseProviderError):
+            promote_release(
+                service="orders-api",
+                env="prod",
+                digest=digest,
+                hitl_token=tok,
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: FlakyProvider(fail_mode="empty_ref"),
+            )
+        self.assertTrue(
+            verify_hitl_token(tok, "orders-api", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["valid"]
+        )
+
+        ok_res, ok_rc = promote_release(
+            service="orders-api",
+            env="prod",
+            digest=digest,
+            hitl_token=tok,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        self.assertEqual(ok_rc, 0)
+        self.assertEqual(ok_res["run_id"], "run-1")
+        self.assertEqual(
+            verify_hitl_token(tok, "orders-api", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["code"],
+            "TOKEN_ALREADY_CONSUMED",
+        )
+
+        # 2. Single rollback: failed trigger preserves token; retry succeeds and consumes.
+        rb_wait, rb_wrc = rollback_release(
+            service="orders-api",
+            env="prod",
+            to_ref=digest,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        self.assertEqual(rb_wrc, 2)
+        rb_tok = rb_wait["approval_token"]
+        approve_hitl_token(rb_tok, approver="alice", project_root=str(self.tmp), db_path=self.db_path)
+        with self.assertRaises(ReleaseProviderError):
+            rollback_release(
+                service="orders-api",
+                env="prod",
+                to_ref=digest,
+                hitl_token=rb_tok,
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: FlakyProvider(fail_mode="raise"),
+            )
+        self.assertTrue(
+            verify_hitl_token(rb_tok, "orders-api", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["valid"]
+        )
+        rb_ok, rb_rc = rollback_release(
+            service="orders-api",
+            env="prod",
+            to_ref=digest,
+            hitl_token=rb_tok,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        self.assertEqual(rb_rc, 0)
+        self.assertEqual(rb_ok["run_id"], "rb-ok")
+        self.assertEqual(
+            verify_hitl_token(rb_tok, "orders-api", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["code"],
+            "TOKEN_ALREADY_CONSUMED",
+        )
+
+        # 3. Batch single_pipeline: failed trigger preserves token; retry succeeds and consumes.
+        b_wait, b_wrc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        self.assertEqual(b_wrc, 2)
+        b_tok = b_wait["approval_token"]
+        approve_hitl_token(b_tok, approver="release-lead", project_root=str(self.tmp), db_path=self.db_path)
+
+        with self.assertRaises(ReleaseProviderError):
+            promote_batch_release(
+                services=["orders-api", "billing-worker"],
+                env="prod",
+                digest=digest,
+                batch_mode="single_pipeline",
+                orchestrator="devops",
+                hitl_token=b_tok,
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: FlakyProvider(fail_mode="raise"),
+            )
+        self.assertTrue(
+            verify_hitl_token(b_tok, "batch:orders-api+1", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["valid"]
+        )
+
+        b_ok, b_rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            hitl_token=b_tok,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        self.assertEqual(b_rc, 0)
+        self.assertEqual(b_ok["run_id"], "run-1")
+        self.assertEqual(
+            verify_hitl_token(b_tok, "batch:orders-api+1", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["code"],
+            "TOKEN_ALREADY_CONSUMED",
+        )
+
+        # 4. Batch per_service: failing on service #1 preserves token; failing on service #2 consumes token to avoid replaying #1.
+        ps_wait, _ = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="per_service",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        ps_tok = ps_wait["approval_token"]
+        approve_hitl_token(ps_tok, approver="release-lead", project_root=str(self.tmp), db_path=self.db_path)
+
+        with self.assertRaises(ReleaseProviderError):
+            promote_batch_release(
+                services=["orders-api", "billing-worker"],
+                env="prod",
+                digest=digest,
+                batch_mode="per_service",
+                hitl_token=ps_tok,
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: FlakyProvider(fail_mode="raise"),
+            )
+        self.assertTrue(
+            verify_hitl_token(ps_tok, "batch:orders-api+1", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["valid"]
+        )
+
+        with self.assertRaises(ReleaseProviderError):
+            promote_batch_release(
+                services=["orders-api", "billing-worker"],
+                env="prod",
+                digest=digest,
+                batch_mode="per_service",
+                hitl_token=ps_tok,
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: FlakyProvider(fail_mode="fail_second"),
+            )
+        self.assertEqual(
+            verify_hitl_token(ps_tok, "batch:orders-api+1", "prod", consume=False, project_root=str(self.tmp), db_path=self.db_path)["code"],
+            "TOKEN_ALREADY_CONSUMED",
+        )
+
+        # 5. Concurrent consumption race during trigger fails closed with TOKEN_ALREADY_CONSUMED and preserves run_id.
+        race_wait, _ = promote_release(
+            service="orders-api",
+            env="prod",
+            digest=digest,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        race_tok = race_wait["approval_token"]
+        approve_hitl_token(race_tok, approver="alice", project_root=str(self.tmp), db_path=self.db_path)
+
+        def _consume_mid_flight(_kw):
+            r = verify_hitl_token(race_tok, "orders-api", "prod", consume=True, project_root=str(self.tmp), db_path=self.db_path)
+            self.assertTrue(r["valid"])
+
+        race_res, race_rc = promote_release(
+            service="orders-api",
+            env="prod",
+            digest=digest,
+            hitl_token=race_tok,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(on_trigger=_consume_mid_flight),
+        )
+        self.assertEqual(race_rc, 2)
+        self.assertEqual(race_res["status"], "INVALID_HITL_TOKEN")
+        self.assertEqual(race_res["code"], "TOKEN_ALREADY_CONSUMED")
+        self.assertEqual(race_res["run_id"], "run-1")
+
+        # Concurrent batch single_pipeline race also fails closed.
+        brace_wait, _ = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(),
+        )
+        brace_tok = brace_wait["approval_token"]
+        approve_hitl_token(brace_tok, approver="release-lead", project_root=str(self.tmp), db_path=self.db_path)
+
+        def _consume_batch_mid_flight(_kw):
+            r = verify_hitl_token(brace_tok, "batch:orders-api+1", "prod", consume=True, project_root=str(self.tmp), db_path=self.db_path)
+            self.assertTrue(r["valid"])
+
+        brace_res, brace_rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            hitl_token=brace_tok,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: FlakyProvider(on_trigger=_consume_batch_mid_flight),
+        )
+        self.assertEqual(brace_rc, 2)
+        self.assertEqual(brace_res["code"], "TOKEN_ALREADY_CONSUMED")
+        self.assertEqual(brace_res["run_id"], "run-1")
+
+        self.assertTrue(verify_audit_chain(project_root=str(self.tmp))["valid"])
+
+    def test_v12_gitlab_log_size_fallbacks_metadata_and_range_probe(self):
+        gl_verdict = build_release_verdict(
+            service="devops",
+            env="prod",
+            provider="gitlab_ci",
+            run_id="10002",
+            status="succeeded",
+        )
+
+        # 1. HEAD Content-Length: 0 + job metadata cached from get_status() -> 0 extra GET /jobs or GET /trace calls.
+        meta_calls = []
+
+        def fake_gl_meta_cached(url, method="GET", **kw):
+            meta_calls.append((method, url))
+            if method == "GET" and url.endswith("/jobs/20002"):
+                return {
+                    "id": 20002,
+                    "status": "success",
+                    "web_url": "https://ci.example.com/j/20002",
+                    "artifacts": [
+                        {"file_type": "archive", "size": 512},
+                        {"file_type": "trace", "size": 11401},
+                    ],
+                }, None, {"status_code": 200, "headers": {}}
+            if method == "GET" and url.endswith("/jobs/20002/artifacts/release-verdict.json"):
+                return gl_verdict, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/jobs/20002/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "0"}}
+            return None, "unexpected", {"status_code": 500, "headers": {}}
+
+        gl_meta = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_gl_meta_cached,
+        )
+        res_meta = watch_release(
+            service="devops",
+            env="prod",
+            run_id="job:20002",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl_meta,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res_meta["raw_log_bytes_source"], "job_metadata")
+        self.assertEqual(res_meta["raw_tokens_estimated"], 11401 // 4)
+        self.assertGreater(res_meta["tokens_saved"], 0)
+        self.assertEqual(sum(1 for m, u in meta_calls if m == "GET" and u.endswith("/jobs/20002")), 1)
+        self.assertFalse(any(m == "GET" and u.endswith("/trace") for m, u in meta_calls))
+
+        # 2. Direct get_log_size_bytes() with cold cache fetches GET /jobs/20002 metadata once.
+        cold_calls = []
+
+        def fake_gl_cold(url, method="GET", **kw):
+            cold_calls.append((method, url))
+            if method == "HEAD" and url.endswith("/jobs/20002/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "0"}}
+            if method == "GET" and url.endswith("/jobs/20002"):
+                return {"id": 20002, "status": "success", "artifacts": [{"file_type": "trace", "size": 11401}]}, None, {"status_code": 200, "headers": {}}
+            return None, "unexpected", {"status_code": 500, "headers": {}}
+
+        gl_cold = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_gl_cold,
+        )
+        self.assertEqual(gl_cold.get_log_size_bytes(service="devops", env="prod", run_id="job:20002"), (11401, "job_metadata"))
+        self.assertFalse(any(m == "GET" and u.endswith("/trace") for m, u in cold_calls))
+
+        # 3. Running job without trace artifact must not poison cache; terminal poll populates size.
+        polls = [0]
+
+        def fake_gl_running_then_done(url, method="GET", **kw):
+            if method == "GET" and url.endswith("/jobs/20003"):
+                polls[0] += 1
+                if polls[0] == 1:
+                    return {"id": 20003, "status": "running", "artifacts": []}, None, {"status_code": 200, "headers": {}}
+                return {"id": 20003, "status": "success", "artifacts": [{"file_type": "trace", "size": 9000}]}, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/jobs/20003/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "0"}}
+            return None, "unexpected", {"status_code": 500, "headers": {}}
+
+        gl_run = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_gl_running_then_done,
+        )
+        self.assertEqual(gl_run.get_status(service="devops", env="prod", run_id="job:20003").state, "running")
+        self.assertEqual(gl_run.get_status(service="devops", env="prod", run_id="job:20003").state, "succeeded")
+        self.assertEqual(gl_run.get_log_size_bytes(service="devops", env="prod", run_id="job:20003"), (9000, "job_metadata"))
+
+        # 4. Pipeline run with HEAD Content-Length: 0 and no trace metadata falls back to 1-byte Range probe.
+        range_calls = []
+
+        def fake_gl_range(url, method="GET", headers=None, max_response_bytes=None, **kw):
+            range_calls.append((method, url, headers, max_response_bytes))
+            if method == "GET" and url.endswith("/pipelines/10002"):
+                return {"id": 10002, "status": "success", "web_url": "https://ci.example.com/p/10002"}, None, {"status_code": 200, "headers": {}}
+            if method == "GET" and "/pipelines/10002/jobs" in url:
+                return [{"id": 20002, "name": "deploy-prod", "stage": "deploy", "status": "success", "artifacts": [{"file_type": "archive", "size": 512}]}], None, {"status_code": 200, "headers": {}}
+            if method == "GET" and url.endswith("/jobs/20002/artifacts/release-verdict.json"):
+                return gl_verdict, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/jobs/20002/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "0"}}
+            if method == "GET" and url.endswith("/jobs/20002/trace"):
+                self.assertEqual(headers, {"Range": "bytes=0-0"})
+                self.assertEqual(max_response_bytes, 1)
+                return "R", None, {"status_code": 206, "headers": {"Content-Range": "bytes 0-0/11401"}}
+            return None, "unexpected", {"status_code": 500, "headers": {}}
+
+        gl_range = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_gl_range,
+        )
+        res_range = watch_release(
+            service="devops",
+            env="prod",
+            run_id="10002",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl_range,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res_range["raw_log_bytes_source"], "range_probe")
+        self.assertEqual(res_range["raw_tokens_estimated"], 11401 // 4)
+        self.assertGreater(res_range["tokens_saved"], 0)
+        # No redundant GET /jobs/20002 when /pipelines/10002/jobs already inspected metadata.
+        self.assertFalse(any(m == "GET" and u.endswith("/jobs/20002") for m, u, _, _ in range_calls))
+
+        # 5. Multi-job pipeline mixing head_content_length and range_probe reports summed total and fallback source.
+        def fake_gl_mixed(url, method="GET", headers=None, **kw):
+            if "/pipelines/10005/jobs" in url:
+                return [
+                    {"id": 301, "name": "deploy", "stage": "deploy", "status": "success", "artifacts": []},
+                    {"id": 302, "name": "build", "stage": "build", "status": "success", "artifacts": []},
+                ], None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/jobs/301/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "1000"}}
+            if method == "HEAD" and url.endswith("/jobs/302/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "0"}}
+            if method == "GET" and url.endswith("/jobs/302/trace") and headers == {"Range": "bytes=0-0"}:
+                return "x", None, {"status_code": 206, "headers": {"Content-Range": "bytes 0-0/2400"}}
+            return None, "unexpected", {"status_code": 404, "headers": {}}
+
+        gl_mixed = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_gl_mixed,
+        )
+        self.assertEqual(gl_mixed.get_log_size_bytes(service="devops", env="prod", run_id="10005"), (3400, "range_probe"))
+
+        # 6. Real local HTTP server: Range ignored (HTTP 200 full body) returns None without buffering full trace.
+        full_body = b"L" * 11401
+        seen_range = {}
+
+        class TraceHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_HEAD(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_GET(self):
+                if self.path.endswith("/jobs/20004"):
+                    payload = b'{"id":20004,"status":"success","artifacts":[]}'
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+                seen_range["header"] = self.headers.get("Range")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(full_body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(full_body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), TraceHandler)
+        port = srv.server_address[1]
+        thr = threading.Thread(target=srv.serve_forever, daemon=True)
+        thr.start()
+        try:
+            gl_http = GitLabCIProvider(
+                {"base_url": f"http://127.0.0.1:{port}", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+                str(self.tmp),
+            )
+            self.assertIsNone(gl_http.get_log_size_bytes(service="devops", env="prod", run_id="job:20004"))
+            self.assertEqual(seen_range["header"], "bytes=0-0")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_v12_followup_batch_hitl_services_validation_audit_tag_and_provider_parity(self):
+        from ngpowers.core.config import get_default_config
+        from ngpowers.core.config_migration import _build_fallback_default_config
+        from ngpowers.ops.release_bridge import promote_batch_release
+
+        # 1. Batch HITL token binds exact service set (order-insensitive) even when batch_scope collides.
+        class StubProvider:
+            provider_id = "gitlab_ci"
+
+            def __init__(self, fail_second=False):
+                self.fail_second = fail_second
+                self.calls = 0
+
+            def trigger_promote(self, **kw):
+                self.calls += 1
+                if self.fail_second and self.calls == 2:
+                    raise ReleaseProviderError("second service boom")
+                return ReleaseRunRef(provider="gitlab_ci", run_id=f"r-{self.calls}", service=kw["service"], env=kw["env"])
+
+            def get_status(self, **kw):
+                return ReleaseRunStatus(provider="gitlab_ci", run_id=kw["run_id"], state="succeeded")
+
+            def fetch_verdict(self, **kw):
+                return None
+
+            def fetch_logs(self, **kw):
+                return ""
+
+        digest = "sha256:" + "d" * 64
+        wait_res, w_rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+        )
+        self.assertEqual(w_rc, 2)
+        self.assertEqual(wait_res["target_resource"], "batch:orders-api+1")
+        tok = wait_res["approval_token"]
+        approve_hitl_token(tok, approver="release-lead", project_root=str(self.tmp), db_path=self.db_path)
+
+        # Different service with same batch:orders-api+1 scope must be rejected.
+        bad_res, bad_rc = promote_batch_release(
+            services=["orders-api", "payments-core"],
+            env="prod",
+            digest=digest,
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            hitl_token=tok,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+        )
+        self.assertEqual(bad_rc, 2)
+        self.assertEqual(bad_res["status"], "INVALID_HITL_TOKEN")
+        self.assertEqual(bad_res["code"], "TOKEN_SCOPE_MISMATCH")
+
+        # Same services in reversed order succeed (verify directly via verify_hitl_token, then via promote_batch_release).
+        self.assertTrue(
+            verify_hitl_token(
+                tok,
+                "batch:orders-api+1",
+                "prod",
+                consume=False,
+                expected_action="deploy",
+                expected_ref=digest,
+                expected_services=["billing-worker", "orders-api"],
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+            )["valid"]
+        )
+        ok_res, ok_rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="single_pipeline",
+            orchestrator="devops",
+            hitl_token=tok,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+        )
+        self.assertEqual(ok_rc, 0)
+        self.assertEqual(ok_res["run_id"], "r-1")
+
+        # 2. validate_ci_config() validates per-service base_url, services_var, and custom_cli.
+        bad_svc_cfg = validate_ci_config({
+            "provider": "custom_cli",
+            "services": {
+                "bad-url-creds": {"base_url": "https://user:pass@ci.example.com"},
+                "bad-url-scheme": {"base_url": "file:///etc/passwd"},
+                "bad-var": {"services_var": "BAD-VAR;"},
+                "bad-cli": {"custom_cli": {"promote": "echo ok && rm -rf /"}},
+            },
+        })
+        self.assertFalse(bad_svc_cfg["valid"])
+        err_blob = "\n".join(bad_svc_cfg["errors"])
+        self.assertIn("pslc.ci.services.bad-url-creds.base_url", err_blob)
+        self.assertIn("pslc.ci.services.bad-url-scheme.base_url", err_blob)
+        self.assertIn("pslc.ci.services.bad-var.services_var", err_blob)
+        self.assertIn("pslc.ci.services.bad-cli.custom_cli.promote", err_blob)
+
+        # 3. per_service partial trigger failure logs audit event for already-triggered service #1.
+        ps_wait, _ = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            digest=digest,
+            batch_mode="per_service",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+        )
+        ps_tok = ps_wait["approval_token"]
+        approve_hitl_token(ps_tok, approver="release-lead", project_root=str(self.tmp), db_path=self.db_path)
+        with self.assertRaises(ReleaseProviderError):
+            promote_batch_release(
+                services=["orders-api", "billing-worker"],
+                env="prod",
+                digest=digest,
+                batch_mode="per_service",
+                hitl_token=ps_tok,
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: StubProvider(fail_second=True),
+            )
+        audit_lines = (self.tmp / ".ngpowers" / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+        parsed_events = [json.loads(ln) for ln in audit_lines if ln.strip()]
+        partial_evts = [
+            e for e in parsed_events
+            if e.get("event_type") == "release_batch_promoted" and (e.get("payload") or {}).get("partial_trigger_error")
+        ]
+        self.assertTrue(partial_evts)
+        self.assertEqual(partial_evts[-1]["payload"]["triggered_services"], ["orders-api"])
+        self.assertEqual(partial_evts[-1]["payload"]["runs"], ["r-1"])
+        self.assertTrue(verify_audit_chain(project_root=str(self.tmp))["valid"])
+
+        # 4. release_tag propagates into synthesized verdicts for single promote and per_service batch.
+        s_wait, _ = promote_release(
+            service="orders-api",
+            env="prod",
+            release_tag="v2.1.0",
+            digest=digest,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+        )
+        s_tok = s_wait["approval_token"]
+        approve_hitl_token(s_tok, approver="alice", project_root=str(self.tmp), db_path=self.db_path)
+        s_res, s_rc = promote_release(
+            service="orders-api",
+            env="prod",
+            release_tag="v2.1.0",
+            digest=digest,
+            hitl_token=s_tok,
+            wait=True,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(s_rc, 0)
+        self.assertEqual(s_res["verdict"]["services"][0]["release_tag"], "v2.1.0")
+
+        pt_wait, _ = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            release_tag="v2.1.0",
+            digest=digest,
+            batch_mode="per_service",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+        )
+        pt_tok = pt_wait["approval_token"]
+        approve_hitl_token(pt_tok, approver="alice", project_root=str(self.tmp), db_path=self.db_path)
+        pt_res, pt_rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            release_tag="v2.1.0",
+            digest=digest,
+            batch_mode="per_service",
+            hitl_token=pt_tok,
+            wait=True,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: StubProvider(),
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(pt_rc, 0)
+        for svc_entry in pt_res["verdict"]["services"]:
+            self.assertEqual(svc_entry["release_tag"], "v2.1.0")
+
+        # 5. GitHubActionsProvider.trigger_rollback() honors rollback_workflow and explicit empty override.
+        gh_urls = []
+
+        def fake_gh_rb(url, method="GET", **kw):
+            if method == "POST" and "/dispatches" in url:
+                gh_urls.append(url)
+                return None, None, {"status_code": 204, "headers": {}}
+            return {"workflow_runs": []}, None, {"status_code": 200, "headers": {}}
+
+        gh = GitHubActionsProvider(
+            {
+                "project": "demo-org/orders-api",
+                "default_workflow": "deploy.yml",
+                "rollback_workflow": "rollback.yml",
+                "token_env": "TEST_GH",
+                "services": {"default-rb-svc": {"rollback_workflow": ""}},
+            },
+            str(self.tmp),
+            http_fn=fake_gh_rb,
+            sleep_fn=lambda _dt: None,
+            dispatch_poll_attempts=1,
+        )
+        gh.trigger_rollback(service="orders-api", env="prod", to_ref="deadbeef")
+        gh.trigger_rollback(service="default-rb-svc", env="prod", to_ref="deadbeef")
+        self.assertTrue(gh_urls[0].endswith("/workflows/rollback.yml/dispatches"))
+        self.assertTrue(gh_urls[1].endswith("/workflows/release.yml/dispatches"))
+
+        # 6. GiteaActionsProvider and BitbucketPipelinesProvider fall back to range_probe (rejecting binary on Gitea).
+        def fake_gitea_range(url, method="GET", headers=None, max_response_bytes=None, **kw):
+            if method == "HEAD":
+                return "", None, {"status_code": 200, "headers": {"Content-Type": "text/plain", "Content-Length": "0"}}
+            if method == "GET" and (headers or {}).get("Range") == "bytes=0-0":
+                self.assertEqual(max_response_bytes, 1)
+                return "x", None, {"status_code": 206, "headers": {"Content-Type": "text/plain", "Content-Range": "bytes 0-0/4321"}}
+            return None, "unexpected", {"status_code": 404, "headers": {}}
+
+        gv_rng = GiteaActionsProvider(
+            {"base_url": "https://gitverse.ru", "project": "demo-org/orders-api", "token_env": "T"},
+            str(self.tmp),
+            http_fn=fake_gitea_range,
+        )
+        self.assertEqual(gv_rng.get_log_size_bytes(service="orders-api", env="prod", run_id="10"), (4321, "range_probe"))
+
+        gv_rng_zip = GiteaActionsProvider(
+            {"base_url": "https://gitverse.ru", "project": "demo-org/orders-api", "token_env": "T"},
+            str(self.tmp),
+            http_fn=lambda url, method="GET", headers=None, **kw: (
+                ("", None, {"status_code": 200, "headers": {"Content-Type": "text/plain", "Content-Length": "0"}})
+                if method == "HEAD"
+                else ("x", None, {"status_code": 206, "headers": {"Content-Type": "application/zip", "Content-Range": "bytes 0-0/4321"}})
+            ),
+        )
+        self.assertIsNone(gv_rng_zip.get_log_size_bytes(service="orders-api", env="prod", run_id="10"))
+
+        def fake_bb_range(url, method="GET", headers=None, max_response_bytes=None, **kw):
+            if url.endswith("/steps/"):
+                return {"values": [{"uuid": "{s1}"}, {"uuid": "{s2}"}]}, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and "/{s1}/log" in url:
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "1000"}}
+            if method == "HEAD" and "/{s2}/log" in url:
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "0"}}
+            if method == "GET" and "/{s2}/log" in url and (headers or {}).get("Range") == "bytes=0-0":
+                self.assertEqual(max_response_bytes, 1)
+                return "x", None, {"status_code": 206, "headers": {"Content-Range": "bytes 0-0/2200"}}
+            return None, "unexpected", {"status_code": 404, "headers": {}}
+
+        bb_rng = BitbucketPipelinesProvider({"project": "ws/repo", "token_env": "T"}, str(self.tmp), http_fn=fake_bb_range)
+        self.assertEqual(bb_rng.get_log_size_bytes(service="orders-api", env="prod", run_id="{bb-rng}"), (3200, "range_probe"))
+
+        # 7. CustomCliProvider.trigger_rollback() resolves ref and exports NGP_REF while preserving NGP_TARGET_REF.
+        rb_helper = self.tmp / "rb_helper.py"
+        rb_helper.write_text(
+            "import json, os; print(json.dumps({'run_id': 'rb-1', 'git_ref': os.environ.get('NGP_REF',''), 'target_ref': os.environ.get('NGP_TARGET_REF','')}))\n",
+            encoding="utf-8",
+        )
+        cc_rb = CustomCliProvider(
+            {"default_ref": "release-main", "custom_cli": {"rollback": [sys.executable, str(rb_helper)]}},
+            str(self.tmp),
+        )
+        cc_ref = cc_rb.trigger_rollback(service="orders-api", env="prod", to_ref="sha256:" + "e" * 16)
+        self.assertEqual(cc_ref.raw_meta["git_ref"], "release-main")
+        self.assertEqual(cc_ref.raw_meta["target_ref"], "sha256:" + "e" * 16)
+
+        cc_ref_explicit = cc_rb.trigger_rollback(service="orders-api", env="prod", to_ref="deadbeef", ref="hotfix-branch")
+        self.assertEqual(cc_ref_explicit.raw_meta["git_ref"], "hotfix-branch")
+        self.assertEqual(cc_ref_explicit.raw_meta["target_ref"], "deadbeef")
+
+        # 8. config_migration fallback defaults stay in sync with templates/config.yml under pslc.ci.
+        tpl_ci_keys = set((get_default_config().get("pslc") or {}).get("ci", {}).keys())
+        mig_ci_keys = set((_build_fallback_default_config().get("pslc") or {}).get("ci", {}).keys())
+        self.assertTrue(tpl_ci_keys, "Failed to parse pslc.ci keys from templates/config.yml")
+        self.assertEqual(tpl_ci_keys - mig_ci_keys, set())
+
 
 if __name__ == "__main__":
     unittest.main()

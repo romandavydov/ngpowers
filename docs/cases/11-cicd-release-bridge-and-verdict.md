@@ -28,7 +28,7 @@ pslc:
     provider: "gitlab_ci" # github_actions | gitea_actions (gitea/forgejo/gitverse) | gitlab_ci | jenkins | bitbucket_pipelines | custom_cli
     base_url: "https://ci.example.com"
     project: "demo-org/orders-api"
-    default_workflow: "job_name:promote-to-prod" # or omit to trigger POST /pipeline
+    default_workflow: "job_name:promote-to-prod" # omit or override to "" per service to trigger POST /pipeline
     default_ref: "main" # optional override; falls back to git.target_branch, then "main"
     batch_mode: "per_service" # per_service | single_pipeline
     batch_service: "" # optional orchestrator key under pslc.ci.services
@@ -112,7 +112,7 @@ ngpowers release promote --service orders-api --env prod --digest sha256:0123456
 ```
 
 What happens under the hood:
-1. `verify_hitl_token()` validates scope, action, digest/SHA binding, and TTL, then immediately consumes the token (`token_consumed_at`) to block replay.
+1. `verify_hitl_token()` validates scope, action, digest/SHA binding, and TTL with `consume=False`, and atomically consumes the token (`token_consumed_at`) only after `provider.trigger_*()` returns a valid run reference so pre-flight failures do not burn the approval.
 2. For GitLab `default_workflow: "job_name:promote-to-prod"`, the adapter locates the pipeline matching `--sha`, finds the manual job by name, and calls `POST /jobs/{id}/play` with `NGP_APPROVAL_ID`, `NGP_RISK_SCORE`, and `NGP_ARTIFACT_DIGEST`.
 3. The local Python watcher polls status with exponential backoff (`10s -> 15s -> 22.5s -> ... -> 60s` cap) up to `watch_timeout_sec`. **No LLM call occurs while polling (`0` tokens burned during wait).**
 
@@ -122,7 +122,7 @@ What happens under the hood:
 
 On terminal pipeline status, `ngpowers release watch` runs automatically inside the same CLI invocation and wakes the agent **once** with JSON strictly `<= 2 KB`:
 
-* **Verdict fetch & honest ROI telemetry:** reads `release-verdict.json` from CI artifacts first, falling back to `NGP_RELEASE_VERDICT_V1` in job logs. Every `release.watch` span and JSON output records exact `verdict_source` (`artifact | log_marker | synthesized`), `verdict_tokens_estimated`, `summary_tokens_estimated`, and `polls_offloaded`. On the artifact path, an optional fail-soft `HEAD` probe (`Content-Length` on GitLab/Bitbucket/Gitea or `X-Text-Size` on Jenkins; skipped for compressed GitHub Actions zip logs) computes `raw_tokens_estimated` and `tokens_saved` without downloading raw logs.
+* **Verdict fetch & honest ROI telemetry:** reads `release-verdict.json` from CI artifacts first, falling back to `NGP_RELEASE_VERDICT_V1` in job logs. Every `release.watch` span and JSON output records exact `verdict_source` (`artifact | log_marker | synthesized`), `verdict_tokens_estimated`, `summary_tokens_estimated`, and `polls_offloaded`. On the artifact path, an optional fail-soft `HEAD` probe (`Content-Length` on GitLab/Bitbucket/Gitea or `X-Text-Size` on Jenkins; skipped for compressed GitHub Actions zip logs) computes `raw_tokens_estimated` and `tokens_saved` without downloading raw logs. When `HEAD` returns `HTTP 200` with missing or `0` `Content-Length`, GitLab checks job `artifacts` trace metadata (`job_metadata`) first, and GitLab/Bitbucket/Gitea fall back to a 1-byte `Range: bytes=0-0` probe (`range_probe`).
 * **CI Log Triage on failure:** caps the raw tail (`256 KB` / `500` lines), redacts CI secrets (`glpat-*`, `github_pat_*`, `ATBB*`, `PRIVATE-TOKEN`, `Bearer`, `Basic`), strips prompt-injection patterns, saves the redacted tail to `.ngpowers/logs/release-<run_id>.log`, returns at most **3 root-cause lines** (`<= 200` chars each), and records `tokens_saved` in `.ngpowers/telemetry.jsonl`.
 * **Automatic `state.db` sync:** writes each `services[]` entry idempotently into `deployments` (keyed by `idempotency_key`), sets `tasks.deployed_at` on `succeeded` for DORA Lead Time, updates `EventDoctor` (`post_deploy_grace_minutes` and short/full SHA matching), and appends `release_verdict_ingested` to hash-chained `.ngpowers/audit.jsonl`.
 

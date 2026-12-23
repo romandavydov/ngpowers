@@ -212,6 +212,27 @@ class TestACPGate(unittest.TestCase):
         self.assertEqual(v_cmd_fail["post_verify_status"], "verified_failed")
         self.assertFalse(v_cmd_fail["passed"])
 
+        # post_action_verify enforces shell=False and rejects standalone shell operators.
+        from unittest import mock
+        with mock.patch("ngpowers.core.acp_gate.subprocess.run", wraps=acp_gate.subprocess.run) as mock_run:
+            v_ok_no_shell = acp_gate.post_action_verify(
+                res["action_id"], verify_cmd=f'"{sys.executable}" -c "import sys; print(456)"', project_root=self.proj
+            )
+            self.assertTrue(v_ok_no_shell["passed"])
+            self.assertFalse(mock_run.call_args.kwargs.get("shell"))
+
+        for bad_cmd in ("echo ok && echo bad", "echo ok ; echo bad"):
+            with mock.patch("ngpowers.core.acp_gate.subprocess.run") as mock_run_bad:
+                v_bad = acp_gate.post_action_verify(res["action_id"], verify_cmd=bad_cmd, project_root=self.proj)
+                self.assertEqual(v_bad["post_verify_status"], "verified_failed")
+                self.assertFalse(v_bad["passed"])
+                mock_run_bad.assert_not_called()
+
+        v_echo = acp_gate.post_action_verify(res["action_id"], verify_cmd="echo healthy", project_root=self.proj)
+        self.assertTrue(v_echo["passed"])
+        self.assertEqual(v_echo["post_verify_status"], "verified_ok")
+        self.assertIn("healthy", v_echo["output"])
+
     def test_cli_main_dispatch_and_exit_codes(self):
         import io
         from unittest import mock

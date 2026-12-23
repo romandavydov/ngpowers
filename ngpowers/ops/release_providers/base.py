@@ -21,6 +21,8 @@ TERMINAL_STATES = frozenset({"succeeded", "failed", "canceled", "rolled_back", "
 VALID_BATCH_MODES = frozenset({"per_service", "single_pipeline"})
 _RE_SAFE_VAR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _RE_SAFE_SERVICE_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
+_RE_CONTENT_RANGE = re.compile(r"^bytes\s+\d+-\d+/(\d+)$", re.IGNORECASE)
+_BINARY_LOG_CONTENT_TYPES = ("zip", "gzip", "octet-stream")
 VALID_CI_PROVIDERS = frozenset({
     "github_actions",
     "gitea_actions",
@@ -94,17 +96,76 @@ class CredentialCheckResult:
     capabilities: Dict[str, Any] = field(default_factory=dict)
 
 
+_CLEARABLE_SERVICE_OVERRIDE_KEYS = frozenset({
+    "default_workflow",
+    "rollback_workflow",
+    "services_var",
+})
+
+
 def resolve_service_ci_config(ci_cfg: Dict[str, Any], service_id: str = "") -> Dict[str, Any]:
-    """Merge top-level `pslc.ci` with optional per-service overrides under `pslc.ci.services.<svc>`."""
+    """Merge top-level `pslc.ci` with optional per-service overrides under `pslc.ci.services.<svc>`.
+
+    Omitted keys and `None` inherit the top-level value. Explicit empty-string (`""`)
+    overrides are preserved for clearable keys (`default_workflow`, `rollback_workflow`,
+    `services_var`) so a service/orchestrator entry can opt out of a top-level setting.
+    """
     merged = dict(ci_cfg or {})
     services_map = merged.get("services")
     if service_id and isinstance(services_map, dict):
         svc_override = services_map.get(service_id)
         if isinstance(svc_override, dict):
             for k, v in svc_override.items():
-                if v not in (None, ""):
-                    merged[k] = v
+                if v is None:
+                    continue
+                if v == "" and k not in _CLEARABLE_SERVICE_OVERRIDE_KEYS:
+                    continue
+                merged[k] = v
     return merged
+
+
+def probe_http_log_size_via_range(
+    http_fn: Callable[..., Any],
+    url: str,
+    *,
+    timeout: int = 5,
+    token_env: str = "",
+    auth_scheme: str = "Bearer",
+    basic_user_env: str = "",
+    headers: Optional[Dict[str, str]] = None,
+    follow_redirects: bool = False,
+    reject_binary: bool = False,
+) -> Optional[int]:
+    """Probe uncompressed log size via a bounded 1-byte Range GET when HEAD omits Content-Length."""
+    req_headers = dict(headers or {})
+    req_headers["Range"] = "bytes=0-0"
+    call_kwargs: Dict[str, Any] = {
+        "method": "GET",
+        "token_env": token_env,
+        "auth_scheme": auth_scheme,
+        "headers": req_headers,
+        "timeout": timeout,
+        "expect_json": False,
+        "max_response_bytes": 1,
+    }
+    if basic_user_env:
+        call_kwargs["basic_user_env"] = basic_user_env
+    if follow_redirects:
+        call_kwargs["follow_redirects"] = True
+    _data, err, meta = http_fn(url, **call_kwargs)
+    if err or int(meta.get("status_code") or 0) != 206:
+        return None
+    hdrs = {str(k).lower(): str(v) for k, v in (meta.get("headers") or {}).items()}
+    if reject_binary:
+        ctype = hdrs.get("content-type", "").lower()
+        if any(tok in ctype for tok in _BINARY_LOG_CONTENT_TYPES):
+            return None
+    content_range = hdrs.get("content-range", "").strip()
+    match = _RE_CONTENT_RANGE.match(content_range)
+    if match:
+        total = int(match.group(1))
+        return total if total > 0 else None
+    return None
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -130,16 +191,50 @@ def validate_ci_config(ci_cfg: Any) -> Dict[str, Any]:
             "(aliases: github, gitea, forgejo, gitverse, gitlab, bitbucket, custom)."
         )
 
-    base_url = str(ci_cfg.get("base_url") or "").strip()
-    if base_url:
-        parsed = urllib.parse.urlparse(base_url)
+    def _validate_base_url(val: Any, path_label: str) -> str:
+        url_str = str(val or "").strip()
+        if not url_str:
+            return ""
+        parsed = urllib.parse.urlparse(url_str)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            errors.append(f"Invalid pslc.ci.base_url '{base_url}': only http:// or https:// URLs with host are allowed.")
+            errors.append(f"Invalid {path_label} '{url_str}': only http:// or https:// URLs with host are allowed.")
         elif parsed.username or parsed.password:
-            errors.append("pslc.ci.base_url must not contain embedded credentials; use user_env/token_env.")
+            errors.append(f"{path_label} must not contain embedded credentials; use user_env/token_env.")
         elif parsed.scheme == "http" and not _is_loopback_host(parsed.hostname or ""):
-            warnings.append(f"pslc.ci.base_url '{base_url}' uses plaintext HTTP; prefer HTTPS outside localhost.")
+            warnings.append(f"{path_label} '{url_str}' uses plaintext HTTP; prefer HTTPS outside localhost.")
+        return url_str
 
+    def _validate_services_var(val: Any, path_label: str) -> None:
+        var_str = str(val or "").strip()
+        if var_str and not _RE_SAFE_VAR_NAME.match(var_str):
+            errors.append(
+                f"Invalid {path_label} '{var_str}': must match ^[A-Za-z_][A-Za-z0-9_]{{0,63}}$."
+            )
+
+    def _validate_custom_cli(val: Any, path_label: str) -> None:
+        if val is None:
+            return
+        if not isinstance(val, dict):
+            errors.append(f"{path_label} must be a mapping of action -> argv command.")
+            return
+        for action_key, cmd_val in val.items():
+            if cmd_val in (None, "", []):
+                continue
+            _, cmd_err = _split_argv(cmd_val)
+            if cmd_err:
+                errors.append(f"{path_label}.{action_key}: unsafe command ({cmd_err})")
+
+    def _validate_default_ref(val: Any, path_label: str) -> None:
+        if val in (None, ""):
+            return
+        if not isinstance(val, str):
+            errors.append(f"{path_label} must be a non-empty string.")
+            return
+        ref_str = val.strip()
+        if any(ord(ch) < 32 or ch.isspace() for ch in ref_str) or ".." in ref_str:
+            errors.append(f"Invalid {path_label} '{ref_str}': whitespace, control chars, and '..' are not allowed.")
+
+    base_url = _validate_base_url(ci_cfg.get("base_url"), "pslc.ci.base_url")
     if provider in ("gitea", "forgejo", "gitverse", "gitea_actions", "jenkins") and not base_url:
         warnings.append(f"pslc.ci.provider='{provider}' normally requires pslc.ci.base_url.")
 
@@ -153,40 +248,19 @@ def validate_ci_config(ci_cfg: Any) -> Dict[str, Any]:
     if batch_service and (not _RE_SAFE_SERVICE_KEY.match(batch_service) or ".." in batch_service):
         errors.append(f"Invalid pslc.ci.batch_service '{batch_service}': must be a safe service identifier.")
 
-    services_var = str(ci_cfg.get("services_var") or "").strip()
-    if services_var and not _RE_SAFE_VAR_NAME.match(services_var):
-        errors.append(
-            f"Invalid pslc.ci.services_var '{services_var}': must match ^[A-Za-z_][A-Za-z0-9_]{{0,63}}$."
-        )
-
-    def _validate_default_ref(val: Any, path_label: str) -> None:
-        if val in (None, ""):
-            return
-        if not isinstance(val, str):
-            errors.append(f"{path_label} must be a non-empty string.")
-            return
-        ref_str = val.strip()
-        if any(ord(ch) < 32 or ch.isspace() for ch in ref_str) or ".." in ref_str:
-            errors.append(f"Invalid {path_label} '{ref_str}': whitespace, control chars, and '..' are not allowed.")
-
+    _validate_services_var(ci_cfg.get("services_var"), "pslc.ci.services_var")
     _validate_default_ref(ci_cfg.get("default_ref"), "pslc.ci.default_ref")
+    _validate_custom_cli(ci_cfg.get("custom_cli"), "pslc.ci.custom_cli")
+
     services_map = ci_cfg.get("services")
     if isinstance(services_map, dict):
         for svc_key, svc_val in services_map.items():
             if isinstance(svc_val, dict):
-                _validate_default_ref(svc_val.get("default_ref"), f"pslc.ci.services.{svc_key}.default_ref")
-
-    custom_cli = ci_cfg.get("custom_cli")
-    if custom_cli is not None:
-        if not isinstance(custom_cli, dict):
-            errors.append("pslc.ci.custom_cli must be a mapping of action -> argv command.")
-        else:
-            for action_key, cmd_val in custom_cli.items():
-                if cmd_val in (None, "", []):
-                    continue
-                _, cmd_err = _split_argv(cmd_val)
-                if cmd_err:
-                    errors.append(f"pslc.ci.custom_cli.{action_key}: unsafe command ({cmd_err})")
+                prefix = f"pslc.ci.services.{svc_key}"
+                _validate_base_url(svc_val.get("base_url"), f"{prefix}.base_url")
+                _validate_services_var(svc_val.get("services_var"), f"{prefix}.services_var")
+                _validate_default_ref(svc_val.get("default_ref"), f"{prefix}.default_ref")
+                _validate_custom_cli(svc_val.get("custom_cli"), f"{prefix}.custom_cli")
 
     return {
         "valid": len(errors) == 0,

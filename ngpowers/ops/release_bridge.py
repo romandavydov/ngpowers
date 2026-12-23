@@ -440,6 +440,45 @@ def watch_release(
     return out
 
 
+def _is_valid_run_ref(run_ref: Any) -> bool:
+    return run_ref is not None and bool(str(getattr(run_ref, "run_id", "") or "").strip())
+
+
+def _consume_hitl_token(
+    approval_id: str,
+    *,
+    target_resource: str,
+    target_env: str,
+    expected_action: str,
+    expected_ref: str,
+    expected_services: Optional[List[str]] = None,
+    project_root: str,
+    db_path: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Consume a pre-validated HITL token after trigger success; return error payload on race/failure."""
+    if not approval_id:
+        return None
+    tok_res = verify_hitl_token(
+        approval_id,
+        target_resource=target_resource,
+        target_env=target_env,
+        consume=True,
+        expected_action=expected_action,
+        expected_ref=expected_ref,
+        expected_services=expected_services,
+        project_root=project_root,
+        db_path=db_path,
+    )
+    if tok_res.get("valid"):
+        return None
+    return {
+        "status": "INVALID_HITL_TOKEN",
+        "error_code": "release_hitl_required",
+        "code": tok_res.get("code", "INVALID_TOKEN"),
+        "message": tok_res.get("message", "HITL token rejected."),
+    }
+
+
 def _execute_release_action(
     *,
     action_kind: str,  # promote | rollback
@@ -502,7 +541,7 @@ def _execute_release_action(
             hitl_token.strip(),
             target_resource=clean_svc,
             target_env=env_norm,
-            consume=True,
+            consume=False,
             expected_action=expected_op,
             expected_ref=expected_ref,
             project_root=root,
@@ -581,22 +620,40 @@ def _execute_release_action(
         )
         audit_type = "release_rollback_triggered"
 
-    append_audit_event(
-        audit_type,
-        {
-            "provider": run_ref.provider,
-            "run_id": run_ref.run_id,
-            "service_id": clean_svc,
-            "env": env_norm,
-            "commit_sha": sha,
-            "artifact_digest": digest,
-            "to_ref": to_ref,
-            "ngp_approval_id": approval_id,
-            "ngp_risk_score": risk_score,
-            "pipeline_url": run_ref.pipeline_url,
-        },
+    if not _is_valid_run_ref(run_ref):
+        raise ReleaseProviderError(
+            "CI provider returned an invalid or empty run reference.",
+            error_code="release_provider_error",
+        )
+
+    consume_err = _consume_hitl_token(
+        approval_id,
+        target_resource=clean_svc,
+        target_env=env_norm,
+        expected_action=expected_op,
+        expected_ref=expected_ref,
         project_root=root,
+        db_path=db_path,
     )
+    audit_payload: Dict[str, Any] = {
+        "provider": run_ref.provider,
+        "run_id": run_ref.run_id,
+        "service_id": clean_svc,
+        "env": env_norm,
+        "commit_sha": sha,
+        "artifact_digest": digest,
+        "to_ref": to_ref,
+        "ngp_approval_id": approval_id,
+        "ngp_risk_score": risk_score,
+        "pipeline_url": run_ref.pipeline_url,
+    }
+    if consume_err:
+        audit_payload["hitl_consume_error"] = consume_err.get("code", "")
+    append_audit_event(audit_type, audit_payload, project_root=root)
+    if consume_err:
+        consume_err["run_id"] = run_ref.run_id
+        consume_err["pipeline_url"] = run_ref.pipeline_url
+        return consume_err, 2
 
     if wait:
         watch_res = watch_release(
@@ -609,6 +666,7 @@ def _execute_release_action(
             trigger_type=action_kind,
             commit_sha=sha,
             artifact_digest=digest,
+            release_tag=release_tag,
             task_id=task_id,
             approval_id=approval_id,
             risk_score=risk_score,
@@ -743,9 +801,10 @@ def promote_batch_release(
             hitl_token.strip(),
             target_resource=batch_scope,
             target_env=env_norm,
-            consume=True,
+            consume=False,
             expected_action="deploy",
             expected_ref=digest or sha,
+            expected_services=clean_svcs,
             project_root=root,
             db_path=db_path,
         )
@@ -811,6 +870,11 @@ def promote_batch_release(
             task_id=task_id,
             services=clean_svcs,
         )
+        if not _is_valid_run_ref(run_ref):
+            raise ReleaseProviderError(
+                "CI provider returned an invalid or empty run reference.",
+                error_code="release_provider_error",
+            )
         run_refs = [{
             "service": trigger_svc,
             "run_id": run_ref.run_id,
@@ -818,20 +882,34 @@ def promote_batch_release(
             "pipeline_url": run_ref.pipeline_url,
             "job_url": run_ref.job_url,
         }]
-        append_audit_event(
-            "release_batch_promoted",
-            {
-                "provider": provider.provider_id,
-                "batch_mode": "single_pipeline",
-                "orchestrator": eff_orch,
-                "services": clean_svcs,
-                "env": env_norm,
-                "ngp_approval_id": approval_id,
-                "ngp_risk_score": max_risk,
-                "runs": [run_ref.run_id],
-            },
+        consume_err = _consume_hitl_token(
+            approval_id,
+            target_resource=batch_scope,
+            target_env=env_norm,
+            expected_action="deploy",
+            expected_ref=digest or sha,
+            expected_services=clean_svcs,
             project_root=root,
+            db_path=db_path,
         )
+        batch_audit_payload: Dict[str, Any] = {
+            "provider": provider.provider_id,
+            "batch_mode": "single_pipeline",
+            "orchestrator": eff_orch,
+            "services": clean_svcs,
+            "env": env_norm,
+            "ngp_approval_id": approval_id,
+            "ngp_risk_score": max_risk,
+            "runs": [run_ref.run_id],
+        }
+        if consume_err:
+            batch_audit_payload["hitl_consume_error"] = consume_err.get("code", "")
+        append_audit_event("release_batch_promoted", batch_audit_payload, project_root=root)
+        if consume_err:
+            consume_err["run_id"] = run_ref.run_id
+            consume_err["runs"] = run_refs
+            consume_err["pipeline_url"] = run_ref.pipeline_url
+            return consume_err, 2
         if not wait:
             return {
                 "status": "triggered",
@@ -881,25 +959,80 @@ def promote_batch_release(
         return wres, (0 if wres.get("status") == "succeeded" else 1)
 
     run_refs = []
-    for svc in clean_svcs:
-        run_ref = provider.trigger_promote(
-            service=svc,
-            env=env_norm,
-            sha=sha,
-            digest=digest,
-            release_tag=release_tag,
-            ref=ref,
-            approval_id=approval_id,
-            risk_score=max_risk,
-            task_id=task_id,
-        )
-        run_refs.append({
-            "service": svc,
-            "run_id": run_ref.run_id,
-            "provider": run_ref.provider,
-            "pipeline_url": run_ref.pipeline_url,
-            "job_url": run_ref.job_url,
-        })
+    consumed = False
+    try:
+        for svc in clean_svcs:
+            run_ref = provider.trigger_promote(
+                service=svc,
+                env=env_norm,
+                sha=sha,
+                digest=digest,
+                release_tag=release_tag,
+                ref=ref,
+                approval_id=approval_id,
+                risk_score=max_risk,
+                task_id=task_id,
+            )
+            if not _is_valid_run_ref(run_ref):
+                raise ReleaseProviderError(
+                    f"CI provider returned an invalid or empty run reference for service '{svc}'.",
+                    error_code="release_provider_error",
+                )
+            run_refs.append({
+                "service": svc,
+                "run_id": run_ref.run_id,
+                "provider": run_ref.provider,
+                "pipeline_url": run_ref.pipeline_url,
+                "job_url": run_ref.job_url,
+            })
+            # Consume once the first external trigger succeeds so later failures cannot replay it.
+            if approval_id and not consumed:
+                consume_err = _consume_hitl_token(
+                    approval_id,
+                    target_resource=batch_scope,
+                    target_env=env_norm,
+                    expected_action="deploy",
+                    expected_ref=digest or sha,
+                    expected_services=clean_svcs,
+                    project_root=root,
+                    db_path=db_path,
+                )
+                if consume_err:
+                    append_audit_event(
+                        "release_batch_promoted",
+                        {
+                            "provider": provider.provider_id,
+                            "batch_mode": "per_service",
+                            "services": clean_svcs,
+                            "env": env_norm,
+                            "ngp_approval_id": approval_id,
+                            "ngp_risk_score": max_risk,
+                            "runs": [r["run_id"] for r in run_refs],
+                            "hitl_consume_error": consume_err.get("code", ""),
+                        },
+                        project_root=root,
+                    )
+                    consume_err["runs"] = run_refs
+                    return consume_err, 2
+                consumed = True
+    except Exception as exc:
+        if run_refs:
+            append_audit_event(
+                "release_batch_promoted",
+                {
+                    "provider": provider.provider_id,
+                    "batch_mode": "per_service",
+                    "services": clean_svcs,
+                    "triggered_services": [r["service"] for r in run_refs],
+                    "env": env_norm,
+                    "ngp_approval_id": approval_id,
+                    "ngp_risk_score": max_risk,
+                    "runs": [r["run_id"] for r in run_refs],
+                    "partial_trigger_error": str(exc)[:200],
+                },
+                project_root=root,
+            )
+        raise
 
     append_audit_event(
         "release_batch_promoted",
@@ -942,6 +1075,7 @@ def promote_batch_release(
             trigger_type="promote",
             commit_sha=sha,
             artifact_digest=digest,
+            release_tag=release_tag,
             task_id=task_id,
             approval_id=approval_id,
             risk_score=max_risk,

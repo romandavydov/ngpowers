@@ -131,6 +131,7 @@ class CustomCliProvider(ReleaseProvider):
         digest: str = "",
         release_tag: str = "",
         to_ref: str = "",
+        git_ref: str = "",
         run_id: str = "",
         approval_id: str = "",
         risk_score: Optional[int] = None,
@@ -152,6 +153,8 @@ class CustomCliProvider(ReleaseProvider):
             "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
             "NGP_TASK_ID": task_id,
         }
+        if git_ref:
+            out["NGP_REF"] = git_ref
         clean_svcs = [str(s).strip() for s in (services or []) if str(s).strip()]
         if clean_svcs:
             joined = ",".join(clean_svcs)
@@ -227,6 +230,7 @@ class CustomCliProvider(ReleaseProvider):
         risk_score: Optional[int] = None,
         task_id: str = "",
     ) -> ReleaseRunRef:
+        eff_ref = self.resolve_default_ref(service, ref)
         proc = self._run_action(
             "rollback",
             service=service,
@@ -235,6 +239,7 @@ class CustomCliProvider(ReleaseProvider):
                 env=env,
                 trigger_type="rollback",
                 to_ref=to_ref,
+                git_ref=eff_ref,
                 approval_id=approval_id,
                 risk_score=risk_score,
                 task_id=task_id,
