@@ -7,7 +7,7 @@ step status polling, and ReleaseVerdict v1 log-marker extraction).
 from __future__ import annotations
 
 import urllib.parse
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.ops.release_providers.base import (
     CredentialCheckResult,
@@ -15,6 +15,7 @@ from ngpowers.ops.release_providers.base import (
     ReleaseProviderError,
     ReleaseRunRef,
     ReleaseRunStatus,
+    VerdictFetchResult,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
@@ -80,7 +81,7 @@ class BitbucketPipelinesProvider(ReleaseProvider):
             "target": {
                 "type": "pipeline_ref_target",
                 "ref_type": "branch",
-                "ref_name": ref or "main",
+                "ref_name": self.resolve_default_ref(service, ref),
                 "selector": {"type": "custom", "pattern": pattern or "release-promote"},
             },
             "variables": [{"key": k, "value": v} for k, v in variables.items() if v != ""],
@@ -120,25 +121,30 @@ class BitbucketPipelinesProvider(ReleaseProvider):
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
+        services: Optional[List[str]] = None,
     ) -> ReleaseRunRef:
         cfg = self.service_cfg(service)
         pattern = str(cfg.get("default_workflow") or "release-promote").strip()
+        clean_svcs = [str(s).strip() for s in (services or []) if str(s).strip()]
+        svc_id = "" if (clean_svcs and (len(clean_svcs) > 1 or service not in clean_svcs)) else service
+        variables: Dict[str, str] = {
+            "SERVICE_ID": svc_id,
+            "TARGET_ENV": env,
+            "NGP_COMMIT_SHA": sha,
+            "NGP_ARTIFACT_DIGEST": digest,
+            "NGP_RELEASE_TAG": release_tag,
+            "NGP_TRIGGER_TYPE": "promote",
+            "NGP_APPROVAL_ID": approval_id,
+            "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
+            "TASK_ID": task_id,
+        }
+        variables.update(self._batch_vars(service, clean_svcs or None))
         return self._trigger(
             service=service,
             env=env,
-            ref=ref or "main",
+            ref=self.resolve_default_ref(service, ref),
             pattern=pattern,
-            variables={
-                "SERVICE_ID": service,
-                "TARGET_ENV": env,
-                "NGP_COMMIT_SHA": sha,
-                "NGP_ARTIFACT_DIGEST": digest,
-                "NGP_RELEASE_TAG": release_tag,
-                "NGP_TRIGGER_TYPE": "promote",
-                "NGP_APPROVAL_ID": approval_id,
-                "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
-                "TASK_ID": task_id,
-            },
+            variables=variables,
         )
 
     def trigger_rollback(
@@ -147,6 +153,7 @@ class BitbucketPipelinesProvider(ReleaseProvider):
         service: str,
         env: str,
         to_ref: str = "",
+        ref: str = "",
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
@@ -156,7 +163,7 @@ class BitbucketPipelinesProvider(ReleaseProvider):
         return self._trigger(
             service=service,
             env=env,
-            ref="main",
+            ref=self.resolve_default_ref(service, ref),
             pattern=pattern,
             variables={
                 "SERVICE_ID": service,
@@ -204,8 +211,59 @@ class BitbucketPipelinesProvider(ReleaseProvider):
             updated_run_id=str(obj.get("uuid") or run_id),
         )
 
+    def fetch_verdict_result(self, *, service: str, env: str, run_id: str) -> VerdictFetchResult:
+        logs = self.fetch_logs(service=service, env=env, run_id=run_id)
+        verdict = extract_verdict_from_log(logs)
+        return VerdictFetchResult(
+            verdict=verdict,
+            source="log_marker" if verdict is not None else "none",
+            raw_logs=logs,
+        )
+
     def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
-        return extract_verdict_from_log(self.fetch_logs(service=service, env=env, run_id=run_id))
+        return self.fetch_verdict_result(service=service, env=env, run_id=run_id).verdict
+
+    def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
+        if not run_id:
+            return None
+        try:
+            base = self._base(service)
+            ws, repo = self._repo(service)
+            auth = self._auth(service)
+            rid = urllib.parse.quote(str(run_id), safe="{}")
+            steps_url = f"{base}/2.0/repositories/{ws}/{repo}/pipelines/{rid}/steps/"
+            data, err, _ = self.http_fn(
+                steps_url,
+                method="GET",
+                timeout=min(5, self._timeout()),
+                expect_json=True,
+                **auth,
+            )
+            if err or not isinstance(data, dict):
+                return None
+            total = 0
+            for step in data.get("values") or []:
+                suuid = urllib.parse.quote(str(step.get("uuid") or ""), safe="{}")
+                if not suuid:
+                    continue
+                log_url = f"{base}/2.0/repositories/{ws}/{repo}/pipelines/{rid}/steps/{suuid}/log"
+                _d, lerr, lmeta = self.http_fn(
+                    log_url,
+                    method="HEAD",
+                    timeout=min(5, self._timeout()),
+                    expect_json=False,
+                    follow_redirects=True,
+                    **auth,
+                )
+                if lerr or int(lmeta.get("status_code") or 0) >= 400:
+                    continue
+                hdrs = {str(k).lower(): str(v) for k, v in (lmeta.get("headers") or {}).items()}
+                raw_cl = hdrs.get("content-length", "").strip()
+                if raw_cl.isdigit() and int(raw_cl) > 0:
+                    total += int(raw_cl)
+            return (total, "head_content_length") if total > 0 else None
+        except Exception:
+            return None
 
     def fetch_logs(self, *, service: str, env: str, run_id: str) -> str:
         if not run_id:

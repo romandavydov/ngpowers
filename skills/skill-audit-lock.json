@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T18:01:40.180517+00:00",
+  "generated_at": "2026-12-23T18:07:05.994718+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -134,7 +134,7 @@
     },
     "ngpowers-pslc-change-risk": {
       "SKILL.md": "23f74dd5e4eab99aa7d40d836375f921158e6dce8b1299c8a5e2f681ef458bb4",
-      "references/deploy-and-rollout-protocol.md": "019bb9790f2572cf66148c91e9531eea8e981c59c0e57ce074b5655da7da6899"
+      "references/deploy-and-rollout-protocol.md": "52896636ad252ee68692a6396288b1cbf839921ac57d255956d0b50927fd8f30"
     },
     "ngpowers-pslc-drills": {
       "SKILL.md": "56bd0c16363116b6e4485d1d36c569e297a830c2bb4cfa31929cf0b3958b6c24"

@@ -7,6 +7,8 @@ pipelines:
     release-promote:
       - variables:
           - name: SERVICE_ID
+          - name: NGP_SERVICES
+            default: ""
           - name: TARGET_ENV
             default: prod
           - name: NGP_COMMIT_SHA
@@ -26,6 +28,8 @@ pipelines:
       - step:
           name: Promote Artifact & Emit ReleaseVerdict v1
           deployment: production
+          # Free-tier hardening: enforce branch restrictions and validate BITBUCKET_STEP_TRIGGERER_UUID
+          # against a locked deployment variable allowlist (ALLOWED_PROD_APPROVERS) before mutating prod.
           script:
             - STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             - STARTED_EPOCH="$(date -u +%s)"

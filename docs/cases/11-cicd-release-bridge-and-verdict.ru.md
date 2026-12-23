@@ -29,6 +29,10 @@ pslc:
     base_url: "https://ci.example.com"
     project: "demo-org/orders-api"
     default_workflow: "job_name:promote-to-prod" # либо уберите для запуска POST /pipeline
+    default_ref: "main" # опциональный override; fallback на git.target_branch, затем "main"
+    batch_mode: "per_service" # per_service | single_pipeline
+    batch_service: "" # опциональный ключ оркестратора в pslc.ci.services
+    services_var: "" # опциональный alias-переменной рядом с NGP_SERVICES (напр. "SERVICES")
     token_env: "GITLAB_TOKEN"
     poll_interval_sec: 10
     watch_timeout_sec: 900
@@ -48,7 +52,7 @@ pslc:
       require_rollback_plan: true
 ```
 
-Проверьте готовность до первого релиза (`is_set` сообщает наличие переменной без вывода секрета):
+Проверьте готовность до первого релиза (`is_set` сообщает наличие переменной без вывода секрета; `--check-remote` также заполняет `remote_check.capabilities`, включая non-fatal предупреждение при недоступности Protected Environments API на GitLab CE/Free):
 
 ```bash
 ngpowers release doctor --check-remote --json
@@ -71,6 +75,7 @@ ngpowers release doctor --check-remote --json
 
 **Бюджеты контракта и batch-релизы:**
 * `mode: "single"` ограничивает размер `<= 2 KB` (`services[]` из 1 элемента); `mode: "batch"` поддерживает релиз-поезда до `16 KB` с детерминированным статусом `partial_failure`, при этом сводка для LLM всегда сжимается до `<= 2 KB`.
+* Для центральных GitOps/оркестратор-репозиториев задайте `batch_mode: single_pipeline` и `batch_service` (или передайте `--orchestrator <key> --services svc-a svc-b`), чтобы отправить **один** триггер CI с `NGP_SERVICES` (и опциональной alias-переменной `services_var`). Одновременное использование `--service` и `--services` отклоняется.
 * Рекомендуется передавать полный 40-символьный `commit_sha` и `sha256:...` `artifact_digest` (при инжесте поддерживается prefix-match от 7 hex-символов).
 
 ---
@@ -94,7 +99,7 @@ ngpowers release promote --service orders-api --env prod --digest sha256:0123456
 ngpowers acp approve --token HITL-A1B2C3 --approver release-lead --json
 ```
 
-**Граница доверия безопасности:** локальный `HITL-*` работает как pre-flight тормоз и корреляционный ID аудита (`NGP_APPROVAL_ID`). Авторитативной защитой `prod` остаются нативные механизмы CI (Protected Environments, обязательные ревьюеры, ручной approve).
+**Граница доверия безопасности:** локальный `HITL-*` работает как pre-flight тормоз и корреляционный ID аудита (`NGP_APPROVAL_ID`). Авторитативной защитой `prod` остаются нативные механизмы CI (Protected Environments, обязательные ревьюеры, ручной approve). Для Free-tier / self-hosted CI без Protected Environments (например GitLab CE с `404` на `/protected_environments`) применяйте **4-уровневую схему доверия**: защищённая основная ветка, изолированный `ref_protected` fast-lane раннер, fail-closed список `ALLOWED_PROD_APPROVERS` с проверкой по аутентифицированному сервером актору (при запрете переопределения переменных триггера) и корреляция ACP `HITL-*`.
 
 ---
 
@@ -117,7 +122,7 @@ ngpowers release promote --service orders-api --env prod --digest sha256:0123456
 
 По завершении пайплайна `ngpowers release watch` сам обрабатывает результат и будит агента **ровно один раз** с компактным JSON `<= 2 KB`:
 
-* **Получение вердикта:** сначала читается `release-verdict.json` из артефактов CI, при отсутствии — маркер `NGP_RELEASE_VERDICT_V1` из логов джобы.
+* **Получение вердикта и честная ROI-телеметрия:** сначала читается `release-verdict.json` из артефактов CI, при отсутствии — маркер `NGP_RELEASE_VERDICT_V1` из логов джобы. Каждый спан `release.watch` и JSON-ответ фиксируют точный `verdict_source` (`artifact | log_marker | synthesized`), `verdict_tokens_estimated`, `summary_tokens_estimated` и `polls_offloaded`. На артефактном пути опциональный fail-soft `HEAD`-запрос (`Content-Length` в GitLab/Bitbucket/Gitea или `X-Text-Size` в Jenkins; отключён для сжатых zip-архивов GitHub Actions) считает `raw_tokens_estimated` и `tokens_saved` без скачивания raw-лога.
 * **Триаж логов при сбое:** берётся только хвост (`256 KB` / `500` строк), вырезаются CI-секреты (`glpat-*`, `github_pat_*`, `ATBB*`, `PRIVATE-TOKEN`, `Bearer`, `Basic`) и prompt-injection шаблоны; отредактированный хвост сохраняется в `.ngpowers/logs/release-<run_id>.log`, агенту возвращаются **до 3 корневых ошибок** (`<= 200` символов каждая), а экономия `tokens_saved` пишется в `.ngpowers/telemetry.jsonl`.
 * **Синхронизация `state.db`:** каждая запись `services[]` идемпотентно сохраняется в `deployments` (по `idempotency_key`), при `succeeded` обновляется `tasks.deployed_at` для DORA Lead Time, `EventDoctor` получает `commit_sha` и время завершения для `post_deploy_grace_minutes`, а в хэш-цепь `.ngpowers/audit.jsonl` пишется `release_verdict_ingested`.
 
@@ -132,10 +137,10 @@ ngpowers release ingest --file release-verdict.json --json
 
 ## Шаг 5. Детерминированный откат, Kill-Switch и проверка аудита
 
-Откат остаётся разрешённым даже при `RELEASE_FREEZE` и идёт через тот же ограниченный ACP + CI контур:
+Откат остаётся разрешённым даже при `RELEASE_FREEZE` и идёт через тот же ограниченный ACP + CI контур (ветка разрешается строго как `--ref` -> `pslc.ci.services.<svc>.default_ref` -> `pslc.ci.default_ref` -> `git.target_branch` -> `"main"` без сканирования локальных поддиректорий):
 
 ```bash
-ngpowers release rollback --service orders-api --env prod --to sha256:fedcba9876543210 --hitl-token HITL-RB1234 --wait --json
+ngpowers release rollback --service orders-api --env prod --to sha256:fedcba9876543210 --ref master --hitl-token HITL-RB1234 --wait --json
 ```
 
 Экстренная остановка, проверка целостности аудит-цепи и экспорт DORA-метрик:

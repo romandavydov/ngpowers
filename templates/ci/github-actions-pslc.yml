@@ -52,6 +52,10 @@ on:
         description: "Associated PDLC Task ID"
         required: false
         type: string
+      ngp_services:
+        description: "Comma-separated service IDs for single_pipeline batch mode"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -60,6 +64,8 @@ jobs:
   pslc-release:
     runs-on: ubuntu-latest
     # Authoritative production gate: configure required reviewers on GitHub Environments.
+    # For GitHub Free private repos (no Required Reviewers), enforce branch protection,
+    # a dedicated self-hosted runner group, and a fail-closed GITHUB_ACTOR allowlist via env:.
     environment: ${{ inputs.target_env }}
     steps:
       - uses: actions/checkout@v4

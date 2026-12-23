@@ -33,6 +33,7 @@ from ngpowers.ops.ops_triage import compress_ops_context
 from ngpowers.ops.release_providers import (
     ReleaseProvider,
     ReleaseProviderError,
+    VALID_BATCH_MODES,
     create_provider,
     normalize_provider_name,
     validate_ci_config,
@@ -204,10 +205,12 @@ def watch_release(
     trigger_type: str = "promote",
     commit_sha: str = "",
     artifact_digest: str = "",
+    release_tag: str = "",
     task_id: str = "",
     approval_id: str = "",
     risk_score: Optional[int] = None,
     started_at: str = "",
+    expected_services: Optional[List[str]] = None,
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
     provider_factory: Optional[Callable[..., ReleaseProvider]] = None,
@@ -243,15 +246,32 @@ def watch_release(
 
     raw_logs = ""
     verdict: Optional[Dict[str, Any]] = None
+    verdict_source = "none"
     if not timed_out:
-        try:
-            verdict = provider.fetch_verdict(service=service, env=env, run_id=cur_run_id)
-        except Exception:
-            verdict = None
-        if verdict is None:
+        fetch_res_fn = getattr(provider, "fetch_verdict_result", None)
+        if callable(fetch_res_fn):
+            try:
+                vres = fetch_res_fn(service=service, env=env, run_id=cur_run_id)
+                verdict = vres.verdict
+                verdict_source = str(vres.source or ("artifact" if verdict is not None else "none"))
+                raw_logs = str(vres.raw_logs or "")
+            except Exception:
+                verdict = None
+                verdict_source = "none"
+        else:
+            try:
+                verdict = provider.fetch_verdict(service=service, env=env, run_id=cur_run_id)
+                if verdict is not None:
+                    verdict_source = "artifact"
+            except Exception:
+                verdict = None
+                verdict_source = "none"
+        if verdict is None and not raw_logs:
             try:
                 raw_logs = provider.fetch_logs(service=service, env=env, run_id=cur_run_id) or ""
                 verdict = extract_verdict_from_log(raw_logs)
+                if verdict is not None:
+                    verdict_source = "log_marker"
             except Exception:
                 verdict = None
 
@@ -267,6 +287,7 @@ def watch_release(
             triage = triage_ci_logs(raw_logs, service_id=service, run_id=cur_run_id, project_root=root)
 
     if verdict is None:
+        verdict_source = "synthesized"
         approval_obj = None
         if approval_id or risk_score is not None or (last_status and last_status.ci_approver):
             approval_obj = {
@@ -295,6 +316,27 @@ def watch_release(
                 "top_errors": [last_status.error_message[:200]],
             }
         elapsed = max(0, round(monotonic_fn() - t0))
+        synth_services = None
+        if expected_services:
+            clean_exp = [str(s).strip() for s in expected_services if str(s).strip()]
+            if clean_exp:
+                synth_services = [
+                    {
+                        "name": svc_name,
+                        "status": final_state,
+                        "commit_sha": commit_sha,
+                        "release_tag": release_tag,
+                        "artifact_digest": artifact_digest,
+                        "previous_digest": "",
+                        "task_ids": [task_id] if task_id else [],
+                        "rollout_verified": final_state == "succeeded",
+                        "verify_method": "rollout_status" if final_state == "succeeded" else "none",
+                        "rollback_triggered": trigger_type == "rollback" or final_state == "rolled_back",
+                        "rollback_status": "succeeded" if final_state == "rolled_back" else "not_required",
+                        "error_summary": err_summary,
+                    }
+                    for svc_name in clean_exp
+                ]
         verdict = build_release_verdict(
             service=service,
             env=env,
@@ -303,6 +345,7 @@ def watch_release(
             status=final_state,
             trigger_type=trigger_type,
             commit_sha=commit_sha,
+            release_tag=release_tag,
             artifact_digest=artifact_digest,
             task_ids=[task_id] if task_id else [],
             rollout_verified=final_state == "succeeded",
@@ -316,12 +359,35 @@ def watch_release(
             job_url=(last_status.job_url if last_status else "") or None,
             approval=approval_obj,
             error_summary=err_summary,
+            services=synth_services,
         )
 
     ingest_res = ingest_release_verdict(verdict, source="ci_api", project_root=root, db_path=db_path)
     eff_verdict = ingest_res.get("verdict") if ingest_res.get("status") == "ingested" else verdict
     summary = summarize_verdict_for_llm(eff_verdict)
     elapsed_ms = max(0, round((monotonic_fn() - t0) * 1000))
+
+    raw_log_bytes = 0
+    raw_log_bytes_source = "unavailable"
+    if raw_logs:
+        raw_log_bytes = len(raw_logs.encode("utf-8", errors="replace"))
+        raw_log_bytes_source = "fetched_log"
+    elif not timed_out and verdict_source == "artifact":
+        size_fn = getattr(provider, "get_log_size_bytes", None)
+        if callable(size_fn):
+            try:
+                sz_res = size_fn(service=service, env=env, run_id=cur_run_id)
+                if isinstance(sz_res, tuple) and len(sz_res) == 2 and int(sz_res[0] or 0) > 0:
+                    raw_log_bytes = int(sz_res[0])
+                    raw_log_bytes_source = str(sz_res[1] or "head_content_length")
+            except Exception:
+                pass
+
+    verdict_tokens = _estimate_tokens(json.dumps(eff_verdict, ensure_ascii=False, separators=(",", ":")))
+    summary_tokens = _estimate_tokens(json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
+    raw_tokens = max(0, raw_log_bytes // 4)
+    tokens_saved = max(0, raw_tokens - summary_tokens) if raw_log_bytes > 0 else 0
+    polls_offloaded = polls
 
     try:
         AgentTelemetry(project_root=root).record_span(
@@ -334,8 +400,13 @@ def watch_release(
                 "env": env,
                 "final_state": final_state,
                 "polls": polls,
-                "raw_tokens_estimated": _estimate_tokens(raw_logs),
-                "tokens_saved": max(0, _estimate_tokens(raw_logs) - _estimate_tokens(json.dumps(summary, ensure_ascii=False))),
+                "polls_offloaded": polls_offloaded,
+                "verdict_source": verdict_source,
+                "verdict_tokens_estimated": verdict_tokens,
+                "summary_tokens_estimated": summary_tokens,
+                "raw_log_bytes_source": raw_log_bytes_source,
+                "raw_tokens_estimated": raw_tokens,
+                "tokens_saved": tokens_saved,
             },
             emit_remote=False,
         )
@@ -347,7 +418,14 @@ def watch_release(
         "provider": provider.provider_id,
         "run_id": cur_run_id,
         "polls": polls,
+        "polls_offloaded": polls_offloaded,
         "duration_ms": elapsed_ms,
+        "verdict_source": verdict_source,
+        "verdict_tokens_estimated": verdict_tokens,
+        "summary_tokens_estimated": summary_tokens,
+        "raw_log_bytes_source": raw_log_bytes_source,
+        "raw_tokens_estimated": raw_tokens,
+        "tokens_saved": tokens_saved,
         "verdict": summary,
         "ingested": ingest_res.get("status") == "ingested",
         "recorded_count": ingest_res.get("recorded_count", 0),
@@ -496,6 +574,7 @@ def _execute_release_action(
             service=clean_svc,
             env=env_norm,
             to_ref=to_ref,
+            ref=ref,
             approval_id=approval_id,
             risk_score=risk_score,
             task_id=task_id,
@@ -574,6 +653,8 @@ def promote_batch_release(
     hitl_token: str = "",
     rollback_plan: str = "",
     provider_override: str = "",
+    orchestrator: str = "",
+    batch_mode: str = "",
     wait: bool = False,
     timeout_sec: Optional[int] = None,
     poll_interval_sec: Optional[float] = None,
@@ -583,7 +664,7 @@ def promote_batch_release(
     sleep_fn: Callable[[float], None] = time.sleep,
     monotonic_fn: Callable[[], float] = time.monotonic,
 ) -> tuple[Dict[str, Any], int]:
-    """Promote multiple services as a single coordinated release-train batch (`mode='batch'`)."""
+    """Promote multiple services as a coordinated release-train batch (`per_service` or `single_pipeline`)."""
     clean_svcs: List[str] = []
     for raw in services:
         s = validate_safe_identifier(raw, "service")
@@ -591,7 +672,29 @@ def promote_batch_release(
             clean_svcs.append(s)
     if not clean_svcs:
         return {"status": "error", "error_code": "release_config_invalid", "message": "At least one service is required."}, 1
-    if len(clean_svcs) == 1:
+
+    root = os.path.abspath(project_root or get_project_root())
+    env_norm = str(env or "prod").strip().lower()
+
+    ks = is_kill_switch_active(scope="agent", target_env=env_norm, project_root=root, db_path=db_path)
+    if ks:
+        return {
+            "status": "DENY",
+            "error_code": "gate_blocked",
+            "reason": f"ACP kill-switch active for scope '{ks['scope']}': {ks['reason']}",
+        }, 1
+
+    provider, ci_cfg = _load_provider(provider_override, project_root=root, provider_factory=provider_factory)
+    eff_batch_mode = (str(batch_mode or "").strip() or str(ci_cfg.get("batch_mode") or "per_service").strip()).lower()
+    if eff_batch_mode not in VALID_BATCH_MODES:
+        raise ReleaseProviderError(
+            f"Invalid batch_mode '{eff_batch_mode}'. Allowed: {', '.join(sorted(VALID_BATCH_MODES))}.",
+            error_code="release_config_invalid",
+        )
+    raw_orch = str(orchestrator or "").strip() or str(ci_cfg.get("batch_service") or "").strip()
+    eff_orch = validate_safe_identifier(raw_orch, "orchestrator") if raw_orch else ""
+
+    if eff_batch_mode == "per_service" and len(clean_svcs) == 1 and not eff_orch:
         return promote_release(
             service=clean_svcs[0],
             env=env,
@@ -613,19 +716,7 @@ def promote_batch_release(
             monotonic_fn=monotonic_fn,
         )
 
-    root = os.path.abspath(project_root or get_project_root())
-    env_norm = str(env or "prod").strip().lower()
-    batch_scope = f"batch:{clean_svcs[0]}+{len(clean_svcs) - 1}"
-
-    ks = is_kill_switch_active(scope="agent", target_env=env_norm, project_root=root, db_path=db_path)
-    if ks:
-        return {
-            "status": "DENY",
-            "error_code": "gate_blocked",
-            "reason": f"ACP kill-switch active for scope '{ks['scope']}': {ks['reason']}",
-        }, 1
-
-    provider, _ci_cfg = _load_provider(provider_override, project_root=root, provider_factory=provider_factory)
+    batch_scope = f"batch:{clean_svcs[0]}+{len(clean_svcs) - 1}" if len(clean_svcs) > 1 else clean_svcs[0]
     max_risk = 0
     for svc in clean_svcs:
         risk = assess_change_risk(
@@ -706,7 +797,90 @@ def promote_batch_release(
                 ),
             }, 2
 
-    run_refs: List[Dict[str, Any]] = []
+    if eff_batch_mode == "single_pipeline":
+        trigger_svc = eff_orch or clean_svcs[0]
+        run_ref = provider.trigger_promote(
+            service=trigger_svc,
+            env=env_norm,
+            sha=sha,
+            digest=digest,
+            release_tag=release_tag,
+            ref=ref,
+            approval_id=approval_id,
+            risk_score=max_risk,
+            task_id=task_id,
+            services=clean_svcs,
+        )
+        run_refs = [{
+            "service": trigger_svc,
+            "run_id": run_ref.run_id,
+            "provider": run_ref.provider,
+            "pipeline_url": run_ref.pipeline_url,
+            "job_url": run_ref.job_url,
+        }]
+        append_audit_event(
+            "release_batch_promoted",
+            {
+                "provider": provider.provider_id,
+                "batch_mode": "single_pipeline",
+                "orchestrator": eff_orch,
+                "services": clean_svcs,
+                "env": env_norm,
+                "ngp_approval_id": approval_id,
+                "ngp_risk_score": max_risk,
+                "runs": [run_ref.run_id],
+            },
+            project_root=root,
+        )
+        if not wait:
+            return {
+                "status": "triggered",
+                "mode": "batch",
+                "batch_mode": "single_pipeline",
+                "orchestrator": eff_orch,
+                "provider": provider.provider_id,
+                "env": env_norm,
+                "run_id": run_ref.run_id,
+                "services": clean_svcs,
+                "runs": run_refs,
+                "approval_id": approval_id,
+                "risk_score": max_risk,
+            }, 0
+
+        wres = watch_release(
+            service=trigger_svc,
+            env=env_norm,
+            run_id=run_ref.run_id,
+            provider_override=provider_override,
+            timeout_sec=timeout_sec,
+            poll_interval_sec=poll_interval_sec,
+            trigger_type="promote",
+            commit_sha=sha,
+            artifact_digest=digest,
+            release_tag=release_tag,
+            task_id=task_id,
+            approval_id=approval_id,
+            risk_score=max_risk,
+            expected_services=clean_svcs,
+            project_root=root,
+            db_path=db_path,
+            provider_factory=provider_factory,
+            sleep_fn=sleep_fn,
+            monotonic_fn=monotonic_fn,
+        )
+        wres.update({
+            "mode": "batch",
+            "batch_mode": "single_pipeline",
+            "orchestrator": eff_orch,
+            "env": env_norm,
+            "services": clean_svcs,
+            "runs": run_refs,
+            "approval_id": approval_id,
+            "risk_score": max_risk,
+        })
+        return wres, (0 if wres.get("status") == "succeeded" else 1)
+
+    run_refs = []
     for svc in clean_svcs:
         run_ref = provider.trigger_promote(
             service=svc,
@@ -731,6 +905,7 @@ def promote_batch_release(
         "release_batch_promoted",
         {
             "provider": provider.provider_id,
+            "batch_mode": "per_service",
             "services": clean_svcs,
             "env": env_norm,
             "ngp_approval_id": approval_id,
@@ -744,6 +919,7 @@ def promote_batch_release(
         return {
             "status": "triggered",
             "mode": "batch",
+            "batch_mode": "per_service",
             "provider": provider.provider_id,
             "env": env_norm,
             "services": clean_svcs,
@@ -816,6 +992,7 @@ def promote_batch_release(
     out: Dict[str, Any] = {
         "status": agg_state,
         "mode": "batch",
+        "batch_mode": "per_service",
         "provider": provider.provider_id,
         "env": env_norm,
         "services": clean_svcs,
@@ -879,6 +1056,8 @@ def release_doctor(
     report: Dict[str, Any] = {
         "valid": val["valid"],
         "provider": normalize_provider_name(provider_override or val.get("provider") or ""),
+        "batch_mode": str(ci_cfg.get("batch_mode") or "per_service"),
+        "batch_service": str(ci_cfg.get("batch_service") or ""),
         "errors": list(val["errors"]),
         "warnings": list(val["warnings"]),
         "environment_runtime_modes": env_modes,
@@ -887,6 +1066,9 @@ def release_doctor(
     if val["valid"] and report["provider"]:
         try:
             provider, _ = _load_provider(provider_override, project_root=root, provider_factory=provider_factory)
+            resolve_ref_fn = getattr(provider, "resolve_default_ref", None)
+            if callable(resolve_ref_fn):
+                report["default_ref"] = resolve_ref_fn("")
             report["credentials"] = provider.credential_env_report()
             if check_remote:
                 cred_res = provider.check_credentials()
@@ -895,6 +1077,7 @@ def release_doctor(
                     "message": cred_res.message,
                     "scopes": list(cred_res.scopes),
                     "warnings": list(cred_res.warnings),
+                    "capabilities": dict(getattr(cred_res, "capabilities", None) or {}),
                 }
                 report["warnings"].extend(cred_res.warnings)
         except ReleaseProviderError as exc:
@@ -944,6 +1127,13 @@ def main() -> None:
     p_pr = sub.add_parser("promote", help="Trigger an immutable artifact promotion in CI")
     p_pr.add_argument("--service", default="", help="Single target service ID")
     p_pr.add_argument("--services", nargs="*", default=[], help="Multiple service IDs for batch release-train promotion")
+    p_pr.add_argument("--orchestrator", default="", help="CI orchestrator service key for single_pipeline batch mode")
+    p_pr.add_argument(
+        "--batch-mode",
+        default="",
+        choices=["", "per_service", "single_pipeline"],
+        help="Override pslc.ci.batch_mode for batch promotion",
+    )
     p_pr.add_argument("--env", default="prod")
     p_pr.add_argument("--sha", default="")
     p_pr.add_argument("--digest", default="")
@@ -970,6 +1160,7 @@ def main() -> None:
     p_rb.add_argument("--service", required=True)
     p_rb.add_argument("--env", default="prod")
     p_rb.add_argument("--to", default="", dest="to_ref")
+    p_rb.add_argument("--ref", default="", help="Git branch/ref override for CI rollback trigger")
     p_rb.add_argument("--task", default="")
     p_rb.add_argument("--hitl-token", default="")
     p_rb.add_argument("--provider", default="")
@@ -991,14 +1182,49 @@ def main() -> None:
             res = release_status(service=args.service, env=args.env, run_id=args.run_id, provider_override=args.provider)
             rc = 0
         elif args.action == "promote":
-            svc_list = list(args.services or [])
-            if args.service and args.service not in svc_list:
-                svc_list.insert(0, args.service)
-            if not svc_list:
-                parser.error("promote requires --service or --services")
-            if len(svc_list) > 1:
+            if args.service and args.services:
+                parser.error(
+                    "Cannot combine --service and --services. Use --service for single-service promote, "
+                    "or --services (with optional --orchestrator / pslc.ci.batch_service) for batch promote."
+                )
+            if args.services:
+                eff_mode = args.batch_mode or ("single_pipeline" if args.orchestrator else "")
                 res, rc = promote_batch_release(
-                    services=svc_list,
+                    services=list(args.services),
+                    env=args.env,
+                    sha=args.sha,
+                    digest=args.digest,
+                    release_tag=args.release_tag,
+                    ref=args.ref,
+                    task_id=args.task,
+                    rollback_plan=args.rollback,
+                    hitl_token=args.hitl_token,
+                    provider_override=args.provider,
+                    orchestrator=args.orchestrator,
+                    batch_mode=eff_mode,
+                    wait=args.wait,
+                    timeout_sec=args.timeout,
+                )
+            elif args.service and (args.orchestrator or args.batch_mode == "single_pipeline"):
+                res, rc = promote_batch_release(
+                    services=[args.service],
+                    env=args.env,
+                    sha=args.sha,
+                    digest=args.digest,
+                    release_tag=args.release_tag,
+                    ref=args.ref,
+                    task_id=args.task,
+                    rollback_plan=args.rollback,
+                    hitl_token=args.hitl_token,
+                    provider_override=args.provider,
+                    orchestrator=args.orchestrator,
+                    batch_mode="single_pipeline",
+                    wait=args.wait,
+                    timeout_sec=args.timeout,
+                )
+            elif args.service:
+                res, rc = promote_release(
+                    service=args.service,
                     env=args.env,
                     sha=args.sha,
                     digest=args.digest,
@@ -1012,20 +1238,7 @@ def main() -> None:
                     timeout_sec=args.timeout,
                 )
             else:
-                res, rc = promote_release(
-                    service=svc_list[0],
-                    env=args.env,
-                    sha=args.sha,
-                    digest=args.digest,
-                    release_tag=args.release_tag,
-                    ref=args.ref,
-                    task_id=args.task,
-                    rollback_plan=args.rollback,
-                    hitl_token=args.hitl_token,
-                    provider_override=args.provider,
-                    wait=args.wait,
-                    timeout_sec=args.timeout,
-                )
+                parser.error("promote requires --service or --services")
         elif args.action == "watch":
             res = watch_release(
                 service=args.service,
@@ -1041,6 +1254,7 @@ def main() -> None:
                 service=args.service,
                 env=args.env,
                 to_ref=args.to_ref,
+                ref=args.ref,
                 task_id=args.task,
                 hitl_token=args.hitl_token,
                 provider_override=args.provider,

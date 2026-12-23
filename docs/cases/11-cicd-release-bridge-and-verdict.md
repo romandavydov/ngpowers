@@ -29,6 +29,10 @@ pslc:
     base_url: "https://ci.example.com"
     project: "demo-org/orders-api"
     default_workflow: "job_name:promote-to-prod" # or omit to trigger POST /pipeline
+    default_ref: "main" # optional override; falls back to git.target_branch, then "main"
+    batch_mode: "per_service" # per_service | single_pipeline
+    batch_service: "" # optional orchestrator key under pslc.ci.services
+    services_var: "" # optional alias env var alongside NGP_SERVICES (e.g. "SERVICES")
     token_env: "GITLAB_TOKEN"
     poll_interval_sec: 10
     watch_timeout_sec: 900
@@ -48,7 +52,7 @@ pslc:
       require_rollback_plan: true
 ```
 
-Run the doctor check before triggering any release (`is_set` reports presence without printing secret values):
+Run the doctor check before triggering any release (`is_set` reports presence without printing secret values; `--check-remote` also populates `remote_check.capabilities`, including a non-fatal warning when GitLab Protected Environments API is unavailable on CE/Free tier):
 
 ```bash
 ngpowers release doctor --check-remote --json
@@ -71,6 +75,7 @@ Copy the matching reference template from `templates/ci/` into your repository. 
 
 **Contract budgets and batch support:**
 * `mode: "single"` enforces `<= 2 KB` (`services[]` has 1 item); `mode: "batch"` supports multi-service release trains up to `16 KB` with deterministic `partial_failure` aggregation, while LLM summaries remain strictly `<= 2 KB`.
+* For central GitOps/orchestrator repositories, set `batch_mode: single_pipeline` and `batch_service` (or pass `--orchestrator <key> --services svc-a svc-b`) to emit **one** CI trigger with `NGP_SERVICES` (plus optional `services_var` alias). Combining `--service` and `--services` is rejected.
 * Always pass full 40-char `commit_sha` and `sha256:...` `artifact_digest` when available (prefix matching from 7+ hex chars is accepted on ingest).
 
 ---
@@ -94,7 +99,7 @@ A human reviews the risk score and approves the token:
 ngpowers acp approve --token HITL-A1B2C3 --approver release-lead --json
 ```
 
-**Security trust boundary:** local `HITL-*` tokens act as a pre-flight brake and audit correlation ID (`NGP_APPROVAL_ID`). Native CI protected environments, required reviewers, or manual approval jobs remain the **authoritative** production authorization gate.
+**Security trust boundary:** local `HITL-*` tokens act as a pre-flight brake and audit correlation ID (`NGP_APPROVAL_ID`). Native CI protected environments, required reviewers, or manual approval jobs remain the **authoritative** production authorization gate. On Free-tier / self-hosted CI without Protected Environments (for example GitLab CE returning `404` on `/protected_environments`), apply the **4-layer Free-tier boundary**: protected default branch, isolated `ref_protected` fast-lane runner, fail-closed `ALLOWED_PROD_APPROVERS` checked against the server-authenticated actor (with caller variable override restricted), and ACP `HITL-*` correlation.
 
 ---
 
@@ -117,7 +122,7 @@ What happens under the hood:
 
 On terminal pipeline status, `ngpowers release watch` runs automatically inside the same CLI invocation and wakes the agent **once** with JSON strictly `<= 2 KB`:
 
-* **Verdict fetch:** reads `release-verdict.json` from CI artifacts first, falling back to `NGP_RELEASE_VERDICT_V1` in job logs.
+* **Verdict fetch & honest ROI telemetry:** reads `release-verdict.json` from CI artifacts first, falling back to `NGP_RELEASE_VERDICT_V1` in job logs. Every `release.watch` span and JSON output records exact `verdict_source` (`artifact | log_marker | synthesized`), `verdict_tokens_estimated`, `summary_tokens_estimated`, and `polls_offloaded`. On the artifact path, an optional fail-soft `HEAD` probe (`Content-Length` on GitLab/Bitbucket/Gitea or `X-Text-Size` on Jenkins; skipped for compressed GitHub Actions zip logs) computes `raw_tokens_estimated` and `tokens_saved` without downloading raw logs.
 * **CI Log Triage on failure:** caps the raw tail (`256 KB` / `500` lines), redacts CI secrets (`glpat-*`, `github_pat_*`, `ATBB*`, `PRIVATE-TOKEN`, `Bearer`, `Basic`), strips prompt-injection patterns, saves the redacted tail to `.ngpowers/logs/release-<run_id>.log`, returns at most **3 root-cause lines** (`<= 200` chars each), and records `tokens_saved` in `.ngpowers/telemetry.jsonl`.
 * **Automatic `state.db` sync:** writes each `services[]` entry idempotently into `deployments` (keyed by `idempotency_key`), sets `tasks.deployed_at` on `succeeded` for DORA Lead Time, updates `EventDoctor` (`post_deploy_grace_minutes` and short/full SHA matching), and appends `release_verdict_ingested` to hash-chained `.ngpowers/audit.jsonl`.
 
@@ -132,10 +137,10 @@ ngpowers release ingest --file release-verdict.json --json
 
 ## Step 5. Deterministic Rollback, Kill-Switch & Audit Verification
 
-Rollbacks stay allowed even under `RELEASE_FREEZE` and follow the same scoped ACP + CI path:
+Rollbacks stay allowed even under `RELEASE_FREEZE` and follow the same scoped ACP + CI path (git ref resolves as `--ref` -> `pslc.ci.services.<svc>.default_ref` -> `pslc.ci.default_ref` -> `git.target_branch` -> `"main"` without scanning local subdirectories):
 
 ```bash
-ngpowers release rollback --service orders-api --env prod --to sha256:fedcba9876543210 --hitl-token HITL-RB1234 --wait --json
+ngpowers release rollback --service orders-api --env prod --to sha256:fedcba9876543210 --ref master --hitl-token HITL-RB1234 --wait --json
 ```
 
 For immediate emergency stops, audit chain checks, and updated DORA metrics:

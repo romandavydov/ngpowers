@@ -1066,7 +1066,7 @@ def http_request_direct(
     max_response_bytes: int = 4 * 1024 * 1024,
 ) -> Tuple[Optional[Any], Optional[str], Dict[str, Any]]:
     """
-    Bounded direct HTTP GET/POST/PUT returning `(payload, error_str, meta)` without mirror rewriting.
+    Bounded direct HTTP GET/POST/PUT/HEAD returning `(payload, error_str, meta)` without mirror rewriting.
     When `follow_redirects=True`, strips Authorization/PRIVATE-TOKEN/Cookie/Proxy-Authorization on
     cross-origin redirects and blocks redirects to loopback/link-local hosts unless the initial URL
     already targeted loopback.
@@ -1088,7 +1088,7 @@ def http_request_direct(
         return None, f"Invalid URL scheme or host: {url}", meta
 
     verb = str(method or "GET").strip().upper()
-    if verb not in ("GET", "POST", "PUT"):
+    if verb not in ("GET", "POST", "PUT", "HEAD"):
         meta["failure_kind"] = FailureKind.INVALID_URL.value
         return None, f"Unsupported HTTP method: {verb}", meta
 
@@ -1210,7 +1210,7 @@ def http_request_direct(
             if conn.sock is not None:
                 conn.sock.settimeout(max(0.05, min(read_s, deadline_mono - time.monotonic())))
 
-            raw_resp = resp.read(max_response_bytes + 1)
+            raw_resp = b"" if cur_verb == "HEAD" else resp.read(max_response_bytes + 1)
             total_rtt += round((time.monotonic() - start) * 1000)
             resp_headers = {k.lower(): v for k, v in resp.getheaders()}
             status = int(resp.status)
@@ -1246,7 +1246,7 @@ def http_request_direct(
                     cur_headers = {
                         k: v for k, v in cur_headers.items() if k.lower() not in _SENSITIVE_REDIRECT_HEADERS
                     }
-                if status in (301, 302, 303) and cur_verb != "GET":
+                if status in (301, 302, 303) and cur_verb not in ("GET", "HEAD"):
                     cur_verb = "GET"
                     cur_body = None
                     cur_headers.pop("Content-Type", None)

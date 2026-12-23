@@ -42,10 +42,16 @@ on:
         description: "Associated PDLC Task ID"
         required: false
         type: string
+      ngp_services:
+        description: "Comma-separated service IDs for single_pipeline batch mode"
+        required: false
+        type: string
 
 jobs:
   release:
     # Replace with your runner label: e.g. release-fast-lane, ubuntu-cloud-runner (GitVerse), or ubuntu-latest / self-hosted (Gitea/Forgejo act_runner).
+    # For self-hosted Free-tier setups without Protected Environments, pin workflow on protected branch
+    # and enforce a fail-closed allowlist against server-authenticated actor (GITHUB_ACTOR / GITEA_ACTOR).
     runs-on: ubuntu-latest
     steps:
       - name: Record start timestamp

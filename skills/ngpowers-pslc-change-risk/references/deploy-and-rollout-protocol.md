@@ -8,7 +8,24 @@ Standardized 2-layer release, immutable artifact promotion, and automatic rollba
 
 - **No direct prod mutations by AI agents:** Release mechanics (artifact promotion, GitOps/host apply, rollout watch, passive health verification, auto-rollback) execute **deterministically inside CI/CD**. Agents act strictly through `ngpowers release` with scoped CI credentials (never cluster-admin `kubeconfig` or direct prod-branch write access).
 - **Authoritative Trust Boundary:** Local `HITL-*` tokens act as a pre-flight brake and audit correlation ID (`NGP_APPROVAL_ID`). Native CI gates (protected environments, required human reviewers, manual jobs) remain the authoritative production authorization boundary.
-- **Zero-Token Waiting:** `ngpowers release promote --wait` / `watch` polls externally with bounded backoff (0 LLM tokens consumed while waiting) and wakes the agent once with a compact `ReleaseVerdict v1` summary (`<= 2 KB`) or top-3 extracted failure lines.
+- **Zero-Token Waiting & Honest ROI Telemetry:** `ngpowers release promote --wait` / `watch` polls externally with bounded backoff (`0` LLM tokens consumed while waiting, tracked as `polls_offloaded`), wakes the agent once with a compact `ReleaseVerdict v1` summary (`<= 2 KB`) or top-3 extracted failure lines, reports exact `verdict_source` (`artifact | log_marker | synthesized`), and uses optional fail-soft `HEAD` (`Content-Length` / `X-Text-Size`, never downloading raw logs on the artifact happy path or equating compressed zip archives to text tokens).
+- **Deterministic Ref & Batch Modes:** Git ref resolves strictly as `--ref` -> `pslc.ci.services.<svc>.default_ref` -> `pslc.ci.default_ref` -> explicit `git.target_branch` -> `"main"` (for both `promote` and `rollback --ref`, without scanning local polyrepo subdirectories). Multi-service trains support `batch_mode: per_service` (default, N triggers) and `batch_mode: single_pipeline` (1 orchestrator trigger via `--orchestrator` or `pslc.ci.batch_service`, passing `NGP_SERVICES` plus optional `services_var` alias).
+
+### Free-Tier / Self-Hosted 4-Layer Production Trust Boundary
+When native Protected Environments or Required Reviewers are unavailable (for example GitLab CE/Free returning `404` on `/protected_environments`, GitHub Free private repos, Gitea/Forgejo/GitVerse, or self-hosted Jenkins), enforce all 4 layers in order:
+1. **Protected default branch** (`main`/`master`, disallow direct pushes and force-pushes).
+2. **Isolated fast-lane runner / queue** (non-privileged, minimal RBAC, `access_level=ref_protected`, `run_untagged=false`, or dedicated self-hosted runner group/label).
+3. **Fail-closed server-authenticated approver allowlist** inside the release job: reject when `ALLOWED_PROD_APPROVERS` is empty or does not contain the CI server-authenticated actor. **Security invariant:** disable caller override of user-defined pipeline variables (e.g. GitLab `restrict_user_defined_variables` / `no_one_allowed`) or pin the allowlist on the protected branch so trigger callers cannot spoof `ALLOWED_PROD_APPROVERS`.
+4. **Local NGPowers ACP `HITL-*` pre-flight brake** correlated via `NGP_APPROVAL_ID` and `NGP_RISK_SCORE` (optional `REQUIRE_NGP_APPROVAL_ID=true` enforces presence/format as an audit correlation control, not a cryptographic substitute for layers 1–3).
+
+| CI Platform | Server-Authenticated Actor Variable | Hardening Note |
+| :--- | :--- | :--- |
+| GitLab CE / Free | `GITLAB_USER_LOGIN` | Restrict pipeline trigger variable overrides; use `ref_protected` runner |
+| GitHub Free (private) | `GITHUB_ACTOR` | Keep inputs in `env:`; restrict self-hosted runner group to protected branch |
+| Gitea / Forgejo / GitVerse | `GITHUB_ACTOR` / `GITEA_ACTOR` | Pin workflow on protected branch; verify runner access scope |
+| Jenkins | `BUILD_USER_ID` / `input submitter:` | Use Build User Vars plugin + RBAC matrix on `submitter` list |
+| Bitbucket Pipelines | `BITBUCKET_STEP_TRIGGERER_UUID` | Enforce branch restrictions and deployment variable lock |
+| `custom_cli` | Server-side authenticated actor | Emit verified `approval.ci_approver` inside `ReleaseVerdict v1` |
 
 ---
 

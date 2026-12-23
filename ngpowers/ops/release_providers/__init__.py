@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, Optional
 
 from ngpowers.ops.release_providers.base import (
+    VALID_BATCH_MODES,
     CredentialCheckResult,
     ReleaseProvider,
     ReleaseProviderError,
     ReleaseRunRef,
     ReleaseRunStatus,
+    VerdictFetchResult,
     resolve_service_ci_config,
     validate_ci_config,
 )
@@ -81,6 +83,8 @@ __all__ = [
     "ReleaseProviderError",
     "ReleaseRunRef",
     "ReleaseRunStatus",
+    "VALID_BATCH_MODES",
+    "VerdictFetchResult",
     "create_provider",
     "normalize_provider_name",
     "resolve_service_ci_config",

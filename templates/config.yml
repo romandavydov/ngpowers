@@ -195,12 +195,16 @@ pslc:
     user_env: "" # ENV variable name holding CI username (used by jenkins / basic auth)
     project: "" # Repository/project identifier (e.g. owner/repo, group/project, workspace/repo, job path)
     default_workflow: "" # Default workflow file, job name, or custom pipeline pattern
+    default_ref: "" # Optional default git ref override (falls back to git.target_branch, then "main")
+    batch_mode: "per_service" # per_service (N triggers) | single_pipeline (1 trigger with NGP_SERVICES)
+    batch_service: "" # Optional orchestrator key under pslc.ci.services for single_pipeline mode
+    services_var: "" # Optional alias variable name alongside NGP_SERVICES (e.g. "SERVICES")
     api_prefix: "" # Optional API path prefix override (e.g. /api/v1 for gitea_actions)
     auth_scheme: "" # Optional Authorization scheme override (Bearer | token | Basic)
     poll_interval_sec: 10 # Initial poll backoff interval (seconds) for `ngpowers release watch`
     watch_timeout_sec: 900 # Default timeout (seconds) for blocking release watcher
-    services: {} # Optional per-service CI overrides (project, workflow, env)
-    custom_cli: {} # Shell-free argv commands for custom CI (promote, rollback, status, watch_poll, fetch_verdict, fetch_logs)
+    services: {} # Optional per-service CI overrides (project, default_workflow, default_ref, services_var)
+    custom_cli: {} # Shell-free argv commands for custom CI (promote, rollback, status, watch_poll, fetch_verdict, fetch_logs, log_size)
   environments:
     local:
       runtime_mode: "" # Optional override for pslc.runtime.mode (e.g. docker_compose)

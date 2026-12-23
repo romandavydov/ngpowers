@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.events.config import _split_argv
 from ngpowers.ops.release_providers.base import (
@@ -19,6 +19,8 @@ from ngpowers.ops.release_providers.base import (
     ReleaseProviderError,
     ReleaseRunRef,
     ReleaseRunStatus,
+    VerdictFetchResult,
+    _RE_SAFE_VAR_NAME,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
@@ -133,8 +135,11 @@ class CustomCliProvider(ReleaseProvider):
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
+        services: Optional[List[str]] = None,
+        batch_mode: str = "",
+        services_var: str = "",
     ) -> Dict[str, str]:
-        return {
+        out = {
             "NGP_SERVICE": service,
             "NGP_ENV": env,
             "NGP_TRIGGER_TYPE": trigger_type,
@@ -147,6 +152,15 @@ class CustomCliProvider(ReleaseProvider):
             "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
             "NGP_TASK_ID": task_id,
         }
+        clean_svcs = [str(s).strip() for s in (services or []) if str(s).strip()]
+        if clean_svcs:
+            joined = ",".join(clean_svcs)
+            out["NGP_SERVICES"] = joined
+            if batch_mode:
+                out["NGP_BATCH_MODE"] = batch_mode
+            if services_var and _RE_SAFE_VAR_NAME.match(services_var):
+                out[services_var] = joined
+        return out
 
     def trigger_promote(
         self,
@@ -160,7 +174,11 @@ class CustomCliProvider(ReleaseProvider):
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
+        services: Optional[List[str]] = None,
     ) -> ReleaseRunRef:
+        clean_svcs = [str(s).strip() for s in (services or []) if str(s).strip()]
+        eff_ref = self.resolve_default_ref(service, ref)
+        services_var = str(self.service_cfg(service).get("services_var") or "").strip()
         proc = self._run_action(
             "promote",
             service=service,
@@ -171,10 +189,13 @@ class CustomCliProvider(ReleaseProvider):
                 sha=sha,
                 digest=digest,
                 release_tag=release_tag,
-                to_ref=ref,
+                to_ref=eff_ref,
                 approval_id=approval_id,
                 risk_score=risk_score,
                 task_id=task_id,
+                services=clean_svcs or None,
+                batch_mode="single_pipeline" if clean_svcs else "",
+                services_var=services_var,
             ),
         )
         assert proc is not None
@@ -201,6 +222,7 @@ class CustomCliProvider(ReleaseProvider):
         service: str,
         env: str,
         to_ref: str = "",
+        ref: str = "",
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
@@ -265,7 +287,7 @@ class CustomCliProvider(ReleaseProvider):
             ci_approver=str((payload.get("approval") or {}).get("ci_approver") or ""),
         )
 
-    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+    def fetch_verdict_result(self, *, service: str, env: str, run_id: str) -> VerdictFetchResult:
         cmds = self._commands_map(service)
         action = "fetch_verdict" if cmds.get("fetch_verdict") else ("watch_poll" if cmds.get("watch_poll") else "status")
         proc = self._run_action(
@@ -275,12 +297,27 @@ class CustomCliProvider(ReleaseProvider):
             required=False,
         )
         if not proc or proc.returncode != 0:
-            return None
-        payload = self._parse_json_stdout(proc.stdout)
+            return VerdictFetchResult(verdict=None, source="none", raw_logs="")
+        stdout = (proc.stdout or "").strip()
+        if not stdout:
+            return VerdictFetchResult(verdict=None, source="none", raw_logs="")
+        payload: Optional[Dict[str, Any]] = None
+        from_marker = False
+        try:
+            obj = json.loads(stdout)
+            if isinstance(obj, dict):
+                payload = obj
+        except ValueError:
+            payload = extract_verdict_from_log(stdout)
+            from_marker = payload is not None
         if not payload:
-            return None
+            return VerdictFetchResult(verdict=None, source="none", raw_logs=stdout if from_marker else "")
         if str(payload.get("schema_version") or "") == "1.0":
-            return payload
+            return VerdictFetchResult(
+                verdict=payload,
+                source="log_marker" if from_marker else "artifact",
+                raw_logs=stdout if from_marker else "",
+            )
         vpath = str(payload.get("verdict_path") or "").strip()
         if vpath:
             abs_p = vpath if os.path.isabs(vpath) else os.path.join(self.project_root, vpath)
@@ -289,10 +326,38 @@ class CustomCliProvider(ReleaseProvider):
                     with open(abs_p, "r", encoding="utf-8") as fh:
                         loaded = json.load(fh)
                     if isinstance(loaded, dict) and str(loaded.get("schema_version") or "") == "1.0":
-                        return loaded
+                        return VerdictFetchResult(verdict=loaded, source="artifact", raw_logs="")
                 except (OSError, ValueError):
-                    return None
-        return None
+                    return VerdictFetchResult(verdict=None, source="none", raw_logs="")
+        return VerdictFetchResult(verdict=None, source="none", raw_logs="")
+
+    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+        return self.fetch_verdict_result(service=service, env=env, run_id=run_id).verdict
+
+    def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
+        cmds = self._commands_map(service)
+        if not cmds.get("log_size"):
+            return None
+        try:
+            proc = self._run_action(
+                "log_size",
+                service=service,
+                env_vars=self._build_env(service=service, env=env, run_id=run_id),
+                required=False,
+            )
+            if not proc or proc.returncode != 0:
+                return None
+            txt = (proc.stdout or "").strip()
+            if txt.isdigit() and int(txt) > 0:
+                return (int(txt), "custom_cli_log_size")
+            obj = json.loads(txt)
+            if isinstance(obj, dict):
+                raw_b = obj.get("bytes")
+                if isinstance(raw_b, int) and not isinstance(raw_b, bool) and raw_b > 0:
+                    return (raw_b, "custom_cli_log_size")
+            return None
+        except Exception:
+            return None
 
     def fetch_logs(self, *, service: str, env: str, run_id: str) -> str:
         proc = self._run_action(

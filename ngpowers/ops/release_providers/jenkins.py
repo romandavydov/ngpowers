@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.ops.release_providers.base import (
     CredentialCheckResult,
@@ -16,6 +16,7 @@ from ngpowers.ops.release_providers.base import (
     ReleaseProviderError,
     ReleaseRunRef,
     ReleaseRunStatus,
+    VerdictFetchResult,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
@@ -121,21 +122,26 @@ class JenkinsProvider(ReleaseProvider):
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
+        services: Optional[List[str]] = None,
     ) -> ReleaseRunRef:
+        clean_svcs = [str(s).strip() for s in (services or []) if str(s).strip()]
+        svc_id = "" if (clean_svcs and (len(clean_svcs) > 1 or service not in clean_svcs)) else service
+        params: Dict[str, str] = {
+            "SERVICE_ID": svc_id,
+            "TARGET_ENV": env,
+            "NGP_COMMIT_SHA": sha,
+            "NGP_ARTIFACT_DIGEST": digest,
+            "NGP_RELEASE_TAG": release_tag,
+            "NGP_TRIGGER_TYPE": "promote",
+            "NGP_APPROVAL_ID": approval_id,
+            "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
+            "TASK_ID": task_id,
+        }
+        params.update(self._batch_vars(service, clean_svcs or None))
         return self._trigger(
             service=service,
             env=env,
-            params={
-                "SERVICE_ID": service,
-                "TARGET_ENV": env,
-                "NGP_COMMIT_SHA": sha,
-                "NGP_ARTIFACT_DIGEST": digest,
-                "NGP_RELEASE_TAG": release_tag,
-                "NGP_TRIGGER_TYPE": "promote",
-                "NGP_APPROVAL_ID": approval_id,
-                "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
-                "TASK_ID": task_id,
-            },
+            params=params,
         )
 
     def trigger_rollback(
@@ -144,22 +150,26 @@ class JenkinsProvider(ReleaseProvider):
         service: str,
         env: str,
         to_ref: str = "",
+        ref: str = "",
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
     ) -> ReleaseRunRef:
+        params: Dict[str, str] = {
+            "SERVICE_ID": service,
+            "TARGET_ENV": env,
+            "NGP_TARGET_REF": to_ref,
+            "NGP_TRIGGER_TYPE": "rollback",
+            "NGP_APPROVAL_ID": approval_id,
+            "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
+            "TASK_ID": task_id,
+        }
+        if str(ref or "").strip():
+            params["NGP_REF"] = str(ref).strip()
         return self._trigger(
             service=service,
             env=env,
-            params={
-                "SERVICE_ID": service,
-                "TARGET_ENV": env,
-                "NGP_TARGET_REF": to_ref,
-                "NGP_TRIGGER_TYPE": "rollback",
-                "NGP_APPROVAL_ID": approval_id,
-                "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
-                "TASK_ID": task_id,
-            },
+            params=params,
         )
 
     def get_status(self, *, service: str, env: str, run_id: str = "") -> ReleaseRunStatus:
@@ -226,9 +236,9 @@ class JenkinsProvider(ReleaseProvider):
             updated_run_id=build_num,
         )
 
-    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+    def fetch_verdict_result(self, *, service: str, env: str, run_id: str) -> VerdictFetchResult:
         if not run_id or run_id.startswith("queue:"):
-            return None
+            return VerdictFetchResult(verdict=None, source="none", raw_logs="")
         base = self._base(service)
         job_path = self._job_path(service)
         user_env, tok_env = self._auth(service)
@@ -242,8 +252,46 @@ class JenkinsProvider(ReleaseProvider):
             expect_json=True,
         )
         if not err and isinstance(data, dict) and str(data.get("schema_version") or "") == "1.0":
-            return data
-        return extract_verdict_from_log(self.fetch_logs(service=service, env=env, run_id=run_id))
+            return VerdictFetchResult(verdict=data, source="artifact", raw_logs="")
+        logs = self.fetch_logs(service=service, env=env, run_id=run_id)
+        verdict = extract_verdict_from_log(logs)
+        return VerdictFetchResult(
+            verdict=verdict,
+            source="log_marker" if verdict is not None else "none",
+            raw_logs=logs,
+        )
+
+    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+        return self.fetch_verdict_result(service=service, env=env, run_id=run_id).verdict
+
+    def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
+        if not run_id or run_id.startswith("queue:"):
+            return None
+        try:
+            base = self._base(service)
+            job_path = self._job_path(service)
+            user_env, tok_env = self._auth(service)
+            url = f"{base}/job/{job_path}/{urllib.parse.quote(str(run_id), safe='')}/logText/progressiveText?start=0"
+            _d, err, meta = self.http_fn(
+                url,
+                method="HEAD",
+                token_env=tok_env,
+                basic_user_env=user_env,
+                timeout=min(5, self._timeout()),
+                expect_json=False,
+            )
+            if err or int(meta.get("status_code") or 0) >= 400:
+                return None
+            hdrs = {str(k).lower(): str(v) for k, v in (meta.get("headers") or {}).items()}
+            raw_ts = hdrs.get("x-text-size", "").strip()
+            if raw_ts.isdigit() and int(raw_ts) > 0:
+                return (int(raw_ts), "x_text_size")
+            raw_cl = hdrs.get("content-length", "").strip()
+            if raw_cl.isdigit() and int(raw_cl) > 0:
+                return (int(raw_cl), "head_content_length")
+            return None
+        except Exception:
+            return None
 
     def fetch_logs(self, *, service: str, env: str, run_id: str) -> str:
         if not run_id or run_id.startswith("queue:"):

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.ops.release_providers.base import (
     CredentialCheckResult,
@@ -16,6 +16,7 @@ from ngpowers.ops.release_providers.base import (
     ReleaseProviderError,
     ReleaseRunRef,
     ReleaseRunStatus,
+    VerdictFetchResult,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
@@ -37,6 +38,10 @@ _STATE_MAP = {
 
 class GitLabCIProvider(ReleaseProvider):
     provider_id = "gitlab_ci"
+
+    def __init__(self, ci_cfg: Dict[str, Any], project_root: str, http_fn=None):
+        super().__init__(ci_cfg, project_root, http_fn=http_fn)
+        self._job_ids_cache: Dict[Tuple[str, str], List[str]] = {}
 
     def _base(self, service: str) -> str:
         cfg = self.service_cfg(service)
@@ -151,12 +156,13 @@ class GitLabCIProvider(ReleaseProvider):
         cfg = self.service_cfg(service)
         wf = str(workflow_override or cfg.get("default_workflow") or "").strip()
 
+        eff_ref = self.resolve_default_ref(service, ref)
         var_list: List[Dict[str, str]] = [{"key": k, "value": v} for k, v in variables.items() if v != ""]
         job_id = ""
         if wf.startswith("job:") and wf[4:].isdigit():
             job_id = wf[4:]
         elif wf.startswith("job_name:"):
-            job_id = self._resolve_manual_job_id_by_name(service, wf[len("job_name:"):], sha=sha, ref=ref)
+            job_id = self._resolve_manual_job_id_by_name(service, wf[len("job_name:"):], sha=sha, ref=eff_ref)
 
         if job_id:
             url = f"{base}/api/v4/projects/{proj}/jobs/{job_id}/play"
@@ -183,7 +189,7 @@ class GitLabCIProvider(ReleaseProvider):
             )
 
         url = f"{base}/api/v4/projects/{proj}/pipeline"
-        body = {"ref": ref or "main", "variables": var_list}
+        body = {"ref": eff_ref, "variables": var_list}
         data, err, meta = self.http_fn(
             url,
             method="POST",
@@ -216,23 +222,28 @@ class GitLabCIProvider(ReleaseProvider):
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
+        services: Optional[List[str]] = None,
     ) -> ReleaseRunRef:
+        clean_svcs = [str(s).strip() for s in (services or []) if str(s).strip()]
+        svc_id = "" if (clean_svcs and (len(clean_svcs) > 1 or service not in clean_svcs)) else service
+        variables: Dict[str, str] = {
+            "SERVICE_ID": svc_id,
+            "TARGET_ENV": env,
+            "NGP_COMMIT_SHA": sha,
+            "NGP_ARTIFACT_DIGEST": digest,
+            "NGP_RELEASE_TAG": release_tag,
+            "NGP_TRIGGER_TYPE": "promote",
+            "NGP_APPROVAL_ID": approval_id,
+            "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
+            "PSLC_TASK_ID": task_id,
+        }
+        variables.update(self._batch_vars(service, clean_svcs or None))
         return self._trigger(
             service=service,
             env=env,
-            ref=ref or "main",
+            ref=self.resolve_default_ref(service, ref),
             sha=sha,
-            variables={
-                "SERVICE_ID": service,
-                "TARGET_ENV": env,
-                "NGP_COMMIT_SHA": sha,
-                "NGP_ARTIFACT_DIGEST": digest,
-                "NGP_RELEASE_TAG": release_tag,
-                "NGP_TRIGGER_TYPE": "promote",
-                "NGP_APPROVAL_ID": approval_id,
-                "NGP_RISK_SCORE": "" if risk_score is None else str(risk_score),
-                "PSLC_TASK_ID": task_id,
-            },
+            variables=variables,
         )
 
     def trigger_rollback(
@@ -241,6 +252,7 @@ class GitLabCIProvider(ReleaseProvider):
         service: str,
         env: str,
         to_ref: str = "",
+        ref: str = "",
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
@@ -251,7 +263,7 @@ class GitLabCIProvider(ReleaseProvider):
         return self._trigger(
             service=service,
             env=env,
-            ref="main",
+            ref=self.resolve_default_ref(service, ref),
             sha=target_sha,
             workflow_override=rb_wf,
             variables={
@@ -313,6 +325,10 @@ class GitLabCIProvider(ReleaseProvider):
             return [rid[4:]]
         if not rid:
             return []
+        cache_key = (str(service or "").strip(), rid)
+        cached = self._job_ids_cache.get(cache_key)
+        if cached:
+            return list(cached)
         base = self._base(service)
         proj = self._enc_project(service)
         tok_env = self._tok_env(service)
@@ -342,9 +358,12 @@ class GitLabCIProvider(ReleaseProvider):
             return (tier, jid_num)
 
         valid_jobs.sort(key=_job_priority)
-        return [str(j["id"]) for j in valid_jobs]
+        resolved = [str(j["id"]) for j in valid_jobs]
+        if resolved:
+            self._job_ids_cache[cache_key] = resolved
+        return list(resolved)
 
-    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+    def fetch_verdict_result(self, *, service: str, env: str, run_id: str) -> VerdictFetchResult:
         base = self._base(service)
         proj = self._enc_project(service)
         tok_env = self._tok_env(service)
@@ -360,15 +379,50 @@ class GitLabCIProvider(ReleaseProvider):
                 follow_redirects=True,
             )
             if not err and isinstance(data, dict) and str(data.get("schema_version") or "") == "1.0":
-                return data
+                return VerdictFetchResult(verdict=data, source="artifact", raw_logs="")
             if not err and isinstance(data, str):
                 try:
                     parsed = json.loads(data)
                     if isinstance(parsed, dict) and str(parsed.get("schema_version") or "") == "1.0":
-                        return parsed
+                        return VerdictFetchResult(verdict=parsed, source="artifact", raw_logs="")
                 except ValueError:
                     pass
-        return extract_verdict_from_log(self.fetch_logs(service=service, env=env, run_id=run_id))
+        logs = self.fetch_logs(service=service, env=env, run_id=run_id)
+        verdict = extract_verdict_from_log(logs)
+        return VerdictFetchResult(
+            verdict=verdict,
+            source="log_marker" if verdict is not None else "none",
+            raw_logs=logs,
+        )
+
+    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+        return self.fetch_verdict_result(service=service, env=env, run_id=run_id).verdict
+
+    def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
+        try:
+            base = self._base(service)
+            proj = self._enc_project(service)
+            tok_env = self._tok_env(service)
+            total = 0
+            for jid in self._resolve_job_ids(service, run_id):
+                url = f"{base}/api/v4/projects/{proj}/jobs/{urllib.parse.quote(jid, safe='')}/trace"
+                _data, err, meta = self.http_fn(
+                    url,
+                    method="HEAD",
+                    token_env=tok_env,
+                    auth_scheme="PRIVATE-TOKEN",
+                    timeout=min(5, self._timeout()),
+                    expect_json=False,
+                )
+                if err or int(meta.get("status_code") or 0) >= 400:
+                    continue
+                hdrs = {str(k).lower(): str(v) for k, v in (meta.get("headers") or {}).items()}
+                raw_cl = hdrs.get("content-length", "").strip()
+                if raw_cl.isdigit() and int(raw_cl) > 0:
+                    total += int(raw_cl)
+            return (total, "head_content_length") if total > 0 else None
+        except Exception:
+            return None
 
     def fetch_logs(self, *, service: str, env: str, run_id: str) -> str:
         base = self._base(service)
@@ -405,4 +459,84 @@ class GitLabCIProvider(ReleaseProvider):
         )
         if err:
             return CredentialCheckResult(ok=False, provider=self.provider_id, message=f"GitLab auth failed: {err}")
-        return CredentialCheckResult(ok=True, provider=self.provider_id, message="Authenticated against GitLab API.")
+
+        warnings: List[str] = []
+        enterprise: Optional[bool] = None
+        protected_env: Any = "unknown"
+        try:
+            meta_data, meta_err, meta_info = self.http_fn(
+                f"{base}/api/v4/metadata",
+                method="GET",
+                token_env=tok_env,
+                auth_scheme="PRIVATE-TOKEN",
+                timeout=min(5, self._timeout()),
+                expect_json=True,
+            )
+            if meta_err and int(meta_info.get("status_code") or 0) == 404:
+                meta_data, meta_err, _ = self.http_fn(
+                    f"{base}/api/v4/version",
+                    method="GET",
+                    token_env=tok_env,
+                    auth_scheme="PRIVATE-TOKEN",
+                    timeout=min(5, self._timeout()),
+                    expect_json=True,
+                )
+            if not meta_err and isinstance(meta_data, dict) and isinstance(meta_data.get("enterprise"), bool):
+                enterprise = meta_data["enterprise"]
+
+            raw_proj = str(self.service_cfg("").get("project") or "").strip().strip("/")
+            if raw_proj:
+                proj = urllib.parse.quote(raw_proj, safe="")
+                _pe_data, pe_err, pe_meta = self.http_fn(
+                    f"{base}/api/v4/projects/{proj}/protected_environments",
+                    method="GET",
+                    token_env=tok_env,
+                    auth_scheme="PRIVATE-TOKEN",
+                    timeout=min(5, self._timeout()),
+                    expect_json=True,
+                )
+                pe_status = int(pe_meta.get("status_code") or 0)
+                if not pe_err and pe_status in (0, 200):
+                    protected_env = True
+                elif pe_status == 404:
+                    if enterprise is False:
+                        protected_env = False
+                    else:
+                        _p_data, p_err, p_meta = self.http_fn(
+                            f"{base}/api/v4/projects/{proj}",
+                            method="GET",
+                            token_env=tok_env,
+                            auth_scheme="PRIVATE-TOKEN",
+                            timeout=min(5, self._timeout()),
+                            expect_json=True,
+                        )
+                        if not p_err and int(p_meta.get("status_code") or 0) in (0, 200):
+                            protected_env = False
+                        else:
+                            protected_env = "unknown"
+                else:
+                    protected_env = "unknown"
+            elif enterprise is False:
+                protected_env = False
+        except Exception:
+            protected_env = "unknown"
+
+        if protected_env is False:
+            warnings.append(
+                "GitLab Protected Environments API is unavailable (likely CE/Free tier). "
+                "Harden prod with the 4-layer Free-tier boundary: protected branch, ref_protected fast-lane runner, "
+                "fail-closed ALLOWED_PROD_APPROVERS (with user-defined pipeline variable override restricted), "
+                "and ACP HITL-* correlation."
+            )
+
+        capabilities: Dict[str, Any] = {
+            "protected_environments": protected_env,
+            "enterprise": enterprise,
+        }
+        return CredentialCheckResult(
+            ok=True,
+            provider=self.provider_id,
+            message="Authenticated against GitLab API.",
+            warnings=tuple(warnings),
+            capabilities=capabilities,
+        )

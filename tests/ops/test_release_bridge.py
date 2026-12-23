@@ -987,6 +987,728 @@ class TestReleaseBridgeEpic(unittest.TestCase):
             self.assertTrue(ver["passed"])
             self.assertFalse(mock_run.call_args.kwargs.get("shell"))
 
+    # ------------------------------------------------------------------
+    # Release Bridge v1.1: HEAD ROI, single_pipeline batch, default_ref, CE doctor
+    # ------------------------------------------------------------------
+    def test_v11_http_head_preserves_method_and_strips_auth_on_redirect(self):
+        seen = {}
+
+        class TargetHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_HEAD(self):
+                seen["method"] = "HEAD"
+                seen["headers"] = {k.lower(): v for k, v in self.headers.items()}
+                self.send_response(200)
+                self.send_header("Content-Length", "11686")
+                self.end_headers()
+
+        class RedirectHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_HEAD(self):
+                self.send_response(302)
+                self.send_header("Location", f"http://localhost:{target_port}/trace")
+                self.end_headers()
+
+        target_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)
+        target_port = target_srv.server_address[1]
+        redir_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        redir_port = redir_srv.server_address[1]
+        t1 = threading.Thread(target=target_srv.serve_forever, daemon=True)
+        t2 = threading.Thread(target=redir_srv.serve_forever, daemon=True)
+        t1.start()
+        t2.start()
+        try:
+            with mock.patch.dict(os.environ, {"TEST_HEAD_TOK": "secret-head-token"}):
+                data, err, meta = http_request_direct(
+                    f"http://127.0.0.1:{redir_port}/start",
+                    method="HEAD",
+                    token_env="TEST_HEAD_TOK",
+                    headers={"PRIVATE-TOKEN": "priv-tok"},
+                    expect_json=False,
+                    follow_redirects=True,
+                    timeout=5,
+                )
+            self.assertIsNone(err)
+            self.assertEqual(data, "")
+            self.assertEqual(meta["status_code"], 200)
+            self.assertEqual(meta["headers"]["content-length"], "11686")
+            self.assertEqual(seen["method"], "HEAD")
+            self.assertNotIn("authorization", seen["headers"])
+            self.assertNotIn("private-token", seen["headers"])
+        finally:
+            redir_srv.shutdown()
+            target_srv.shutdown()
+            redir_srv.server_close()
+            target_srv.server_close()
+
+    def test_v11_honest_roi_telemetry_artifact_head_and_fallbacks(self):
+        gl_verdict = build_release_verdict(
+            service="orders-api",
+            env="prod",
+            provider="gitlab_ci",
+            run_id="10001",
+            status="succeeded",
+        )
+        gl_calls = []
+
+        def fake_gl_head(url, method="GET", **kwargs):
+            gl_calls.append((method, url))
+            if method == "GET" and url.endswith("/jobs/20001"):
+                return {"id": 20001, "status": "success", "web_url": "https://ci.example.com/j/20001"}, None, {"status_code": 200, "headers": {}}
+            if method == "GET" and url.endswith("/jobs/20001/artifacts/release-verdict.json"):
+                return gl_verdict, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/jobs/20001/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "11686"}}
+            return None, "unexpected", {"status_code": 500, "headers": {}}
+
+        gl = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_gl_head,
+        )
+        res = watch_release(
+            service="orders-api",
+            env="prod",
+            run_id="job:20001",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res["status"], "succeeded")
+        self.assertEqual(res["verdict_source"], "artifact")
+        self.assertEqual(res["raw_log_bytes_source"], "head_content_length")
+        self.assertEqual(res["raw_tokens_estimated"], 11686 // 4)
+        self.assertGreater(res["tokens_saved"], 0)
+        self.assertEqual(res["polls_offloaded"], res["polls"])
+        self.assertFalse(any(m == "GET" and u.endswith("/trace") for m, u in gl_calls))
+
+        # Verify telemetry.jsonl span contains honest ROI fields
+        tel_path = self.tmp / ".ngpowers" / "telemetry.jsonl"
+        watch_span = json.loads(tel_path.read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual(watch_span["name"], "release.watch")
+        self.assertEqual(watch_span["attributes"]["verdict_source"], "artifact")
+        self.assertEqual(watch_span["attributes"]["polls_offloaded"], res["polls"])
+        self.assertGreater(watch_span["attributes"]["verdict_tokens_estimated"], 0)
+        self.assertGreater(watch_span["attributes"]["summary_tokens_estimated"], 0)
+
+        # HEAD returning 405 must be fail-soft (release still succeeds, tokens_saved=0)
+        def fake_gl_405(url, method="GET", **kwargs):
+            if method == "GET" and url.endswith("/jobs/20001"):
+                return {"id": 20001, "status": "success"}, None, {"status_code": 200, "headers": {}}
+            if method == "GET" and url.endswith("/jobs/20001/artifacts/release-verdict.json"):
+                return gl_verdict, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/trace"):
+                return None, "HTTP 405", {"status_code": 405, "headers": {}}
+            return None, "unexpected", {"status_code": 404, "headers": {}}
+
+        gl_405 = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_gl_405,
+        )
+        res_405 = watch_release(
+            service="orders-api",
+            env="prod",
+            run_id="job:20001",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl_405,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res_405["status"], "succeeded")
+        self.assertEqual(res_405["raw_log_bytes_source"], "unavailable")
+        self.assertEqual(res_405["tokens_saved"], 0)
+
+        # Jenkins X-Text-Size header on HEAD progressiveText?start=0
+        jk_verdict = build_release_verdict(service="orders-api", env="prod", provider="jenkins", run_id="42", status="succeeded")
+
+        def fake_jk(url, method="GET", **kwargs):
+            if method == "GET" and "/42/api/json" in url:
+                return {"number": 42, "building": False, "result": "SUCCESS"}, None, {"status_code": 200, "headers": {}}
+            if method == "GET" and "/42/artifact/release-verdict.json" in url:
+                return jk_verdict, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and "progressiveText?start=0" in url:
+                return "", None, {"status_code": 200, "headers": {"X-Text-Size": "8000"}}
+            return None, "missing", {"status_code": 404, "headers": {}}
+
+        jk = JenkinsProvider(
+            {"base_url": "https://jenkins.example.com", "project": "platform/rel", "user_env": "JK_U", "token_env": "JK_T"},
+            str(self.tmp),
+            http_fn=fake_jk,
+        )
+        res_jk = watch_release(
+            service="orders-api",
+            env="prod",
+            run_id="42",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: jk,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res_jk["raw_log_bytes_source"], "x_text_size")
+        self.assertEqual(res_jk["raw_tokens_estimated"], 2000)
+        self.assertGreater(res_jk["tokens_saved"], 0)
+
+        # GitHub Actions artifact never treats zip archive size as text tokens
+        gh_verdict = build_release_verdict(service="orders-api", env="prod", provider="github_actions", run_id="55", status="succeeded")
+        gh_zip = _make_zip_bytes("release-verdict.json", json.dumps(gh_verdict).encode("utf-8"))
+
+        def fake_gh(url, method="GET", **kwargs):
+            if url.endswith("/runs/55"):
+                return {"id": 55, "status": "completed", "conclusion": "success"}, None, {"status_code": 200, "headers": {}}
+            if url.endswith("/artifacts"):
+                return {"artifacts": [{"name": "release-verdict", "archive_download_url": "https://api.github.com/dl/1"}]}, None, {"status_code": 200, "headers": {}}
+            if url.endswith("/dl/1"):
+                return gh_zip, None, {"status_code": 200, "headers": {}}
+            return None, "missing", {"status_code": 404, "headers": {}}
+
+        gh = GitHubActionsProvider(
+            {"project": "demo-org/orders-api", "token_env": "TEST_GH"},
+            str(self.tmp),
+            http_fn=fake_gh,
+        )
+        res_gh = watch_release(
+            service="orders-api",
+            env="prod",
+            run_id="55",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gh,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res_gh["verdict_source"], "artifact")
+        self.assertEqual(res_gh["raw_log_bytes_source"], "unavailable")
+        self.assertEqual(res_gh["tokens_saved"], 0)
+
+        # Bitbucket & Gitea log-marker path reports verdict_source="log_marker"
+        bb_verdict = build_release_verdict(service="orders-api", env="prod", provider="bitbucket_pipelines", run_id="{bb-2}", status="succeeded")
+        bb_noise = "INFO build step line padding\n" * 100
+
+        def fake_bb(url, method="GET", **kwargs):
+            if url.endswith("/steps/"):
+                return {"values": [{"uuid": "{s1}"}]}, None, {"status_code": 200, "headers": {}}
+            if url.endswith("/log"):
+                return bb_noise + "NGP_RELEASE_VERDICT_V1:" + json.dumps(bb_verdict), None, {"status_code": 200, "headers": {}}
+            return {"uuid": "{bb-2}", "state": {"name": "COMPLETED", "result": {"name": "SUCCESSFUL"}}}, None, {"status_code": 200, "headers": {}}
+
+        bb = BitbucketPipelinesProvider({"project": "ws/repo", "token_env": "BB_TOK"}, str(self.tmp), http_fn=fake_bb)
+        res_bb = watch_release(
+            service="orders-api",
+            env="prod",
+            run_id="{bb-2}",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: bb,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res_bb["verdict_source"], "log_marker")
+        self.assertEqual(res_bb["raw_log_bytes_source"], "fetched_log")
+        self.assertGreater(res_bb["tokens_saved"], 0)
+
+        gv_verdict = build_release_verdict(service="orders-api", env="prod", provider="gitea_actions", run_id="88", status="succeeded")
+        gv = GiteaActionsProvider(
+            {"base_url": "https://gitverse.ru", "project": "demo-org/orders-api", "token_env": "GV_TOK"},
+            str(self.tmp),
+            http_fn=lambda url, method="GET", **kw: (
+                (bb_noise.encode("utf-8") + b"NGP_RELEASE_VERDICT_V1:" + json.dumps(gv_verdict).encode("utf-8"), None, {"status_code": 200, "headers": {}})
+                if url.endswith("/logs")
+                else ({"id": 88, "status": "completed", "conclusion": "success"}, None, {"status_code": 200, "headers": {}})
+            ),
+        )
+        res_gv = watch_release(
+            service="orders-api",
+            env="prod",
+            run_id="88",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gv,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(res_gv["verdict_source"], "log_marker")
+        self.assertEqual(res_gv["raw_log_bytes_source"], "fetched_log")
+        self.assertGreater(res_gv["tokens_saved"], 0)
+
+        # Synthesized fallback when no verdict artifact or marker exists
+        synth_res = watch_release(
+            service="cicd",
+            env="prod",
+            run_id="999",
+            expected_services=["orders-api", "billing-worker"],
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: type(
+                "NoVerdict",
+                (),
+                {
+                    "provider_id": "gitlab_ci",
+                    "get_status": lambda self, **kw: ReleaseRunStatus(provider="gitlab_ci", run_id="999", state="failed"),
+                    "fetch_verdict": lambda self, **kw: None,
+                    "fetch_logs": lambda self, **kw: "",
+                },
+            )(),
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(synth_res["verdict_source"], "synthesized")
+        synth_names = sorted(s["name"] for s in synth_res["verdict"]["services"])
+        self.assertEqual(synth_names, ["billing-worker", "orders-api"])
+
+    def test_v11_single_pipeline_batch_mode_and_cli_validation(self):
+        from ngpowers.ops.release_bridge import promote_batch_release
+
+        # Config validation rejects invalid batch_mode and services_var
+        self.assertFalse(validate_ci_config({"provider": "gitlab_ci", "batch_mode": "invalid"})["valid"])
+        self.assertFalse(validate_ci_config({"provider": "gitlab_ci", "services_var": "BAD-VAR;"})["valid"])
+        self.assertTrue(
+            validate_ci_config({
+                "provider": "gitlab_ci",
+                "batch_mode": "single_pipeline",
+                "batch_service": "cicd",
+                "services_var": "SERVICES",
+                "default_ref": "master",
+            })["valid"]
+        )
+
+        # Configure single_pipeline with orchestrator + SERVICES alias
+        (self.tmp / ".ngpowers" / "config.yml").write_text(
+            "\n".join([
+                'version: "2.0"',
+                "pslc:",
+                "  runtime:",
+                '    mode: "kubernetes"',
+                '    deploy_target: "ci"',
+                "  ci:",
+                '    provider: "gitlab_ci"',
+                '    base_url: "https://ci.example.com"',
+                '    project: "demo-org/cicd"',
+                '    token_env: "TEST_GL"',
+                '    batch_mode: "single_pipeline"',
+                '    batch_service: "cicd"',
+                '    services_var: "SERVICES"',
+                "  environments:",
+                "    prod:",
+                '      runtime_mode: "kubernetes"',
+                '      max_autonomy: "R2"',
+                "      hitl_required: true",
+                "      require_rollback_plan: true",
+                "",
+            ]),
+            encoding="utf-8",
+        )
+        captured_bodies = []
+        batch_verdict = build_release_verdict(
+            service="orders-api",
+            env="prod",
+            provider="gitlab_ci",
+            run_id="10001",
+            services=[
+                {"name": "orders-api", "status": "succeeded", "commit_sha": "a" * 40},
+                {"name": "billing-worker", "status": "succeeded", "commit_sha": "b" * 40},
+            ],
+        )
+
+        def fake_gl_batch(url, method="GET", json_body=None, **kwargs):
+            if method == "POST" and url.endswith("/pipeline"):
+                captured_bodies.append(json_body)
+                return {"id": 10001, "web_url": "https://ci.example.com/p/10001"}, None, {"status_code": 201, "headers": {}}
+            if method == "GET" and url.endswith("/pipelines/10001"):
+                return {"id": 10001, "status": "success", "web_url": "https://ci.example.com/p/10001"}, None, {"status_code": 200, "headers": {}}
+            if method == "GET" and "/pipelines/10001/jobs" in url:
+                return [{"id": 20001, "name": "deploy-prod", "stage": "deploy", "status": "success", "artifacts_file": {"filename": "a.zip"}}], None, {"status_code": 200, "headers": {}}
+            if method == "GET" and url.endswith("/jobs/20001/artifacts/release-verdict.json"):
+                return batch_verdict, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/jobs/20001/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "11686"}}
+            return None, "missing", {"status_code": 404, "headers": {}}
+
+        gl = GitLabCIProvider(
+            {
+                "base_url": "https://ci.example.com",
+                "project": "demo-org/cicd",
+                "token_env": "TEST_GL",
+                "batch_mode": "single_pipeline",
+                "batch_service": "cicd",
+                "services_var": "SERVICES",
+            },
+            str(self.tmp),
+            http_fn=fake_gl_batch,
+        )
+        wait_res, w_rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl,
+        )
+        self.assertEqual(w_rc, 2)
+        self.assertEqual(wait_res["target_resource"], "batch:orders-api+1")
+        tok = wait_res["approval_token"]
+        approve_hitl_token(tok, approver="release-lead", project_root=str(self.tmp), db_path=self.db_path)
+
+        res, rc = promote_batch_release(
+            services=["orders-api", "billing-worker"],
+            env="prod",
+            hitl_token=tok,
+            wait=True,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl,
+            sleep_fn=lambda _dt: None,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["batch_mode"], "single_pipeline")
+        self.assertEqual(res["orchestrator"], "cicd")
+        self.assertEqual(len(captured_bodies), 1)
+        sent_vars = {v["key"]: v["value"] for v in captured_bodies[0]["variables"]}
+        self.assertEqual(sent_vars["NGP_SERVICES"], "orders-api,billing-worker")
+        self.assertEqual(sent_vars["SERVICES"], "orders-api,billing-worker")
+        self.assertEqual(sent_vars["NGP_BATCH_MODE"], "single_pipeline")
+        self.assertNotIn("SERVICE_ID", sent_vars)
+        self.assertEqual(res["verdict_source"], "artifact")
+        self.assertGreater(res["tokens_saved"], 0)
+        with StateDB(self.db_path) as db:
+            dep_svcs = [r[0] for r in db.run_query("SELECT service_id FROM deployments ORDER BY service_id;", fetch_all=True)]
+        self.assertEqual(dep_svcs, ["billing-worker", "orders-api"])
+
+        # Single service with explicit --orchestrator routes through orchestrator without len==1 bypass
+        captured_bodies.clear()
+        s_res, s_rc = promote_batch_release(
+            services=["orders-api"],
+            env="stage",
+            orchestrator="cicd",
+            batch_mode="single_pipeline",
+            wait=False,
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: gl,
+        )
+        self.assertEqual(s_rc, 0)
+        self.assertEqual(s_res["batch_mode"], "single_pipeline")
+        self.assertEqual(s_res["orchestrator"], "cicd")
+        self.assertEqual(len(captured_bodies), 1)
+
+        # CLI rejects combining --service and --services (silence expected argparse stderr)
+        import contextlib
+        from ngpowers.ops import release_bridge as rb_mod
+        with mock.patch.object(sys, "argv", ["ngpowers release", "promote", "--service", "cicd", "--services", "a", "b"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    rb_mod.main()
+            self.assertEqual(ctx.exception.code, 2)
+
+    def test_v11_default_ref_resolution_across_providers_and_no_fs_scan(self):
+        (self.tmp / ".ngpowers" / "config.yml").write_text(
+            "\n".join([
+                'version: "2.0"',
+                "git:",
+                '  target_branch: "trunk"',
+                "pslc:",
+                "  ci:",
+                '    provider: "gitlab_ci"',
+                "",
+            ]),
+            encoding="utf-8",
+        )
+        with mock.patch("ngpowers.cli.profile_manager._detect_default_git_branch") as mock_scan:
+            seen_refs = []
+
+            def rec_gl(url, method="GET", json_body=None, **kw):
+                if method == "POST" and url.endswith("/pipeline"):
+                    seen_refs.append(json_body["ref"])
+                    return {"id": 1}, None, {"status_code": 201, "headers": {}}
+                return None, "missing", {"status_code": 404, "headers": {}}
+
+            gl = GitLabCIProvider(
+                {
+                    "base_url": "https://ci.example.com",
+                    "project": "demo-org/svc",
+                    "token_env": "T",
+                    "default_ref": "release-base",
+                    "services": {"orders-api": {"default_ref": "svc-branch"}},
+                },
+                str(self.tmp),
+                http_fn=rec_gl,
+            )
+            gl.trigger_promote(service="orders-api", env="prod", ref="explicit-ref")
+            gl.trigger_promote(service="orders-api", env="prod")
+            gl.trigger_promote(service="other-svc", env="prod")
+            gl.trigger_rollback(service="orders-api", env="prod", to_ref="sha256:" + "a" * 64)
+            gl.trigger_rollback(service="other-svc", env="prod", to_ref="sha256:" + "a" * 64, ref="rb-ref")
+            self.assertEqual(seen_refs, ["explicit-ref", "svc-branch", "release-base", "svc-branch", "rb-ref"])
+
+            # Fallback to explicit git.target_branch when pslc.ci.default_ref is unset
+            gl_git = GitLabCIProvider(
+                {"base_url": "https://ci.example.com", "project": "demo-org/svc", "token_env": "T"},
+                str(self.tmp),
+                http_fn=rec_gl,
+            )
+            self.assertEqual(gl_git.resolve_default_ref("orders-api"), "trunk")
+
+            # GitHub Actions, Gitea, Bitbucket, and custom_cli all honor resolve_default_ref
+            gh_refs = []
+            gh = GitHubActionsProvider(
+                {"project": "demo-org/svc", "token_env": "T"},
+                str(self.tmp),
+                http_fn=lambda url, method="GET", json_body=None, **kw: (
+                    (gh_refs.append(json_body["ref"]) or (None, None, {"status_code": 204, "headers": {}}))
+                    if method == "POST"
+                    else ({"workflow_runs": []}, None, {"status_code": 200, "headers": {}})
+                ),
+                sleep_fn=lambda _dt: None,
+                dispatch_poll_attempts=1,
+            )
+            gh.trigger_promote(service="orders-api", env="prod")
+            gh.trigger_rollback(service="orders-api", env="prod", to_ref="deadbeef")
+            self.assertEqual(gh_refs, ["trunk", "trunk"])
+
+            gv_refs = []
+            gv = GiteaActionsProvider(
+                {"base_url": "https://gitverse.ru", "project": "demo-org/svc", "token_env": "T"},
+                str(self.tmp),
+                http_fn=lambda url, method="GET", json_body=None, **kw: (
+                    (gv_refs.append(json_body["ref"]) or (None, None, {"status_code": 204, "headers": {}}))
+                    if method == "POST"
+                    else ({"workflow_runs": []}, None, {"status_code": 200, "headers": {}})
+                ),
+                sleep_fn=lambda _dt: None,
+                dispatch_poll_attempts=1,
+            )
+            gv.trigger_promote(service="orders-api", env="prod")
+            self.assertEqual(gv_refs, ["trunk"])
+
+            bb_refs = []
+            bb = BitbucketPipelinesProvider(
+                {"project": "ws/repo", "token_env": "T"},
+                str(self.tmp),
+                http_fn=lambda url, method="GET", json_body=None, **kw: (
+                    (bb_refs.append(json_body["target"]["ref_name"]) or ({"uuid": "{1}"}, None, {"status_code": 201, "headers": {}}))
+                ),
+            )
+            bb.trigger_promote(service="orders-api", env="prod")
+            bb.trigger_rollback(service="orders-api", env="prod", to_ref="deadbeef")
+            self.assertEqual(bb_refs, ["trunk", "trunk"])
+
+            helper = self.tmp / "ref_helper.py"
+            helper.write_text(
+                "import json, os; print(json.dumps({'run_id': 'r1', 'ref': os.environ.get('NGP_TARGET_REF',''), 'svcs': os.environ.get('NGP_SERVICES','')}))\n",
+                encoding="utf-8",
+            )
+            cc = CustomCliProvider(
+                {"custom_cli": {"promote": [sys.executable, str(helper)]}, "services_var": "SERVICES"},
+                str(self.tmp),
+            )
+            c_ref = cc.trigger_promote(service="orders-api", env="prod", services=["a", "b"])
+            self.assertEqual(c_ref.raw_meta["ref"], "trunk")
+            self.assertEqual(c_ref.raw_meta["svcs"], "a,b")
+
+            # Must never invoke local git directory scanning
+            mock_scan.assert_not_called()
+
+    def test_v11_gitlab_ce_doctor_capabilities_and_signal_sanitized(self):
+        # 1. Offline doctor makes zero HTTP calls
+        with mock.patch("ngpowers.ops.release_providers.base.http_request_direct") as mock_http:
+            with mock.patch.dict(os.environ, {"TEST_CI_TOKEN": "tok"}):
+                doc_off = release_doctor(project_root=str(self.tmp), check_remote=False)
+            self.assertTrue(doc_off["valid"])
+            mock_http.assert_not_called()
+
+        # 2. GitLab CE (enterprise: false, 404 on /protected_environments) -> warning + capabilities.protected_environments=False
+        def fake_ce(url, method="GET", **kw):
+            if url.endswith("/api/v4/user"):
+                return {"username": "bot"}, None, {"status_code": 200, "headers": {}}
+            if url.endswith("/api/v4/metadata"):
+                return {"version": "19.6.4", "enterprise": False}, None, {"status_code": 200, "headers": {}}
+            if url.endswith("/protected_environments"):
+                return None, "HTTP 404: Not Found", {"status_code": 404, "headers": {}}
+            return None, "missing", {"status_code": 404, "headers": {}}
+
+        gl_ce = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_ce,
+        )
+        with mock.patch.dict(os.environ, {"TEST_GL": "tok"}):
+            doc_ce = release_doctor(
+                provider_override="gitlab_ci",
+                check_remote=True,
+                project_root=str(self.tmp),
+                provider_factory=lambda *a, **kw: gl_ce,
+            )
+        self.assertTrue(doc_ce["valid"])
+        self.assertFalse(doc_ce["remote_check"]["capabilities"]["protected_environments"])
+        self.assertFalse(doc_ce["remote_check"]["capabilities"]["enterprise"])
+        self.assertTrue(any("ALLOWED_PROD_APPROVERS" in w for w in doc_ce["warnings"]))
+
+        # 3. GitLab 403 on /protected_environments -> unknown, no false-positive CE warning
+        def fake_403(url, method="GET", **kw):
+            if url.endswith("/api/v4/user"):
+                return {"username": "bot"}, None, {"status_code": 200, "headers": {}}
+            if url.endswith("/api/v4/metadata"):
+                return {"version": "19.6.4"}, None, {"status_code": 200, "headers": {}}
+            if url.endswith("/protected_environments"):
+                return None, "HTTP 403: Forbidden", {"status_code": 403, "headers": {}}
+            return None, "missing", {"status_code": 404, "headers": {}}
+
+        gl_403 = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "TEST_GL"},
+            str(self.tmp),
+            http_fn=fake_403,
+        )
+        with mock.patch.dict(os.environ, {"TEST_GL": "tok"}):
+            doc_403 = release_doctor(
+                provider_override="gitlab_ci",
+                check_remote=True,
+                project_root=str(self.tmp),
+                provider_factory=lambda *a, **kw: gl_403,
+            )
+        self.assertEqual(doc_403["remote_check"]["capabilities"]["protected_environments"], "unknown")
+        self.assertFalse(any("ALLOWED_PROD_APPROVERS" in w for w in doc_403["warnings"]))
+
+        # 4. Sanitized live findings signal file has no private project references
+        sig = (ROOT / "docs" / "signals" / "2026-12-21_release_bridge_live_findings.md").read_text(encoding="utf-8")
+        self.assertNotRegex(sig, re.compile("card" + "mate", re.IGNORECASE))
+        self.assertNotIn("15566", sig)
+        self.assertNotIn("87157", sig)
+        self.assertNotIn("HITL-25BE06D240CF", sig)
+
+    def test_v11_batch_providers_log_size_hooks_cli_routing_and_gitlab_job_cache(self):
+        import contextlib
+        import urllib.parse
+        from ngpowers.ops import release_bridge as rb_mod
+
+        # 1. GitHub Actions: omits ngp_services on single-service dispatch; includes it + alias on batch
+        gh_bodies = []
+
+        def fake_gh(url, method="GET", json_body=None, **kw):
+            if method == "POST" and url.endswith("/dispatches"):
+                gh_bodies.append(json_body["inputs"])
+                return None, None, {"status_code": 204, "headers": {}}
+            return {"workflow_runs": []}, None, {"status_code": 200, "headers": {}}
+
+        gh = GitHubActionsProvider(
+            {"project": "demo-org/cicd", "token_env": "T", "services_var": "services"},
+            str(self.tmp),
+            http_fn=fake_gh,
+            sleep_fn=lambda _dt: None,
+            dispatch_poll_attempts=1,
+        )
+        gh.trigger_promote(service="orders-api", env="prod")
+        gh.trigger_promote(service="cicd", env="prod", services=["orders-api", "billing-worker"])
+        self.assertNotIn("ngp_services", gh_bodies[0])
+        self.assertNotIn("services", gh_bodies[0])
+        self.assertEqual(gh_bodies[1]["ngp_services"], "orders-api,billing-worker")
+        self.assertEqual(gh_bodies[1]["services"], "orders-api,billing-worker")
+
+        # 2. Jenkins: batch trigger omits SERVICE_ID and sends NGP_SERVICES + SERVICES alias
+        jk_params = []
+
+        def fake_jk(url, method="GET", raw_body=None, **kw):
+            if "crumbIssuer" in url:
+                return {}, None, {"status_code": 404, "headers": {}}
+            if "buildWithParameters" in url:
+                parsed = {k: v[0] for k, v in urllib.parse.parse_qs(raw_body.decode("utf-8")).items()}
+                jk_params.append(parsed)
+                return None, None, {"status_code": 201, "headers": {"location": "https://jenkins.example.com/queue/item/9/"}}
+            return None, "missing", {"status_code": 404, "headers": {}}
+
+        jk = JenkinsProvider(
+            {"base_url": "https://jenkins.example.com", "project": "platform/rel", "user_env": "U", "token_env": "T", "services_var": "SERVICES"},
+            str(self.tmp),
+            http_fn=fake_jk,
+        )
+        jk.trigger_promote(service="cicd", env="prod", services=["orders-api", "billing-worker"])
+        self.assertNotIn("SERVICE_ID", jk_params[0])
+        self.assertEqual(jk_params[0]["NGP_SERVICES"], "orders-api,billing-worker")
+        self.assertEqual(jk_params[0]["SERVICES"], "orders-api,billing-worker")
+        self.assertEqual(jk_params[0]["NGP_BATCH_MODE"], "single_pipeline")
+
+        # 3. Bitbucket Pipelines: batch trigger omits SERVICE_ID and sends NGP_SERVICES + SERVICES alias
+        bb_vars = []
+
+        def fake_bb(url, method="GET", json_body=None, **kw):
+            bb_vars.append({v["key"]: v["value"] for v in json_body["variables"]})
+            return {"uuid": "{bb-batch}"}, None, {"status_code": 201, "headers": {}}
+
+        bb = BitbucketPipelinesProvider(
+            {"project": "ws/repo", "token_env": "T", "services_var": "SERVICES"},
+            str(self.tmp),
+            http_fn=fake_bb,
+        )
+        bb.trigger_promote(service="cicd", env="prod", services=["orders-api", "billing-worker"])
+        self.assertNotIn("SERVICE_ID", bb_vars[0])
+        self.assertEqual(bb_vars[0]["NGP_SERVICES"], "orders-api,billing-worker")
+        self.assertEqual(bb_vars[0]["SERVICES"], "orders-api,billing-worker")
+        self.assertEqual(bb_vars[0]["NGP_BATCH_MODE"], "single_pipeline")
+
+        # 4. custom_cli.get_log_size_bytes() parses JSON {"bytes": N}
+        sz_helper = self.tmp / "log_size_helper.py"
+        sz_helper.write_text('import json; print(json.dumps({"bytes": 12000}))\n', encoding="utf-8")
+        cc = CustomCliProvider({"custom_cli": {"log_size": [sys.executable, str(sz_helper)]}}, str(self.tmp))
+        self.assertEqual(cc.get_log_size_bytes(service="orders-api", env="prod", run_id="c-1"), (12000, "custom_cli_log_size"))
+
+        # 5. GiteaActionsProvider.get_log_size_bytes() accepts text/plain and rejects application/zip
+        gv_txt = GiteaActionsProvider(
+            {"base_url": "https://gitverse.ru", "project": "demo-org/orders-api", "token_env": "T"},
+            str(self.tmp),
+            http_fn=lambda url, method="GET", **kw: ("", None, {"status_code": 200, "headers": {"Content-Type": "text/plain; charset=utf-8", "Content-Length": "4096"}}),
+        )
+        self.assertEqual(gv_txt.get_log_size_bytes(service="orders-api", env="prod", run_id="10"), (4096, "head_content_length"))
+
+        gv_zip = GiteaActionsProvider(
+            {"base_url": "https://gitverse.ru", "project": "demo-org/orders-api", "token_env": "T"},
+            str(self.tmp),
+            http_fn=lambda url, method="GET", **kw: ("", None, {"status_code": 200, "headers": {"Content-Type": "application/zip", "Content-Length": "4096"}}),
+        )
+        self.assertIsNone(gv_zip.get_log_size_bytes(service="orders-api", env="prod", run_id="10"))
+
+        # 6. CLI main() forwards --ref for rollback and --orchestrator + --services for promote
+        with mock.patch.object(rb_mod, "rollback_release", return_value=({"status": "triggered"}, 0)) as m_rb:
+            with mock.patch.object(sys, "argv", ["ngpowers release", "rollback", "--service", "orders-api", "--to", "sha256:" + "a" * 16, "--ref", "master"]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(SystemExit) as ctx_rb:
+                        rb_mod.main()
+            self.assertEqual(ctx_rb.exception.code, 0)
+            self.assertEqual(m_rb.call_args.kwargs["ref"], "master")
+
+        with mock.patch.object(rb_mod, "promote_batch_release", return_value=({"status": "triggered"}, 0)) as m_pr:
+            with mock.patch.object(sys, "argv", ["ngpowers release", "promote", "--orchestrator", "cicd", "--services", "orders-api", "billing-worker"]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(SystemExit) as ctx_pr:
+                        rb_mod.main()
+            self.assertEqual(ctx_pr.exception.code, 0)
+            self.assertEqual(m_pr.call_args.kwargs["orchestrator"], "cicd")
+            self.assertEqual(m_pr.call_args.kwargs["services"], ["orders-api", "billing-worker"])
+            self.assertEqual(m_pr.call_args.kwargs["batch_mode"], "single_pipeline")
+
+        # 7. GitLabCIProvider caches _resolve_job_ids across fetch_verdict_result + get_log_size_bytes
+        jobs_lookups = []
+        gl_verdict = build_release_verdict(service="orders-api", env="prod", provider="gitlab_ci", run_id="777", status="succeeded")
+
+        def fake_gl_cached(url, method="GET", **kw):
+            if "/pipelines/777/jobs" in url:
+                jobs_lookups.append(url)
+                return [{"id": 888, "name": "deploy-prod", "stage": "deploy", "status": "success", "artifacts_file": {"filename": "a.zip"}}], None, {"status_code": 200, "headers": {}}
+            if method == "GET" and url.endswith("/jobs/888/artifacts/release-verdict.json"):
+                return gl_verdict, None, {"status_code": 200, "headers": {}}
+            if method == "HEAD" and url.endswith("/jobs/888/trace"):
+                return "", None, {"status_code": 200, "headers": {"Content-Length": "9600"}}
+            return None, "missing", {"status_code": 404, "headers": {}}
+
+        gl_cached = GitLabCIProvider(
+            {"base_url": "https://ci.example.com", "project": "demo-org/cicd", "token_env": "T"},
+            str(self.tmp),
+            http_fn=fake_gl_cached,
+        )
+        vres = gl_cached.fetch_verdict_result(service="orders-api", env="prod", run_id="777")
+        sz = gl_cached.get_log_size_bytes(service="orders-api", env="prod", run_id="777")
+        self.assertEqual(vres.source, "artifact")
+        self.assertEqual(sz, (9600, "head_content_length"))
+        self.assertEqual(len(jobs_lookups), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,10 +34,13 @@
 .ngpowers_release_promote:
   stage: deploy
   # Trigger via `POST /pipeline` OR set `pslc.ci.default_workflow: "job_name:promote-to-prod"` to play on an existing commit pipeline.
-  # Isolate urgent releases/rollbacks from heavy build runners using dedicated fast-lane tags.
+  # Batch single_pipeline mode passes NGP_SERVICES="svc-a,svc-b" (+ optional alias configured in pslc.ci.services_var).
+  # Isolate urgent releases/rollbacks from heavy build runners using dedicated fast-lane tags (`access_level=ref_protected`, `run_untagged=false`).
   tags:
     - release-fast-lane
   # Authoritative prod gate: bind this job to a GitLab Protected Environment with manual approval.
+  # Free-tier / GitLab CE (no Protected Environments API): enforce fail-closed ALLOWED_PROD_APPROVERS below
+  # AND restrict user-defined pipeline variables (e.g. `no_one_allowed`) so trigger callers cannot override it.
   environment:
     name: ${TARGET_ENV}
   rules:
@@ -50,7 +53,17 @@
     - date -u +%s > .ngp_started_epoch
   script:
     - |
-      echo "Replace with deterministic digest promotion (e.g. crane/skopeo + rollout status) for ${SERVICE_ID} -> ${TARGET_ENV} (${NGP_ARTIFACT_DIGEST}, mode=${NGP_TRIGGER_TYPE})"
+      # Free-tier / GitLab CE fail-closed approver guard (uncomment when Protected Environments are unavailable):
+      # if [ "${TARGET_ENV}" = "prod" ]; then
+      #   case ",${ALLOWED_PROD_APPROVERS:-}," in
+      #     *",${GITLAB_USER_LOGIN},"*) ;;
+      #     *) echo "DENY: actor '${GITLAB_USER_LOGIN}' not in ALLOWED_PROD_APPROVERS" >&2; exit 1 ;;
+      #   esac
+      #   if [ "${REQUIRE_NGP_APPROVAL_ID:-false}" = "true" ] && [ -z "${NGP_APPROVAL_ID:-}" ]; then
+      #     echo "DENY: NGP_APPROVAL_ID is required" >&2; exit 1
+      #   fi
+      # fi
+      echo "Replace with deterministic digest promotion (e.g. crane/skopeo + rollout status) for ${NGP_SERVICES:-${SERVICE_ID}} -> ${TARGET_ENV} (${NGP_ARTIFACT_DIGEST}, mode=${NGP_TRIGGER_TYPE})"
   after_script:
     - |
       python3 - <<'PY'

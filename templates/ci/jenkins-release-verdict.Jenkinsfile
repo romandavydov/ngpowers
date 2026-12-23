@@ -7,6 +7,7 @@ pipeline {
 
     parameters {
         string(name: 'SERVICE_ID', defaultValue: 'orders-api', description: 'Target service identifier')
+        string(name: 'NGP_SERVICES', defaultValue: '', description: 'Comma-separated services for single_pipeline batch mode')
         choice(name: 'TARGET_ENV', choices: ['stage', 'prod'], description: 'Target environment')
         string(name: 'NGP_COMMIT_SHA', defaultValue: '', description: 'Full commit SHA')
         string(name: 'NGP_ARTIFACT_DIGEST', defaultValue: '', description: 'Immutable artifact digest (sha256:...)')
@@ -36,7 +37,9 @@ pipeline {
         stage('Human Approval (Prod)') {
             when { expression { params.TARGET_ENV == 'prod' } }
             steps {
-                input message: "Approve ${params.NGP_TRIGGER_TYPE} of ${params.SERVICE_ID} to prod (risk=${params.NGP_RISK_SCORE ?: 'n/a'})?"
+                // For self-hosted Jenkins, restrict `submitter:` to an authorized release-approver list/group
+                // and verify BUILD_USER_ID via Build User Vars plugin (fail-closed) when automating triggers.
+                input message: "Approve ${params.NGP_TRIGGER_TYPE} of ${params.NGP_SERVICES ?: params.SERVICE_ID} to prod (risk=${params.NGP_RISK_SCORE ?: 'n/a'})?"
             }
         }
 

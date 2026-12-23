@@ -8,14 +8,19 @@ from __future__ import annotations
 
 import abc
 import os
+import re
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from ngpowers.core.config import _read_raw_project_config
 from ngpowers.core.network import http_request_direct
 from ngpowers.events.config import _scan_literal_secrets, _split_argv
 
 TERMINAL_STATES = frozenset({"succeeded", "failed", "canceled", "rolled_back", "timed_out"})
+VALID_BATCH_MODES = frozenset({"per_service", "single_pipeline"})
+_RE_SAFE_VAR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+_RE_SAFE_SERVICE_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
 VALID_CI_PROVIDERS = frozenset({
     "github_actions",
     "gitea_actions",
@@ -73,12 +78,20 @@ class ReleaseRunStatus:
 
 
 @dataclass(frozen=True)
+class VerdictFetchResult:
+    verdict: Optional[Dict[str, Any]]
+    source: str = "none"  # artifact | log_marker | none
+    raw_logs: str = ""
+
+
+@dataclass(frozen=True)
 class CredentialCheckResult:
     ok: bool
     provider: str
     message: str
     warnings: Tuple[str, ...] = ()
     scopes: Tuple[str, ...] = ()
+    capabilities: Dict[str, Any] = field(default_factory=dict)
 
 
 def resolve_service_ci_config(ci_cfg: Dict[str, Any], service_id: str = "") -> Dict[str, Any]:
@@ -130,6 +143,39 @@ def validate_ci_config(ci_cfg: Any) -> Dict[str, Any]:
     if provider in ("gitea", "forgejo", "gitverse", "gitea_actions", "jenkins") and not base_url:
         warnings.append(f"pslc.ci.provider='{provider}' normally requires pslc.ci.base_url.")
 
+    batch_mode = str(ci_cfg.get("batch_mode") or "").strip().lower()
+    if batch_mode and batch_mode not in VALID_BATCH_MODES:
+        errors.append(
+            f"Invalid pslc.ci.batch_mode '{batch_mode}'. Allowed: {', '.join(sorted(VALID_BATCH_MODES))}."
+        )
+
+    batch_service = str(ci_cfg.get("batch_service") or "").strip()
+    if batch_service and (not _RE_SAFE_SERVICE_KEY.match(batch_service) or ".." in batch_service):
+        errors.append(f"Invalid pslc.ci.batch_service '{batch_service}': must be a safe service identifier.")
+
+    services_var = str(ci_cfg.get("services_var") or "").strip()
+    if services_var and not _RE_SAFE_VAR_NAME.match(services_var):
+        errors.append(
+            f"Invalid pslc.ci.services_var '{services_var}': must match ^[A-Za-z_][A-Za-z0-9_]{{0,63}}$."
+        )
+
+    def _validate_default_ref(val: Any, path_label: str) -> None:
+        if val in (None, ""):
+            return
+        if not isinstance(val, str):
+            errors.append(f"{path_label} must be a non-empty string.")
+            return
+        ref_str = val.strip()
+        if any(ord(ch) < 32 or ch.isspace() for ch in ref_str) or ".." in ref_str:
+            errors.append(f"Invalid {path_label} '{ref_str}': whitespace, control chars, and '..' are not allowed.")
+
+    _validate_default_ref(ci_cfg.get("default_ref"), "pslc.ci.default_ref")
+    services_map = ci_cfg.get("services")
+    if isinstance(services_map, dict):
+        for svc_key, svc_val in services_map.items():
+            if isinstance(svc_val, dict):
+                _validate_default_ref(svc_val.get("default_ref"), f"pslc.ci.services.{svc_key}.default_ref")
+
     custom_cli = ci_cfg.get("custom_cli")
     if custom_cli is not None:
         if not isinstance(custom_cli, dict):
@@ -175,6 +221,42 @@ class ReleaseProvider(abc.ABC):
     def service_cfg(self, service: str) -> Dict[str, Any]:
         return resolve_service_ci_config(self.ci_cfg, service)
 
+    def resolve_default_ref(self, service: str = "", explicit_ref: str = "") -> str:
+        """Resolve git ref deterministically without scanning local git subdirectories."""
+        eff_explicit = str(explicit_ref or "").strip()
+        if eff_explicit:
+            return eff_explicit
+        cfg_ref = str(self.service_cfg(service).get("default_ref") or "").strip()
+        if cfg_ref:
+            return cfg_ref
+        try:
+            raw_cfg = _read_raw_project_config(self.project_root)
+            if isinstance(raw_cfg, dict):
+                git_cfg = raw_cfg.get("git")
+                if isinstance(git_cfg, dict):
+                    tb = str(git_cfg.get("target_branch") or "").strip()
+                    if tb:
+                        return tb
+        except Exception:
+            pass
+        return "main"
+
+    def _batch_vars(self, service: str, services: Optional[List[str]]) -> Dict[str, str]:
+        if not services:
+            return {}
+        clean = [str(s).strip() for s in services if str(s).strip()]
+        if not clean:
+            return {}
+        joined = ",".join(clean)
+        out: Dict[str, str] = {
+            "NGP_SERVICES": joined,
+            "NGP_BATCH_MODE": "single_pipeline",
+        }
+        services_var = str(self.service_cfg(service).get("services_var") or "").strip()
+        if services_var and _RE_SAFE_VAR_NAME.match(services_var):
+            out[services_var] = joined
+        return out
+
     def _timeout(self) -> int:
         return max(5, min(60, int(self.ci_cfg.get("http_timeout_sec", 15) or 15)))
 
@@ -191,6 +273,7 @@ class ReleaseProvider(abc.ABC):
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
+        services: Optional[List[str]] = None,
     ) -> ReleaseRunRef:
         raise NotImplementedError
 
@@ -201,6 +284,7 @@ class ReleaseProvider(abc.ABC):
         service: str,
         env: str,
         to_ref: str = "",
+        ref: str = "",
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
@@ -213,6 +297,15 @@ class ReleaseProvider(abc.ABC):
 
     def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
         """Attempt to download and parse ReleaseVerdict v1 from CI artifacts or log markers."""
+        return None
+
+    def fetch_verdict_result(self, *, service: str, env: str, run_id: str) -> VerdictFetchResult:
+        """Fetch ReleaseVerdict v1 along with its exact source ('artifact' | 'log_marker' | 'none')."""
+        v = self.fetch_verdict(service=service, env=env, run_id=run_id)
+        return VerdictFetchResult(verdict=v, source="artifact" if v is not None else "none", raw_logs="")
+
+    def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
+        """Return optional `(uncompressed_bytes, source_label)` without downloading full raw logs."""
         return None
 
     def fetch_logs(self, *, service: str, env: str, run_id: str) -> str:

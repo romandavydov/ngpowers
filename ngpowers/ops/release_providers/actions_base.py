@@ -21,6 +21,8 @@ from ngpowers.ops.release_providers.base import (
     ReleaseProviderError,
     ReleaseRunRef,
     ReleaseRunStatus,
+    VerdictFetchResult,
+    _RE_SAFE_VAR_NAME,
 )
 from ngpowers.ops.release_verdict import extract_verdict_from_log
 
@@ -177,7 +179,10 @@ class ActionsBaseProvider(ReleaseProvider):
         wf = self._workflow(service)
         tok_env, scheme = self._auth_params(service)
         url = f"{base}{prefix}/repos/{owner}/{repo}/actions/workflows/{wf}/dispatches"
-        body = {"ref": ref or "main", "inputs": {k: v for k, v in inputs.items() if v != ""}}
+        body = {
+            "ref": self.resolve_default_ref(service, ref),
+            "inputs": {k: v for k, v in inputs.items() if v != ""},
+        }
         runs_url = f"{base}{prefix}/repos/{owner}/{repo}/actions/runs?event=workflow_dispatch&per_page=5"
         # Snapshot existing workflow_dispatch run IDs before dispatching to avoid locking onto a stale run.
         prev_run_ids = set()
@@ -260,22 +265,31 @@ class ActionsBaseProvider(ReleaseProvider):
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
+        services: Optional[List[str]] = None,
     ) -> ReleaseRunRef:
+        inputs: Dict[str, str] = {
+            "service_id": service,
+            "target_env": env,
+            "commit_sha": sha,
+            "artifact_digest": digest,
+            "release_tag": release_tag,
+            "trigger_type": "promote",
+            "ngp_approval_id": approval_id,
+            "ngp_risk_score": "" if risk_score is None else str(risk_score),
+            "task_id": task_id,
+        }
+        clean_svcs = [str(s).strip() for s in (services or []) if str(s).strip()]
+        if clean_svcs:
+            joined = ",".join(clean_svcs)
+            inputs["ngp_services"] = joined
+            services_var = str(self.service_cfg(service).get("services_var") or "").strip()
+            if services_var and _RE_SAFE_VAR_NAME.match(services_var):
+                inputs[services_var] = joined
         return self._dispatch(
             service=service,
             env=env,
-            ref=ref or "main",
-            inputs={
-                "service_id": service,
-                "target_env": env,
-                "commit_sha": sha,
-                "artifact_digest": digest,
-                "release_tag": release_tag,
-                "trigger_type": "promote",
-                "ngp_approval_id": approval_id,
-                "ngp_risk_score": "" if risk_score is None else str(risk_score),
-                "task_id": task_id,
-            },
+            ref=self.resolve_default_ref(service, ref),
+            inputs=inputs,
         )
 
     def trigger_rollback(
@@ -284,6 +298,7 @@ class ActionsBaseProvider(ReleaseProvider):
         service: str,
         env: str,
         to_ref: str = "",
+        ref: str = "",
         approval_id: str = "",
         risk_score: Optional[int] = None,
         task_id: str = "",
@@ -291,7 +306,7 @@ class ActionsBaseProvider(ReleaseProvider):
         return self._dispatch(
             service=service,
             env=env,
-            ref="main",
+            ref=self.resolve_default_ref(service, ref),
             inputs={
                 "service_id": service,
                 "target_env": env,
@@ -354,7 +369,7 @@ class ActionsBaseProvider(ReleaseProvider):
             ci_approver=actor,
         )
 
-    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+    def fetch_verdict_result(self, *, service: str, env: str, run_id: str) -> VerdictFetchResult:
         if self.supports_artifacts_api and run_id:
             base, prefix = self._base_and_prefix(service)
             owner, repo = self._repo(service)
@@ -388,9 +403,17 @@ class ActionsBaseProvider(ReleaseProvider):
                         if not dl_err and isinstance(raw_zip, (bytes, bytearray)):
                             verdict = _extract_verdict_from_zip(bytes(raw_zip))
                             if verdict:
-                                return verdict
+                                return VerdictFetchResult(verdict=verdict, source="artifact", raw_logs="")
         logs = self.fetch_logs(service=service, env=env, run_id=run_id)
-        return extract_verdict_from_log(logs)
+        verdict = extract_verdict_from_log(logs)
+        return VerdictFetchResult(
+            verdict=verdict,
+            source="log_marker" if verdict is not None else "none",
+            raw_logs=logs,
+        )
+
+    def fetch_verdict(self, *, service: str, env: str, run_id: str) -> Optional[Dict[str, Any]]:
+        return self.fetch_verdict_result(service=service, env=env, run_id=run_id).verdict
 
     def fetch_logs(self, *, service: str, env: str, run_id: str) -> str:
         if not run_id:
@@ -456,6 +479,10 @@ class GitHubActionsProvider(ActionsBaseProvider):
     default_token_env = "GITHUB_TOKEN"
     supports_artifacts_api = True
 
+    def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
+        # GitHub Actions /logs returns a compressed zip archive; never treat compressed bytes as UTF-8 tokens.
+        return None
+
 
 class GiteaActionsProvider(ActionsBaseProvider):
     """Unified adapter for Gitea, Forgejo, and GitVerse Actions-compatible APIs."""
@@ -466,3 +493,34 @@ class GiteaActionsProvider(ActionsBaseProvider):
     default_auth_scheme = "token"
     default_token_env = "GITEA_TOKEN"
     supports_artifacts_api = False
+
+    def get_log_size_bytes(self, *, service: str, env: str, run_id: str) -> Optional[Tuple[int, str]]:
+        if not run_id:
+            return None
+        try:
+            base, prefix = self._base_and_prefix(service)
+            owner, repo = self._repo(service)
+            tok_env, scheme = self._auth_params(service)
+            url = f"{base}{prefix}/repos/{owner}/{repo}/actions/runs/{urllib.parse.quote(str(run_id), safe='')}/logs"
+            _data, err, meta = self.http_fn(
+                url,
+                method="HEAD",
+                token_env=tok_env,
+                auth_scheme=scheme,
+                headers=self._headers(),
+                timeout=min(5, self._timeout()),
+                expect_json=False,
+                follow_redirects=True,
+            )
+            if err or int(meta.get("status_code") or 0) >= 400:
+                return None
+            hdrs = {str(k).lower(): str(v) for k, v in (meta.get("headers") or {}).items()}
+            ctype = hdrs.get("content-type", "").lower()
+            if any(tok in ctype for tok in ("zip", "gzip", "octet-stream")):
+                return None
+            raw_cl = hdrs.get("content-length", "").strip()
+            if raw_cl.isdigit() and int(raw_cl) > 0:
+                return (int(raw_cl), "head_content_length")
+            return None
+        except Exception:
+            return None
