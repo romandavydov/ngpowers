@@ -577,8 +577,8 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
                 self.assertNotIn("write_file", agy_meta.get("tools", []))
             self.assertEqual(agy_body.strip(), src_body.strip())
 
-            # 2. Canonical .ngpowers/agents/ and other IDEs (.claude, .cursor, .opencode) preserve original format
-            for rel_dir in (".ngpowers/agents", ".claude/agents", ".cursor/agents", ".opencode/agents"):
+            # 2. Canonical .ngpowers/agents/ and .claude/.cursor preserve original format
+            for rel_dir in (".ngpowers/agents", ".claude/agents", ".cursor/agents"):
                 other_p = Path(proj, rel_dir, src_p.name)
                 self.assertTrue(other_p.is_file(), f"Missing agent in {rel_dir}: {src_p.name}")
                 other_txt = other_p.read_text(encoding="utf-8")
@@ -588,6 +588,22 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
                 self.assertNotIn("subagent", other_meta)
                 self.assertNotIn("mainAgent", other_meta)
                 self.assertNotIn("tools", other_meta)
+
+            # 2b. OpenCode (.opencode/agents/*.md) injects mode: subagent without Antigravity-only fields
+            oc_p = Path(proj, ".opencode", "agents", src_p.name)
+            self.assertTrue(oc_p.is_file(), f"Missing OpenCode agent: {oc_p}")
+            oc_txt = oc_p.read_text(encoding="utf-8")
+            oc_match = fm_re.match(oc_txt)
+            self.assertIsNotNone(oc_match, f"Missing YAML frontmatter in {oc_p}")
+            oc_meta = yaml.safe_load(oc_match.group(1))
+            oc_body = oc_txt[oc_match.end():].lstrip("\r\n")
+            self.assertEqual(oc_meta.get("name"), src_meta.get("name"))
+            self.assertEqual(oc_meta.get("description"), src_meta.get("description"))
+            self.assertEqual(oc_meta.get("mode"), "subagent")
+            self.assertNotIn("subagent", oc_meta)
+            self.assertNotIn("mainAgent", oc_meta)
+            self.assertNotIn("tools", oc_meta)
+            self.assertEqual(oc_body.strip(), src_body.strip())
 
         # 3. Legacy .agents/agents/ files (without tools or with stale call_mcp_tool) get upgraded on update, preserving custom agents
         custom_agy = Path(proj, ".agents", "agents", "custom-team-agent.md")
@@ -1008,6 +1024,69 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertFalse((proj / ".github" / "copilot-instructions.md").exists())
         self.assertFalse((proj / ".vscode" / "mcp.json").exists())
         self.assertEqual((proj / "CLAUDE.md").read_text(encoding="utf-8"), "# Pure user Claude doc\n")
+
+    def test_codex_and_opencode_shared_agents_md_and_toml_profiles(self):
+        import re
+        import tomllib
+        import yaml
+
+        proj = Path(self.tmp.name) / "codex_opencode_proj"
+        (proj / ".git").mkdir(parents=True, exist_ok=True)
+
+        res = install_agent_env.install_ngpowers(
+            str(proj),
+            selected_envs=["opencode", "codex"],
+            install_cli=False,
+            preset="pdlc-standard",
+            profile={"agent_roster": "full"},
+            quiet=True,
+        )
+        self.assertEqual(res["status"], "success")
+
+        manifest = json.loads((proj / ".ngpowers" / ".installed_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["managed_docs"].count("AGENTS.md"), 1)
+        self.assertTrue((proj / "AGENTS.md").is_file())
+
+        gitignore_txt = (proj / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".codex/agents/ngpowers-*.toml", gitignore_txt)
+        self.assertIn(".opencode/agents/ngpowers-*.md", gitignore_txt)
+
+        fm_re = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
+        src_profiles = sorted((ROOT / "agents").glob("ngpowers-*.md"))
+        for src_p in src_profiles:
+            src_txt = src_p.read_text(encoding="utf-8")
+            m = fm_re.match(src_txt)
+            self.assertIsNotNone(m)
+            src_meta = yaml.safe_load(m.group(1))
+            src_body = src_txt[m.end():].replace("\r\n", "\n").strip()
+
+            toml_p = proj / ".codex" / "agents" / f"{src_p.stem}.toml"
+            self.assertTrue(toml_p.is_file(), f"Missing Codex agent TOML: {toml_p}")
+            parsed = tomllib.loads(toml_p.read_text(encoding="utf-8"))
+            self.assertEqual(parsed.get("name"), src_meta.get("name"))
+            self.assertEqual(parsed.get("description"), src_meta.get("description"))
+            self.assertEqual((parsed.get("developer_instructions") or "").strip(), src_body)
+
+        # Preserve custom user agent across update and uninstall
+        custom_toml = proj / ".codex" / "agents" / "custom-team.toml"
+        custom_toml.write_text('name = "custom_team"\ndescription = "keep"\ndeveloper_instructions = """\nKeep\n"""\n', encoding="utf-8")
+
+        # Reconfigure to codex only (deselect opencode): AGENTS.md must stay intact
+        install_agent_env.update_ngpowers(
+            str(proj),
+            selected_envs=["codex"],
+            install_cli=False,
+            preset="pdlc-standard",
+            agent_roster="full",
+            quiet=True,
+        )
+        self.assertFalse((proj / ".opencode").exists())
+        self.assertIn(install_agent_env.MARKER_START, (proj / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertTrue(custom_toml.is_file())
+
+        install_agent_env.uninstall_ngpowers(str(proj))
+        self.assertTrue(custom_toml.is_file())
+        self.assertFalse((proj / ".codex" / "agents" / "ngpowers-backend-dev.toml").exists())
 
 
 if __name__ == "__main__":

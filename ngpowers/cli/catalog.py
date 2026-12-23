@@ -246,7 +246,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         usage="ngpowers version [--bump X.Y.Z] [--json]",
         details=(
             "Options:\n"
-            "  --bump X.Y.Z          Bump SemVer version across VERSION, plugin.json, README.md, and README.ru.md\n"
+            "  --bump X.Y.Z          Bump SemVer across VERSION, plugin.json, README/docs EN+RU, bug_report.yml, and golden fixtures\n"
             "  --json                Output version metadata as JSON\n"
             "  -h, --help            Show this help message"
         ),

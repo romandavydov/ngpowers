@@ -4,6 +4,11 @@ description: 'Polyglot 7-pillar Read-Only codebase audit (God-files, coverage, h
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
+optional_roles:
+  - ngpowers-architect
+  - ngpowers-qa
+  - ngpowers-security
+  - ngpowers-code-reviewer
 ---
 
 # NGPowers Polyglot Codebase & Architecture Audit (`ngpowers-audit`)
@@ -52,7 +57,7 @@ Inspect `detected_stacks` from `ngpowers audit --json`. Never run language check
    - `frontend` -> [references/stacks/ts-js-web.md](references/stacks/ts-js-web.md)
    - `python` -> [references/stacks/python.md](references/stacks/python.md)
    - `csharp` -> [references/stacks/csharp.md](references/stacks/csharp.md)
-3. Launch up to **4 parallel read-only subagents** using mounted `.ngpowers/agents/` roles (`ngpowers-architect`, `ngpowers-qa`, `ngpowers-security`, `ngpowers-code-reviewer`; if `agent_roster: lean` omits a role, run via `define_subagent` or execute that lens inline):
+3. Launch up to **4 parallel read-only subagents** (`ngpowers-architect`, `ngpowers-qa`, `ngpowers-security`, `ngpowers-code-reviewer`) using `ngpowers-agent-team` Tier 1/Tier 2 resolution: use mounted `.ngpowers/agents/` or IDE `agents/` profiles when present; if the active preset/`lean` roster omits a role (e.g., `ngpowers-architect` in delivery or `ngpowers-qa`/`ngpowers-code-reviewer` in discovery), spawn dynamically with read-only permissions (e.g., `define_subagent` with `EnableWriteTools: false` in Antigravity) or execute that lens sequentially in `org_mode: solo`:
    - **Track A:** Clean Architecture, Shutdown, Contract Parity & God-File split plans.
    - **Track B:** Unit Coverage (`>= 80%`), Concurrency Hygiene & Test Honesty.
    - **Track C:** CISO Security (`ngpowers-security-ciso`), Auth Isolation & Supply Chain.

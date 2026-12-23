@@ -36,12 +36,12 @@ Execute all 6 steps sequentially without skipping:
 ### Step 2. Parallel Multi-Role Verification (Default-FAIL, Mandatory in `standard`/`strict`)
 > [!IMPORTANT]
 > **PARALLEL ROLE VERIFICATION (`ngpowers-agent-team` + `ngpowers dispatch`):**
-> In non-`solo` profiles, ALWAYS prepare typed briefs (`ngpowers dispatch prepare --task <feature_id> --role <role> --stream verify --json`) and run 3 independent read-only verifiers **in parallel** (starting from Default-FAIL):
-> - **`ngpowers-code-reviewer` (`inherit` tier):** Two-Stage Review (Stage 1 Spec Compliance & Delta Scope -> Stage 2 Code Quality, KISS/SOLID, `ngpowers code-review`, `ngpowers detect-spec-drift`).
-> - **`ngpowers-qa` (`flash` tier):** tests, `enforce-coverage`, `test-honesty`, `mutate --diff`, traceability.
-> - **`ngpowers-security` (`risk_adaptive` tier):** OWASP/secrets (`ngpowers owasp-scan`), `security-surface`, 4-Hunter CISO audit, `[SCN-SEC-*]` check.
-> Each verifier MUST record its verdict via `ngpowers dispatch complete --handoff-id <ID> --status <pass|fail|blocked> --summary "..."`.
-> `ngpowers flow advance` and `ngpowers validate-verify` **block** when required verify handoffs are missing or failed (bypassed only for `org_mode=solo`, `fast_track`, or explicit `--inline-override --reason "..."`).
+> In non-`solo` profiles, prepare typed briefs (`ngpowers dispatch prepare --task <feature_id> --role <role> --stream verify --json`) and run 3 independent read-only verifiers **in parallel** with fresh, non-forked contexts (Default-FAIL):
+> - **`ngpowers-code-reviewer` (`inherit`):** Two-Stage Review (Spec Compliance & Delta Scope -> Code Quality, `ngpowers code-review`, `ngpowers detect-spec-drift`).
+> - **`ngpowers-qa` (`flash`):** tests, `enforce-coverage`, `test-honesty`, `mutate --diff`, traceability.
+> - **`ngpowers-security` (`risk_adaptive`):** OWASP/secrets (`ngpowers owasp-scan`), `security-surface`, 4-Hunter CISO audit, `[SCN-SEC-*]`.
+> If any verifier role is omitted by the active preset (e.g., `pdlc-discovery`), spawn it dynamically from the `prompt_brief` per `ngpowers-agent-team` (read-only: `EnableWriteTools: false` where applicable). Each verifier MUST run `ngpowers dispatch complete --handoff-id <ID> --status <pass|fail|blocked> --summary "..."`.
+> `ngpowers flow advance` and `ngpowers validate-verify` **block** when required handoffs are missing/failed (bypassed only for `org_mode=solo`, `fast_track`, `pdlc_depth: lite` without explicit blocking mode, or `--inline-override --reason "..."`).
 
 1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test --with-coverage`, `ngpowers triage-rust lint` / `ngpowers triage-rust test --with-coverage`, `ngpowers triage-csharp test --with-coverage`, `npm test`, etc.).
 2. **Automatic Execution Cadence (`L0–L3`, zero extra user prompts):**

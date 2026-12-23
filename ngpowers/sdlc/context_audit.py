@@ -59,6 +59,8 @@ _IDE_AGENT_DIRS = (
     os.path.join(".claude", "agents"),
     os.path.join(".cursor", "agents"),
     os.path.join(".opencode", "agents"),
+    os.path.join(".codex", "agents"),
+    os.path.join(".gigacode", "agents"),
     os.path.join(".ngpowers", "agents"),
 )
 
@@ -113,6 +115,8 @@ def _find_workspace_skills_dir(root: str) -> Optional[str]:
         os.path.join(".cursor", "skills"),
         os.path.join(".claude", "skills"),
         os.path.join(".opencode", "skills"),
+        os.path.join(".codex", "skills"),
+        os.path.join(".gigacode", "skills"),
     ):
         cand = os.path.join(root, rel)
         if os.path.isdir(cand):
@@ -999,7 +1003,7 @@ def audit_context(project_root: Optional[str] = None) -> Dict[str, Any]:
     for rel_dir in _IDE_AGENT_DIRS:
         cand_dir = os.path.join(root, rel_dir)
         if os.path.isdir(cand_dir):
-            found_files = sorted(fn for fn in os.listdir(cand_dir) if fn.endswith(".md"))
+            found_files = sorted(fn for fn in os.listdir(cand_dir) if fn.endswith((".md", ".toml")))
             if len(found_files) > max_agent_count:
                 max_agent_count = len(found_files)
                 max_agent_rel = rel_dir.replace("\\", "/")

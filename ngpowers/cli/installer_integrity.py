@@ -463,7 +463,8 @@ def _sync_managed_gitignore(target_dir: str, selected_envs: List[str]) -> None:
                 else:
                     entries.append(f"{info['dir']}/{sub}/")
             if env_key in NATIVE_AGENT_ENVS:
-                entries.append(f"{info['dir']}/{AGENTS_SUBDIR}/ngpowers-*.md")
+                agent_glob = "ngpowers-*.toml" if env_key == "codex" else "ngpowers-*.md"
+                entries.append(f"{info['dir']}/{AGENTS_SUBDIR}/{agent_glob}")
             if env_key == "antigravity":
                 entries.append(".agents/plugins/ngpowers-mcp/")
     block = "\n".join([GITIGNORE_START] + entries + [GITIGNORE_END])

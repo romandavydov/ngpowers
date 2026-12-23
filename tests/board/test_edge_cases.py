@@ -630,6 +630,7 @@ board:
         env = {
             "NGPOWERS_CACHE_DIR": str(cache_dir),
             "NGPOWERS_TELEMETRY": "1",
+            "NGPOWERS_REMOTE_TELEMETRY": "1",
         }
         # Unknown action returns False
         self.assertFalse(emit_board_event("not_a_real_action", project_root=str(self.proj), env=env))
@@ -666,7 +667,24 @@ board:
         with StateDB(self.db_path) as db:
             db.create_item(task_id="T-TEL", item_type="task", title="Tel task", status="planned")
             cmd_tel = db.enqueue_board_command("po_refine", task_id="T-TEL")
-        with mock.patch.dict(os.environ, env, clear=False):
+        patched_env = dict(os.environ)
+        for kill_key in (
+            "NGPOWERS_DISABLE_TELEMETRY",
+            "NGPOWERS_TELEMETRY_DISABLED",
+            "NGPOWERS_OFFLINE",
+            "DO_NOT_TRACK",
+            "NGPOWERS_MIRROR",
+            "CI",
+            "GITHUB_ACTIONS",
+            "GITLAB_CI",
+            "JENKINS_URL",
+            "BUILDKITE",
+            "TF_BUILD",
+            "CIRCLECI",
+        ):
+            patched_env.pop(kill_key, None)
+        patched_env.update(env)
+        with mock.patch.dict(os.environ, patched_env, clear=True):
             c_bt, _ = bulk_transition_board_tasks(str(self.proj), ["T-TEL"], "cancelled", db_path=self.db_path)
             self.assertEqual(c_bt, 200)
             c_pu, o_pu, _ = self._run_cli("board", ["pickup", cmd_tel["cmd_id"], "--complete", "--dir", str(self.proj), "--json"])

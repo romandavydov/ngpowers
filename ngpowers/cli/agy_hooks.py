@@ -67,6 +67,7 @@ _DEFAULT_ALLOWED_NON_WORKTREE_PREFIXES = (
     ".agents/",
     ".cursor/",
     ".claude/",
+    ".codex/",
     ".vscode/",
     ".gigacode/",
     "docs/",

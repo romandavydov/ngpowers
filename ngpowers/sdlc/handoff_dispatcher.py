@@ -82,6 +82,8 @@ _STACK_SKILL_MAP: Dict[str, str] = {
     "javascript": "ngpowers-frontend",
     "react": "ngpowers-frontend",
     "nextjs": "ngpowers-frontend",
+    "python": "ngpowers-python",
+    "py": "ngpowers-python",
     "sql": "ngpowers-sql",
 }
 
@@ -95,6 +97,8 @@ _TRIAGE_CMD_MAP: Dict[str, str] = {
     "frontend": "ngpowers triage-frontend",
     "typescript": "ngpowers triage-frontend",
     "javascript": "ngpowers triage-frontend",
+    "python": "pytest",
+    "py": "pytest",
     "sql": "ngpowers triage-db",
 }
 
@@ -111,7 +115,7 @@ def resolve_model_tier(
 ) -> str:
     """Resolve model tier (`flash` | `inherit` | `pro` | `flash_lite`) for a role."""
     req = str(requested_tier or "auto").strip().lower()
-    if req and req != "auto":
+    if req and req not in ("auto", "risk_adaptive"):
         return req
 
     norm_role = normalize_role(role)
@@ -510,7 +514,22 @@ def prepare_dispatch(
             if primary_lang:
                 languages.append(primary_lang)
 
-        skills_to_load = _select_skills(norm_role, languages, norm_stream)
+        raw_skills = _select_skills(norm_role, languages, norm_stream)
+        skills_to_load = list(raw_skills)
+        omitted_skills: List[str] = []
+        profile_yml = os.path.join(root, ".ngpowers", "profile.yml")
+        if raw_skills and os.path.isfile(profile_yml):
+            try:
+                from ngpowers.core.config import load_profile
+                from ngpowers.cli.profile_resolver import resolve_enabled_skills, resolve_skill_dependencies
+
+                active_prof = load_profile(root) or {}
+                enabled_set = set(resolve_skill_dependencies(resolve_enabled_skills(active_prof)))
+                skills_to_load = [s for s in raw_skills if s in enabled_set]
+                omitted_skills = [s for s in raw_skills if s not in enabled_set]
+            except Exception:
+                skills_to_load = list(raw_skills)
+                omitted_skills = []
         verify_commands = _select_verify_commands(root, comp_names, languages, norm_stream)
 
         sec_card_rel = ""
@@ -639,6 +658,7 @@ def prepare_dispatch(
             "contracts_excerpt": contracts_excerpt,
             "bdd_scenarios": bdd_scenarios,
             "skills_to_load": skills_to_load,
+            "omitted_skills": omitted_skills,
             "security_card": sec_card_rel,
             "verify_commands": verify_commands,
             "max_edits_without_check": max_edits,
@@ -1079,7 +1099,7 @@ def main() -> None:
     p_prep.add_argument("--branch", default="", help="Explicit git branch override")
     p_prep.add_argument("--files", default="", help="Comma-separated IN-SCOPE file paths override")
     p_prep.add_argument("--out-of-scope", default="", help="Comma-separated OUT-OF-SCOPE file paths override")
-    p_prep.add_argument("--model-tier", default="auto", help="Model tier: auto | inherit | pro | flash | flash_lite")
+    p_prep.add_argument("--model-tier", default="auto", help="Model tier: auto | risk_adaptive | inherit | pro | flash | flash_lite")
     p_prep.add_argument("--mode", default="standard", choices=["standard", "conflict-resolver", "contract-sync"], help="Auto-brief generation mode")
     p_prep.add_argument("--conflict-files", default="", help="Comma-separated conflict file paths for mode=conflict-resolver")
     p_prep.add_argument("--reason", default="", help="Optional context/escalation reason for conflict-resolver or contract-sync")

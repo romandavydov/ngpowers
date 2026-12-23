@@ -1,6 +1,6 @@
 ---
 name: ngpowers-agent-installer
-description: 'Install, reconfigure, update, or uninstall NGPowers (presets, 8 IDEs, hooks, MCP modes). Triggers: install ngpowers, uninstall ngpowers, "установи ngpowers", "настрой ide".'
+description: 'Install, reconfigure, update, or uninstall NGPowers (presets, 9 IDEs, hooks, MCP modes). Triggers: install ngpowers, uninstall ngpowers, "установи ngpowers", "настрой ide".'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -10,7 +10,7 @@ metadata:
 
 ## Role & Objective
 
-Install, reconfigure, refresh, and uninstall NGPowers profiles, IDE rules/links, native hooks, declarative role profiles, and optional MCP 2.0 configs across 8 target IDEs (`cursor`, `antigravity`, `claude`, `windsurf`, `opencode`, `qwen`, `vscode`, `gigacode`).
+Install, reconfigure, refresh, and uninstall NGPowers profiles, IDE rules/links, native hooks, declarative role profiles, and optional MCP 2.0 configs across 9 target IDEs (`cursor`, `antigravity`, `claude`, `windsurf`, `opencode`, `codex`, `qwen`, `vscode`, `gigacode`).
 
 Installation writes managed project state into `.ngpowers/` (`config.yml`, `profile.yml`, `state.db`, plus gitignored runtime links `skills/`, `agents/`, `rules/`, `templates/`) and never copies framework `scratch/` or `.git/`.
 

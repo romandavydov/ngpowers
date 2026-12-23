@@ -37,7 +37,12 @@ SUPPORTED_ENVS: Dict[str, Dict[str, str]] = {
     "opencode": {
         "dir": ".opencode",
         "doc": "AGENTS.md",
-        "label": "OpenCode / Codex CLI",
+        "label": "OpenCode",
+    },
+    "codex": {
+        "dir": ".codex",
+        "doc": "AGENTS.md",
+        "label": "OpenAI Codex CLI",
     },
     "qwen": {
         "dir": ".qwen",
@@ -62,7 +67,7 @@ SHARED_SUBDIRS = ["templates", "rules"]
 
 SUBDIRS_TO_LINK = ["skills", "templates", "rules"]
 
-NATIVE_AGENT_ENVS = ("claude", "cursor", "opencode", "antigravity", "gigacode")
+NATIVE_AGENT_ENVS = ("claude", "cursor", "opencode", "antigravity", "gigacode", "codex")
 
 AGENTS_SUBDIR = "agents"
 

@@ -110,15 +110,9 @@ To support both monorepos and multi-repo layouts, store component documentation 
 
 ## 9. Delegation-by-Default, Parallel Streams & Flow Orchestration (`ngpowers-agent-team`)
 
-1. **Thin Orchestrator & Delegation-by-Default:**
-   - In non-`solo` profiles (`org_mode != solo`), the lead agent MUST act as a thin **Orchestrator** driven by `ngpowers flow` (`full-sdd`, `lite`, `epic-slice`, `fast-track`) and `ngpowers dispatch prepare/complete`, keeping source reads, test logs, and edit loops isolated inside subagent contexts.
-   - **Default Execution Rule:** `1 task = minimum 1 isolated subagent` (no inline Phase 3 coding in the orchestrator context except `org_mode: solo`, `fast-track` 1-line edits, or explicit `--inline-override --reason`). For multi-stream `M/L/XL` or cross-stack tasks, freeze contracts first and fan out parallel `--stream` worktrees (`backend`, `frontend`, `tests` Red-TDD), then integrate via Task Refinery (`ngpowers worktree merge-streams --task <ID>`) before running Phase 4 Verify (`ngpowers-code-reviewer` + `ngpowers-qa` + `ngpowers-security`) in parallel.
-   - If a specialist role (`architect`, `analyst`, `dba`, `product-owner`) is absent from the 5-role `lean` roster, spawn it dynamically via `define_subagent` using `.ngpowers/agents/<role>.md` — NEVER fall back to inline coding when native subagents are supported.
-   - **Contract Conflict Guard (`NEEDS_CONTRACT_CHANGE`):** If frozen contracts are contradictory or impossible, subagents MUST stop and complete with `--status needs_contract_change` rather than silently altering shared APIs/schemas.
-   - **Fan-Out Cap & Zero Busy-Polling:** Spawn at most `5` parallel Dev subagents per component/repository (`circuit_breaker.max_parallel_dev_subagents`, default `5`), scheduled via Continuous DAG `ready_queue` (`ngpowers run-preflight`). Subagents MUST NOT busy-poll `manage_task(status/list)` or `Get-Process`/`sleep` in a loop — use `NotificationTimeoutSeconds` + reactive wakeup.
-2. **Worktree Spawn:** Start every feature with `ngpowers worktree spawn <branch> --task-id <ID> --title <Title>`.
-3. **Overlap Detection:** Before deep edits, run `ngpowers worktree overlaps`.
-4. **Full-Cycle Merge:** After Phase 4 passes, merge strictly via `ngpowers worktree merge <branch>`.
+1. **Thin Orchestrator & Preset-Aware Delegation:** In non-`solo` profiles, drive work through `ngpowers flow` and `ngpowers dispatch` per `ngpowers-agent-team` (`1 task = minimum 1 isolated worker`; micro exception only for `fast-track` `<= 50 LOC`, `1–2` files, non-security-critical). If a role `.md` is omitted by the active preset/`lean` roster, spawn dynamically from the `ngpowers dispatch prepare` brief (never fall back to silent inline coding; use `--inline-override --reason "..."` only when subagent tools are unavailable).
+2. **Contracts, Cap & Anti-Polling:** Escalate contradictory frozen contracts via `--status needs_contract_change` (never edit silently). Cap parallel dev subagents at `5` (`circuit_breaker.max_parallel_dev_subagents`); use `NotificationTimeoutSeconds` + reactive wakeup instead of polling loops.
+3. **Worktree Lifecycle:** Isolate streams via `ngpowers worktree spawn <branch> --task-id <ID> [--stream <name>]`, check `ngpowers worktree overlaps`, integrate via `ngpowers worktree merge-streams --task <ID>`, and close via `ngpowers worktree merge <branch>`.
 
 ---
 

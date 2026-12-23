@@ -119,6 +119,7 @@ IDE_DIR_MAP = {
     "claude": ".claude",
     "windsurf": ".windsurf",
     "opencode": ".opencode",
+    "codex": ".codex",
     "qwen": ".qwen",
     "vscode": ".vscode",
     "gigacode": ".gigacode",

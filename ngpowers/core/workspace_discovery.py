@@ -15,7 +15,7 @@ def _cfg():
 
 AGENT_ENV_DIRS = frozenset({
     ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
-    ".opencode", ".qwen", ".vscode", ".gigacode", ".worktrees",
+    ".opencode", ".codex", ".qwen", ".vscode", ".gigacode", ".worktrees",
 })
 
 

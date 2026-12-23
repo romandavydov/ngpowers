@@ -235,6 +235,38 @@ class TestContextAudit(unittest.TestCase):
         self.assertTrue(valid_g, msg_g)
         self.assertEqual(warns_g, [])
 
+    def test_gigacode_agents_static_bloat_detected(self):
+        proj = os.path.join(self.tmp.name, "gigacode_bloat")
+        gc_agents = Path(proj, ".gigacode", "agents")
+        gc_agents.mkdir(parents=True, exist_ok=True)
+        Path(proj, ".ngpowers").mkdir(parents=True, exist_ok=True)
+        Path(proj, ".ngpowers", "config.yml").write_text('version: "2.0"\n', encoding="utf-8")
+        for idx in range(6):
+            (gc_agents / f"ngpowers-role-{idx}.md").write_text(
+                f"---\nname: ngpowers-role-{idx}\ndescription: role\n---\nBody\n",
+                encoding="utf-8",
+            )
+        rep = context_audit.audit_context(proj)
+        warn_rules = {w["rule"] for w in rep["warnings"]}
+        self.assertIn("STATIC_AGENT_BLOAT", warn_rules)
+        self.assertTrue(any(".gigacode/agents" in w.get("message", "") for w in rep["warnings"]))
+
+    def test_codex_agents_toml_static_bloat_detected(self):
+        proj = os.path.join(self.tmp.name, "codex_bloat")
+        cx_agents = Path(proj, ".codex", "agents")
+        cx_agents.mkdir(parents=True, exist_ok=True)
+        Path(proj, ".ngpowers").mkdir(parents=True, exist_ok=True)
+        Path(proj, ".ngpowers", "config.yml").write_text('version: "2.0"\n', encoding="utf-8")
+        for idx in range(6):
+            (cx_agents / f"ngpowers-role-{idx}.toml").write_text(
+                f'name = "ngpowers-role-{idx}"\ndescription = "role"\ndeveloper_instructions = """\nBody\n"""\n',
+                encoding="utf-8",
+            )
+        rep = context_audit.audit_context(proj)
+        warn_rules = {w["rule"] for w in rep["warnings"]}
+        self.assertIn("STATIC_AGENT_BLOAT", warn_rules)
+        self.assertTrue(any(".codex/agents" in w.get("message", "") for w in rep["warnings"]))
+
 
 if __name__ == "__main__":
     unittest.main()

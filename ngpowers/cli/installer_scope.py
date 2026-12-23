@@ -346,7 +346,8 @@ def _sync_entry_docs(
         doc_abs = os.path.join(target_dir, doc_rel)
         entry_block = render_entry_doc_block(target_dir, cfg_data, resolved_profile, doc_rel=doc_rel)
         upsert_entry_doc(doc_abs, entry_block)
-        managed_docs.append(doc_rel)
+        if doc_rel not in managed_docs:
+            managed_docs.append(doc_rel)
     return managed_docs, cursor_mdc_hash
 
 

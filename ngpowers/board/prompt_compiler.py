@@ -38,6 +38,7 @@ _AGENT_SEARCH_DIRS = (
     ".cursor/agents",
     ".windsurf/agents",
     ".opencode/agents",
+    ".codex/agents",
     ".qwen/agents",
     ".github/agents",
     ".gigacode/agents",
@@ -50,6 +51,7 @@ _SKILL_SEARCH_DIRS = (
     ".cursor/skills",
     ".windsurf/skills",
     ".opencode/skills",
+    ".codex/skills",
     ".qwen/skills",
     ".github/skills",
     ".gigacode/skills",
@@ -61,9 +63,10 @@ def _resolve_agent_ref(project_root: str, role_id: str) -> str:
     if not role_id:
         return ""
     for rel_dir in _AGENT_SEARCH_DIRS:
-        rel = f"{rel_dir}/{role_id}.md"
-        if os.path.isfile(os.path.join(project_root, rel)):
-            return rel
+        for ext in (".md", ".toml"):
+            rel = f"{rel_dir}/{role_id}{ext}"
+            if os.path.isfile(os.path.join(project_root, rel)):
+                return rel
     return ""
 
 

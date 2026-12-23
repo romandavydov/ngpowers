@@ -324,6 +324,106 @@ class TestFlowV3AndDispatch(unittest.TestCase):
         res_solo = validate_verify.validate_verify("TASK-502", str(v_repo), db_p)
         self.assertTrue(res_solo["passed"], res_solo)
 
+    def test_resolve_model_tier_and_unmounted_specialist_dispatch(self):
+        # risk_adaptive resolves security.strictness instead of returning literal "risk_adaptive"
+        self.assertEqual(
+            handoff_dispatcher.resolve_model_tier(
+                "ngpowers-security",
+                requested_tier="risk_adaptive",
+                cfg={"security": {"strictness": "balanced"}},
+            ),
+            "flash",
+        )
+        self.assertEqual(
+            handoff_dispatcher.resolve_model_tier(
+                "ngpowers-security",
+                requested_tier="risk_adaptive",
+                cfg={"security": {"strictness": "maximum"}},
+            ),
+            "inherit",
+        )
+        self.assertEqual(
+            handoff_dispatcher.resolve_model_tier("ngpowers-backend-dev", requested_tier="pro"),
+            "pro",
+        )
+        self.assertEqual(
+            handoff_dispatcher.resolve_model_tier("micro", requested_tier="auto"),
+            "flash",
+        )
+        self.assertEqual(
+            handoff_dispatcher.resolve_model_tier("spec-sync", requested_tier="auto"),
+            "flash",
+        )
+
+        # prepare_dispatch succeeds for specialist roles omitted from lean .ngpowers/agents/
+        ng_agents = self.proj / ".ngpowers" / "agents"
+        ng_agents.mkdir(parents=True, exist_ok=True)
+        (ng_agents / "ngpowers-backend-dev.md").write_text("---\nname: ngpowers-backend-dev\n---\n", encoding="utf-8")
+        for role_name, stream_name in (("ngpowers-dba", "dba"), ("ngpowers-architect", "")):
+            self.assertFalse((ng_agents / f"{role_name}.md").exists())
+            prep = handoff_dispatcher.prepare_dispatch(
+                "TASK-301",
+                role=role_name,
+                stream=stream_name,
+                project_root=str(self.proj),
+                db_path=self.db_path,
+            )
+            self.assertEqual(prep["status"], "success")
+            self.assertEqual(prep["role"], role_name)
+            self.assertEqual(prep["model_tier"], "inherit")
+            self.assertIn(f"Role: `{role_name}`", prep["prompt_brief"])
+
+    def test_python_stack_dispatch_and_profile_skill_filtering(self):
+        # Component without explicit test_cmd/lint_cmd falls back to pytest and ngpowers-python
+        py_repo = Path(self.tmp.name) / "py_proj"
+        (py_repo / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (py_repo / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            'project:\n'
+            '  primary_language: "python"\n'
+            'components:\n'
+            '  api:\n'
+            '    path: "services/api"\n'
+            '    language: "python"\n',
+            encoding="utf-8",
+        )
+        art_dir = py_repo / "docs" / "active" / "TASK-601_py"
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (art_dir / "prd.md").write_text("# PRD\n## Delta Specs\n- [ADDED] `services/api/app.py`\n", encoding="utf-8")
+        (art_dir / "task.md").write_text("# Task\n", encoding="utf-8")
+        py_db = str(py_repo / ".ngpowers" / "state.db")
+        with state_db.StateDB(py_db) as db:
+            db.init_task("TASK-601", "feat/task-601", track="full", artifact_dir="docs/active/TASK-601_py")
+
+        prep_py = handoff_dispatcher.prepare_dispatch(
+            "TASK-601",
+            role="ngpowers-backend-dev",
+            stream="backend",
+            project_root=str(py_repo),
+            db_path=py_db,
+        )
+        self.assertIn("ngpowers-python", prep_py["skills_to_load"])
+        self.assertIn("ngpowers-coder", prep_py["skills_to_load"])
+        self.assertEqual(prep_py["omitted_skills"], [])
+        self.assertIn("pytest", prep_py["verify_commands"])
+
+        # With pdlc-discovery profile, omitted delivery/stack skills move to omitted_skills
+        (py_repo / ".ngpowers" / "profile.yml").write_text(
+            'lifecycle_scope: pdlc\npdlc_subscope: discovery\npdlc_depth: standard\nstacks: []\n',
+            encoding="utf-8",
+        )
+        prep_disc = handoff_dispatcher.prepare_dispatch(
+            "TASK-601",
+            role="ngpowers-backend-dev",
+            stream="backend",
+            project_root=str(py_repo),
+            db_path=py_db,
+        )
+        self.assertNotIn("ngpowers-python", prep_disc["skills_to_load"])
+        self.assertNotIn("ngpowers-coder", prep_disc["skills_to_load"])
+        self.assertIn("ngpowers-python", prep_disc["omitted_skills"])
+        self.assertIn("ngpowers-coder", prep_disc["omitted_skills"])
+
 
 if __name__ == "__main__":
     unittest.main()

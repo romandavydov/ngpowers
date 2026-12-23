@@ -22,7 +22,7 @@ try:
 except ImportError:
     AGENT_ENV_DIRS = frozenset({
         ".ngpowers", ".agents", ".cursor", ".claude", ".windsurf",
-        ".opencode", ".qwen", ".vscode", ".gigacode", ".worktrees",
+        ".opencode", ".codex", ".qwen", ".vscode", ".gigacode", ".worktrees",
     })
 
 EXCLUDED_DIRS: Set[str] = {

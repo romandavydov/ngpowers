@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -106,14 +107,51 @@ def _parse_agent_markdown(raw_text: str, filename: str) -> Tuple[Dict[str, Any],
     return meta, body
 
 
+def _render_codex_agent_toml(agent_name: str, desc: str, body: str) -> str:
+    """Render a valid OpenAI Codex CLI custom agent TOML profile."""
+    clean_body = body.replace("\r\n", "\n").lstrip("\n")
+    escaped_body = clean_body.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    if escaped_body and not escaped_body.endswith("\n"):
+        escaped_body += "\n"
+    return (
+        f"name = {json.dumps(agent_name, ensure_ascii=False)}\n"
+        f"description = {json.dumps(desc, ensure_ascii=False)}\n"
+        f'developer_instructions = """\n{escaped_body}"""\n'
+    )
+
+
 def _render_agent_profile_for_env(raw_text: str, filename: str, env_key: Optional[str] = None) -> str:
     """Adapt agent YAML frontmatter for target IDE conventions while keeping source markdown untouched."""
-    if env_key != "antigravity":
+    if env_key not in ("antigravity", "opencode", "codex"):
         return raw_text
 
     meta, body = _parse_agent_markdown(raw_text, filename)
     agent_name = str(meta.get("name") or os.path.splitext(filename)[0]).strip()
     desc = str(meta.get("description") or agent_name).strip()
+
+    if env_key == "codex":
+        return _render_codex_agent_toml(agent_name, desc, body)
+
+    if env_key == "opencode":
+        header_payload = {
+            "name": agent_name,
+            "description": desc,
+            "mode": "subagent",
+        }
+        fm_yaml = yaml.safe_dump(
+            header_payload,
+            default_flow_style=False,
+            allow_unicode=True,
+            sort_keys=False,
+            width=4096,
+        ).rstrip()
+        clean_body = body.lstrip("\r\n")
+        if clean_body and not clean_body.endswith("\n"):
+            clean_body += "\n"
+        if clean_body:
+            return f"---\n{fm_yaml}\n---\n\n{clean_body}"
+        return f"---\n{fm_yaml}\n---\n"
+
     tools = list(ANTIGRAVITY_AGENT_TOOLS.get(agent_name, ANTIGRAVITY_READONLY_AUDIT_TOOLS))
 
     header_payload = {
@@ -154,10 +192,24 @@ def _sync_managed_agents(
         remove_single_link(agents_dst_dir)
 
     os.makedirs(agents_dst_dir, exist_ok=True)
-    active_set = set(selected_files)
+    effective_env = env_key
+    if effective_env is None:
+        parent_name = os.path.basename(os.path.dirname(os.path.abspath(agents_dst_dir))).lower()
+        if parent_name == ".agents":
+            effective_env = "antigravity"
+        elif parent_name == ".opencode":
+            effective_env = "opencode"
+        elif parent_name == ".codex":
+            effective_env = "codex"
+
+    target_name_map = {
+        fn: (f"{os.path.splitext(fn)[0]}.toml" if effective_env == "codex" else fn)
+        for fn in selected_files
+    }
+    active_set = set(target_name_map.values())
     stale_candidates = set(prev_managed_agents or []) - active_set
     for existing in list(os.listdir(agents_dst_dir)):
-        if existing.startswith("ngpowers-") and existing.endswith(".md") and existing not in active_set:
+        if existing.startswith("ngpowers-") and existing.endswith((".md", ".toml")) and existing not in active_set:
             stale_candidates.add(existing)
 
     for stale_name in stale_candidates:
@@ -165,20 +217,17 @@ def _sync_managed_agents(
         if os.path.lexists(stale_path):
             remove_single_link(stale_path)
 
-    effective_env = env_key
-    if effective_env is None and os.path.basename(os.path.dirname(os.path.abspath(agents_dst_dir))).lower() == ".agents":
-        effective_env = "antigravity"
-
     agents_src = os.path.join(ngpowers_root, AGENTS_SUBDIR)
     installed: List[str] = []
     for fn in selected_files:
         src = os.path.join(agents_src, fn)
         if not os.path.isfile(src):
             continue
-        dst = os.path.join(agents_dst_dir, fn)
+        dst_name = target_name_map[fn]
+        dst = os.path.join(agents_dst_dir, dst_name)
         if is_junction_or_symlink(dst):
             remove_single_link(dst)
-        if effective_env == "antigravity":
+        if effective_env in ("antigravity", "opencode", "codex"):
             with open(src, "r", encoding="utf-8") as sf:
                 raw_text = sf.read()
             rendered = _render_agent_profile_for_env(raw_text, fn, env_key=effective_env)
@@ -186,7 +235,7 @@ def _sync_managed_agents(
                 df.write(rendered)
         else:
             shutil.copy2(src, dst)
-        installed.append(fn)
+        installed.append(dst_name)
     return installed
 
 
@@ -202,7 +251,7 @@ def _remove_managed_agents(agents_dst_dir: str, managed_agents: Optional[set] = 
 
     managed_set = set(managed_agents or ())
     for item in list(os.listdir(agents_dst_dir)):
-        if item in managed_set or (item.startswith("ngpowers-") and item.endswith(".md")):
+        if item in managed_set or (item.startswith("ngpowers-") and item.endswith((".md", ".toml"))):
             remove_single_link(os.path.join(agents_dst_dir, item))
     _remove_dir_if_empty(agents_dst_dir)
 

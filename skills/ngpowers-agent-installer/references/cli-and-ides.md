@@ -2,7 +2,7 @@
 
 Reference details for `ngpowers init | install | reconfigure | update | uninstall` matching `ngpowers/cli/installer.py`, `ngpowers/cli/installer_links.py`, `ngpowers/cli/installer_adapters.py`, `ngpowers/cli/installer_hooks.py`, and `ngpowers/cli/profile_manager.py`.
 
-## 1. Supported AI Environments (8 IDEs)
+## 1. Supported AI Environments (9 IDEs)
 
 | Key (`--env`) | Project Dir | Entry Doc / Primary Config | Native Agents (`agents/`) | IDE Hooks Location |
 | :--- | :--- | :--- | :---: | :--- |
@@ -10,7 +10,8 @@ Reference details for `ngpowers init | install | reconfigure | update | uninstal
 | `antigravity` | `.agents/` | `GEMINI.md` | Yes (role-scoped `tools:`) | `.agents/plugins/ngpowers-mcp/hooks.json` |
 | `claude` | `.claude/` | `CLAUDE.md` | Yes | `.claude/settings.json` |
 | `windsurf` | `.windsurf/` | `.windsurf/rules/ngpowers.md` | No | — |
-| `opencode` | `.opencode/` | `AGENTS.md` | Yes | — |
+| `opencode` | `.opencode/` | `AGENTS.md` | Yes (`mode: subagent`) | — |
+| `codex` | `.codex/` | `AGENTS.md` | Yes (`.toml`) | — |
 | `qwen` | `.qwen/` | `QWEN.md` | No | — |
 | `vscode` | `.vscode/` | `.github/copilot-instructions.md` (+ `.vscode/mcp.json` when MCP enabled) | No | — |
 | `gigacode` | `.gigacode/` | `GIGACODE.md` | Yes | — |
@@ -44,7 +45,7 @@ Additional skills up to the full catalog (`55`) come from detected language/doma
 | Flag | Values / Type | Purpose |
 | :--- | :--- | :--- |
 | `--dir`, `--target` | `DIR` (default `.`) | Target project root |
-| `--env`, `--agent` | 8 IDE keys or `all` | Target IDE integrations |
+| `--env`, `--agent` | 9 IDE keys or `all` | Target IDE integrations |
 | `--preset` | 10 presets above | Quick modular lifecycle preset |
 | `--scope` | `project` \| `global` | Mount IDE assets locally or in `$NGPOWERS_HOME` |
 | `--interactive` | flag | Force 7-step interactive wizard (TTY only, even with `--events`/`--board`) |
