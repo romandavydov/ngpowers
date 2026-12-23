@@ -869,6 +869,7 @@ _NODE_MODULES_MODE_ALIASES = {
     "junction": "symlink",
     "skip": "skip",
     "none": "skip",
+    "off": "skip",
 }
 
 def normalize_node_modules_mode(raw_mode) -> str:

@@ -4,7 +4,7 @@
 
 **Контекст команды:** 1–3 разработчика, небольшой SaaS-сервис (`billing-api` на Python/TypeScript). Полный цикл из пяти документов на каждую правку избыточен, но команде нужны изоляция правок от основной ветки, автопроверка синтаксиса/секретов и фиксация срочных багфиксов в постмортем.
 
-**Выбранный режим:** `pdlc-lite` (`10` базовых навыков по умолчанию при `include_admin_skills: false` или `14` при `include_admin_skills: true`; режим MCP 2.0: `off` по умолчанию — чистый CLI-First, либо опциональные `resources` / `bridge`).
+**Выбранный режим:** `pdlc-lite` (`11` базовых навыков по умолчанию при `include_admin_skills: false` или `15` при `include_admin_skills: true`; режим MCP 2.0: `off` по умолчанию — чистый CLI-First, либо опциональные `resources` / `bridge`).
 
 ---
 
@@ -16,7 +16,7 @@ ngpowers install --dir . --preset pdlc-lite --env cursor --non-interactive
 ngpowers doctor --json
 ```
 
-Инсталлятор развернёт только `10` облегчённых базовых навыков (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`), оставит редкие `admin`-навыки (`ngpowers-bootstrap`, `ngpowers-diagnostics` и др.) скрытыми (`include_admin_skills: false`) для экономии Turn-0 контекста, не добавит корпоративных регламентов или AI-PSLC и создаст `.ngpowers/profile.yml` и управляемый блок `.gitignore` (`mcp_mode: off`).
+Инсталлятор развернёт только `11` облегчённых базовых навыков (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`, `ngpowers-worktrees`), оставит редкие `admin`-навыки (`ngpowers-bootstrap`, `ngpowers-diagnostics` и др.) скрытыми (`include_admin_skills: false`) для экономии Turn-0 контекста, не добавит корпоративных регламентов или AI-PSLC и создаст `.ngpowers/profile.yml` и управляемый блок `.gitignore` (`mcp_mode: off`).
 
 ---
 

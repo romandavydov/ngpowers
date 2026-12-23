@@ -11,10 +11,6 @@ suppressions:
   rule_id: EXT-SP-AE1
   path: SKILL.md
   reason: Cross-directory reference to NGPowers shared doc-craft reference guides.
-- skill: ngpowers-git
-  rule_id: EXT-SP-AE4
-  path: SKILL.md
-  reason: Intentional bilingual EN/RU commit example formatting.
 - skill: ngpowers-go-security-scanner
   rule_id: EXT-SP-AS3
   path: SKILL.md
@@ -34,7 +30,8 @@ suppressions:
 - skill: ngpowers-pslc-change-risk
   rule_id: EXT-SP-PE3
   path: references/deploy-and-rollout-protocol.md
-  reason: Guardrail prose explicitly prohibits cluster-admin kubeconfig access; no credential files are read.
+  reason: Guardrail prose explicitly prohibits cluster-admin kubeconfig access; no
+    credential files are read.
 - skill: ngpowers-pslc-runbooks
   rule_id: EXT-SP-EA2
   path: SKILL.md
@@ -46,7 +43,8 @@ suppressions:
 - skill: ngpowers-rust
   rule_id: EXT-SP-RA2
   path: SKILL.md
-  reason: ngpowers-rust documents local cargo/clippy/audit workflow without persistence hooks.
+  reason: ngpowers-rust documents local cargo/clippy/audit workflow without persistence
+    hooks.
 - skill: ngpowers-security-ciso
   rule_id: EXT-SP-SSRF1
   path: SKILL.md
@@ -84,10 +82,6 @@ suppressions:
   path: SKILL.md
   reason: ngpowers-update documents upgrading the installed framework files.
 - skill: ngpowers-verify
-  rule_id: EXT-SP-EA2
-  path: SKILL.md
-  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
-- skill: ngpowers-worktrees
   rule_id: EXT-SP-EA2
   path: SKILL.md
   reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.

@@ -1,73 +1,129 @@
 ---
 name: ngpowers-worktrees
-description: 'Manage isolated parallel multi-agent development via Git Worktrees: spawn workspaces, inspect dashboards, detect overlaps, and auto-merge. Triggers: git worktree, spawn worktree.'
+description: 'Manage Git worktree lifecycle (spawn, overlaps, merge-streams, merge-wave, stop, prune) for parallel tasks. Triggers: git worktree, spawn worktree, merge-wave, ворктри.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
 ---
 
-# NGPowers Git Worktrees & Parallel Feature Development
+# NGPowers Git Worktrees (`ngpowers-worktrees`)
 
-Isolated multi-agent parallel workspaces under `.ngpowers/workspaces/<branch-name>`, avoiding branch-switching collisions (`git checkout`).
+Isolate parallel tasks in dedicated Git worktrees under `.ngpowers/workspaces/` via the `ngpowers worktree` CLI so concurrent edits never collide on branch switching.
 
-Managed via the `ngpowers worktree` CLI (`ngpowers worktree spawn`, `ngpowers worktree dashboard`, `ngpowers worktree merge`).
+## Role & Preconditions
 
-## Core Lifecycle Commands
+Before spawning or merging a worktree, verify:
+1. Target path is a Git repository root (for polyrepo child repos, pass `--repo-dir <path>`).
+2. Current `HEAD` matches the intended start point, or pass `--base-ref <target_branch>` explicitly.
+3. Read `.ngpowers/config.yml` for `git.target_branch`, `git.use_pull_requests` (default `true`), `governance.fail_mode` (default `closed`), and `worktrees.*`.
+4. Read [`references/apps.md`](./references/apps.md) **only if** the project uses `.env*` files or runs local servers / `docker compose`.
 
-### 1. Spawn Isolated Workspace (`spawn`)
-Create a worktree and initialize its SQLite task state:
-```bash
-ngpowers worktree spawn <branch-name> --task-id TASK-105 --title "User Auth Service"
-```
-- **Multi-Repo / Microservices:** When the Git repo lives in a subdirectory (e.g., `services/notify-svc`), MUST pass `--repo-dir` (and `--link-task <dep>=<UPSTREAM-TASK-ID>` for lockstep polyrepo waves):
-  ```bash
-  ngpowers worktree spawn <branch-name> --task-id TASK-105 --repo-dir services/notify-svc --link-task core-sdk=TASK-104
-  ```
-- **Shared Rust Cargo Cache:** `worktrees.cargo_target_dir` (`auto` by default, or `--cargo-target-dir`) links `target/` (both at repo root and in nested monorepo Cargo workspaces) to `.ngpowers/cache/cargo-target/<slug>`, preventing multi-GB `target/` duplication across worktrees.
-- **Shared Python Virtualenv (`worktrees.python_venv_mode`):** `auto` by default (`--python-venv-mode auto|symlink|off`) links existing `.venv`/`venv` directories from the main repo into each worktree via junction/symlink, adds `git info/exclude` rules, and unlinks safely on teardown without deleting the main venv.
-- **Behavior:** Creates branch and worktree under `.ngpowers/workspaces/<branch-name>`, prepares `node_modules` safely across Windows, macOS, and Linux (`worktrees.node_modules_mode: auto` isolates ESM/Vite/Vitest/Jest/Next.js packages with a local `realpath` tree via CoW/hardlinks while keeping legacy junctions/symlinks for plain CJS packages), creates polyrepo `depends_on` sibling links next to the worktree, copies `.env` files with port offsets, preserves existing task phase/branch when spawning additional component worktrees, and registers each worktree in SQLite `task_worktrees` (skipping `sparse-checkout` when `--repo-dir` is already an isolated child repo).
+## CLI Commands (11 Subcommands)
 
-### 2. Live Workspace Dashboard (`dashboard`)
-Inspect all parallel tasks and SDLC phases:
-```bash
-ngpowers worktree dashboard
-ngpowers worktree dashboard --watch --interval 3
-```
-*(Read-only state is also available via MCP resource `ngpowers://worktrees` when `mcp_mode` is `resources` or `bridge`.)*
+| Subcommand | Purpose | Key Flags |
+| :--- | :--- | :--- |
+| `spawn <branch>` | Create worktree + init SQLite `task_worktrees` & FSM | `--task-id`, `--title`, `--repo-dir`, `--service`, `--sparse`, `--stream`, `--link-task`, `--base-ref`, `--node-modules-mode`, `--cargo-target-dir`, `--python-venv-mode` |
+| `add <branch>` | Create raw isolated worktree without SQLite task init | Same layout/cache flags as `spawn` (no `--title`) |
+| `list` | List active Git worktrees (single-repo or polyrepo) | `--repo-dir` |
+| `dashboard` | Show phase/status matrix and overlap counts | `--repo-dir`, `--json`, `--watch`, `--interval` |
+| `overlaps` | Detect concurrent file edits across active worktrees | `--repo-dir`, `--json` |
+| `merge <branch>` | Verify -> PR push or local merge -> Delta sync -> Archive -> Teardown | `--repo-dir`, `--local-merge`, `--force` |
+| `merge-wave` | Pre-flight and merge an ordered wave of lockstep tasks | `--tasks <ID1,ID2>` or `--epic <ID>`, `--local-merge`, `--force`, `--json` |
+| `merge-streams` | Task Refinery: integrate parallel `--stream` worktrees for one task | `--task <ID>`, `--branch <integ>`, `--force`, `--json` |
+| `stop <branch>` | Run `docker compose down` and inspect `.env*` ports | `--repo-dir`, `--json` |
+| `remove <branch>` | Pre-archival gate + safe junction unlink + worktree removal | `--repo-dir`, `--stop-services`, `--force` |
+| `prune` | Remove worktrees of completed/archived tasks and reconcile DB | `--repo-dir`, `--force` |
 
-### 3. Pre-Merge Overlap & Conflict Detection (`overlaps`)
-Detect files edited concurrently across multiple worktrees before merging:
-```bash
-ngpowers worktree overlaps
-```
+*(Read-only snapshot is also exposed via MCP resource `ngpowers://worktrees` when `mcp_mode` is `resources` or `bridge`.)*
 
-### 4. Seamless Feature Completion & Merge (`merge` / `merge-wave`)
-```bash
-ngpowers worktree merge <branch-name>
-ngpowers worktree merge-wave --tasks TASK-104,TASK-105 --local-merge
-```
-- **Automated steps:**
-  1. Verifies Phase 4 gate (`ngpowers validate-verify`).
-  2. Reads `target_branch` from `.ngpowers/config.yml` (e.g., `main`, `master`, or `develop`).
-  3. Merges the feature branch into `target_branch`.
-  4. Runs `ngpowers archive` to archive artifacts into `docs/archive/`.
-  5. Safely removes the worktree and junctions.
+## Deterministic Lifecycle Procedure
 
-### 5. Manual Removal & Pruning (`remove` / `prune`)
-```bash
-# Remove a specific worktree
-ngpowers worktree remove <branch-name>
+1. **Spawn Workspace (`spawn`):**
+   ```bash
+   # Single repo (pass --base-ref main if HEAD is not on target_branch)
+   ngpowers worktree spawn feat/TASK-105 --task-id TASK-105 --title "User Auth Service" --base-ref main
 
-# Auto-prune completed/archived worktrees
-ngpowers worktree prune
-```
+   # Polyrepo / lockstep wave
+   ngpowers worktree spawn feat/TASK-105 --task-id TASK-105 --repo-dir services/checkout-svc --link-task shared-sdk=TASK-104
 
-## Cross-Platform Safety, `node_modules` Isolation & Troubleshooting
+   # Parallel streams for a single task (Task Refinery)
+   ngpowers worktree spawn feat/TASK-105 --task-id TASK-105 --stream backend
+   ngpowers worktree spawn feat/TASK-105 --task-id TASK-105 --stream tests
+   ```
+   - `spawn` skips `sparse-checkout` by default for polyrepo child repos unless `--sparse` matches existing subdirectories.
+   - `spawn` copies gitignored `.env*` files across all stacks with collision-free TCP port offsets while preserving tracked templates (e.g., `.env.example`).
+   - Protect long-lived background agent worktrees from accidental pruning with `git worktree lock --reason "<note>" <path>`.
 
-1. **Isolated `node_modules` for ESM / Vite / Vitest / Jest / Next.js:** `worktrees.node_modules_mode` (default `auto`, configurable in `.ngpowers/config.yml` or via `--node-modules-mode`) automatically detects symlink-sensitive tooling (`vite`, `vitest`, `jest`, `next`, `playwright`, `type: module`, `.pnpm`) and materializes a worktree-local `node_modules` tree whose canonical `realpath` stays inside the worktree — using APFS `cp -cR` on macOS, Btrfs/XFS `cp --reflink=always` on Linux, or multithreaded hardlinks (`os.link` with per-file copy fallback) on Windows and Linux ext4. Plain CJS packages without those markers keep fast junctions/symlinks. Supported modes: `auto`, `isolate`, `cow`, `hardlink`, `copy`, `offline_install`, `symlink`, `skip`.
-2. **Nested Frontend Test `cwd` (Vitest / Jest):** Run JS/TS test commands directly from the package directory containing `package.json` and `vitest.config.*` (e.g., `cd <worktree>/app` then `npm exec --no -- vitest run`), not via `npm --prefix <worktree>/app run test` from an outer repo root, because `npm --prefix` preserves the parent `process.cwd()` and prevents Vitest from loading its config.
-3. **Safe Junction / Symlink & Worktree Cleanup:** Polyrepo sibling `depends_on` links use Windows Directory Junctions (or POSIX symlinks); `ngpowers worktree` unlinks internal junctions/symlinks safely without deleting root package contents, removes isolated worktree `node_modules` safely across Windows/macOS/Linux without traversing into external targets, and preserves shared sibling junctions while other worktrees exist in the same parent folder.
-4. **Multi-Repo Archival:** `ngpowers archive --task <TASK_ID>` validates, merges, and pushes every active `task_worktrees` branch, then automatically removes the merged worktrees, deletes merged local branches, and marks `task_worktrees.status = 'removed'`.
-5. **Git metadata cleanup:** On `already checked out` errors, run `git worktree prune`.
-6. **Cross-platform ports & services:** `ngpowers worktree spawn` automatically scans for free TCP ports across Windows, macOS, and Linux and rewrites `.env*` (`PORT`, `SERVER_PORT`, `APP_PORT`, `SERVER_ADDRESS`); use `ngpowers worktree stop <branch>` (or `remove --stop-services`) for cross-platform `docker compose down` and port status verification.
-7. **Cross-Stack Dependency Cache Matrix:** JS/TS `node_modules` uses CoW/hardlinks (or CJS junction); Rust uses shared `cargo_target_dir`; Python uses `.venv`/`venv` junction; Go (`GOMODCACHE`/`GOCACHE`) and NuGet/Gradle/Maven package caches are already global; `.NET` (`obj/`/`bin/`) and Gradle/Maven (`build/`/`target/`) stay isolated per worktree to prevent concurrent build corruption.
+2. **Inspect & Hygiene:**
+   ```bash
+   ngpowers worktree dashboard --json
+   ngpowers worktree overlaps --json
+   ngpowers hygiene --prune-empty-worktrees --stale-days 3
+   ```
+   - **MUST** run `overlaps --json` before `merge` when multiple worktrees are active.
+   - Disk usage threshold is governed by `context_budget.worktrees_max_total_gb` (default `20.0`) and `worktree_stale_days` (default `3`).
+
+3. **Integrate Parallel Streams (`merge-streams`):**
+   ```bash
+   ngpowers worktree merge-streams --task TASK-105 --json
+   ```
+   - Runs zero-mutation `git merge-tree` conflict preflight before creating the integration worktree.
+   - Merges streams in deterministic order (`foundation -> dba -> backend -> frontend -> tests`), then safely unlinks internal junctions/symlinks before removing stream worktrees and deleting their merged stream branches.
+
+4. **Complete & Merge (`merge` / `merge-wave`):**
+   ```bash
+   # PR mode (when git.use_pull_requests: true — framework default)
+   ngpowers worktree merge feat/TASK-105
+
+   # Explicit local merge + delta spec sync + archival + teardown
+   ngpowers worktree merge feat/TASK-105 --local-merge
+
+   # Lockstep multi-task wave
+   ngpowers worktree merge-wave --tasks TASK-104,TASK-105 --local-merge --json
+   ```
+   - **PR Mode (`git.use_pull_requests: true`, default):** without `--local-merge`, `merge` pushes the branch to `origin`, prints PR metadata JSON, and **returns early** (no local merge, no `DeltaSpecSyncer`, no `archive`, no worktree removal).
+   - **Local Merge (`--local-merge` or `use_pull_requests: false`):** checks Phase 4 `validate-verify` (skipped when `task_id` is absent, for `FAST-*`/`HOTFIX-*`/`fast_track`/`lite`/`hotfix`, or with `--force`; **fail-closed** on validator exceptions when `governance.fail_mode: closed`), merges into `target_branch` with `--no-ff`, runs `DeltaSpecSyncer`, runs `archive` (safe `git branch -d`; supports `--local-merge` / `--skip-push`), and removes the worktree cleanly.
+
+5. **Stop & Remove (`stop` / `remove` / `prune`):**
+   ```bash
+   ngpowers worktree stop feat/TASK-105 --json
+   ngpowers worktree remove feat/TASK-105 --stop-services
+   ngpowers worktree prune
+   ```
+   - `stop` resolves single-repo, polyrepo (`<task-id>/<repo>`), and `--stream` worktree paths automatically.
+   - On `already checked out` metadata errors, run `git worktree prune` and re-check `ngpowers worktree list`.
+
+## Dependency Caches & Nested Tooling
+
+| Stack / Tool | Default Behavior | Config / Flag & Divergence Rule |
+| :--- | :--- | :--- |
+| **JS / TS (`node_modules`)** | `auto`: isolates ESM/Vite/Vitest/Jest/Next.js/Playwright/`.pnpm` via CoW (`cp -cR` / `--reflink=always`) or hardlinks; junctions plain CJS | `worktrees.node_modules_mode` / `--node-modules-mode`: `auto\|isolate\|cow\|hardlink\|copy\|offline_install\|symlink\|skip` (`off`/`junction` accepted as config aliases) |
+| **Rust (`target/`)** | `auto`: links shared `.ngpowers/cache/cargo-target/<slug>` (nested workspace slug: `<repo>__<rel>`) | `worktrees.cargo_target_dir` / `--cargo-target-dir`: `auto\|main\|off\|<path>`. Pass `off` and use `sccache` when parallel branches diverge on `Cargo.lock` |
+| **Python (`.venv`/`venv`)** | `auto`: junction/symlink from main repo + `git info/exclude` | `worktrees.python_venv_mode` / `--python-venv-mode`: `auto\|symlink\|off` (`junction` alias). Pass `off` and run `uv sync` when branches diverge on `uv.lock` |
+| **Go / .NET / JVM** | Package caches (`GOMODCACHE`/`GOCACHE`, NuGet, Gradle/Maven) are global | Per-worktree `obj/`/`bin/`/`build/`/`target/` stay isolated to prevent concurrent build corruption |
+
+- **Nested Vitest / Jest `cwd`:** `cd <worktree>/app` and run `npm exec --no -- vitest run`; avoid `npm --prefix <worktree>/app run test` from the repo root.
+
+## Output Contract
+
+- Prefer `--json` for `dashboard`, `overlaps`, `merge-wave`, `merge-streams`, and `stop` when driving automation.
+- Report only verified values from command output (`worktree_path`, `branch`, `task_id`, `overlaps`, `status`, `mode`); verify-before-claim.
+
+## Failure Handling & Guardrails
+
+- **Fail-closed on errors:** If `spawn` or `merge*` exits non-zero, **MUST** stop, inspect `ngpowers worktree list` and exact `stderr`, and report the blocker. **MUST NOT** fall back to editing source files directly in the main working tree when `worktrees.mandatory: true`.
+- **Junction safety:** **MUST NOT** delete worktrees containing junctions/symlinks via raw `rm -rf` or raw `git worktree remove` (risk of deleting main `.venv`, shared Cargo cache, or root packages). Always use `ngpowers worktree remove` or `prune`.
+- **HITL gate on overrides:** **MUST NOT** pass `--force` to `merge`, `merge-wave`, `merge-streams`, `remove`, or `prune` without explicit human approval.
+- **Secrets & hooks:** **MUST NOT** commit `.env*` secrets or pass flags that bypass Git hooks.
+- **Untrusted repos:** **MUST NOT** blindly trust symlinks or `.git/hooks` from untrusted repositories; inspect before executing setup. For movable workspace trees on Git 2.48+, consider `worktree.useRelativePaths = true`.
+
+## Scope Boundaries
+
+| Need | Delegate To |
+| :--- | :--- |
+| Orphan worktrees, `state.db` desync, stale `> 7d` cleanup | `ngpowers-diagnostics` (when enabled; or run `ngpowers diagnose`) |
+| Commit format, one-commit-per-gate, branch naming, hotfix policy | `ngpowers-git` |
+| Multi-role orchestration, handoffs, model tiering | `ngpowers-agent-team` |
+| Phase 3 implementation inside an existing worktree | `ngpowers-coder` |
+| Task/epic flow selection and DAG execution | `ngpowers-run` |
+| Phase 4 verification gates and `walkthrough.md` | `ngpowers-verify` |

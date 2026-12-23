@@ -565,6 +565,13 @@ def main():
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
     parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
     parser.add_argument("--force", action="store_true", help="Overwrite existing archive directory if present")
+    parser.add_argument(
+        "--local-merge",
+        "--skip-push",
+        dest="skip_push",
+        action="store_true",
+        help="Skip pushing target_branch to remote origin during pre-archival gate.",
+    )
     parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
@@ -576,7 +583,7 @@ def main():
     resolved_db = resolve_db_path(args.db, project_root=args.project_root)
     project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
 
-    res = archive_task(task_id, project_root, resolved_db, force=args.force)
+    res = archive_task(task_id, project_root, resolved_db, force=args.force, skip_push=args.skip_push)
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if res.get("status") != "success":
         sys.exit(1)

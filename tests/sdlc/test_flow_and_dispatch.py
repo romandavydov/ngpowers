@@ -201,6 +201,7 @@ class TestFlowV3AndDispatch(unittest.TestCase):
         (git_repo / "README.md").write_text("base\n", encoding="utf-8")
         _git("add", ".")
         _git("commit", "-m", "init")
+        (git_repo / ".env").write_text("PORT=18100\nAPP_ENV=test\n", encoding="utf-8")
 
         old_proj = os.environ.get("PROJECT_ROOT")
         os.environ["PROJECT_ROOT"] = str(git_repo)
@@ -229,6 +230,14 @@ class TestFlowV3AndDispatch(unittest.TestCase):
             _git("add", "test_contract.py", cwd=ws_qa)
             _git("commit", "-m", "tests stream", cwd=ws_qa)
 
+            # Attach an internal junction/symlink inside ws_be pointing to a shared external dir
+            shared_cache = Path(self.tmp.name) / "shared_venv_target"
+            shared_cache.mkdir(parents=True, exist_ok=True)
+            sentinel = shared_cache / "keep.txt"
+            sentinel.write_text("preserve-me\n", encoding="utf-8")
+            self.assertTrue(manage_worktree.create_junction(str(shared_cache), str(ws_be / ".venv"), quiet=True))
+            manage_worktree._ensure_git_info_exclude(str(ws_be), ".venv")
+
             res = manage_worktree.merge_streams("TASK-401", project_root=str(git_repo))
             self.assertTrue(res["passed"], res)
             self.assertEqual(len(res["merged_streams"]), 3)
@@ -237,6 +246,11 @@ class TestFlowV3AndDispatch(unittest.TestCase):
             self.assertTrue((integ_ws / "ui.tsx").is_file())
             self.assertTrue((integ_ws / "test_contract.py").is_file())
             self.assertFalse(ws_be.exists())
+            self.assertTrue(sentinel.is_file(), "Shared junction target contents must survive merge_streams teardown")
+            self.assertTrue((integ_ws / ".ngpowers_task.json").is_file(), "Integration worktree must contain task manifest")
+            self.assertTrue((integ_ws / ".env").is_file(), "Integration worktree must be hydrated with .env")
+            self.assertIn("APP_ENV=test", (integ_ws / ".env").read_text(encoding="utf-8"))
+            self.assertNotIn("PORT=18100", (integ_ws / ".env").read_text(encoding="utf-8"))
 
             # Conflict preflight must abort cleanly without mutating branches
             self.assertTrue(manage_worktree.spawn_worktree("feat/task-402", task_id="TASK-402", repo_dir=str(git_repo), stream="backend"))
@@ -423,6 +437,32 @@ class TestFlowV3AndDispatch(unittest.TestCase):
         self.assertNotIn("ngpowers-coder", prep_disc["skills_to_load"])
         self.assertIn("ngpowers-python", prep_disc["omitted_skills"])
         self.assertIn("ngpowers-coder", prep_disc["omitted_skills"])
+
+    def test_merge_worktree_fails_closed_on_verify_exception(self):
+        from unittest import mock
+
+        m_repo = Path(self.tmp.name) / "merge_fail_closed"
+        (m_repo / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (m_repo / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            'git:\n  target_branch: "main"\n  use_pull_requests: false\n'
+            'governance:\n  fail_mode: "closed"\n',
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "-C", str(m_repo), "init", "-b", "main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(m_repo), "config", "user.name", "Test"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(m_repo), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+        (m_repo / "README.md").write_text("base\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(m_repo), "add", "."], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(m_repo), "commit", "--no-verify", "-m", "init"], check=True, capture_output=True)
+
+        db_path = str(m_repo / ".ngpowers" / "state.db")
+        with state_db.StateDB(db_path) as db:
+            db.init_task("TASK-701", "feat/task-701", track="full")
+
+        with mock.patch("ngpowers.specs.validate_verify.validate_verify", side_effect=RuntimeError("boom")):
+            ok = manage_worktree.merge_worktree("feat/task-701", repo_dir=str(m_repo), local_merge=True)
+        self.assertFalse(ok)
 
 
 if __name__ == "__main__":

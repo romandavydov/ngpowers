@@ -2,7 +2,7 @@
 
 # Режимы внедрения NGPowers: частичный и полный контур
 
-NGPowers не требует включать весь функционал сразу. Модульная архитектура (**Micro-Kernel + Composable Domain Packs**) позволяет начать с минимального набора из `10` навыков для одного сервиса (`14` при `include_admin_skills: true`), использовать **только разработку (PDLC)** или **только эксплуатацию (AI-PSLC)**, а при росте команды — расширить профиль одной командой `ngpowers reconfigure`.
+NGPowers не требует включать весь функционал сразу. Модульная архитектура (**Micro-Kernel + Composable Domain Packs**) позволяет начать с минимального набора из `10` навыков (`pslc-advisory`) или `11` навыков (`pdlc-lite`, `15` при `include_admin_skills: true`), использовать **только разработку (PDLC)** или **только эксплуатацию (AI-PSLC)**, а при росте команды — расширить профиль одной командой `ngpowers reconfigure`.
 
 ---
 
@@ -15,7 +15,7 @@ flowchart TD
     Q1 -->|"Только эксплуатация / SRE (AI-PSLC)"| Q3{"Допустимая автономия агента?"}
     Q1 -->|"Полный замкнутый цикл PDLC + AI-PSLC"| Q4{"Нужны ли строгие гейты и Spec Store?"}
 
-    Q2 -->|"1-3 человека / прототип / минимум документов"| PL["pdlc-lite (10 навыков)"]
+    Q2 -->|"1-3 человека / прототип / минимум документов"| PL["pdlc-lite (11 навыков)"]
     Q2 -->|"Только аналитика, PO и проектирование (PO/BA/SA)"| PD["pdlc-discovery (14 навыков)"]
     Q2 -->|"Спеки уже есть, нужно только кодирование и verify"| PV["pdlc-delivery (18 навыков)"]
     Q2 -->|"Полный цикл разработки фич и эпиков"| PS["pdlc-standard (24 навыка)"]
@@ -35,7 +35,7 @@ flowchart TD
 
 | Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 55) | Режим MCP 2.0 | Ссылка на кейс |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `off` / `resources` / `bridge` | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.ru.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.ru.md) |
+| **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **11** | `off` / `resources` / `bridge` | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.ru.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.ru.md) |
 | **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `off` / `resources` / `bridge` | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.ru.md) |
 | **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **18** | `off` / `resources` / `bridge` | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.ru.md) |
 | **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **24** | `off` / `resources` / `bridge` | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.ru.md), [Кейс 3: Эпик](cases/03-epic-decomposition-and-parallel-agents.ru.md) |

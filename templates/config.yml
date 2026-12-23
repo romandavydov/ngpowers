@@ -357,7 +357,7 @@ security:
 worktrees:
   mandatory: true # Require isolated Git Worktree for all source code edits
   workspace_dir: ".ngpowers/workspaces" # Root directory where worktrees are spawned
-  node_modules_mode: "auto" # auto (CoW/hardlink isolation for ESM/Vite/Vitest/Jest/Next.js/Playwright/.pnpm) | isolate | junction | copy | off
+  node_modules_mode: "auto" # auto (CoW/hardlink isolation for ESM/Vite/Vitest/Jest/Next.js/Playwright/.pnpm) | isolate | cow | hardlink | copy | offline_install | symlink | skip
   cargo_target_dir: "auto" # auto (.ngpowers/cache/cargo-target/<repo>) | main (<repo>/target) | <custom-path> | off
   python_venv_mode: "auto" # auto (junction/symlink existing .venv or venv from main repo) | symlink | off
 

@@ -29,6 +29,7 @@ from ngpowers.sdlc.worktree_fs import (
     _collect_env_ports,
     _dir_entry_is_link_or_junction,
     _ensure_git_info_exclude,
+    _find_branch_worktree_dir,
     _get_git_repo_root,
     _get_workspaces_root,
     _is_python_venv_dir,
@@ -63,7 +64,6 @@ from ngpowers.sdlc.worktree_merge import (
     INTERNAL_WORKTREE_FILES,
     _STREAM_MERGE_ORDER,
     _check_branches_merge_clean,
-    _find_branch_worktree_dir,
     _is_ignorable_worktree_path,
     _resolve_wave_task_ids,
     _verify_single_repo_pre_archival_gate,
@@ -112,16 +112,16 @@ def _resolve_upstream_task_worktree(project_root, comp_name, upstream_task_id, d
     if resolved_db and os.path.isfile(resolved_db):
         try:
             from ngpowers.core.state_db import StateDB
-            db = StateDB(resolved_db)
-            if hasattr(db, "get_task_worktrees"):
-                for wt in db.get_task_worktrees(tid, active_only=True):
-                    wt_comp = str(wt.get("component") or "").strip().lower()
-                    repo_base = os.path.basename(os.path.normpath(str(wt.get("repo_dir") or ""))).lower()
-                    wt_raw = str(wt.get("worktree_path") or "")
-                    wt_abs = os.path.abspath(wt_raw if os.path.isabs(wt_raw) else os.path.join(project_root, wt_raw))
-                    wt_base = os.path.basename(os.path.normpath(wt_abs)).lower()
-                    if comp_low in (wt_comp, repo_base, wt_base) and os.path.isdir(wt_abs):
-                        return wt_abs
+            with StateDB(resolved_db) as db:
+                if hasattr(db, "get_task_worktrees"):
+                    for wt in db.get_task_worktrees(tid, active_only=True):
+                        wt_comp = str(wt.get("component") or "").strip().lower()
+                        repo_base = os.path.basename(os.path.normpath(str(wt.get("repo_dir") or ""))).lower()
+                        wt_raw = str(wt.get("worktree_path") or "")
+                        wt_abs = os.path.abspath(wt_raw if os.path.isabs(wt_raw) else os.path.join(project_root, wt_raw))
+                        wt_base = os.path.basename(os.path.normpath(wt_abs)).lower()
+                        if comp_low in (wt_comp, repo_base, wt_base) and os.path.isdir(wt_abs):
+                            return wt_abs
         except Exception:
             pass
     ws_root = _get_workspaces_root(project_root)
@@ -239,9 +239,158 @@ def _get_configured_node_modules_mode(project_root):
     except Exception:
         return "auto"
 
-def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None, stream=None):
+def _count_active_worktrees_and_reserved_ports(workspaces_dir):
+    """Count real linked worktrees under workspaces_dir (handling slash branches) and collect their .env* ports."""
+    if not workspaces_dir or not os.path.isdir(workspaces_dir):
+        return 1, set()
+    skip_dirs = {".git", "node_modules", ".venv", "venv", "target", "__pycache__"} | set(AGENT_ENV_DIRS)
+    wt_count = 0
+    reserved_ports = set()
+    for curr_dir, dirs, _ in os.walk(workspaces_dir, topdown=True):
+        if os.path.exists(os.path.join(curr_dir, ".git")):
+            wt_count += 1
+            for wt_sub, wt_dirs, _ in os.walk(curr_dir, topdown=True):
+                reserved_ports.update(_collect_env_ports(wt_sub))
+                wt_dirs[:] = [
+                    d for d in wt_dirs
+                    if d not in skip_dirs and not is_junction_or_symlink(os.path.join(wt_sub, d))
+                ]
+            dirs[:] = []
+            continue
+        dirs[:] = [
+            d for d in dirs
+            if d not in skip_dirs and not is_junction_or_symlink(os.path.join(curr_dir, d))
+        ]
+    return max(1, wt_count), reserved_ports
+
+def _hydrate_worktree_environment(
+    project_root,
+    git_root,
+    workspace_dir,
+    service=None,
+    sparse=False,
+    node_modules_mode=None,
+    link_tasks=None,
+    cargo_target_dir=None,
+    python_venv_mode=None,
+):
+    """Prepare sibling junctions, shared Cargo/venv caches, node_modules, and gitignored .env* with port offsets."""
+    _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=service, link_tasks=link_tasks)
+    _setup_worktree_cargo_target(project_root, git_root, workspace_dir, cargo_target_mode=cargo_target_dir)
+    _setup_worktree_python_venvs(project_root, git_root, workspace_dir, python_venv_mode=python_venv_mode, sparse=sparse)
+
+    effective_nm_mode = (
+        normalize_node_modules_mode(node_modules_mode)
+        if node_modules_mode
+        else _get_configured_node_modules_mode(project_root)
+    )
+    wt_index, reserved_ports = _count_active_worktrees_and_reserved_ports(_get_workspaces_root(project_root))
+    ignored_wt_dirs = {".git", "node_modules", ".venv", "venv", "target", "__pycache__"} | set(AGENT_ENV_DIRS)
+    for root, dirs, files in os.walk(git_root):
+        dirs[:] = [d for d in dirs if d not in ignored_wt_dirs]
+
+        rel_path = os.path.relpath(root, git_root)
+        target_dir = os.path.normpath(os.path.join(workspace_dir, rel_path))
+        if sparse and not os.path.isdir(target_dir):
+            continue
+
+        if "package.json" in files:
+            main_node_modules = os.path.join(root, "node_modules")
+            target_node_modules = os.path.join(target_dir, "node_modules")
+
+            if os.path.exists(main_node_modules) or effective_nm_mode == "offline_install":
+                print(f"Preparing node_modules for {rel_path} (mode={effective_nm_mode})...")
+                prep_strategy = prepare_worktree_node_modules(
+                    main_node_modules,
+                    target_node_modules,
+                    pkg_dir=root,
+                    target_pkg_dir=target_dir,
+                    mode=effective_nm_mode,
+                )
+                if prep_strategy == "symlink":
+                    _ensure_git_info_exclude(workspace_dir, os.path.relpath(target_node_modules, workspace_dir))
+                print(f"Prepared node_modules at {rel_path} using strategy: {prep_strategy}")
+
+        env_files = [f for f in sorted(files) if f.startswith(".env")]
+        if env_files and os.path.isdir(target_dir):
+            for file in env_files:
+                src_env = os.path.join(root, file)
+                dest_env = os.path.join(target_dir, file)
+                if os.path.lexists(dest_env):
+                    # Preserve Git-tracked templates/files (e.g. .env.example) already checked out in the worktree
+                    continue
+                if not os.path.isfile(src_env) or not _is_subpath(os.path.realpath(src_env), git_root):
+                    continue
+                try:
+                    shutil.copy2(src_env, dest_env)
+                    env_lines, changed_ports = _rewrite_env_ports(
+                        dest_env, wt_index=wt_index, reserved_ports=reserved_ports
+                    )
+                    if changed_ports:
+                        with open(dest_env, "w", encoding="utf-8", newline="\n") as ef:
+                            ef.writelines(env_lines)
+                        for key, new_port in changed_ports:
+                            print(f"Dynamic Port Offset applied: {key}={new_port} in {os.path.join(rel_path, file)}")
+                    _ensure_git_info_exclude(workspace_dir, os.path.relpath(dest_env, workspace_dir))
+                    print(f"Copied env file: {os.path.join(rel_path, file)}")
+                except Exception as e:
+                    print(f"Failed to copy env file: {e}")
+
+def _write_worktree_task_manifest(project_root, workspace_dir, task_id, branch_name, title="", stream_slug="", link_tasks=None):
+    """Write self-contained task manifest .ngpowers_task.json inside worktree root."""
+    manifest_path = os.path.join(workspace_dir, ".ngpowers_task.json")
+    try:
+        from datetime import datetime
+        manifest = {
+            "task_id": task_id,
+            "branch": branch_name,
+            "title": title,
+            "stream": stream_slug,
+            "created_at": datetime.now().isoformat(),
+            "workspace_path": os.path.relpath(workspace_dir, project_root),
+        }
+        wt_target_link = os.path.join(workspace_dir, "target")
+        if os.path.isfile(os.path.join(workspace_dir, "Cargo.toml")) and is_junction_or_symlink(wt_target_link):
+            manifest["cargo_target_dir"] = os.path.realpath(wt_target_link)
+
+        cargo_dirs = {}
+        venv_dirs = {}
+        scan_skip = {".git", "node_modules", "target", "__pycache__", ".venv", "venv"} | set(AGENT_ENV_DIRS)
+        for cur_dir, cur_sub, cur_files in os.walk(workspace_dir, topdown=True):
+            rel_cur = os.path.relpath(cur_dir, workspace_dir).replace("\\", "/")
+            if "Cargo.toml" in cur_files:
+                t_link = os.path.join(cur_dir, "target")
+                if is_junction_or_symlink(t_link):
+                    cargo_dirs[rel_cur] = os.path.realpath(t_link)
+            for vname in (".venv", "venv"):
+                if vname in cur_sub:
+                    v_link = os.path.join(cur_dir, vname)
+                    if is_junction_or_symlink(v_link):
+                        rel_v = vname if rel_cur == "." else f"{rel_cur}/{vname}"
+                        venv_dirs[rel_v] = os.path.realpath(v_link)
+            cur_sub[:] = [
+                d for d in sorted(cur_sub)
+                if d not in scan_skip and not is_junction_or_symlink(os.path.join(cur_dir, d))
+            ]
+
+        if cargo_dirs and (len(cargo_dirs) > 1 or "." not in cargo_dirs):
+            manifest["cargo_target_dirs"] = cargo_dirs
+        if venv_dirs:
+            manifest["python_venvs"] = venv_dirs
+
+        parsed_links = _parse_link_tasks(link_tasks)
+        if parsed_links:
+            manifest["linked_tasks"] = {raw_c: tid for _, (raw_c, tid) in parsed_links.items()}
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump(manifest, mf, indent=2, ensure_ascii=False)
+        print(f"Created task manifest file: .ngpowers_task.json")
+    except Exception as e:
+        print(f"Warning: Failed to write .ngpowers_task.json manifest: {e}", file=sys.stderr)
+
+def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_id=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None, stream=None, base_ref=None):
     stream_slug = _normalize_stream_slug(stream)
     branch_name = _apply_stream_to_branch(_validate_branch_name(branch_name), stream_slug)
+    validated_base_ref = _validate_branch_name(base_ref) if base_ref else None
     project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
     if not os.path.exists(os.path.join(git_root, ".git")):
@@ -269,6 +418,8 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
         cmd = ["git", "worktree", "add", workspace_dir, branch_name]
     else:
         cmd = ["git", "worktree", "add", workspace_dir, "-b", branch_name]
+        if validated_base_ref:
+            cmd.append(validated_base_ref)
 
     success, _, stderr = run_cmd(cmd, cwd=git_root)
     if not success:
@@ -335,67 +486,17 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
             else:
                 print(f"[Sparse-Checkout] Warning: {sc_err}", file=sys.stderr)
 
-    # Create sibling junctions for declarative polyrepo depends_on / lockstep --link-task overrides
-    _setup_polyrepo_sibling_junctions(project_root, git_root, workspace_dir, service=service, link_tasks=link_tasks)
-
-    # Link shared Rust Cargo target caches (root or monorepo subdirs) and Python virtualenvs
-    _setup_worktree_cargo_target(project_root, git_root, workspace_dir, cargo_target_mode=cargo_target_dir)
-    _setup_worktree_python_venvs(project_root, git_root, workspace_dir, python_venv_mode=python_venv_mode, sparse=sparse)
-
-    # Walk through the target repository to find package.json and prepare node_modules
-    effective_nm_mode = (
-        normalize_node_modules_mode(node_modules_mode)
-        if node_modules_mode
-        else _get_configured_node_modules_mode(project_root)
+    _hydrate_worktree_environment(
+        project_root,
+        git_root,
+        workspace_dir,
+        service=service,
+        sparse=sparse,
+        node_modules_mode=node_modules_mode,
+        link_tasks=link_tasks,
+        cargo_target_dir=cargo_target_dir,
+        python_venv_mode=python_venv_mode,
     )
-    ignored_wt_dirs = {".git", "node_modules", ".venv", "venv", "target", "__pycache__"} | set(AGENT_ENV_DIRS)
-    for root, dirs, files in os.walk(git_root):
-        # Skip hidden folders and build caches
-        dirs[:] = [d for d in dirs if d not in ignored_wt_dirs]
-        
-        if "package.json" in files:
-            rel_path = os.path.relpath(root, git_root)
-            target_pkg_dir = os.path.normpath(os.path.join(workspace_dir, rel_path))
-            if sparse and not os.path.isdir(target_pkg_dir):
-                continue
-            main_node_modules = os.path.join(root, "node_modules")
-            target_node_modules = os.path.join(target_pkg_dir, "node_modules")
-
-            if os.path.exists(main_node_modules) or effective_nm_mode == "offline_install":
-                print(f"Preparing node_modules for {rel_path} (mode={effective_nm_mode})...")
-                prep_strategy = prepare_worktree_node_modules(
-                    main_node_modules,
-                    target_node_modules,
-                    pkg_dir=root,
-                    target_pkg_dir=target_pkg_dir,
-                    mode=effective_nm_mode,
-                )
-                if prep_strategy == "symlink":
-                    _ensure_git_info_exclude(workspace_dir, os.path.relpath(target_node_modules, workspace_dir))
-                print(f"Prepared node_modules at {rel_path} using strategy: {prep_strategy}")
-
-            # Copy and apply cross-platform collision-free port offsets to .env files
-            workspaces_dir = _get_workspaces_root(project_root)
-            wt_index = len(os.listdir(workspaces_dir)) if os.path.exists(workspaces_dir) else 1
-            reserved_ports = set()
-
-            for file in files:
-                if file.startswith(".env"):
-                    src_env = os.path.join(root, file)
-                    dest_env = os.path.join(workspace_dir, rel_path, file)
-                    try:
-                        shutil.copy2(src_env, dest_env)
-                        env_lines, changed_ports = _rewrite_env_ports(
-                            dest_env, wt_index=wt_index, reserved_ports=reserved_ports
-                        )
-                        if changed_ports:
-                            with open(dest_env, "w", encoding="utf-8", newline="\n") as ef:
-                                ef.writelines(env_lines)
-                            for key, new_port in changed_ports:
-                                print(f"Dynamic Port Offset applied: {key}={new_port} in {os.path.join(rel_path, file)}")
-                        print(f"Copied env file: {os.path.join(rel_path, file)}")
-                    except Exception as e:
-                        print(f"Failed to copy env file: {e}")
 
     print(f"\nWorkspace setup completed successfully!")
     print(f"To start working, change directory to: {workspace_dir}")
@@ -557,30 +658,30 @@ def remove_worktree(branch_name, repo_dir=None, force=False, stop_services=False
     if os.path.exists(db_path):
         try:
             from ngpowers.core.state_db import StateDB
-            db = StateDB(db_path)
-            row = db.run_query("SELECT task_id FROM tasks WHERE branch_name = ?;", (branch_name,), fetch_all=False)
-            if row and row[0]:
-                task_id = row[0]
-            else:
-                wt_row = db.run_query(
-                    "SELECT task_id FROM task_worktrees WHERE branch_name = ? ORDER BY id DESC LIMIT 1;",
-                    (branch_name,),
-                    fetch_all=False,
-                )
-                if wt_row and wt_row[0]:
-                    task_id = wt_row[0]
-            if task_id:
-                repo_filter = git_root if os.path.exists(os.path.join(git_root, ".git")) else None
-                db.update_task_worktree_status(task_id, branch_name, "removed", repo_dir=repo_filter)
-                remaining_active = db.get_task_worktrees(task_id, active_only=True)
-                if not remaining_active:
-                    db.update_task_state(task_id, phase=4, status="completed")
-            else:
-                db.run_query(
-                    "UPDATE tasks SET status = 'completed', current_phase = 4, updated_at = CURRENT_TIMESTAMP WHERE branch_name = ?;",
-                    (branch_name,),
-                    commit=True
-                )
+            with StateDB(db_path) as db:
+                row = db.run_query("SELECT task_id FROM tasks WHERE branch_name = ?;", (branch_name,), fetch_all=False)
+                if row and row[0]:
+                    task_id = row[0]
+                else:
+                    wt_row = db.run_query(
+                        "SELECT task_id FROM task_worktrees WHERE branch_name = ? ORDER BY id DESC LIMIT 1;",
+                        (branch_name,),
+                        fetch_all=False,
+                    )
+                    if wt_row and wt_row[0]:
+                        task_id = wt_row[0]
+                if task_id:
+                    repo_filter = git_root if os.path.exists(os.path.join(git_root, ".git")) else None
+                    db.update_task_worktree_status(task_id, branch_name, "removed", repo_dir=repo_filter)
+                    remaining_active = db.get_task_worktrees(task_id, active_only=True)
+                    if not remaining_active:
+                        db.update_task_state(task_id, phase=4, status="completed")
+                else:
+                    db.run_query(
+                        "UPDATE tasks SET status = 'completed', current_phase = 4, updated_at = CURRENT_TIMESTAMP WHERE branch_name = ?;",
+                        (branch_name,),
+                        commit=True
+                    )
         except Exception as e:
             print(f"Warning DB update error: {e}", file=sys.stderr)
 
@@ -730,14 +831,15 @@ def prune_worktrees(repo_dir=None, force=False):
     if os.path.exists(db_path):
         try:
             from ngpowers.core.state_db import StateDB
-            StateDB(db_path).reconcile_task_worktrees(project_root=project_root)
+            with StateDB(db_path) as db:
+                db.reconcile_task_worktrees(project_root=project_root)
         except Exception as e:
             print(f"Warning DB reconcile error: {e}", file=sys.stderr)
 
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
     return True
 
-def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None, stream=None):
+def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None, stream=None, base_ref=None):
     """Programmatically setup a worktree workspace and initialize task state in SQLite."""
     stream_slug = _normalize_stream_slug(stream)
     branch_name = _apply_stream_to_branch(branch_name, stream_slug)
@@ -754,6 +856,7 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
         cargo_target_dir=cargo_target_dir,
         python_venv_mode=python_venv_mode,
         stream=stream_slug,
+        base_ref=base_ref,
     )
     if not success:
         return False
@@ -780,52 +883,52 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
 
     try:
         from ngpowers.core.state_db import StateDB
-        db = StateDB(db_path)
-        existing_row = db.run_query(
-            "SELECT branch_name, current_phase, status FROM tasks WHERE task_id = ?;",
-            (task_id,),
-            fetch_all=False
-        )
-        existing_branch = (existing_row[0] or "").strip() if existing_row else ""
-        existing_phase = existing_row[1] if existing_row and existing_row[1] is not None else 0
-
-        cols_rows = db.run_query("PRAGMA table_info(tasks);")
-        cols = [r[1] for r in (cols_rows or [])]
-        if existing_row:
-            set_clauses = ["updated_at = CURRENT_TIMESTAMP"]
-            params = []
-            # Preserve existing non-stub branch_name; fill only when empty or a base branch placeholder
-            if existing_branch.lower() in ("", "main", "master", "develop", "dev", "trunk", "head"):
-                set_clauses.append("branch_name = ?")
-                params.append(branch_name)
-            if track and "track" in cols:
-                set_clauses.append("track = ?")
-                params.append(track)
-            if "title" in cols and explicit_title:
-                set_clauses.append("title = ?")
-                params.append(explicit_title)
-            params.append(task_id)
-            db.run_query(
-                f"UPDATE tasks SET {', '.join(set_clauses)} WHERE task_id = ?;",
-                tuple(params),
-                commit=True,
+        with StateDB(db_path) as db:
+            existing_row = db.run_query(
+                "SELECT branch_name, current_phase, status FROM tasks WHERE task_id = ?;",
+                (task_id,),
+                fetch_all=False
             )
-            target_phase = existing_phase
-        else:
-            db.init_task(task_id, branch_name, track=track or "full")
-            if "title" in cols and title:
-                db.run_query("UPDATE tasks SET title = ? WHERE task_id = ?;", (title, task_id), commit=True)
-            target_phase = 0
-        db.register_task_worktree(
-            task_id=task_id,
-            repo_dir=rel_repo,
-            branch_name=branch_name,
-            worktree_path=workspace_dir,
-            component=service or "",
-            status="active",
-            stream=stream_slug,
-        )
-        db.get_artifact_dir(task_id)
+            existing_branch = (existing_row[0] or "").strip() if existing_row else ""
+            existing_phase = existing_row[1] if existing_row and existing_row[1] is not None else 0
+
+            cols_rows = db.run_query("PRAGMA table_info(tasks);")
+            cols = [r[1] for r in (cols_rows or [])]
+            if existing_row:
+                set_clauses = ["updated_at = CURRENT_TIMESTAMP"]
+                params = []
+                # Preserve existing non-stub branch_name; fill only when empty or a base branch placeholder
+                if existing_branch.lower() in ("", "main", "master", "develop", "dev", "trunk", "head"):
+                    set_clauses.append("branch_name = ?")
+                    params.append(branch_name)
+                if track and "track" in cols:
+                    set_clauses.append("track = ?")
+                    params.append(track)
+                if "title" in cols and explicit_title:
+                    set_clauses.append("title = ?")
+                    params.append(explicit_title)
+                params.append(task_id)
+                db.run_query(
+                    f"UPDATE tasks SET {', '.join(set_clauses)} WHERE task_id = ?;",
+                    tuple(params),
+                    commit=True,
+                )
+                target_phase = existing_phase
+            else:
+                db.init_task(task_id, branch_name, track=track or "full")
+                if "title" in cols and title:
+                    db.run_query("UPDATE tasks SET title = ? WHERE task_id = ?;", (title, task_id), commit=True)
+                target_phase = 0
+            db.register_task_worktree(
+                task_id=task_id,
+                repo_dir=rel_repo,
+                branch_name=branch_name,
+                worktree_path=workspace_dir,
+                component=service or "",
+                status="active",
+                stream=stream_slug,
+            )
+            db.get_artifact_dir(task_id)
         print(f"Initialized task {task_id} ('{title}') in SQLite state DB (phase={target_phase}).")
     except Exception as e:
         print(f"Warning: Failed to initialize state DB record: {e}", file=sys.stderr)
@@ -848,56 +951,15 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
         except Exception as e:
             print(f"Warning: Failed to initialize TaskLifecycleFSM: {e}", file=sys.stderr)
 
-    # Write self-contained task manifest .ngpowers_task.json inside worktree root
-    manifest_path = os.path.join(workspace_dir, ".ngpowers_task.json")
-    try:
-        import json
-        from datetime import datetime
-        manifest = {
-            "task_id": task_id,
-            "branch": branch_name,
-            "title": title,
-            "stream": stream_slug,
-            "created_at": datetime.now().isoformat(),
-            "workspace_path": os.path.relpath(workspace_dir, project_root)
-        }
-        wt_target_link = os.path.join(workspace_dir, "target")
-        if os.path.isfile(os.path.join(workspace_dir, "Cargo.toml")) and is_junction_or_symlink(wt_target_link):
-            manifest["cargo_target_dir"] = os.path.realpath(wt_target_link)
-
-        cargo_dirs = {}
-        venv_dirs = {}
-        scan_skip = {".git", "node_modules", "target", "__pycache__", ".venv", "venv"} | set(AGENT_ENV_DIRS)
-        for cur_dir, cur_sub, cur_files in os.walk(workspace_dir, topdown=True):
-            rel_cur = os.path.relpath(cur_dir, workspace_dir).replace("\\", "/")
-            if "Cargo.toml" in cur_files:
-                t_link = os.path.join(cur_dir, "target")
-                if is_junction_or_symlink(t_link):
-                    cargo_dirs[rel_cur] = os.path.realpath(t_link)
-            for vname in (".venv", "venv"):
-                if vname in cur_sub:
-                    v_link = os.path.join(cur_dir, vname)
-                    if is_junction_or_symlink(v_link):
-                        rel_v = vname if rel_cur == "." else f"{rel_cur}/{vname}"
-                        venv_dirs[rel_v] = os.path.realpath(v_link)
-            cur_sub[:] = [
-                d for d in sorted(cur_sub)
-                if d not in scan_skip and not is_junction_or_symlink(os.path.join(cur_dir, d))
-            ]
-
-        if cargo_dirs and (len(cargo_dirs) > 1 or "." not in cargo_dirs):
-            manifest["cargo_target_dirs"] = cargo_dirs
-        if venv_dirs:
-            manifest["python_venvs"] = venv_dirs
-
-        parsed_links = _parse_link_tasks(link_tasks)
-        if parsed_links:
-            manifest["linked_tasks"] = {raw_c: tid for _, (raw_c, tid) in parsed_links.items()}
-        with open(manifest_path, "w", encoding="utf-8") as mf:
-            json.dump(manifest, mf, indent=2, ensure_ascii=False)
-        print(f"Created task manifest file: .ngpowers_task.json")
-    except Exception as e:
-        print(f"Warning: Failed to write .ngpowers_task.json manifest: {e}", file=sys.stderr)
+    _write_worktree_task_manifest(
+        project_root,
+        workspace_dir,
+        task_id=task_id,
+        branch_name=branch_name,
+        title=title,
+        stream_slug=stream_slug,
+        link_tasks=link_tasks,
+    )
 
     print(f"Worktree spawn complete. Path: {workspace_dir}")
     return True
@@ -981,6 +1043,11 @@ def main():
         default=None,
         help="Optional stream identifier (e.g. backend, frontend, tests, dba) for parallel task isolation.",
     )
+    add_parser.add_argument(
+        "--base-ref",
+        default=None,
+        help="Optional start-point branch/ref when creating a new branch (defaults to current HEAD).",
+    )
 
     spawn_parser = subparsers.add_parser("spawn", help="Spawn an isolated worktree and initialize SDLC task state.", parents=[parent_parser])
     spawn_parser.add_argument("branch", help="Name of the branch to create/checkout.")
@@ -1015,6 +1082,11 @@ def main():
         "--stream",
         default=None,
         help="Optional stream identifier (e.g. backend, frontend, tests, dba) for parallel task isolation.",
+    )
+    spawn_parser.add_argument(
+        "--base-ref",
+        default=None,
+        help="Optional start-point branch/ref when creating a new branch (defaults to current HEAD).",
     )
 
     merge_parser = subparsers.add_parser("merge", help="Full lifecycle merge: Validate -> Git Merge/PR -> Archive -> Teardown.", parents=[parent_parser])
@@ -1070,12 +1142,13 @@ def main():
     python_venv_mode = getattr(args, "python_venv_mode", None)
 
     stream = getattr(args, "stream", None)
+    base_ref = getattr(args, "base_ref", None)
 
     ok = True
     if args.command == "add":
-        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None), node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode, stream=stream))
+        ok = bool(setup_worktree(args.branch, repo_dir, service=service, sparse=sparse, task_id=getattr(args, "task_id", None), node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode, stream=stream, base_ref=base_ref))
     elif args.command == "spawn":
-        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse, node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode, stream=stream))
+        ok = bool(spawn_worktree(args.branch, args.task_id, args.title, repo_dir, service=service, sparse=sparse, node_modules_mode=node_modules_mode, link_tasks=link_tasks, cargo_target_dir=cargo_target_dir, python_venv_mode=python_venv_mode, stream=stream, base_ref=base_ref))
     elif args.command == "merge":
         ok = bool(merge_worktree(args.branch, force, repo_dir, local_merge=getattr(args, "local_merge", False)))
     elif args.command == "merge-wave":

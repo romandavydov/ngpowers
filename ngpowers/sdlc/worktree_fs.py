@@ -537,9 +537,11 @@ def _ensure_git_info_exclude(workspace_dir, rel_path):
     ex_raw = ex_out.strip()
     ex_abs = ex_raw if os.path.isabs(ex_raw) else os.path.join(workspace_dir, ex_raw)
     # Git treats a symlink as a file, even when it points to a directory.
-    # Anchor the exclusion so sibling projects can still track the same basename.
+    # Anchor the exclusion so sibling projects can still track the same basename,
+    # and append a trailing slash only for real directories (never for files like .env).
+    target_path = os.path.join(workspace_dir, rel_clean)
     pattern = f"/{rel_clean}"
-    if not os.path.islink(os.path.join(workspace_dir, rel_clean)):
+    if os.path.isdir(target_path) and not os.path.islink(target_path):
         pattern += "/"
     try:
         os.makedirs(os.path.dirname(ex_abs), exist_ok=True)
@@ -823,13 +825,77 @@ def _collect_env_ports(workspace_dir: str):
             pass
     return sorted(set(ports))
 
+def _find_branch_worktree_dir(repo_root: str, branch_name: str):
+    """Locate the directory where `refs/heads/<branch_name>` is checked out via `git worktree list --porcelain`."""
+    ok, out, _ = run_cmd(["git", "worktree", "list", "--porcelain"], cwd=repo_root)
+    if not ok or not out:
+        return None
+    target_ref = f"refs/heads/{branch_name}"
+    curr_wt = None
+    for raw_line in out.splitlines():
+        line = raw_line.strip()
+        if line.startswith("worktree "):
+            curr_wt = line[len("worktree "):].strip()
+        elif line.startswith("branch ") and curr_wt:
+            if line[len("branch "):].strip() == target_ref and os.path.isdir(curr_wt):
+                return curr_wt
+        elif not line:
+            curr_wt = None
+    return None
+
+def _resolve_worktree_dir_for_branch(branch_name: str, repo_dir=None) -> str:
+    """Resolve the active worktree directory for a branch across single-repo, polyrepo, and stream layouts."""
+    clean_branch = _validate_branch_name(branch_name)
+    project_root = get_project_root(repo_dir)
+    git_root = _get_git_repo_root(repo_dir)
+    ws_root = _get_workspaces_root(project_root)
+
+    if os.path.exists(os.path.join(git_root, ".git")):
+        wt_checkout = _find_branch_worktree_dir(git_root, clean_branch)
+        if wt_checkout and os.path.normcase(os.path.abspath(wt_checkout)) != os.path.normcase(os.path.abspath(git_root)):
+            return wt_checkout
+    else:
+        try:
+            from ngpowers.core.config import discover_git_repos
+            child_repos = discover_git_repos(project_root)
+        except Exception:
+            child_repos = []
+        for repo in child_repos:
+            r_path = repo["path"]
+            wt_checkout = _find_branch_worktree_dir(r_path, clean_branch)
+            if wt_checkout and os.path.normcase(os.path.abspath(wt_checkout)) != os.path.normcase(os.path.abspath(r_path)):
+                return wt_checkout
+
+    db_path = resolve_db_path(repo_dir)
+    if db_path and os.path.isfile(db_path):
+        try:
+            from ngpowers.core.state_db import StateDB
+            with StateDB(db_path) as db:
+                row = db.run_query(
+                    "SELECT worktree_path FROM task_worktrees "
+                    "WHERE branch_name = ? "
+                    "ORDER BY CASE WHEN LOWER(COALESCE(status, '')) = 'active' THEN 0 ELSE 1 END, id DESC LIMIT 1;",
+                    (clean_branch,),
+                    fetch_all=False,
+                )
+            if row and row[0]:
+                raw_wt = str(row[0]).strip()
+                abs_wt = os.path.abspath(raw_wt if os.path.isabs(raw_wt) else os.path.join(project_root, raw_wt))
+                if os.path.isdir(abs_wt):
+                    return abs_wt
+        except Exception:
+            pass
+
+    return os.path.join(ws_root, clean_branch)
+
 def stop_worktree_services(branch_name=None, repo_dir=None, workspace_dir=None, as_json: bool = False):
     """Cross-platform teardown of docker compose services and port status check for a worktree."""
     target_dir = workspace_dir
     if not target_dir:
-        project_root = get_project_root(repo_dir)
-        ws_root = _get_workspaces_root(project_root)
-        target_dir = os.path.join(ws_root, branch_name) if branch_name else project_root
+        if branch_name:
+            target_dir = _resolve_worktree_dir_for_branch(branch_name, repo_dir=repo_dir)
+        else:
+            target_dir = get_project_root(repo_dir)
 
     compose_stopped = False
     compose_msg = "no compose file"

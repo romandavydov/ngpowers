@@ -300,6 +300,7 @@ class TestRegistryConsistency(unittest.TestCase):
             )
         )
         self.assertIn("ngpowers-agent-team", lite_skills)
+        self.assertIn("ngpowers-worktrees", lite_skills)
 
     def test_zero_hardcoded_external_project_references(self):
         forbidden = re.compile(

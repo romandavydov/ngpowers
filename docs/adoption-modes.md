@@ -2,7 +2,7 @@
 
 # NGPowers Adoption Modes: Partial vs. Full Closed-Loop
 
-NGPowers does not force an all-or-nothing rollout. Its **Micro-Kernel + Composable Domain Packs** architecture lets you start with `10` skills for one service (`14` when `include_admin_skills: true`), run **PDLC only** or **AI-PSLC only**, and expand later with a single `ngpowers reconfigure` command.
+NGPowers does not force an all-or-nothing rollout. Its **Micro-Kernel + Composable Domain Packs** architecture lets you start with `10` skills (`pslc-advisory`) or `11` skills (`pdlc-lite`, `15` when `include_admin_skills: true`), run **PDLC only** or **AI-PSLC only**, and expand later with a single `ngpowers reconfigure` command.
 
 ---
 
@@ -15,7 +15,7 @@ flowchart TD
     Q1 -->|"Operations / SRE only (AI-PSLC)"| Q3{"Allowed agent autonomy?"}
     Q1 -->|"Closed-loop PDLC + AI-PSLC"| Q4{"Strict gates & Spec Store?"}
 
-    Q2 -->|"1-3 devs / prototype / low ceremony"| PL["pdlc-lite (10 skills)"]
+    Q2 -->|"1-3 devs / prototype / low ceremony"| PL["pdlc-lite (11 skills)"]
     Q2 -->|"Discovery, PO & design only (PO/BA/SA)"| PD["pdlc-discovery (14 skills)"]
     Q2 -->|"Specs ready, coding & verify only"| PV["pdlc-delivery (18 skills)"]
     Q2 -->|"Full feature & epic delivery"| PS["pdlc-standard (24 skills)"]
@@ -35,7 +35,7 @@ flowchart TD
 
 | Preset | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Skills (of 55) | MCP 2.0 Mode | Case Link |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **10** | `off` / `resources` / `bridge` | [Case 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
+| **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **11** | `off` / `resources` / `bridge` | [Case 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 | **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `off` / `resources` / `bridge` | [Case 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
 | **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **18** | `off` / `resources` / `bridge` | [Case 4: Legacy](cases/04-legacy-onboarding-and-reverse-sdd.md) |
 | **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **24** | `off` / `resources` / `bridge` | [Case 2: Feature](cases/02-full-pdlc-feature-lifecycle.md), [Case 3: Epic](cases/03-epic-decomposition-and-parallel-agents.md) |

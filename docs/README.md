@@ -12,7 +12,7 @@ This hub brings together architecture details, measured engineering benefits, th
 | :--- | :--- | :--- |
 | Understand **how NGPowers works internally**, why it saves tokens, enforces gates, and preserves code quality | [benefits-and-architecture.md](benefits-and-architecture.md) | — |
 | Choose between **PDLC only**, **PSLC only**, or **full E2E**, and `--scope project` vs. `--scope global` | [adoption-modes.md](adoption-modes.md) | Any of the `10` presets |
-| Startup / side project: minimal ceremony, atomic `Fast Track` and `Hotfix` flows | [01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md) | `pdlc-lite` (`10` skills) |
+| Startup / side project: minimal ceremony, atomic `Fast Track` and `Hotfix` flows | [01-solo-and-fast-pdlc-lite.md](cases/01-solo-and-fast-pdlc-lite.md) | `pdlc-lite` (`11` skills) |
 | Build a feature through **Phases 0–4** with SDD 2.0 living & delta specs, TDD, and isolated worktrees | [02-full-pdlc-feature-lifecycle.md](cases/02-full-pdlc-feature-lifecycle.md) | `pdlc-standard` / `pdlc-strict` |
 | Split a large epic into waves, check drift (`run-preflight`), and run **parallel subagents** | [03-epic-decomposition-and-parallel-agents.md](cases/03-epic-decomposition-and-parallel-agents.md) | `pdlc-standard` + `Spec Store` |
 | Onboard a **legacy repo with zero docs**: Reverse-SDD, drift detection, and dishonest tests | [04-legacy-onboarding-and-reverse-sdd.md](cases/04-legacy-onboarding-and-reverse-sdd.md) | `pdlc-standard` / `pdlc-delivery` |

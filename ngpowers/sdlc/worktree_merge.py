@@ -9,6 +9,7 @@ import sys
 from ngpowers.core.config import get_docs_config, get_docs_path
 from ngpowers.core.task_lifecycle import TaskLifecycleFSM
 from ngpowers.sdlc.worktree_fs import (
+    _find_branch_worktree_dir,
     _get_git_repo_root,
     _get_workspaces_root,
     _resolve_repo_dir,
@@ -94,24 +95,6 @@ def commit_pending_worktree_changes(workspace_dir: str, commit_message: str):
     )
     c_ok, _, c_err = run_cmd(["git", "commit", "--no-verify", "-m", commit_message], cwd=workspace_dir)
     return bool(c_ok), c_err
-
-def _find_branch_worktree_dir(repo_root: str, branch_name: str):
-    """Locate the directory where `refs/heads/<branch_name>` is checked out via `git worktree list --porcelain`."""
-    ok, out, _ = run_cmd(["git", "worktree", "list", "--porcelain"], cwd=repo_root)
-    if not ok or not out:
-        return None
-    target_ref = f"refs/heads/{branch_name}"
-    curr_wt = None
-    for raw_line in out.splitlines():
-        line = raw_line.strip()
-        if line.startswith("worktree "):
-            curr_wt = line[len("worktree "):].strip()
-        elif line.startswith("branch ") and curr_wt:
-            if line[len("branch "):].strip() == target_ref and os.path.isdir(curr_wt):
-                return curr_wt
-        elif not line:
-            curr_wt = None
-    return None
 
 def _verify_single_repo_pre_archival_gate(
     repo_root: str,
@@ -350,7 +333,8 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
     if not is_fast_track and task_id and os.path.exists(db_path):
         try:
             from ngpowers.core.state_db import StateDB
-            is_fast_track = (StateDB(db_path).get_task_track(task_id) or "").lower() in ("fast_track", "lite", "hotfix")
+            with StateDB(db_path) as db_tr:
+                is_fast_track = (db_tr.get_task_track(task_id) or "").lower() in ("fast_track", "lite", "hotfix")
         except Exception:
             pass
 
@@ -366,6 +350,16 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
                 return False
             print(f"[OK] Phase 4 Verification Gate passed for task {task_id}.")
         except Exception as e:
+            fail_mode = "closed"
+            try:
+                from ngpowers.core.config import get_governance_config
+                fail_mode = str(get_governance_config(project_root).get("fail_mode", "closed")).strip().lower()
+            except Exception:
+                fail_mode = "closed"
+            if fail_mode == "closed":
+                print(f"Error: Phase 4 Verification Gate error under governance.fail_mode=closed: {e}", file=sys.stderr)
+                print("Use --force to bypass verification gate if needed.", file=sys.stderr)
+                return False
             print(f"Warning: Verification gate check error: {e}", file=sys.stderr)
 
     # 2. Determine target_branch & PR policy from config.yml
@@ -406,7 +400,7 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
     if not co_ok:
         print(f"Error checking out '{target_branch}': {co_err}", file=sys.stderr)
         return False
-    success, stdout, stderr = run_cmd(["git", "merge", branch_name], cwd=git_root)
+    success, stdout, stderr = run_cmd(["git", "merge", branch_name, "--no-ff", "-m", f"Merge branch '{branch_name}' into {target_branch}"], cwd=git_root)
     if not success:
         print(f"Error merging branch '{branch_name}' into '{target_branch}': {stderr}", file=sys.stderr)
         return False
@@ -428,7 +422,8 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
             if os.path.isfile(db_path):
                 try:
                     from ngpowers.core.state_db import StateDB
-                    art_res = StateDB(db_path).get_artifact_dir(task_id)
+                    with StateDB(db_path) as db_art:
+                        art_res = db_art.get_artifact_dir(task_id)
                     if art_res.get("status") == "success" and art_res.get("artifact_dir"):
                         raw_art = art_res["artifact_dir"]
                         active_dir = raw_art if os.path.isabs(raw_art) else os.path.join(project_root, raw_art)
@@ -455,8 +450,8 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
         try:
             if is_fast_track:
                 from ngpowers.core.state_db import StateDB
-                db_ft = StateDB(db_path)
-                db_ft.update_task_state(task_id, phase=4, status="completed")
+                with StateDB(db_path) as db_ft:
+                    db_ft.update_task_state(task_id, phase=4, status="completed")
                 print(f"[OK] Lightweight task {task_id} marked completed.")
             else:
                 from ngpowers.sdlc.archive_task import archive_task
@@ -497,20 +492,20 @@ def _resolve_wave_task_ids(task_ids=None, epic=None, project_root=None, db_path=
 
     if epic and db_path and os.path.isfile(db_path):
         from ngpowers.core.state_db import StateDB
-        db = StateDB(db_path)
         pat = f"%{str(epic).strip()}%"
-        rows = db.run_query(
-            """
-            SELECT t.task_id
-            FROM tasks t
-            LEFT JOIN task_artifacts ta ON t.task_id = ta.task_id
-            WHERE LOWER(COALESCE(t.status, 'active')) NOT IN ('completed', 'archived', 'closed', 'merged', 'cancelled')
-              AND (COALESCE(t.sdd_spec_id, '') LIKE ? OR COALESCE(ta.artifact_dir, '') LIKE ?)
-            ORDER BY t.created_at ASC, t.task_id ASC;
-            """,
-            (pat, pat),
-            fetch_all=True,
-        ) or []
+        with StateDB(db_path) as db:
+            rows = db.run_query(
+                """
+                SELECT t.task_id
+                FROM tasks t
+                LEFT JOIN task_artifacts ta ON t.task_id = ta.task_id
+                WHERE LOWER(COALESCE(t.status, 'active')) NOT IN ('completed', 'archived', 'closed', 'merged', 'cancelled')
+                  AND (COALESCE(t.sdd_spec_id, '') LIKE ? OR COALESCE(ta.artifact_dir, '') LIKE ?)
+                ORDER BY t.created_at ASC, t.task_id ASC;
+                """,
+                (pat, pat),
+                fetch_all=True,
+            ) or []
         for r in rows:
             tid = str(r[0] or "").strip()
             if tid and tid.upper() not in seen:
@@ -547,196 +542,196 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
     from ngpowers.core.config import find_task_worktrees, resolve_repo_target_branch, should_use_pull_requests
     from ngpowers.core.state_db import StateDB
 
-    db = StateDB(db_path)
-    use_pr = should_use_pull_requests(root)
+    with StateDB(db_path) as db:
+        use_pr = should_use_pull_requests(root)
 
-    # Phase A: Pre-flight validation across ALL tasks in the wave (zero mutations)
-    wave_plan = []
-    preflight_errors = []
-    for tid in ordered_tasks:
-        if hasattr(db, "reconcile_task_worktrees"):
-            db.reconcile_task_worktrees(project_root=root, task_id=tid)
-        reg_wts = db.get_task_worktrees(tid, active_only=True) if hasattr(db, "get_task_worktrees") else []
-        db_branch = db.get_task_branch(tid) if hasattr(db, "get_task_branch") else ""
+        # Phase A: Pre-flight validation across ALL tasks in the wave (zero mutations)
+        wave_plan = []
+        preflight_errors = []
+        for tid in ordered_tasks:
+            if hasattr(db, "reconcile_task_worktrees"):
+                db.reconcile_task_worktrees(project_root=root, task_id=tid)
+            reg_wts = db.get_task_worktrees(tid, active_only=True) if hasattr(db, "get_task_worktrees") else []
+            db_branch = db.get_task_branch(tid) if hasattr(db, "get_task_branch") else ""
 
-        wt_targets = []
-        seen_wt = set()
-        for rwt in reg_wts:
-            r_raw = str(rwt.get("repo_dir") or ".")
-            r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root, r_raw))
-            w_raw = str(rwt.get("worktree_path") or "")
-            w_abs = os.path.abspath(w_raw if os.path.isabs(w_raw) else os.path.join(root, w_raw)) if w_raw else ""
-            br = str(rwt.get("branch_name") or db_branch or "").strip()
-            key = (os.path.normcase(r_abs), br)
-            if br and key not in seen_wt:
-                seen_wt.add(key)
-                wt_targets.append({
-                    "repo_abs": r_abs,
-                    "worktree_path": w_abs,
-                    "branch_name": br,
-                    "component": rwt.get("component") or None,
-                })
-
-        if not wt_targets and db_branch:
-            for dwt in find_task_worktrees(root, task_id=tid, branch_name=db_branch, resolved_db=db_path):
-                r_abs = os.path.abspath(dwt.get("repo_root") or root)
-                w_abs = os.path.abspath(dwt["path"])
-                key = (os.path.normcase(r_abs), db_branch)
-                if key not in seen_wt:
+            wt_targets = []
+            seen_wt = set()
+            for rwt in reg_wts:
+                r_raw = str(rwt.get("repo_dir") or ".")
+                r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root, r_raw))
+                w_raw = str(rwt.get("worktree_path") or "")
+                w_abs = os.path.abspath(w_raw if os.path.isabs(w_raw) else os.path.join(root, w_raw)) if w_raw else ""
+                br = str(rwt.get("branch_name") or db_branch or "").strip()
+                key = (os.path.normcase(r_abs), br)
+                if br and key not in seen_wt:
                     seen_wt.add(key)
                     wt_targets.append({
                         "repo_abs": r_abs,
                         "worktree_path": w_abs,
-                        "branch_name": db_branch,
-                        "component": dwt.get("component") or None,
+                        "branch_name": br,
+                        "component": rwt.get("component") or None,
                     })
 
-        if not wt_targets:
-            preflight_errors.append(f"{tid}: no active worktree or branch found")
-            continue
+            if not wt_targets and db_branch:
+                for dwt in find_task_worktrees(root, task_id=tid, branch_name=db_branch, resolved_db=db_path):
+                    r_abs = os.path.abspath(dwt.get("repo_root") or root)
+                    w_abs = os.path.abspath(dwt["path"])
+                    key = (os.path.normcase(r_abs), db_branch)
+                    if key not in seen_wt:
+                        seen_wt.add(key)
+                        wt_targets.append({
+                            "repo_abs": r_abs,
+                            "worktree_path": w_abs,
+                            "branch_name": db_branch,
+                            "component": dwt.get("component") or None,
+                        })
 
-        track = (db.get_task_track(tid) or "").strip().lower()
-        is_fast = tid.startswith(("FAST-", "HOTFIX-")) or track in ("fast_track", "lite", "hotfix")
-        if not force:
-            for wt in wt_targets:
-                w_dir = wt["worktree_path"]
-                if w_dir and os.path.isdir(w_dir):
-                    ok_st, st_out, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=w_dir, quiet=True)
-                    if ok_st and st_out.strip():
-                        dirty = [
-                            ln for ln in st_out.splitlines()
-                            if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
-                        ]
-                        if dirty:
-                            preflight_errors.append(
-                                f"{tid} ({os.path.basename(wt['repo_abs'])}): uncommitted changes in worktree ({len(dirty)} file(s))"
-                            )
-            if not is_fast:
-                try:
-                    from ngpowers.specs.validate_verify import validate_verify
-                    v_res = validate_verify(tid, root, db_path)
-                    if not v_res.get("passed"):
-                        preflight_errors.append(f"{tid}: verify gate failed — {v_res.get('message')}")
-                except Exception as exc:
-                    preflight_errors.append(f"{tid}: verify gate error — {exc}")
-
-        wave_plan.append({"task_id": tid, "targets": wt_targets, "is_fast": is_fast})
-
-    if preflight_errors:
-        payload = {
-            "status": "blocked",
-            "passed": False,
-            "tasks": ordered_tasks,
-            "preflight_errors": preflight_errors,
-            "message": f"Wave merge aborted at pre-flight ({len(preflight_errors)} issue(s)); zero branches merged.",
-        }
-        if as_json:
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-        else:
-            print(f"[BLOCKED] {payload['message']}", file=sys.stderr)
-            for err in preflight_errors:
-                print(f"  - {err}", file=sys.stderr)
-        return payload
-
-    # Phase B: Ordered merge & archival across wave
-    merged_tasks = []
-    results = []
-    for item in wave_plan:
-        tid = item["task_id"]
-        wt_targets = item["targets"]
-        is_fast = item["is_fast"]
-        task_mode = "local_merge"
-
-        for wt in wt_targets:
-            r_abs = wt["repo_abs"]
-            br = wt["branch_name"]
-            has_origin, _, _ = run_cmd(["git", "remote", "get-url", "origin"], cwd=r_abs, quiet=True)
-            if use_pr and not local_merge and has_origin:
-                task_mode = "pull_request"
-                p_ok, _, p_err = run_cmd(["git", "push", "-u", "origin", br], cwd=r_abs)
-                if not p_ok:
-                    payload = {
-                        "status": "error",
-                        "passed": False,
-                        "failed_task": tid,
-                        "merged_tasks": merged_tasks,
-                        "results": results,
-                        "message": f"Failed pushing '{br}' in '{r_abs}': {p_err}",
-                    }
-                    if as_json:
-                        print(json.dumps(payload, indent=2, ensure_ascii=False))
-                    return payload
+            if not wt_targets:
+                preflight_errors.append(f"{tid}: no active worktree or branch found")
                 continue
 
-            t_br = _validate_branch_name(resolve_repo_target_branch(r_abs, root, component=wt["component"]))
-            co_ok, _, co_err = run_cmd(["git", "checkout", t_br], cwd=r_abs)
-            if not co_ok:
-                payload = {
-                    "status": "error",
-                    "passed": False,
-                    "failed_task": tid,
-                    "merged_tasks": merged_tasks,
-                    "results": results,
-                    "message": f"Failed checking out '{t_br}' in '{r_abs}': {co_err}",
-                }
-                if as_json:
-                    print(json.dumps(payload, indent=2, ensure_ascii=False))
-                return payload
-            m_ok, _, m_err = run_cmd(
-                ["git", "merge", br, "--no-ff", "-m", f"Merge branch '{br}' into {t_br}"],
-                cwd=r_abs,
-            )
-            if not m_ok:
-                payload = {
-                    "status": "error",
-                    "passed": False,
-                    "failed_task": tid,
-                    "merged_tasks": merged_tasks,
-                    "results": results,
-                    "message": f"Merge conflict merging '{br}' into '{t_br}' in '{r_abs}': {m_err}",
-                }
-                if as_json:
-                    print(json.dumps(payload, indent=2, ensure_ascii=False))
-                return payload
+            track = (db.get_task_track(tid) or "").strip().lower()
+            is_fast = tid.startswith(("FAST-", "HOTFIX-")) or track in ("fast_track", "lite", "hotfix")
+            if not force:
+                for wt in wt_targets:
+                    w_dir = wt["worktree_path"]
+                    if w_dir and os.path.isdir(w_dir):
+                        ok_st, st_out, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=w_dir, quiet=True)
+                        if ok_st and st_out.strip():
+                            dirty = [
+                                ln for ln in st_out.splitlines()
+                                if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
+                            ]
+                            if dirty:
+                                preflight_errors.append(
+                                    f"{tid} ({os.path.basename(wt['repo_abs'])}): uncommitted changes in worktree ({len(dirty)} file(s))"
+                                )
+                if not is_fast:
+                    try:
+                        from ngpowers.specs.validate_verify import validate_verify
+                        v_res = validate_verify(tid, root, db_path)
+                        if not v_res.get("passed"):
+                            preflight_errors.append(f"{tid}: verify gate failed — {v_res.get('message')}")
+                    except Exception as exc:
+                        preflight_errors.append(f"{tid}: verify gate error — {exc}")
 
-        if task_mode == "local_merge":
-            if is_fast:
-                db.update_task_state(tid, phase=4, status="completed")
+            wave_plan.append({"task_id": tid, "targets": wt_targets, "is_fast": is_fast})
+
+        if preflight_errors:
+            payload = {
+                "status": "blocked",
+                "passed": False,
+                "tasks": ordered_tasks,
+                "preflight_errors": preflight_errors,
+                "message": f"Wave merge aborted at pre-flight ({len(preflight_errors)} issue(s)); zero branches merged.",
+            }
+            if as_json:
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
             else:
-                try:
-                    from ngpowers.sdlc.archive_task import archive_task
-                    arc_res = archive_task(tid, root, db_path, force=force, skip_push=local_merge)
-                    if arc_res.get("status") != "success":
+                print(f"[BLOCKED] {payload['message']}", file=sys.stderr)
+                for err in preflight_errors:
+                    print(f"  - {err}", file=sys.stderr)
+            return payload
+
+        # Phase B: Ordered merge & archival across wave
+        merged_tasks = []
+        results = []
+        for item in wave_plan:
+            tid = item["task_id"]
+            wt_targets = item["targets"]
+            is_fast = item["is_fast"]
+            task_mode = "local_merge"
+
+            for wt in wt_targets:
+                r_abs = wt["repo_abs"]
+                br = wt["branch_name"]
+                has_origin, _, _ = run_cmd(["git", "remote", "get-url", "origin"], cwd=r_abs, quiet=True)
+                if use_pr and not local_merge and has_origin:
+                    task_mode = "pull_request"
+                    p_ok, _, p_err = run_cmd(["git", "push", "-u", "origin", br], cwd=r_abs)
+                    if not p_ok:
                         payload = {
                             "status": "error",
                             "passed": False,
                             "failed_task": tid,
                             "merged_tasks": merged_tasks,
                             "results": results,
-                            "message": f"Archival failed for {tid}: {arc_res.get('message', '')}",
+                            "message": f"Failed pushing '{br}' in '{r_abs}': {p_err}",
                         }
                         if as_json:
                             print(json.dumps(payload, indent=2, ensure_ascii=False))
                         return payload
-                except Exception as exc:
+                    continue
+
+                t_br = _validate_branch_name(resolve_repo_target_branch(r_abs, root, component=wt["component"]))
+                co_ok, _, co_err = run_cmd(["git", "checkout", t_br], cwd=r_abs)
+                if not co_ok:
                     payload = {
                         "status": "error",
                         "passed": False,
                         "failed_task": tid,
                         "merged_tasks": merged_tasks,
                         "results": results,
-                        "message": f"Archival exception for {tid}: {exc}",
+                        "message": f"Failed checking out '{t_br}' in '{r_abs}': {co_err}",
+                    }
+                    if as_json:
+                        print(json.dumps(payload, indent=2, ensure_ascii=False))
+                    return payload
+                m_ok, _, m_err = run_cmd(
+                    ["git", "merge", br, "--no-ff", "-m", f"Merge branch '{br}' into {t_br}"],
+                    cwd=r_abs,
+                )
+                if not m_ok:
+                    payload = {
+                        "status": "error",
+                        "passed": False,
+                        "failed_task": tid,
+                        "merged_tasks": merged_tasks,
+                        "results": results,
+                        "message": f"Merge conflict merging '{br}' into '{t_br}' in '{r_abs}': {m_err}",
                     }
                     if as_json:
                         print(json.dumps(payload, indent=2, ensure_ascii=False))
                     return payload
 
-            for wt in wt_targets:
-                if wt["worktree_path"] and os.path.exists(wt["worktree_path"]):
-                    remove_worktree(wt["branch_name"], repo_dir=wt["repo_abs"], force=True, skip_push=local_merge)
+            if task_mode == "local_merge":
+                if is_fast:
+                    db.update_task_state(tid, phase=4, status="completed")
+                else:
+                    try:
+                        from ngpowers.sdlc.archive_task import archive_task
+                        arc_res = archive_task(tid, root, db_path, force=force, skip_push=local_merge)
+                        if arc_res.get("status") != "success":
+                            payload = {
+                                "status": "error",
+                                "passed": False,
+                                "failed_task": tid,
+                                "merged_tasks": merged_tasks,
+                                "results": results,
+                                "message": f"Archival failed for {tid}: {arc_res.get('message', '')}",
+                            }
+                            if as_json:
+                                print(json.dumps(payload, indent=2, ensure_ascii=False))
+                            return payload
+                    except Exception as exc:
+                        payload = {
+                            "status": "error",
+                            "passed": False,
+                            "failed_task": tid,
+                            "merged_tasks": merged_tasks,
+                            "results": results,
+                            "message": f"Archival exception for {tid}: {exc}",
+                        }
+                        if as_json:
+                            print(json.dumps(payload, indent=2, ensure_ascii=False))
+                        return payload
 
-        merged_tasks.append(tid)
-        results.append({"task_id": tid, "mode": task_mode, "worktrees": len(wt_targets), "status": "merged"})
+                for wt in wt_targets:
+                    if wt["worktree_path"] and os.path.exists(wt["worktree_path"]):
+                        remove_worktree(wt["branch_name"], repo_dir=wt["repo_abs"], force=True, skip_push=local_merge)
+
+            merged_tasks.append(tid)
+            results.append({"task_id": tid, "mode": task_mode, "worktrees": len(wt_targets), "status": "merged"})
 
     payload = {
         "status": "success",
@@ -816,200 +811,214 @@ def merge_streams(
     from ngpowers.core.state_db import StateDB
 
     clean_tid = validate_safe_identifier(task_id, "task_id")
-    db = StateDB(resolved_db)
-    if hasattr(db, "reconcile_task_worktrees"):
-        db.reconcile_task_worktrees(project_root=root, task_id=clean_tid)
+    with StateDB(resolved_db) as db:
+        if hasattr(db, "reconcile_task_worktrees"):
+            db.reconcile_task_worktrees(project_root=root, task_id=clean_tid)
 
-    all_wts = db.get_task_worktrees(clean_tid, active_only=True)
-    stream_wts = [wt for wt in all_wts if str(wt.get("stream") or "").strip()]
-    if not stream_wts:
-        if all_wts:
-            payload = {
-                "status": "noop",
-                "passed": True,
-                "task_id": clean_tid,
-                "merged_streams": [],
-                "integration_worktrees": [
-                    {
-                        "repo_dir": w["repo_dir"],
-                        "branch_name": w["branch_name"],
-                        "worktree_path": w["worktree_path"],
-                    }
-                    for w in all_wts
-                ],
-                "message": f"Task {clean_tid} already uses a unified worktree; no stream merge needed.",
-            }
-        else:
-            payload = {
-                "status": "error",
-                "passed": False,
-                "task_id": clean_tid,
-                "message": f"No active worktrees found for task {clean_tid}.",
-            }
-        if as_json:
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-        return payload
-
-    by_repo = {}
-    for wt in stream_wts:
-        r_raw = str(wt.get("repo_dir") or ".")
-        r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root, r_raw))
-        by_repo.setdefault(os.path.normcase(r_abs), {"repo_abs": r_abs, "repo_rel": r_raw, "streams": []})["streams"].append(wt)
-
-    # Phase A: Zero-Mutation Preflight across all repos & streams
-    preflight_errors = []
-    conflict_reports = []
-    for entry in by_repo.values():
-        entry["streams"].sort(key=lambda w: (_STREAM_MERGE_ORDER.get((w.get("stream") or "").lower(), 99), w.get("stream") or ""))
-        for wt in entry["streams"]:
-            w_dir = wt.get("worktree_path") or ""
-            w_abs = os.path.abspath(w_dir if os.path.isabs(w_dir) else os.path.join(root, w_dir))
-            wt["_abs_wt"] = w_abs
-            if not os.path.isdir(w_abs):
-                preflight_errors.append(f"Missing stream worktree '{wt.get('stream')}' at {w_abs}")
-                continue
-            if not force:
-                ok_st, st_out, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=w_abs, quiet=True)
-                if ok_st and st_out.strip():
-                    dirty = [
-                        ln for ln in st_out.splitlines()
-                        if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
-                    ]
-                    if dirty:
-                        preflight_errors.append(
-                            f"Stream '{wt.get('stream')}' has uncommitted changes ({len(dirty)} file(s)) at {w_abs}"
-                        )
-        if len(entry["streams"]) >= 2:
-            branches = [w["branch_name"] for w in entry["streams"]]
-            clean_ok, confs = _check_branches_merge_clean(entry["repo_abs"], branches)
-            if not clean_ok:
-                conflict_reports.extend(confs)
-
-    if preflight_errors:
-        payload = {
-            "status": "blocked",
-            "passed": False,
-            "task_id": clean_tid,
-            "preflight_errors": preflight_errors,
-            "message": f"Stream merge blocked at preflight ({len(preflight_errors)} issue(s)).",
-        }
-        if as_json:
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-        return payload
-
-    if conflict_reports:
-        payload = {
-            "status": "conflict",
-            "passed": False,
-            "task_id": clean_tid,
-            "conflicts": conflict_reports,
-            "message": f"Merge conflict detected across stream branches for {clean_tid}; zero branches mutated.",
-        }
-        if as_json:
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-        return payload
-
-    # Phase B: Deterministic Task Refinery integration per repository
-    merged_streams = []
-    integration_worktrees = []
-    for entry in by_repo.values():
-        r_abs = entry["repo_abs"]
-        r_rel = entry["repo_rel"]
-        streams = entry["streams"]
-        if len(streams) == 1:
-            sole = streams[0]
-            integration_worktrees.append({
-                "repo_dir": r_rel,
-                "branch_name": sole["branch_name"],
-                "worktree_path": sole["_abs_wt"],
-                "stream": sole.get("stream", ""),
-            })
-            continue
-
-        stream_branches = [s["branch_name"] for s in streams]
-        integ_branch = _validate_branch_name(target_branch_name or f"feat/{clean_tid.lower()}")
-        if integ_branch in stream_branches:
-            integ_branch = _validate_branch_name(f"{integ_branch}-integ")
-
-        base_target = resolve_repo_target_branch(r_abs, root, component=streams[0].get("component") or None)
-        ok_mb, mb_out, _ = run_cmd(["git", "merge-base", stream_branches[0], stream_branches[1]], cwd=r_abs, quiet=True)
-        start_point = mb_out.strip() if ok_mb and mb_out.strip() else base_target
-
-        integ_ws = _resolve_worktree_workspace_dir(root, r_abs, integ_branch, task_id=clean_tid, stream="")
-        if os.path.exists(integ_ws):
-            payload = {
-                "status": "error",
-                "passed": False,
-                "task_id": clean_tid,
-                "message": f"Integration worktree directory already exists: {integ_ws}",
-            }
-            if as_json:
-                print(json.dumps(payload, indent=2, ensure_ascii=False))
-            return payload
-
-        br_exists, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{integ_branch}"], cwd=r_abs, quiet=True)
-        if br_exists:
-            add_cmd = ["git", "worktree", "add", integ_ws, integ_branch]
-        else:
-            add_cmd = ["git", "worktree", "add", integ_ws, "-b", integ_branch, start_point]
-
-        add_ok, _, add_err = run_cmd(add_cmd, cwd=r_abs)
-        if not add_ok:
-            payload = {
-                "status": "error",
-                "passed": False,
-                "task_id": clean_tid,
-                "message": f"Failed creating integration worktree '{integ_branch}': {add_err}",
-            }
-            if as_json:
-                print(json.dumps(payload, indent=2, ensure_ascii=False))
-            return payload
-
-        for swt in streams:
-            s_br = swt["branch_name"]
-            s_name = swt.get("stream") or ""
-            m_ok, m_out, m_err = run_cmd(["git", "merge", "--no-ff", "--no-edit", s_br], cwd=integ_ws)
-            if not m_ok:
-                run_cmd(["git", "merge", "--abort"], cwd=integ_ws, quiet=True)
-                run_cmd(["git", "worktree", "remove", "--force", integ_ws], cwd=r_abs, quiet=True)
+        all_wts = db.get_task_worktrees(clean_tid, active_only=True)
+        stream_wts = [wt for wt in all_wts if str(wt.get("stream") or "").strip()]
+        if not stream_wts:
+            if all_wts:
                 payload = {
-                    "status": "conflict",
+                    "status": "noop",
+                    "passed": True,
+                    "task_id": clean_tid,
+                    "merged_streams": [],
+                    "integration_worktrees": [
+                        {
+                            "repo_dir": w["repo_dir"],
+                            "branch_name": w["branch_name"],
+                            "worktree_path": w["worktree_path"],
+                        }
+                        for w in all_wts
+                    ],
+                    "message": f"Task {clean_tid} already uses a unified worktree; no stream merge needed.",
+                }
+            else:
+                payload = {
+                    "status": "error",
                     "passed": False,
                     "task_id": clean_tid,
-                    "failed_stream": s_name,
-                    "branch": s_br,
-                    "message": f"Merge conflict integrating stream '{s_name}' ({s_br}): {m_err or m_out}",
+                    "message": f"No active worktrees found for task {clean_tid}.",
+                }
+            if as_json:
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return payload
+
+        by_repo = {}
+        for wt in stream_wts:
+            r_raw = str(wt.get("repo_dir") or ".")
+            r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root, r_raw))
+            by_repo.setdefault(os.path.normcase(r_abs), {"repo_abs": r_abs, "repo_rel": r_raw, "streams": []})["streams"].append(wt)
+
+        # Phase A: Zero-Mutation Preflight across all repos & streams
+        preflight_errors = []
+        conflict_reports = []
+        for entry in by_repo.values():
+            entry["streams"].sort(key=lambda w: (_STREAM_MERGE_ORDER.get((w.get("stream") or "").lower(), 99), w.get("stream") or ""))
+            for wt in entry["streams"]:
+                w_dir = wt.get("worktree_path") or ""
+                w_abs = os.path.abspath(w_dir if os.path.isabs(w_dir) else os.path.join(root, w_dir))
+                wt["_abs_wt"] = w_abs
+                if not os.path.isdir(w_abs):
+                    preflight_errors.append(f"Missing stream worktree '{wt.get('stream')}' at {w_abs}")
+                    continue
+                if not force:
+                    ok_st, st_out, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=w_abs, quiet=True)
+                    if ok_st and st_out.strip():
+                        dirty = [
+                            ln for ln in st_out.splitlines()
+                            if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
+                        ]
+                        if dirty:
+                            preflight_errors.append(
+                                f"Stream '{wt.get('stream')}' has uncommitted changes ({len(dirty)} file(s)) at {w_abs}"
+                            )
+            if len(entry["streams"]) >= 2:
+                branches = [w["branch_name"] for w in entry["streams"]]
+                clean_ok, confs = _check_branches_merge_clean(entry["repo_abs"], branches)
+                if not clean_ok:
+                    conflict_reports.extend(confs)
+
+        if preflight_errors:
+            payload = {
+                "status": "blocked",
+                "passed": False,
+                "task_id": clean_tid,
+                "preflight_errors": preflight_errors,
+                "message": f"Stream merge blocked at preflight ({len(preflight_errors)} issue(s)).",
+            }
+            if as_json:
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return payload
+
+        if conflict_reports:
+            payload = {
+                "status": "conflict",
+                "passed": False,
+                "task_id": clean_tid,
+                "conflicts": conflict_reports,
+                "message": f"Merge conflict detected across stream branches for {clean_tid}; zero branches mutated.",
+            }
+            if as_json:
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return payload
+
+        # Phase B: Deterministic Task Refinery integration per repository
+        from ngpowers.sdlc.worktree import _cleanup_single_worktree_dir, _prune_empty_workspace_parents
+        ws_root = _get_workspaces_root(root)
+        merged_streams = []
+        integration_worktrees = []
+        for entry in by_repo.values():
+            r_abs = entry["repo_abs"]
+            r_rel = entry["repo_rel"]
+            streams = entry["streams"]
+            if len(streams) == 1:
+                sole = streams[0]
+                integration_worktrees.append({
+                    "repo_dir": r_rel,
+                    "branch_name": sole["branch_name"],
+                    "worktree_path": sole["_abs_wt"],
+                    "stream": sole.get("stream", ""),
+                })
+                continue
+
+            stream_branches = [s["branch_name"] for s in streams]
+            integ_branch = _validate_branch_name(target_branch_name or f"feat/{clean_tid.lower()}")
+            if integ_branch in stream_branches:
+                integ_branch = _validate_branch_name(f"{integ_branch}-integ")
+
+            base_target = resolve_repo_target_branch(r_abs, root, component=streams[0].get("component") or None)
+            ok_mb, mb_out, _ = run_cmd(["git", "merge-base", stream_branches[0], stream_branches[1]], cwd=r_abs, quiet=True)
+            start_point = mb_out.strip() if ok_mb and mb_out.strip() else base_target
+
+            integ_ws = _resolve_worktree_workspace_dir(root, r_abs, integ_branch, task_id=clean_tid, stream="")
+            if os.path.exists(integ_ws):
+                payload = {
+                    "status": "error",
+                    "passed": False,
+                    "task_id": clean_tid,
+                    "message": f"Integration worktree directory already exists: {integ_ws}",
                 }
                 if as_json:
                     print(json.dumps(payload, indent=2, ensure_ascii=False))
                 return payload
-            merged_streams.append({"stream": s_name, "branch_name": s_br, "repo_dir": r_rel})
 
-        # Clean up merged stream worktrees and branches
-        for swt in streams:
-            s_br = swt["branch_name"]
-            s_ws = swt["_abs_wt"]
-            if os.path.isdir(s_ws):
-                run_cmd(["git", "worktree", "remove", "--force", s_ws], cwd=r_abs, quiet=True)
-            db.update_task_worktree_status(clean_tid, s_br, "removed", repo_dir=r_abs)
-            run_cmd(["git", "branch", "-D", s_br], cwd=r_abs, quiet=True)
+            br_exists, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{integ_branch}"], cwd=r_abs, quiet=True)
+            if br_exists:
+                add_cmd = ["git", "worktree", "add", integ_ws, integ_branch]
+            else:
+                add_cmd = ["git", "worktree", "add", integ_ws, "-b", integ_branch, start_point]
 
-        db.register_task_worktree(
-            task_id=clean_tid,
-            repo_dir=r_rel,
-            branch_name=integ_branch,
-            worktree_path=integ_ws,
-            component=streams[0].get("component") or "",
-            status="active",
-            stream="",
-        )
-        db.run_query("UPDATE tasks SET branch_name = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;", (integ_branch, clean_tid), commit=True)
-        integration_worktrees.append({
-            "repo_dir": r_rel,
-            "branch_name": integ_branch,
-            "worktree_path": integ_ws,
-            "stream": "",
-        })
+            add_ok, _, add_err = run_cmd(add_cmd, cwd=r_abs)
+            if not add_ok:
+                payload = {
+                    "status": "error",
+                    "passed": False,
+                    "task_id": clean_tid,
+                    "message": f"Failed creating integration worktree '{integ_branch}': {add_err}",
+                }
+                if as_json:
+                    print(json.dumps(payload, indent=2, ensure_ascii=False))
+                return payload
+
+            for swt in streams:
+                s_br = swt["branch_name"]
+                s_name = swt.get("stream") or ""
+                m_ok, m_out, m_err = run_cmd(["git", "merge", "--no-ff", "--no-edit", s_br], cwd=integ_ws)
+                if not m_ok:
+                    run_cmd(["git", "merge", "--abort"], cwd=integ_ws, quiet=True)
+                    _cleanup_single_worktree_dir(r_abs, integ_ws)
+                    _prune_empty_workspace_parents(integ_ws, ws_root)
+                    payload = {
+                        "status": "conflict",
+                        "passed": False,
+                        "task_id": clean_tid,
+                        "failed_stream": s_name,
+                        "branch": s_br,
+                        "message": f"Merge conflict integrating stream '{s_name}' ({s_br}): {m_err or m_out}",
+                    }
+                    if as_json:
+                        print(json.dumps(payload, indent=2, ensure_ascii=False))
+                    return payload
+                merged_streams.append({"stream": s_name, "branch_name": s_br, "repo_dir": r_rel})
+
+            # Clean up merged stream worktrees and branches safely (unlink junctions/symlinks first)
+            for swt in streams:
+                s_br = swt["branch_name"]
+                s_ws = swt["_abs_wt"]
+                if os.path.lexists(s_ws) or os.path.isdir(s_ws):
+                    _cleanup_single_worktree_dir(r_abs, s_ws)
+                    _prune_empty_workspace_parents(s_ws, ws_root)
+                db.update_task_worktree_status(clean_tid, s_br, "removed", repo_dir=r_abs)
+                run_cmd(["git", "branch", "-D", s_br], cwd=r_abs, quiet=True)
+
+            from ngpowers.sdlc.worktree import _hydrate_worktree_environment, _write_worktree_task_manifest
+            _hydrate_worktree_environment(root, r_abs, integ_ws, service=streams[0].get("component") or None)
+            task_title = f"Parallel Task for {integ_branch}"
+            try:
+                t_row = db.run_query("SELECT title FROM tasks WHERE task_id = ?;", (clean_tid,), fetch_all=False)
+                if t_row and t_row[0]:
+                    task_title = str(t_row[0]).strip() or task_title
+            except Exception:
+                pass
+            _write_worktree_task_manifest(root, integ_ws, task_id=clean_tid, branch_name=integ_branch, title=task_title, stream_slug="")
+            db.register_task_worktree(
+                task_id=clean_tid,
+                repo_dir=r_rel,
+                branch_name=integ_branch,
+                worktree_path=integ_ws,
+                component=streams[0].get("component") or "",
+                status="active",
+                stream="",
+            )
+            db.run_query("UPDATE tasks SET branch_name = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;", (integ_branch, clean_tid), commit=True)
+            integration_worktrees.append({
+                "repo_dir": r_rel,
+                "branch_name": integ_branch,
+                "worktree_path": integ_ws,
+                "stream": "",
+            })
 
     payload = {
         "status": "success",

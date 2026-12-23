@@ -207,6 +207,138 @@ class TestCoreUtilsAndWorktreePorts(unittest.TestCase):
         self.assertFalse(entries["real_sub"])
         self.assertTrue(entries["linked_sub"])
 
+    def test_setup_worktree_copies_env_without_package_json_preserves_example_and_base_ref(self):
+        repo = self.tmp / "go_repo"
+        repo.mkdir()
+        (repo / ".ngpowers").mkdir()
+        (repo / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\ngit:\n  target_branch: "main"\n',
+            encoding="utf-8",
+        )
+        (repo / ".gitignore").write_text(".env\n", encoding="utf-8")
+        (repo / ".env.example").write_text("PORT=8080\nEXAMPLE=1\n", encoding="utf-8")
+        (repo / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+
+        def _git(*args):
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+        _git("init", "-b", "main")
+        _git("config", "user.name", "Test")
+        _git("config", "user.email", "test@example.com")
+        _git("add", ".")
+        _git("commit", "--no-verify", "-m", "init")
+        (repo / ".env").write_text("PORT=18090\nSECRET_KEY=local\n", encoding="utf-8")
+        _git("checkout", "-b", "side-branch")
+        (repo / "side_only.txt").write_text("side\n", encoding="utf-8")
+        _git("add", "side_only.txt")
+        _git("commit", "--no-verify", "-m", "side")
+
+        self.assertTrue(
+            worktree.setup_worktree("feat/env-go", repo_dir=str(repo), base_ref="main")
+        )
+        wt = repo / ".ngpowers" / "workspaces" / "feat" / "env-go"
+        self.assertTrue((wt / ".env").is_file())
+        env_text = (wt / ".env").read_text(encoding="utf-8")
+        self.assertIn("SECRET_KEY=local", env_text)
+        self.assertNotIn("PORT=18090", env_text)
+        # Tracked .env.example must NOT be overwritten or port-rewritten
+        self.assertEqual((wt / ".env.example").read_text(encoding="utf-8"), "PORT=8080\nEXAMPLE=1\n")
+        # --base-ref main must exclude commits from side-branch
+        self.assertFalse((wt / "side_only.txt").exists())
+
+    def test_stop_worktree_services_resolves_polyrepo_and_stream_branch(self):
+        poly = self.tmp / "poly_root"
+        svc = poly / "services" / "orders-api"
+        svc.mkdir(parents=True)
+        (poly / ".ngpowers").mkdir()
+        (poly / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            'project:\n  type: "polyrepo"\n'
+            'components:\n  orders-api:\n    path: "services/orders-api"\n'
+            'git:\n  target_branch: "main"\n',
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "-C", str(svc), "init", "-b", "main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(svc), "config", "user.name", "Test"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(svc), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+        (svc / "app.py").write_text("print('ok')\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(svc), "add", "."], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(svc), "commit", "--no-verify", "-m", "init"], check=True, capture_output=True)
+
+        self.assertTrue(
+            worktree.setup_worktree(
+                "feat/TASK-900",
+                repo_dir=str(svc),
+                task_id="TASK-900",
+                stream="backend",
+            )
+        )
+        expected_wt = poly / ".ngpowers" / "workspaces" / "TASK-900--backend" / "orders-api"
+        self.assertTrue(expected_wt.is_dir())
+        (expected_wt / ".env").write_text("PORT=19091\n", encoding="utf-8")
+
+        resolved = worktree_fs._resolve_worktree_dir_for_branch("feat/TASK-900--backend", repo_dir=str(poly))
+        self.assertEqual(os.path.normcase(os.path.abspath(resolved)), os.path.normcase(os.path.abspath(str(expected_wt))))
+
+        res = worktree.stop_worktree_services(branch_name="feat/TASK-900--backend", repo_dir=str(poly))
+        self.assertEqual(res["status"], "success")
+        self.assertEqual(res["configured_ports"], [19091])
+        self.assertEqual(os.path.normcase(os.path.abspath(res["workspace_dir"])), os.path.normcase(os.path.abspath(str(expected_wt))))
+
+    def test_slash_branch_worktrees_get_distinct_ports_and_exclude_unignored_env(self):
+        repo = self.tmp / "slash_ports_repo"
+        repo.mkdir()
+        (repo / ".ngpowers").mkdir()
+        (repo / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\ngit:\n  target_branch: "main"\n',
+            encoding="utf-8",
+        )
+        (repo / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+
+        def _git(*args, cwd=repo):
+            return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True)
+
+        _git("init", "-b", "main")
+        _git("config", "user.name", "Test")
+        _git("config", "user.email", "test@example.com")
+        _git("add", ".")
+        _git("commit", "--no-verify", "-m", "init")
+        # Intentionally NOT listed in .gitignore
+        (repo / ".env").write_text("PORT=19200\n", encoding="utf-8")
+
+        self.assertTrue(worktree.setup_worktree("feat/TASK-10", repo_dir=str(repo)))
+        self.assertTrue(worktree.setup_worktree("feat/TASK-11", repo_dir=str(repo)))
+
+        wt1 = repo / ".ngpowers" / "workspaces" / "feat" / "TASK-10"
+        wt2 = repo / ".ngpowers" / "workspaces" / "feat" / "TASK-11"
+        p1 = worktree._collect_env_ports(str(wt1))
+        p2 = worktree._collect_env_ports(str(wt2))
+        self.assertEqual(len(p1), 1)
+        self.assertEqual(len(p2), 1)
+        self.assertNotEqual(p1[0], p2[0], "Concurrent slash-branch worktrees must receive distinct ports")
+
+        # Copied un-gitignored .env must be excluded via git info/exclude so worktree stays clean
+        self.assertEqual(_git("status", "--porcelain", cwd=wt1).stdout.strip(), "")
+        self.assertEqual(_git("status", "--porcelain", cwd=wt2).stdout.strip(), "")
+
+    def test_archive_cli_accepts_local_merge_and_skip_push_flags(self):
+        from ngpowers.sdlc import archive_task
+
+        for flag in ("--local-merge", "--skip-push"):
+            with self.subTest(flag=flag):
+                with mock.patch.object(
+                    archive_task,
+                    "archive_task",
+                    return_value={"status": "success", "archived_dir": "docs/archive/2026/Q4/TASK-1"},
+                ) as m_arc, mock.patch.object(
+                    sys,
+                    "argv",
+                    ["archive_task", "TASK-1", "--dir", str(self.tmp), flag],
+                ):
+                    archive_task.main()
+                self.assertTrue(m_arc.called)
+                self.assertTrue(m_arc.call_args.kwargs["skip_push"])
+
 
 if __name__ == "__main__":
     unittest.main()

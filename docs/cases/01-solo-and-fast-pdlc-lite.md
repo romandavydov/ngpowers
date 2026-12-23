@@ -4,7 +4,7 @@
 
 **Team context:** 1–3 developers maintaining a small SaaS service (`billing-api` in Python/TypeScript). A five-document ceremony per edit is excessive, yet the team needs isolated worktrees, automatic syntax/secret checks, and emergency hotfix postmortems.
 
-**Selected preset:** `pdlc-lite` (`10` default skills with `include_admin_skills: false`, or `14` with `include_admin_skills: true`; MCP 2.0 mode `off` by default — pure CLI-First, or optional `resources` / `bridge`).
+**Selected preset:** `pdlc-lite` (`11` default skills with `include_admin_skills: false`, or `15` with `include_admin_skills: true`; MCP 2.0 mode `off` by default — pure CLI-First, or optional `resources` / `bridge`).
 
 ---
 
@@ -16,7 +16,7 @@ ngpowers install --dir . --preset pdlc-lite --env cursor --non-interactive
 ngpowers doctor --json
 ```
 
-The installer mounts only the `10` core lightweight skills (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`), keeps rare `admin` skills (`ngpowers-bootstrap`, `ngpowers-diagnostics`, etc.) hidden (`include_admin_skills: false`) to preserve Turn-0 budget, omits strict enterprise and AI-PSLC overhead, and writes `.ngpowers/profile.yml` plus the managed `.gitignore` block (`mcp_mode: off`).
+The installer mounts only the `11` core lightweight skills (`ngpowers-agent-team`, `ngpowers-coder`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-security-ciso`, `ngpowers-verify`, `ngpowers-worktrees`), keeps rare `admin` skills (`ngpowers-bootstrap`, `ngpowers-diagnostics`, etc.) hidden (`include_admin_skills: false`) to preserve Turn-0 budget, omits strict enterprise and AI-PSLC overhead, and writes `.ngpowers/profile.yml` plus the managed `.gitignore` block (`mcp_mode: off`).
 
 ---
 

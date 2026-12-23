@@ -12,7 +12,7 @@
 | :--- | :--- | :--- |
 | Понять, **как устроен NGPowers внутри** и за счёт чего экономятся токены, защищаются гейты и удерживается качество кода | [benefits-and-architecture.ru.md](benefits-and-architecture.ru.md) | — |
 | Решить, ставить **только PDLC**, **только PSLC** или **полный E2E**, выбрать `--scope project` или `--scope global` | [adoption-modes.ru.md](adoption-modes.ru.md) | Любой из `10` пресетов |
-| Стартап / пет-проект: минимум церемоний, быстрые правки `Fast Track` и `Hotfix` | [01-solo-and-fast-pdlc-lite.ru.md](cases/01-solo-and-fast-pdlc-lite.ru.md) | `pdlc-lite` (`10` навыков) |
+| Стартап / пет-проект: минимум церемоний, быстрые правки `Fast Track` и `Hotfix` | [01-solo-and-fast-pdlc-lite.ru.md](cases/01-solo-and-fast-pdlc-lite.ru.md) | `pdlc-lite` (`11` навыков) |
 | Разработать фичу по полному циклу **Фаз 0–4** с живыми и дельта-спеками SDD 2.0, TDD и изолированным worktree | [02-full-pdlc-feature-lifecycle.ru.md](cases/02-full-pdlc-feature-lifecycle.ru.md) | `pdlc-standard` / `pdlc-strict` |
 | Разбить крупный эпик на волны подзадач, сверить дрейф (`run-preflight`) и запустить **параллельных субагентов** | [03-epic-decomposition-and-parallel-agents.ru.md](cases/03-epic-decomposition-and-parallel-agents.ru.md) | `pdlc-standard` + `Spec Store` |
 | Подключить NGPowers к **легаси-проекту без документации**: Reverse-SDD, поиск дрейфа и нечестных тестов | [04-legacy-onboarding-and-reverse-sdd.ru.md](cases/04-legacy-onboarding-and-reverse-sdd.ru.md) | `pdlc-standard` / `pdlc-delivery` |

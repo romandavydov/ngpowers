@@ -115,7 +115,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 
 | Пресет | Контур | Глубина / ACP | Навыки | MCP 2.0 (`off` \| `resources` \| `bridge`) | Для чего лучше |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `pdlc-lite` | `pdlc` | `lite` | **10** | `off` (0) / `resources` (5 URI) / `bridge` (1 тул) | Соло-разработка, `Intent-Lite`, `Fast Track`, `Hotfix` |
+| `pdlc-lite` | `pdlc` | `lite` | **11** | `off` (0) / `resources` (5 URI) / `bridge` (1 тул) | Соло-разработка, `Intent-Lite`, `Fast Track`, `Hotfix` |
 | `pdlc-discovery` | `pdlc` | `standard` | **14** | `off` (0) / `resources` (5 URI) / `bridge` (1 тул) | AI Product Owner, декомпозиция, модель угроз |
 | `pdlc-delivery` | `pdlc` | `standard` | **18** | `off` (0) / `resources` (5 URI) / `bridge` (1 тул) | Реализация и верификация по готовым спекам |
 | `pdlc-standard` | `pdlc` | `standard` | **24** | `off` (0) / `resources` (5 URI) / `bridge` (1 тул) | Полный PDLC (`Фазы -1..4`) + CISO + аудит |

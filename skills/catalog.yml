@@ -160,7 +160,7 @@ skills:
   ngpowers-worktrees:
     pack: pdlc
     subscope: delivery
-    min_depth: standard
+    min_depth: lite
     stack: null
     addon: null
   ngpowers-artifact-reverse-generator:

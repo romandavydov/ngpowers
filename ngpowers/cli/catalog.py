@@ -393,7 +393,9 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         aliases=("manage-worktree",),
         examples=(
             "ngpowers worktree --help",
-            "ngpowers worktree spawn feat/TASK-101 --task-id TASK-101",
+            "ngpowers worktree spawn feat/TASK-101 --task-id TASK-101 --base-ref main",
+            "ngpowers worktree merge-streams --task TASK-101 --json",
+            "ngpowers worktree merge-wave --tasks TASK-101,TASK-102 --local-merge --json",
             "ngpowers worktree stop feat/TASK-101 --json",
         ),
     ),
@@ -410,7 +412,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Archive completed task artifacts and finalize task state",
         module="ngpowers.sdlc.archive_task",
         aliases=("archive-task",),
-        examples=("ngpowers archive TASK-101 --json",),
+        examples=(
+            "ngpowers archive TASK-101 --json",
+            "ngpowers archive TASK-101 --local-merge --json",
+        ),
     ),
     CommandSpec(
         name="fast-track",
