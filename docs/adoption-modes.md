@@ -88,7 +88,7 @@ See the hands-on walkthroughs in [Case 10: Lean Harness](cases/10-lean-harness-c
 | Option | `--scope project` (Default) | `--scope global` |
 | :--- | :--- | :--- |
 | **Where skills & assets live** | Linked via selective junctions/symlinks inside project IDE folders (`.cursor/skills/`, `.agents/skills/`, ...) and `.agents/agents/` | Stored in `$NGPOWERS_HOME/skills` and `$NGPOWERS_HOME/agents` (default `~/.ngpowers/`); `--env antigravity` also syncs `~/.agents/skills` and `~/.agents/agents` (with role-scoped `tools:` frontmatter) |
-| **Project config & task state** | Local in `<PROJECT_ROOT>/.ngpowers/` (`config.yml`, `profile.yml`, `state.db`) | Each repository still keeps its own `config.yml` and `state.db` locally under `<PROJECT_ROOT>/.ngpowers/` |
+| **Project config & task state** | Local in `<PROJECT_ROOT>/.ngpowers/` (`config.yml`, `profile.yml`, `state.db`, plus gitignored runtime links) | Each repository keeps its own `config.yml`, `state.db`, and gitignored runtime links under `<PROJECT_ROOT>/.ngpowers/` (no project IDE skill folders) |
 | **Root isolation guard** | Operates at current repository root | `ngpowers.core.config.get_project_root()` ignores `$HOME/.ngpowers` inside nested Git repositories |
 | **Custom template packs** | Drop or fork packs in `<PROJECT_ROOT>/.ngpowers/template-packs/<name>/` (highest precedence) | Drop or fork packs in `$NGPOWERS_HOME/template-packs/<name>/` (default `~/.ngpowers/template-packs/`); copy and rename any folder to reuse it under a new ID |
 | **When to pick** | Different repos pin different NGPowers versions/presets and version IDE integration per project | An organization shares one standard across many services without adding skill directories to every repo |
@@ -142,4 +142,4 @@ Read more on the events addon, storm deduplication, Event Doctor, and Web Cockpi
 ```bash
 ngpowers uninstall --dir .
 ```
-Removes only NGPowers-managed skill symlinks, Git hooks (`.git/hooks/pre-commit`, `post-checkout`, `post-merge`), the managed `.gitignore` block (`# >>> NGPowers managed ignores`), and the `ngpowers-triage` entry in `.vscode/mcp.json`. Custom servers in `.vscode/mcp.json`, your own `AGENTS.md` rules, source code, and `state.db` history stay untouched.
+Removes only NGPowers-managed links, NGPowers-marked Git hooks (`.git/hooks/pre-commit`, `post-checkout`, `post-merge`, `pre-push`, restoring any `*.ngpowers-user-backup` custom hooks across root and configured split repos), the managed `.gitignore` block (`# >>> NGPowers managed ignores`), managed entry-doc marker blocks, and the `ngpowers-triage` entry in `.vscode/mcp.json`. Custom servers in `.vscode/mcp.json`, unmarked user hooks, your own `AGENTS.md` rules, source code, and `state.db` history stay untouched.

@@ -1,12 +1,11 @@
-"""IDE-specific adapters for rules, agents, MCP config, and hooks (Cursor, Antigravity, Claude)."""
+"""IDE-specific adapters for role profiles, rules (Cursor/Windsurf/Antigravity), and entry docs."""
+
+from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import shutil
-import sys
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
@@ -16,17 +15,13 @@ from ngpowers.cli.installer_links import (
     MARKER_START,
     _remove_dir_if_empty,
     _sync_shared_subdir,
-    create_symlink,
     is_junction_or_symlink,
     remove_ngpowers_links,
     remove_single_link,
 )
 from ngpowers.core.config import (
-    discover_split_workspace_roots,
     get_framework_root,
-    get_framework_version,
     get_project_root,
-    load_config,
 )
 
 
@@ -60,6 +55,28 @@ ANTIGRAVITY_AGENT_TOOLS: Dict[str, Tuple[str, ...]] = {
     "ngpowers-product-owner": ANTIGRAVITY_READONLY_AUDIT_TOOLS,
 }
 
+_HOOKS_REEXPORTS = frozenset({
+    "_mcp_server_entry",
+    "_read_framework_version",
+    "_remove_legacy_antigravity_root_manifest",
+    "_remove_managed_skills_json",
+    "_sync_antigravity_discovery",
+    "_clean_antigravity_discovery",
+    "_is_ngpowers_hook_entry",
+    "_clean_claude_hooks",
+    "_sync_claude_hooks",
+    "_clean_cursor_hooks",
+    "_sync_cursor_hooks",
+})
+
+
+def __getattr__(name: str) -> Any:
+    if name in _HOOKS_REEXPORTS:
+        from ngpowers.cli import installer_hooks
+        return getattr(installer_hooks, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def _discover_framework_agents(ngpowers_root: str) -> List[str]:
     """Return sorted NGPowers-managed declarative subagent profile filenames from FRAMEWORK_ROOT/agents."""
     agents_src = os.path.join(ngpowers_root, AGENTS_SUBDIR)
@@ -70,6 +87,7 @@ def _discover_framework_agents(ngpowers_root: str) -> List[str]:
         for fn in os.listdir(agents_src)
         if fn.startswith("ngpowers-") and fn.endswith(".md") and os.path.isfile(os.path.join(agents_src, fn))
     )
+
 
 def _parse_agent_markdown(raw_text: str, filename: str) -> Tuple[Dict[str, Any], str]:
     """Extract YAML frontmatter metadata and markdown body from a declarative agent profile."""
@@ -87,13 +105,9 @@ def _parse_agent_markdown(raw_text: str, filename: str) -> Tuple[Dict[str, Any],
     body = raw_text[match.end():]
     return meta, body
 
+
 def _render_agent_profile_for_env(raw_text: str, filename: str, env_key: Optional[str] = None) -> str:
-    """
-    Adapt agent YAML frontmatter for target IDE conventions while keeping source markdown untouched.
-    Antigravity subagents require explicit `subagent: true`, `mainAgent: false`, and valid built-in
-    component names in `tools: [...]` (omitting non-registry identifiers like `call_mcp_tool`, as
-    workspace/plugin MCP servers are inherited automatically unless disabled).
-    """
+    """Adapt agent YAML frontmatter for target IDE conventions while keeping source markdown untouched."""
     if env_key != "antigravity":
         return raw_text
 
@@ -123,6 +137,7 @@ def _render_agent_profile_for_env(raw_text: str, filename: str, env_key: Optiona
         return f"---\n{fm_yaml}\n{tools_line}\n---\n\n{clean_body}"
     return f"---\n{fm_yaml}\n{tools_line}\n---\n"
 
+
 def _sync_managed_agents(
     agents_dst_dir: str,
     ngpowers_root: str,
@@ -130,10 +145,7 @@ def _sync_managed_agents(
     agent_files: Optional[List[str]] = None,
     env_key: Optional[str] = None,
 ) -> List[str]:
-    """
-    Copies or adapts NGPowers-managed role profiles (`ngpowers-*.md`) into `agents_dst_dir`,
-    auto-cleans stale managed files, and preserves all custom user agent files.
-    """
+    """Copy or adapt NGPowers-managed role profiles (`ngpowers-*.md`), preserving custom user agent files."""
     selected_files = list(agent_files) if agent_files is not None else _discover_framework_agents(ngpowers_root)
     if not selected_files:
         return []
@@ -177,8 +189,9 @@ def _sync_managed_agents(
         installed.append(fn)
     return installed
 
+
 def _remove_managed_agents(agents_dst_dir: str, managed_agents: Optional[set] = None) -> None:
-    """Removes only NGPowers-managed agent profiles from `agents_dst_dir`, preserving user agents."""
+    """Remove only NGPowers-managed agent profiles from `agents_dst_dir`, preserving user agents."""
     if not os.path.lexists(agents_dst_dir) and not is_junction_or_symlink(agents_dst_dir):
         return
     if is_junction_or_symlink(agents_dst_dir):
@@ -193,8 +206,9 @@ def _remove_managed_agents(agents_dst_dir: str, managed_agents: Optional[set] = 
             remove_single_link(os.path.join(agents_dst_dir, item))
     _remove_dir_if_empty(agents_dst_dir)
 
+
 def _group_component_rows(comps: Dict[str, Any]) -> List[Tuple[str, str, str, str]]:
-    """Builds component routing rows, grouping prefix-similar components when len(comps) > 8."""
+    """Build component routing rows, grouping prefix-similar components when len(comps) > 8."""
     raw_rows: List[Tuple[str, str, str, str]] = []
     for name, meta in comps.items():
         if not isinstance(meta, dict):
@@ -231,9 +245,16 @@ def _group_component_rows(comps: Dict[str, Any]) -> List[Tuple[str, str, str, st
                 compact_rows.append((f"`{name}`", f"`{c_path}`", f"`{c_spec}`", f"`{cmd}`"))
     return compact_rows
 
-def render_entry_doc_block(project_root: str, cfg: Dict[str, Any], profile: Dict[str, Any]) -> str:
-    """Renders deterministic Requirement -> Component -> Verify routing and Always-On orchestration block."""
+
+def render_entry_doc_block(
+    project_root: str,
+    cfg: Dict[str, Any],
+    profile: Dict[str, Any],
+    doc_rel: str = "",
+) -> str:
+    """Render deterministic Requirement -> Component -> Verify routing block with portable relative links."""
     base_root = os.path.abspath(project_root or get_project_root())
+    doc_dir = os.path.dirname(os.path.join(base_root, doc_rel)) if doc_rel else base_root
     comps = cfg.get("components") or {}
     scope = profile.get("lifecycle_scope", "pdlc")
     depth = profile.get("pdlc_depth", "standard")
@@ -244,8 +265,8 @@ def render_entry_doc_block(project_root: str, cfg: Dict[str, Any], profile: Dict
     rules_ref = ".ngpowers/rules/ngpowers/RULES.md"
     team_skill_ref = ".ngpowers/skills/ngpowers-agent-team/SKILL.md"
     agents_ref = ".ngpowers/agents/"
-    rules_uri = Path(os.path.join(base_root, rules_ref)).as_uri()
-    team_skill_uri = Path(os.path.join(base_root, team_skill_ref)).as_uri()
+    rules_link = os.path.relpath(os.path.join(base_root, rules_ref), doc_dir).replace("\\", "/")
+    team_skill_link = os.path.relpath(os.path.join(base_root, team_skill_ref), doc_dir).replace("\\", "/")
     mode_hint = (
         "competence-lens switching (`org_mode=solo`)"
         if str(org_mode).lower() == "solo"
@@ -257,11 +278,11 @@ def render_entry_doc_block(project_root: str, cfg: Dict[str, Any], profile: Dict
         "## NGPowers Governing Framework Active",
         "",
         f"- **Profile:** `lifecycle_scope={scope}` | `pdlc_depth={depth}` | `pslc_autonomy={autonomy}` | `org_mode={org_mode}` | `language={language}` | `template_pack={tpl_pack}`",
-        f"- **Rules & Gates:** [{rules_ref}]({rules_uri})",
+        f"- **Rules & Gates:** [{rules_ref}]({rules_link})",
         "",
         "### Multi-Role & Parallel Execution Policy (Always-On)",
         "",
-        f"- **Mode:** {mode_hint}. See [{team_skill_ref}]({team_skill_uri}) and `{agents_ref}` (`ngpowers-*.md`).",
+        f"- **Mode:** {mode_hint}. See [{team_skill_ref}]({team_skill_link}) and `{agents_ref}` (`ngpowers-*.md`).",
         "- **Delegation-by-Default:** Thin Orchestrator (`ngpowers flow` + `ngpowers dispatch`); isolate tasks/streams (up to 5 parallel) and Phase 4 Verify in subagents; switch lenses only when `org_mode=solo`.",
         "",
         "### Component Routing (`Requirement -> Implementation -> Verify`)",
@@ -284,13 +305,15 @@ def render_entry_doc_block(project_root: str, cfg: Dict[str, Any], profile: Dict
     lines.append(MARKER_END)
     return "\n".join(lines)
 
+
 def _strip_marker_block(content: str) -> str:
-    """Removes the managed NGPowers marker block from document content."""
+    """Remove the managed NGPowers marker block from document content."""
     pattern = re.compile(
         r"\n*" + re.escape(MARKER_START) + r"[\s\S]*?" + re.escape(MARKER_END) + r"\n*",
         re.MULTILINE,
     )
     return pattern.sub("\n", content).strip()
+
 
 def _is_framework_symlink_escape(doc_path: str, ngpowers_root: Optional[str] = None) -> bool:
     """Return True if doc_path sits outside FRAMEWORK_ROOT logically but resolves into it via symlink/junction."""
@@ -312,6 +335,7 @@ def _is_framework_symlink_escape(doc_path: str, ngpowers_root: Optional[str] = N
             pass
     return False
 
+
 def _read_clean_cursor_template(ngpowers_root: str) -> Tuple[str, str]:
     """Read FRAMEWORK_ROOT/rules/ngpowers.mdc without any marker block and return (clean_text, sha256)."""
     src_mdc = os.path.join(ngpowers_root, "rules", "ngpowers.mdc")
@@ -323,6 +347,7 @@ def _read_clean_cursor_template(ngpowers_root: str) -> Tuple[str, str]:
     digest = hashlib.sha256(clean.encode("utf-8")).hexdigest() if clean else ""
     return clean, digest
 
+
 def _sync_cursor_rules(
     env_dir: str,
     ngpowers_root: str,
@@ -330,11 +355,7 @@ def _sync_cursor_rules(
     prev_template_sha256: Optional[str] = None,
     materialize_copies: bool = False,
 ) -> Optional[str]:
-    """
-    Ensure .cursor/rules is a real project-local directory (safely unlinking any legacy junction
-    without touching its target), mount .cursor/rules/ngpowers -> FRAMEWORK_ROOT/rules/ngpowers,
-    and materialize a local .cursor/rules/ngpowers.mdc copy from the framework template.
-    """
+    """Sync `.cursor/rules` as a real dir with `.cursor/rules/ngpowers` link and local `ngpowers.mdc` copy."""
     rules_dir = os.path.join(env_dir, "rules")
     if is_junction_or_symlink(rules_dir):
         remove_single_link(rules_dir)
@@ -367,6 +388,7 @@ def _sync_cursor_rules(
                 f.write(tpl_clean + "\n")
 
     return tpl_hash
+
 
 def _cleanup_cursor_rules(
     env_dir: str,
@@ -406,8 +428,81 @@ def _cleanup_cursor_rules(
 
     _remove_dir_if_empty(rules_dir)
 
+
+def _sync_windsurf_rules(
+    env_dir: str,
+    ngpowers_root: str,
+    ensure_ngpowers_link: bool = True,
+    materialize_copies: bool = False,
+) -> None:
+    """Ensure `.windsurf/rules` is a real directory and mount `.windsurf/rules/ngpowers` safely."""
+    rules_dir = os.path.join(env_dir, "rules")
+    if is_junction_or_symlink(rules_dir):
+        remove_single_link(rules_dir)
+    os.makedirs(rules_dir, exist_ok=True)
+
+    if ensure_ngpowers_link:
+        src_ng_sub = os.path.join(ngpowers_root, "rules", "ngpowers")
+        dst_ng_sub = os.path.join(rules_dir, "ngpowers")
+        if os.path.isdir(src_ng_sub):
+            _sync_shared_subdir(src_ng_sub, dst_ng_sub, materialize_copies=materialize_copies)
+
+
+def _cleanup_windsurf_rules(env_dir: str, ngpowers_root: str) -> None:
+    """Safely clean NGPowers links and managed ngpowers.md from `.windsurf/rules`."""
+    rules_dir = os.path.join(env_dir, "rules")
+    if not os.path.lexists(rules_dir) and not is_junction_or_symlink(rules_dir):
+        return
+    if is_junction_or_symlink(rules_dir):
+        remove_single_link(rules_dir)
+        return
+    if not os.path.isdir(rules_dir):
+        return
+
+    remove_ngpowers_links(
+        os.path.join(rules_dir, "ngpowers"),
+        os.path.join(ngpowers_root, "rules", "ngpowers"),
+    )
+    rule_md = os.path.join(rules_dir, "ngpowers.md")
+    if is_junction_or_symlink(rule_md):
+        remove_single_link(rule_md)
+    elif os.path.isfile(rule_md):
+        strip_entry_doc(rule_md)
+
+    _remove_dir_if_empty(rules_dir)
+
+
+def _sync_antigravity_rules(
+    env_dir: str,
+    ngpowers_root: str,
+    include_cursor_mdc: bool = False,
+    materialize_copies: bool = False,
+) -> None:
+    """Sync `.agents/rules` as a real directory containing `.agents/rules/ngpowers/`."""
+    rules_dir = os.path.join(env_dir, "rules")
+    if is_junction_or_symlink(rules_dir):
+        remove_single_link(rules_dir)
+    os.makedirs(rules_dir, exist_ok=True)
+
+    src_ng_sub = os.path.join(ngpowers_root, "rules", "ngpowers")
+    dst_ng_sub = os.path.join(rules_dir, "ngpowers")
+    if os.path.isdir(src_ng_sub):
+        _sync_shared_subdir(src_ng_sub, dst_ng_sub, materialize_copies=materialize_copies)
+
+    dst_mdc = os.path.join(rules_dir, "ngpowers.mdc")
+    if include_cursor_mdc:
+        src_mdc = os.path.join(ngpowers_root, "rules", "ngpowers.mdc")
+        if os.path.isfile(src_mdc):
+            if is_junction_or_symlink(dst_mdc):
+                remove_single_link(dst_mdc)
+            shutil.copy2(src_mdc, dst_mdc)
+    else:
+        if os.path.lexists(dst_mdc) or is_junction_or_symlink(dst_mdc):
+            remove_single_link(dst_mdc)
+
+
 def upsert_entry_doc(doc_path: str, block: str) -> None:
-    """Idempotently inserts or updates the NGPowers managed block without disturbing user content."""
+    """Idempotently insert or update the NGPowers managed block without disturbing user content."""
     if is_junction_or_symlink(doc_path):
         remove_single_link(doc_path)
     if _is_framework_symlink_escape(doc_path):
@@ -431,8 +526,9 @@ def upsert_entry_doc(doc_path: str, block: str) -> None:
     with open(doc_path, "w", encoding="utf-8") as f:
         f.write(updated)
 
+
 def strip_entry_doc(doc_path: str) -> None:
-    """Removes only the managed NGPowers marker block from an IDE entry document."""
+    """Remove only the managed NGPowers marker block from an IDE entry document."""
     if is_junction_or_symlink(doc_path):
         remove_single_link(doc_path)
         return
@@ -442,6 +538,8 @@ def strip_entry_doc(doc_path: str) -> None:
         return
     with open(doc_path, "r", encoding="utf-8", errors="ignore") as f:
         content = f.read()
+    if MARKER_START not in content:
+        return
     updated = _strip_marker_block(content)
     if updated:
         with open(doc_path, "w", encoding="utf-8") as f:
@@ -451,489 +549,3 @@ def strip_entry_doc(doc_path: str) -> None:
             os.unlink(doc_path)
         except OSError:
             pass
-
-def _mcp_server_entry(
-    ngpowers_root: str,
-    target_dir: str,
-    include_stdio_type: bool = False,
-    mcp_mode: str = "resources",
-    ephemeral_uvx: bool = False,
-    ide_key: Optional[str] = None,
-    allow_off: bool = False,
-) -> Dict[str, Any]:
-    """Build MCP 2.0 server entry (--mode resources | bridge, or off when opt-in MCP App is mounted)."""
-    mode = str(mcp_mode or "resources").strip().lower()
-    allowed_modes = ("off", "resources", "bridge") if allow_off else ("resources", "bridge")
-    if mode not in allowed_modes:
-        mode = "resources"
-    if ephemeral_uvx:
-        env_map: Dict[str, str] = {
-            "PROJECT_ROOT": target_dir,
-            "NGPOWERS_MCP_MODE": mode,
-        }
-        if ide_key:
-            env_map["NGPOWERS_IDE"] = str(ide_key).strip().lower()
-        entry: Dict[str, Any] = {
-            "command": "ngpowers",
-            "args": [
-                "mcp",
-                "--mode",
-                mode,
-            ],
-            "env": env_map,
-        }
-    else:
-        env_map = {
-            "FRAMEWORK_ROOT": ngpowers_root,
-            "PROJECT_ROOT": target_dir,
-            "PYTHONPATH": ngpowers_root,
-            "NGPOWERS_MCP_MODE": mode,
-        }
-        if ide_key:
-            env_map["NGPOWERS_IDE"] = str(ide_key).strip().lower()
-        entry = {
-            "command": sys.executable,
-            "args": [
-                "-m",
-                "ngpowers.mcp.server",
-                "--mode",
-                mode,
-            ],
-            "env": env_map,
-        }
-    if include_stdio_type:
-        entry = {"type": "stdio", **entry}
-    return entry
-
-def _read_framework_version(ngpowers_root: str) -> str:
-    """Read NGPowers version via canonical SSOT resolver in load_config."""
-    return get_framework_version(ngpowers_root)
-
-def _remove_legacy_antigravity_root_manifest(env_dir: str) -> None:
-    """Remove legacy NGPowers-copied .agents/plugin.json without touching user files."""
-    legacy_plugin_json = os.path.join(env_dir, "plugin.json")
-    if os.path.isfile(legacy_plugin_json):
-        try:
-            with open(legacy_plugin_json, "r", encoding="utf-8") as f:
-                legacy_meta = json.load(f)
-            if isinstance(legacy_meta, dict) and legacy_meta.get("name") == "ngpowers":
-                os.unlink(legacy_plugin_json)
-        except (OSError, json.JSONDecodeError):
-            pass
-
-def _remove_managed_skills_json(env_dir: str, ngpowers_root: Optional[str] = None) -> None:
-    """Safely remove .agents/skills.json only if it was generated by NGPowers."""
-    skills_json_path = os.path.join(env_dir, "skills.json")
-    if not os.path.isfile(skills_json_path):
-        return
-    try:
-        with open(skills_json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return
-    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
-        return
-
-    fw_root = ngpowers_root or get_framework_root()
-    expected_skills_dir = os.path.normcase(
-        os.path.abspath(os.path.join(fw_root, "skills")).replace("\\", "/")
-    ).rstrip("/")
-
-    is_managed = False
-    for entry in data["entries"]:
-        if not isinstance(entry, dict):
-            continue
-        raw_path = str(entry.get("path") or "").replace("\\", "/").rstrip("/")
-        norm_path = os.path.normcase(raw_path)
-        matches_path = norm_path.endswith("/ngpowers/skills") or norm_path == expected_skills_dir
-        inc = entry.get("include_only")
-        matches_include = (
-            isinstance(inc, list)
-            and len(inc) > 0
-            and all(isinstance(s, str) and s.startswith("ngpowers-") for s in inc)
-        )
-        if matches_path or matches_include:
-            is_managed = True
-            break
-
-    if is_managed:
-        try:
-            os.unlink(skills_json_path)
-        except OSError:
-            pass
-
-def _sync_antigravity_rules(
-    env_dir: str,
-    ngpowers_root: str,
-    include_cursor_mdc: bool = False,
-    materialize_copies: bool = False,
-) -> None:
-    """
-    Syncs `.agents/rules` as a real directory containing `.agents/rules/ngpowers/`
-    and omits Cursor-only `ngpowers.mdc` unless `'cursor'` is enabled in profile IDEs.
-    """
-    rules_dir = os.path.join(env_dir, "rules")
-    if is_junction_or_symlink(rules_dir):
-        remove_single_link(rules_dir)
-    os.makedirs(rules_dir, exist_ok=True)
-
-    src_ng_sub = os.path.join(ngpowers_root, "rules", "ngpowers")
-    dst_ng_sub = os.path.join(rules_dir, "ngpowers")
-    if os.path.isdir(src_ng_sub):
-        _sync_shared_subdir(src_ng_sub, dst_ng_sub, materialize_copies=materialize_copies)
-
-    dst_mdc = os.path.join(rules_dir, "ngpowers.mdc")
-    if include_cursor_mdc:
-        src_mdc = os.path.join(ngpowers_root, "rules", "ngpowers.mdc")
-        if os.path.isfile(src_mdc):
-            if is_junction_or_symlink(dst_mdc):
-                remove_single_link(dst_mdc)
-            shutil.copy2(src_mdc, dst_mdc)
-    else:
-        if os.path.lexists(dst_mdc) or is_junction_or_symlink(dst_mdc):
-            remove_single_link(dst_mdc)
-
-def _sync_antigravity_discovery(
-    env_dir: str,
-    target_dir: str,
-    ngpowers_root: str,
-    mounted_skills: List[str],
-    mcp_profile: str,
-    mcp_mode: str = "off",
-    ephemeral_uvx: bool = False,
-) -> None:
-    """Generate native Antigravity workspace plugin manifests + hooks.json (and optional MCP server config)."""
-    _remove_managed_skills_json(env_dir, ngpowers_root)
-    _remove_legacy_antigravity_root_manifest(env_dir)
-
-    plugin_dir = os.path.join(env_dir, "plugins", "ngpowers-mcp")
-    os.makedirs(plugin_dir, exist_ok=True)
-    plugin_meta = {
-        "name": "ngpowers-mcp",
-        "displayName": f"NGPowers {mcp_profile.upper()} Harness",
-        "description": "Deterministic hooks and optional MCP 2.0 server (off | resources | bridge) for NGPowers.",
-        "version": _read_framework_version(ngpowers_root),
-    }
-    with open(os.path.join(plugin_dir, "plugin.json"), "w", encoding="utf-8") as f:
-        json.dump(plugin_meta, f, indent=2)
-
-    cfg = load_config(target_dir) or {}
-    prof_cfg = cfg.get("profile") if isinstance(cfg.get("profile"), dict) else {}
-    board_cfg = cfg.get("board") if isinstance(cfg.get("board"), dict) else {}
-    cfg_addons = {str(a).strip().lower() for a in (prof_cfg.get("addons") or []) if str(a).strip()}
-    board_mcp_app_active = ("board" in cfg_addons) and bool(board_cfg.get("enabled", False)) and bool(board_cfg.get("mcp_app", False))
-    eff_mcp_mode = str(mcp_mode or "off").strip().lower()
-
-    mcp_cfg_path = os.path.join(plugin_dir, "mcp_config.json")
-    if eff_mcp_mode == "off" and not board_mcp_app_active:
-        if os.path.lexists(mcp_cfg_path):
-            try:
-                os.unlink(mcp_cfg_path)
-            except OSError:
-                pass
-    else:
-        mcp_cfg = {
-            "mcpServers": {
-                "ngpowers-triage": _mcp_server_entry(
-                    ngpowers_root,
-                    target_dir,
-                    include_stdio_type=False,
-                    mcp_mode=eff_mcp_mode,
-                    ephemeral_uvx=ephemeral_uvx,
-                    ide_key="antigravity",
-                    allow_off=board_mcp_app_active,
-                )
-            }
-        }
-        with open(mcp_cfg_path, "w", encoding="utf-8") as f:
-            json.dump(mcp_cfg, f, indent=2)
-
-    hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
-    hooks_enabled = hooks_cfg.get("enabled", True) is not False
-
-    if not hooks_enabled:
-        for fname in ("hooks.json", "run_hook.cmd", "run_hook.sh"):
-            fpath = os.path.join(plugin_dir, fname)
-            if os.path.lexists(fpath):
-                try:
-                    os.unlink(fpath)
-                except OSError:
-                    pass
-        return
-
-    py_exe = sys.executable
-    if os.name == "nt":
-        launcher_path = os.path.join(plugin_dir, "run_hook.cmd")
-        with open(launcher_path, "w", encoding="utf-8", newline="\r\n") as f:
-            if ephemeral_uvx:
-                f.write(
-                    "@echo off\n"
-                    "where ngpowers >nul 2>&1\n"
-                    "if %errorlevel%==0 (\n"
-                    f'  ngpowers agy-hooks --project-root "{target_dir}" %*\n'
-                    "  exit /b %errorlevel%\n"
-                    ")\n"
-                    "echo [NGPowers Hook] 'ngpowers' CLI not found on PATH ^(installed via ephemeral uvx^). Run 'uv tool install ngpowers' for persistent hooks. 1>&2\n"
-                    "exit /b 0\n"
-                )
-            else:
-                f.write(
-                    f'@echo off\nset "PYTHONPATH={ngpowers_root};%PYTHONPATH%"\n'
-                    f'"{py_exe}" -m ngpowers.cli.agy_hooks --project-root "{target_dir}" %*\n'
-                )
-        cmd_prefix = "run_hook.cmd"
-    else:
-        launcher_path = os.path.join(plugin_dir, "run_hook.sh")
-        with open(launcher_path, "w", encoding="utf-8", newline="\n") as f:
-            if ephemeral_uvx:
-                f.write(
-                    "#!/usr/bin/env sh\n"
-                    "if command -v ngpowers >/dev/null 2>&1; then\n"
-                    f'    exec ngpowers agy-hooks --project-root "{target_dir}" "$@"\n'
-                    "fi\n"
-                    "echo \"[NGPowers Hook] 'ngpowers' CLI not found on PATH (installed via ephemeral uvx). Run 'uv tool install ngpowers' for persistent hooks.\" >&2\n"
-                    "exit 0\n"
-                )
-            else:
-                f.write(
-                    f'#!/usr/bin/env sh\nexport PYTHONPATH="{ngpowers_root}:${{PYTHONPATH:-}}"\n'
-                    f'exec "{py_exe}" -m ngpowers.cli.agy_hooks --project-root "{target_dir}" "$@"\n'
-                )
-        try:
-            os.chmod(launcher_path, 0o755)
-        except OSError:
-            pass
-        cmd_prefix = "./run_hook.sh"
-
-    hooks_cfg_out = {
-        "ngpowers-governance": {
-            "SessionStart": [
-                {
-                    "type": "command",
-                    "command": f"{cmd_prefix} --event SessionStart",
-                    "timeout": 5,
-                }
-            ],
-            "PreToolUse": [
-                {
-                    "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|run_command",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": f"{cmd_prefix} --event PreToolUse",
-                            "timeout": 5,
-                        }
-                    ],
-                }
-            ],
-        }
-    }
-    with open(os.path.join(plugin_dir, "hooks.json"), "w", encoding="utf-8") as f:
-        json.dump(hooks_cfg_out, f, indent=2)
-
-def _clean_antigravity_discovery(env_dir: str, ngpowers_root: Optional[str] = None) -> None:
-    """Remove NGPowers Antigravity workspace MCP plugin and legacy NGPowers skills.json, preserving user assets."""
-    _remove_managed_skills_json(env_dir, ngpowers_root)
-    _remove_legacy_antigravity_root_manifest(env_dir)
-
-    plugin_dir = os.path.join(env_dir, "plugins", "ngpowers-mcp")
-    if os.path.exists(plugin_dir):
-        shutil.rmtree(plugin_dir, ignore_errors=True)
-
-    _remove_dir_if_empty(os.path.join(env_dir, "plugins"))
-
-def _is_ngpowers_hook_entry(entry: Any) -> bool:
-    """Return True if a Claude Code or Cursor hook entry runs NGPowers hooks."""
-    if not isinstance(entry, dict):
-        return False
-    cmd = str(entry.get("command") or "")
-    if "ngpowers.cli.agy_hooks" in cmd or "agy_hooks.py" in cmd or "ngpowers agy-hooks" in cmd:
-        return True
-    inner = entry.get("hooks")
-    if isinstance(inner, list):
-        return any(
-            isinstance(h, dict)
-            and (
-                "ngpowers.cli.agy_hooks" in str(h.get("command") or "")
-                or "agy_hooks.py" in str(h.get("command") or "")
-                or "ngpowers agy-hooks" in str(h.get("command") or "")
-            )
-            for h in inner
-        )
-    return False
-
-def _clean_claude_hooks(env_dir: str) -> None:
-    """Remove only NGPowers-managed hooks from .claude/settings.json, preserving user settings."""
-    settings_path = os.path.join(env_dir, "settings.json")
-    if not os.path.isfile(settings_path):
-        return
-    try:
-        with open(settings_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return
-    if not isinstance(data, dict):
-        return
-
-    hooks = data.get("hooks")
-    if not isinstance(hooks, dict):
-        return
-
-    changed = False
-    for ev_key in ("SessionStart", "PreToolUse"):
-        ev_list = hooks.get(ev_key)
-        if isinstance(ev_list, list):
-            filtered = [item for item in ev_list if not _is_ngpowers_hook_entry(item)]
-            if len(filtered) != len(ev_list):
-                changed = True
-            if filtered:
-                hooks[ev_key] = filtered
-            else:
-                hooks.pop(ev_key, None)
-
-    if not hooks:
-        data.pop("hooks", None)
-    if not changed and data:
-        return
-
-    if not data:
-        try:
-            os.unlink(settings_path)
-        except OSError:
-            pass
-    else:
-        with open(settings_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-
-def _sync_claude_hooks(env_dir: str, target_dir: str, ngpowers_root: str) -> None:
-    """Install/update NGPowers SessionStart & PreToolUse hooks in .claude/settings.json."""
-    cfg = load_config(target_dir) or {}
-    hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
-    if hooks_cfg.get("enabled", True) is False:
-        _clean_claude_hooks(env_dir)
-        return
-
-    settings_path = os.path.join(env_dir, "settings.json")
-    data: Dict[str, Any] = {}
-    if os.path.isfile(settings_path):
-        try:
-            with open(settings_path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-            if isinstance(loaded, dict):
-                data = loaded
-        except (OSError, json.JSONDecodeError):
-            data = {}
-
-    if not isinstance(data.get("hooks"), dict):
-        data["hooks"] = {}
-    hooks = data["hooks"]
-
-    ss_entry = {
-        "matcher": "startup",
-        "hooks": [
-            {
-                "type": "command",
-                "command": "ngpowers agy-hooks --format claude --event SessionStart",
-                "timeout": 5,
-            }
-        ],
-    }
-    ptu_entry = {
-        "matcher": "Edit|Write|MultiEdit|Bash",
-        "hooks": [
-            {
-                "type": "command",
-                "command": "ngpowers agy-hooks --format claude --event PreToolUse",
-                "timeout": 5,
-            }
-        ],
-    }
-
-    for ev_key, new_entry in (("SessionStart", ss_entry), ("PreToolUse", ptu_entry)):
-        cur_list = hooks.get(ev_key) if isinstance(hooks.get(ev_key), list) else []
-        cleaned = [item for item in cur_list if not _is_ngpowers_hook_entry(item)]
-        cleaned.append(new_entry)
-        hooks[ev_key] = cleaned
-
-    os.makedirs(env_dir, exist_ok=True)
-    with open(settings_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-
-def _clean_cursor_hooks(env_dir: str) -> None:
-    """Remove only NGPowers-managed hooks from .cursor/hooks.json, preserving user hooks."""
-    hooks_path = os.path.join(env_dir, "hooks.json")
-    if not os.path.isfile(hooks_path):
-        return
-    try:
-        with open(hooks_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return
-    if not isinstance(data, dict):
-        return
-
-    hooks = data.get("hooks")
-    if not isinstance(hooks, dict):
-        return
-
-    for ev_key in ("beforeShellExecution", "preToolUse"):
-        ev_list = hooks.get(ev_key)
-        if isinstance(ev_list, list):
-            filtered = [item for item in ev_list if not _is_ngpowers_hook_entry(item)]
-            if filtered:
-                hooks[ev_key] = filtered
-            else:
-                hooks.pop(ev_key, None)
-
-    if not hooks:
-        try:
-            os.unlink(hooks_path)
-        except OSError:
-            pass
-    else:
-        with open(hooks_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-
-def _sync_cursor_hooks(env_dir: str, target_dir: str, ngpowers_root: str) -> None:
-    """Install/update NGPowers beforeShellExecution & preToolUse hooks in .cursor/hooks.json."""
-    cfg = load_config(target_dir) or {}
-    hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
-    if hooks_cfg.get("enabled", True) is False:
-        _clean_cursor_hooks(env_dir)
-        return
-
-    hooks_path = os.path.join(env_dir, "hooks.json")
-    data: Dict[str, Any] = {"version": 1, "hooks": {}}
-    if os.path.isfile(hooks_path):
-        try:
-            with open(hooks_path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-            if isinstance(loaded, dict):
-                data = loaded
-        except (OSError, json.JSONDecodeError):
-            data = {"version": 1, "hooks": {}}
-
-    data.setdefault("version", 1)
-    if not isinstance(data.get("hooks"), dict):
-        data["hooks"] = {}
-    hooks = data["hooks"]
-
-    shell_entry = {
-        "command": "ngpowers agy-hooks --format cursor --event beforeShellExecution",
-        "timeout": 5,
-    }
-    tool_entry = {
-        "command": "ngpowers agy-hooks --format cursor --event preToolUse",
-        "matcher": "Edit|Write|MultiEdit|Bash|Shell",
-        "timeout": 5,
-    }
-
-    for ev_key, new_entry in (("beforeShellExecution", shell_entry), ("preToolUse", tool_entry)):
-        cur_list = hooks.get(ev_key) if isinstance(hooks.get(ev_key), list) else []
-        cleaned = [item for item in cur_list if not _is_ngpowers_hook_entry(item)]
-        cleaned.append(new_entry)
-        hooks[ev_key] = cleaned
-
-    os.makedirs(env_dir, exist_ok=True)
-    with open(hooks_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)

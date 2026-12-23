@@ -88,7 +88,7 @@ flowchart TD
 | Параметр | `--scope project` (по умолчанию) | `--scope global` |
 | :--- | :--- | :--- |
 | **Где лежат навыки и ассеты** | Пробрасываются селективными Junctions/симлинками внутрь IDE-папки проекта (`.cursor/skills/`, `.agents/skills/`, ...) и `.agents/agents/` | Размещаются в `$NGPOWERS_HOME/skills` и `$NGPOWERS_HOME/agents` (по умолчанию `~/.ngpowers/`); для `--env antigravity` также синхронизируются `~/.agents/skills` и `~/.agents/agents` (с адаптированным `tools:` frontmatter) |
-| **Конфигурация и состояние задачи** | Локально в `<PROJECT_ROOT>/.ngpowers/` (`config.yml`, `profile.yml`, `state.db`) | Проект всё равно хранит свой `config.yml` и `state.db` локально в `<PROJECT_ROOT>/.ngpowers/` |
+| **Конфигурация и состояние задачи** | Локально в `<PROJECT_ROOT>/.ngpowers/` (`config.yml`, `profile.yml`, `state.db`, а также runtime-линки в `.gitignore`) | Проект хранит свой `config.yml`, `state.db` и runtime-линки в `.gitignore` локально в `<PROJECT_ROOT>/.ngpowers/` (без проектных IDE-папок навыков) |
 | **Защита от перехвата корня** | Работает на уровне текущего репозитория | `ngpowers.core.config.get_project_root()` игнорирует `$HOME/.ngpowers` при работе во вложенных Git-репозиториях |
 | **Пользовательские пакеты шаблонов** | Копируйте или форкайте пакеты в `<PROJECT_ROOT>/.ngpowers/template-packs/<name>/` (высший приоритет) | Копируйте или форкайте пакеты в `$NGPOWERS_HOME/template-packs/<name>/` (по умолчанию `~/.ngpowers/template-packs/`); скопируйте и переименуйте папку для переиспользования под новым ID |
 | **Когда выбирать** | Разные проекты используют разные версии/пресеты NGPowers и нужно версионировать структуру интеграции на проект | В организации много сервисов одного стандарта, а локальный репозиторий не хочется перегружать десятками директорий навыков |
@@ -142,4 +142,4 @@ ngpowers reconfigure --dir . --board off --env antigravity
 ```bash
 ngpowers uninstall --dir .
 ```
-Удаляет только созданные NGPowers симлинки навыков, Git-хуки (`.git/hooks/pre-commit`, `post-checkout`, `post-merge`), управляемую секцию `.gitignore` (`# >>> NGPowers managed ignores`) и запись `ngpowers-triage` в `.vscode/mcp.json`. Ваши пользовательские серверы в `.vscode/mcp.json`, собственные правила в `AGENTS.md`, исходный код и история `state.db` не затрагиваются.
+Удаляет только созданные NGPowers ссылки, помеченные Git-хуки NGPowers (`.git/hooks/pre-commit`, `post-checkout`, `post-merge`, `pre-push` с восстановлением резервных копий `*.ngpowers-user-backup` в корневом и настроенных split-репозиториях), управляемую секцию `.gitignore` (`# >>> NGPowers managed ignores`), служебные блоки маркеров в entry-doc и запись `ngpowers-triage` в `.vscode/mcp.json`. Пользовательские серверы в `.vscode/mcp.json`, непомеченные собственные хуки, правила в `AGENTS.md`, исходный код и история `state.db` не затрагиваются.

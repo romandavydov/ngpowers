@@ -97,11 +97,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Launch interactive setup wizard for a project",
         module="ngpowers.cli.installer",
-        usage="ngpowers init [--dir DIR] [--env IDE...] [--preset PRESET] [--lang en|ru] [--template-pack NAME]",
+        usage="ngpowers init [--dir DIR] [--env IDE...] [--preset PRESET] [--scope project|global] [--lang en|ru] [--template-pack NAME] [--non-interactive]",
         examples=(
             "ngpowers init",
             "ngpowers init --lang ru --dir ./my-app --env cursor antigravity",
-            "ngpowers init --template-pack acme-team --non-interactive",
+            "ngpowers init --template-pack team-pack --non-interactive",
         ),
         common=True,
     ),
@@ -110,7 +110,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Install NGPowers links, skills, rules, and CLI into a project",
         module="ngpowers.cli.installer",
-        usage="ngpowers install [--dir DIR] [--env IDE...] [--preset PRESET] [--lang en|ru] [--template-pack NAME] [--mcp-mode off|resources|bridge]",
+        usage="ngpowers install [--dir DIR] [--env IDE...] [--preset PRESET] [--scope project|global] [--mcp-mode off|resources|bridge] [--lang en|ru] [--template-pack NAME] [--non-interactive]",
         examples=(
             "ngpowers install --dir . --env antigravity --mcp-mode off",
             "ngpowers install --dir . --env antigravity --mcp-mode resources",
@@ -124,7 +124,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Refresh NGPowers directory links, hooks, and config schema",
         module="ngpowers.cli.installer",
-        usage="ngpowers update [--dir DIR] [--env IDE...] [--quiet]",
+        usage="ngpowers update [--dir DIR] [--env IDE...] [--preset PRESET] [--check-update] [--quiet] [--json]",
         examples=(
             "ngpowers update",
             "ngpowers update --dir ./my-app --quiet",
@@ -136,7 +136,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Remove NGPowers links and managed hooks from a project",
         module="ngpowers.cli.installer",
-        usage="ngpowers uninstall [--dir DIR] [--env IDE...]",
+        usage="ngpowers uninstall [--dir DIR] [--json]",
         examples=("ngpowers uninstall --dir .",),
     ),
     CommandSpec(
@@ -144,8 +144,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Reconfigure IDE integrations, preset, and governance options",
         module="ngpowers.cli.installer",
-        usage="ngpowers reconfigure [--dir DIR] [--preset PRESET] [--lang en|ru] [--template-pack NAME]",
-        examples=("ngpowers reconfigure --preset e2e-strict",),
+        usage="ngpowers reconfigure [--dir DIR] [--preset PRESET] [--env IDE...] [--scope project|global] [--mcp-mode off|resources|bridge] [--events on|off] [--board on|off] [--lang en|ru] [--template-pack NAME]",
+        examples=(
+            "ngpowers reconfigure --preset e2e-strict",
+            "ngpowers reconfigure --dir . --env cursor antigravity --mcp-mode resources --non-interactive",
+        ),
     ),
     CommandSpec(
         name="templates",
@@ -156,8 +159,8 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         usage="ngpowers templates <list|show|fork|use|validate> [OPTIONS]",
         examples=(
             "ngpowers templates list",
-            "ngpowers templates fork en acme-team --scope global",
-            "ngpowers templates use acme-team",
+            "ngpowers templates fork en team-pack --scope global",
+            "ngpowers templates use team-pack",
             "ngpowers templates validate",
         ),
     ),

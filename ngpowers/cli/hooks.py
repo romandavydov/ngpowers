@@ -7,13 +7,36 @@ Enables automatic state hydration and SDLC quality gates across team workflow.
 
 import os
 import shlex
+import shutil
 import sys
 import stat
 
 from ngpowers.core.config import AGENT_ENV_DIRS, get_project_root, get_framework_root, is_ephemeral_uvx_runtime
 
+NGPOWERS_HOOK_MARKERS = ("# NGPowers Git Hook:", "# NGPowers Pre-Push Gate:")
+USER_HOOK_BACKUP_SUFFIX = ".ngpowers-user-backup"
+
+USER_HOOK_CHAIN_BLOCK = """USER_HOOK="$(dirname "$0")/{hook_name}.ngpowers-user-backup"
+if [ -f "$USER_HOOK" ]; then
+    if [ -x "$USER_HOOK" ]; then
+        "$USER_HOOK" "$@" || exit $?
+    else
+        sh "$USER_HOOK" "$@" || exit $?
+    fi
+fi
+"""
+
 HOOK_TEMPLATE = """#!/bin/sh
 # NGPowers Git Hook: {hook_name}
+
+USER_HOOK="$(dirname "$0")/{hook_name}.ngpowers-user-backup"
+if [ -f "$USER_HOOK" ]; then
+    if [ -x "$USER_HOOK" ]; then
+        "$USER_HOOK" "$@" || exit $?
+    else
+        sh "$USER_HOOK" "$@" || exit $?
+    fi
+fi
 
 if command -v ngpowers >/dev/null 2>&1; then
     ngpowers {cli_cmd} "$@"
@@ -44,6 +67,15 @@ PYTHONPATH="{framework_root}${{PYTHONPATH:+:$PYTHONPATH}}" "$PYTHON_EXEC" -m {ta
 EPHEMERAL_HOOK_TEMPLATE = """#!/bin/sh
 # NGPowers Git Hook: {hook_name} (ephemeral uvx fallback-safe mode)
 
+USER_HOOK="$(dirname "$0")/{hook_name}.ngpowers-user-backup"
+if [ -f "$USER_HOOK" ]; then
+    if [ -x "$USER_HOOK" ]; then
+        "$USER_HOOK" "$@" || exit $?
+    else
+        sh "$USER_HOOK" "$@" || exit $?
+    fi
+fi
+
 if command -v ngpowers >/dev/null 2>&1; then
     ngpowers {cli_cmd} "$@"
     exit $?
@@ -53,6 +85,39 @@ echo "[NGPowers Hook] 'ngpowers' CLI not found on PATH (project was initialized 
 echo "[NGPowers Hook] Run 'uv tool install ngpowers && ngpowers update' for persistent Git hooks." >&2
 exit 0
 """
+
+
+def is_ngpowers_git_hook(hook_path: str) -> bool:
+    """Return True if hook_path is a regular file containing an NGPowers hook header marker."""
+    if not os.path.isfile(hook_path):
+        return False
+    try:
+        with open(hook_path, "r", encoding="utf-8", errors="replace") as f:
+            head = f.read(4096)
+    except OSError:
+        return False
+    return any(marker in head for marker in NGPOWERS_HOOK_MARKERS)
+
+
+def _backup_user_hook_if_needed(hook_path: str) -> bool:
+    """Back up a non-NGPowers user hook once before installing the NGPowers wrapper."""
+    if not os.path.isfile(hook_path) or is_ngpowers_git_hook(hook_path):
+        return False
+    backup_path = hook_path + USER_HOOK_BACKUP_SUFFIX
+    if not os.path.exists(backup_path):
+        shutil.copy2(hook_path, backup_path)
+    return True
+
+
+def _inject_user_hook_chain(content: str, hook_name: str) -> str:
+    """Insert portable user-hook chaining block after the shebang line when absent."""
+    if USER_HOOK_BACKUP_SUFFIX in content:
+        return content
+    chain_block = USER_HOOK_CHAIN_BLOCK.format(hook_name=hook_name)
+    lines = content.splitlines(keepends=True)
+    if lines and lines[0].startswith("#!"):
+        return lines[0] + chain_block + "\n" + "".join(lines[1:])
+    return chain_block + "\n" + content
 
 
 def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_root=""):
@@ -74,6 +139,7 @@ def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_ro
         )
 
     try:
+        _backup_user_hook_if_needed(hook_path)
         with open(hook_path, 'w', newline='\n', encoding='utf-8') as f:
             f.write(content)
 
@@ -113,8 +179,9 @@ def install_hooks_in_dir(git_dir, include_pre_push=False):
         if os.path.isfile(src_pre_push):
             dst_pre_push = os.path.join(hooks_dir, "pre-push")
             try:
+                _backup_user_hook_if_needed(dst_pre_push)
                 with open(src_pre_push, "r", encoding="utf-8") as sf:
-                    pp_content = sf.read()
+                    pp_content = _inject_user_hook_chain(sf.read(), "pre-push")
                 with open(dst_pre_push, "w", newline="\n", encoding="utf-8") as df:
                     df.write(pp_content)
                 if os.name != "nt":
@@ -168,6 +235,67 @@ def install_git_hook(git_dir):
                 installed_any = True
 
     return installed_any
+
+
+def uninstall_hooks_in_dir(git_dir):
+    """Remove NGPowers-managed Git hooks in git_dir and restore backed-up user hooks."""
+    result = {"removed": [], "restored": [], "preserved": []}
+    git_dir = os.path.abspath(git_dir)
+    if os.path.basename(os.path.normpath(git_dir)) != ".git":
+        candidate_git = os.path.join(git_dir, ".git")
+        if os.path.isdir(candidate_git):
+            git_dir = candidate_git
+        else:
+            return result
+
+    hooks_dir = os.path.join(git_dir, "hooks")
+    if not os.path.isdir(hooks_dir):
+        return result
+
+    for hook_name in ("pre-commit", "post-merge", "post-checkout", "pre-push"):
+        hook_path = os.path.join(hooks_dir, hook_name)
+        if not os.path.lexists(hook_path):
+            continue
+        if is_ngpowers_git_hook(hook_path):
+            try:
+                os.unlink(hook_path)
+            except OSError:
+                continue
+            backup_path = hook_path + USER_HOOK_BACKUP_SUFFIX
+            if os.path.isfile(backup_path):
+                try:
+                    os.replace(backup_path, hook_path)
+                    result["restored"].append(hook_name)
+                    print(f"[OK] Restored custom Git {hook_name} hook from backup.")
+                except OSError:
+                    result["removed"].append(hook_name)
+                    print(f"[OK] Removed NGPowers Git {hook_name} hook.")
+            else:
+                result["removed"].append(hook_name)
+                print(f"[OK] Removed NGPowers Git {hook_name} hook.")
+        else:
+            result["preserved"].append(hook_name)
+            print(f"[SKIP] Preserved custom Git {hook_name} hook (not NGPowers-managed).")
+    return result
+
+
+def uninstall_git_hook(target_dir):
+    """Remove NGPowers-managed Git hooks across target_dir and configured split/child repos."""
+    target_dir = os.path.abspath(target_dir)
+    summary = {"repos": [], "removed": 0, "restored": 0, "preserved": 0}
+    seen = set()
+    for repo_dir in [target_dir] + _collect_configured_git_repos(target_dir):
+        norm = os.path.normcase(os.path.abspath(repo_dir))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        res = uninstall_hooks_in_dir(repo_dir)
+        if res["removed"] or res["restored"] or res["preserved"]:
+            summary["repos"].append({"root": repo_dir, **res})
+            summary["removed"] += len(res["removed"])
+            summary["restored"] += len(res["restored"])
+            summary["preserved"] += len(res["preserved"])
+    return summary
 
 
 def main():

@@ -435,7 +435,7 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertIn("ngpowers-security.md", res["installed_agents"])
 
         # All IDE entry docs get the Always-On Multi-Role & Parallel Execution block
-        for doc_rel in ("CLAUDE.md", ".cursor/rules/ngpowers.mdc", "AGENTS.md", "GEMINI.md", ".windsurfrules"):
+        for doc_rel in ("CLAUDE.md", ".cursor/rules/ngpowers.mdc", "AGENTS.md", "GEMINI.md", ".windsurf/rules/ngpowers.md"):
             doc_txt = Path(proj, doc_rel).read_text(encoding="utf-8")
             self.assertIn("Multi-Role & Parallel Execution Policy (Always-On)", doc_txt, f"Missing policy in {doc_rel}")
             self.assertIn("org_mode=small_team", doc_txt, f"Missing org_mode in {doc_rel}")
@@ -834,6 +834,180 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertTrue((Path(proj) / ".agents" / "scripts" / "custom.py").is_file())
         self.assertTrue(install_agent_env.is_junction_or_symlink(opencode_custom_link))
         self.assertTrue((Path(opencode_custom_link) / "keep.py").is_file())
+
+    def test_uninstall_removes_only_ngpowers_git_hooks_and_preserves_custom_hooks(self):
+        proj = os.path.join(self.tmp.name, "uninstall_hooks_proj")
+        hooks_dir = Path(proj, ".git", "hooks")
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+
+        install_agent_env.install_ngpowers(
+            proj,
+            selected_envs=["cursor"],
+            install_cli=False,
+            preset="pdlc-lite",
+            quiet=True,
+        )
+
+        # Verify NGPowers hooks were installed and replace pre-commit with a custom hook
+        pre_commit = hooks_dir / "pre-commit"
+        post_merge = hooks_dir / "post-merge"
+        post_checkout = hooks_dir / "post-checkout"
+        pre_push = hooks_dir / "pre-push"
+        self.assertTrue(pre_commit.is_file())
+        self.assertTrue(post_merge.is_file())
+        self.assertTrue(post_checkout.is_file())
+
+        custom_content = "#!/bin/sh\necho custom-hook\n"
+        pre_commit.write_text(custom_content, encoding="utf-8")
+        pre_push.write_text("#!/bin/sh\n# NGPowers Pre-Push Gate:\nexit 0\n", encoding="utf-8")
+
+        install_agent_env.uninstall_ngpowers(proj)
+
+        self.assertTrue(pre_commit.is_file())
+        self.assertEqual(pre_commit.read_text(encoding="utf-8"), custom_content)
+        self.assertFalse(post_merge.exists())
+        self.assertFalse(post_checkout.exists())
+        self.assertFalse(pre_push.exists())
+
+    def test_should_run_wizard_respects_explicit_env_and_scope_overrides(self):
+        import argparse
+
+        def _ns(**kwargs):
+            defaults = {
+                "org_mode": None,
+                "agent_roster": None,
+                "include_admin_skills": None,
+                "mcp_mode": None,
+                "lang": None,
+                "template_pack": None,
+                "scope": None,
+                "env": None,
+                "events": None,
+                "onboard_pslc": False,
+                "board": None,
+                "board_port": None,
+                "board_launch": None,
+                "board_driver": None,
+                "board_mcp_app": None,
+                "interactive": False,
+                "non_interactive": False,
+                "preset": None,
+            }
+            defaults.update(kwargs)
+            return argparse.Namespace(**defaults)
+
+        self.assertTrue(install_agent_env._should_run_wizard(_ns(), "init", True))
+        self.assertTrue(install_agent_env._should_run_wizard(_ns(), "reconfigure", True))
+        self.assertFalse(install_agent_env._should_run_wizard(_ns(), "init", False))
+        self.assertFalse(install_agent_env._should_run_wizard(_ns(env=["cursor"]), "reconfigure", True))
+        self.assertFalse(install_agent_env._should_run_wizard(_ns(scope="global"), "init", True))
+        self.assertFalse(install_agent_env._should_run_wizard(_ns(onboard_pslc=True), "init", True))
+        self.assertTrue(install_agent_env._should_run_wizard(_ns(interactive=True, env=["cursor"]), "install", True))
+        self.assertTrue(install_agent_env._should_run_wizard(_ns(interactive=True, events="on"), "init", True))
+        self.assertTrue(install_agent_env._should_run_wizard(_ns(interactive=True, board="on"), "reconfigure", True))
+        self.assertFalse(install_agent_env._should_run_wizard(_ns(interactive=True, non_interactive=True), "init", True))
+
+        # Action flag conflicts must fail closed
+        import argparse
+        parser = argparse.ArgumentParser()
+        def _act_ns(action=None, init=False, reconfigure=False, update=False, uninstall=False):
+            return argparse.Namespace(action=action, init=init, reconfigure=reconfigure, update=update, uninstall=uninstall)
+        self.assertEqual(install_agent_env._resolve_action(parser, _act_ns()), "install")
+        self.assertEqual(install_agent_env._resolve_action(parser, _act_ns(action="init")), "init")
+        self.assertEqual(install_agent_env._resolve_action(parser, _act_ns(update=True)), "update")
+        with self.assertRaises(SystemExit):
+            install_agent_env._resolve_action(parser, _act_ns(init=True, update=True))
+        with self.assertRaises(SystemExit):
+            install_agent_env._resolve_action(parser, _act_ns(action="init", update=True))
+
+    def test_custom_git_hook_backup_chaining_restore_and_split_repo_uninstall(self):
+        root_proj = Path(self.tmp.name, "hook_chain_root")
+        child_repo = root_proj / "services" / "orders-api"
+        (root_proj / ".git" / "hooks").mkdir(parents=True, exist_ok=True)
+        (child_repo / ".git" / "hooks").mkdir(parents=True, exist_ok=True)
+        (root_proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (root_proj / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\ncomponents:\n  orders-api:\n    path: "services/orders-api"\n',
+            encoding="utf-8",
+        )
+
+        custom_hook = "#!/bin/sh\necho user-pre-commit\n"
+        (root_proj / ".git" / "hooks" / "pre-commit").write_text(custom_hook, encoding="utf-8")
+
+        install_agent_env.install_ngpowers(
+            str(root_proj),
+            selected_envs=["claude"],
+            install_cli=False,
+            preset="pdlc-lite",
+            quiet=True,
+        )
+
+        root_pre = root_proj / ".git" / "hooks" / "pre-commit"
+        root_backup = root_proj / ".git" / "hooks" / "pre-commit.ngpowers-user-backup"
+        child_pre = child_repo / ".git" / "hooks" / "pre-commit"
+        self.assertTrue(root_backup.is_file())
+        self.assertEqual(root_backup.read_text(encoding="utf-8"), custom_hook)
+        self.assertIn("pre-commit.ngpowers-user-backup", root_pre.read_text(encoding="utf-8"))
+        self.assertTrue(child_pre.is_file())
+
+        install_agent_env.uninstall_ngpowers(str(root_proj))
+
+        self.assertFalse(root_backup.exists())
+        self.assertTrue(root_pre.is_file())
+        self.assertEqual(root_pre.read_text(encoding="utf-8"), custom_hook)
+        self.assertFalse(child_pre.exists())
+
+    def test_windsurf_migration_vscode_copilot_mcp_scoping_and_manifestless_uninstall(self):
+        proj = Path(self.tmp.name, "ide_modern_proj")
+        proj.mkdir(parents=True, exist_ok=True)
+        (proj / ".windsurfrules").write_text(
+            "# User windsurf note\n"
+            f"{install_agent_env.MARKER_START}\nold block\n{install_agent_env.MARKER_END}\n",
+            encoding="utf-8",
+        )
+        (proj / "CLAUDE.md").write_text("# Pure user Claude doc\n", encoding="utf-8")
+
+        # Pure claude install with mcp_mode=resources must NOT create spurious .vscode/mcp.json
+        claude_proj = Path(self.tmp.name, "pure_claude_mcp")
+        claude_proj.mkdir(parents=True, exist_ok=True)
+        install_agent_env.install_ngpowers(
+            str(claude_proj),
+            selected_envs=["claude"],
+            install_cli=False,
+            preset="pdlc-lite",
+            mcp_mode="resources",
+            quiet=True,
+        )
+        self.assertFalse((claude_proj / ".vscode" / "mcp.json").exists())
+
+        # Windsurf + VS Code install migrates legacy .windsurfrules, writes .windsurf/rules/ngpowers.md,
+        # writes .github/copilot-instructions.md, and creates .vscode/mcp.json
+        install_agent_env.install_ngpowers(
+            str(proj),
+            selected_envs=["windsurf", "vscode"],
+            install_cli=False,
+            preset="pdlc-lite",
+            mcp_mode="resources",
+            quiet=True,
+        )
+        ws_legacy = (proj / ".windsurfrules").read_text(encoding="utf-8")
+        self.assertIn("# User windsurf note", ws_legacy)
+        self.assertNotIn(install_agent_env.MARKER_START, ws_legacy)
+        ws_rule = (proj / ".windsurf" / "rules" / "ngpowers.md").read_text(encoding="utf-8")
+        self.assertIn("../../.ngpowers/rules/ngpowers/RULES.md", ws_rule)
+        self.assertNotIn("file:///", ws_rule)
+        copilot_txt = (proj / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+        self.assertIn("../.ngpowers/rules/ngpowers/RULES.md", copilot_txt)
+        self.assertTrue((proj / ".vscode" / "mcp.json").is_file())
+
+        # Delete .installed_manifest.json and verify fallback cleanup still strips markers
+        # while preserving unmarked user docs
+        (proj / ".ngpowers" / ".installed_manifest.json").unlink()
+        install_agent_env.uninstall_ngpowers(str(proj))
+        self.assertFalse((proj / ".windsurf" / "rules" / "ngpowers.md").exists())
+        self.assertFalse((proj / ".github" / "copilot-instructions.md").exists())
+        self.assertFalse((proj / ".vscode" / "mcp.json").exists())
+        self.assertEqual((proj / "CLAUDE.md").read_text(encoding="utf-8"), "# Pure user Claude doc\n")
 
 
 if __name__ == "__main__":

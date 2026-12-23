@@ -344,7 +344,7 @@ class TestRegistryConsistency(unittest.TestCase):
         import ngpowers.mcp.server as mcp_server
 
         allowed_names = set(mcp_server.get_tools_for_mode("bridge"))
-        tool_re = re.compile(r"\bngpowers_[a-z0-9_]+\b")
+        tool_re = re.compile(r"(?<!\.)\bngpowers_[a-z0-9_]+\b")
         targets = list((ROOT / "rules").rglob("*.md*")) + list((ROOT / "skills").glob("*/SKILL.md"))
         drift = {}
         for p in sorted(targets):

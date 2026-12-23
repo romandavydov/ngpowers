@@ -391,7 +391,7 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         by_spec_after = {r["spec_file"]: r for r in res_drift["results"]}
         self.assertIn("services/auth/auth.py", by_spec_after["services/auth/auth.spec.md"]["newer_code_files"])
 
-    def test_bug7_render_entry_doc_block_emits_valid_absolute_file_uris(self):
+    def test_bug7_render_entry_doc_block_emits_portable_relative_links(self):
         proj = self.tmp / "bug7_gemini uri"
         proj.mkdir(parents=True, exist_ok=True)
         install_agent_env.install_ngpowers(
@@ -405,13 +405,13 @@ class TestPolyrepo7Bugs(unittest.TestCase):
         cursor_txt = (proj / ".cursor" / "rules" / "ngpowers.mdc").read_text(encoding="utf-8")
 
         for doc_txt in (gemini_txt, cursor_txt):
-            self.assertNotIn("file:///.ngpowers/", doc_txt)
-            expected_rules_uri = (proj / ".ngpowers" / "rules" / "ngpowers" / "RULES.md").as_uri()
-            expected_team_uri = (proj / ".ngpowers" / "skills" / "ngpowers-agent-team" / "SKILL.md").as_uri()
-            self.assertIn(f"[.ngpowers/rules/ngpowers/RULES.md]({expected_rules_uri})", doc_txt)
-            self.assertIn(f"[.ngpowers/skills/ngpowers-agent-team/SKILL.md]({expected_team_uri})", doc_txt)
+            self.assertNotIn("file:///", doc_txt)
+        self.assertIn("[.ngpowers/rules/ngpowers/RULES.md](.ngpowers/rules/ngpowers/RULES.md)", gemini_txt)
+        self.assertIn("[.ngpowers/skills/ngpowers-agent-team/SKILL.md](.ngpowers/skills/ngpowers-agent-team/SKILL.md)", gemini_txt)
+        self.assertIn("[.ngpowers/rules/ngpowers/RULES.md](../../.ngpowers/rules/ngpowers/RULES.md)", cursor_txt)
+        self.assertIn("[.ngpowers/skills/ngpowers-agent-team/SKILL.md](../../.ngpowers/skills/ngpowers-agent-team/SKILL.md)", cursor_txt)
 
-        # Verify validate_spec accepts the generated file:/// URIs in strict mode (no BROKEN_GROUND_TRUTH_LINK)
+        # Verify validate_spec accepts the generated portable links in strict mode (no BROKEN_GROUND_TRUTH_LINK)
         val = validate_spec.validate_spec_file(str(proj / "GEMINI.md"), project_root=str(proj), strict=True)
         broken = [iss for iss in val["issues"] if iss["rule"] == "BROKEN_GROUND_TRUTH_LINK"]
         self.assertEqual(broken, [], f"Broken ground-truth links in GEMINI.md: {broken}")
