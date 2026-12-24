@@ -57,7 +57,7 @@ Every PRD MUST cover all 7 sections:
 - All code identifiers, API methods, DB schemas, and code comments MUST be in **English**.
 - PRD prose, descriptions, and explanations MUST follow `profile.language` in `.ngpowers/config.yml` (**English by default**; Russian when `profile.language: ru`) and [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) (check via `ngpowers check-doc-slop --file <artifact_dir>/prd.md`).
 - Follow clean code, SOLID, and KISS; remove dead code and avoid unrequested backward compatibility.
-- **Grill-Me Protocol:** If requirements are vague or incomplete, you **MUST** run an interactive interview (3–5 targeted questions in the user's language, or suggest `/grill-me`) before drafting the full PRD.
+- **Grill-Me Protocol:** If requirements are vague or incomplete, you **MUST** run an interactive interview (3–5 targeted questions in the user's language, or suggest `/ngpowers-grill-me`) before drafting the full PRD.
 - **PRD Validation:** After generating `prd.md`, MUST validate structure and `file:///` links:
   ```bash
   ngpowers validate-prd --file <artifact_dir>/prd.md

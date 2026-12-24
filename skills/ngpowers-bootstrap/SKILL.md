@@ -39,7 +39,7 @@ Initializes NGPowers in a single service, library, monorepo, or multi-repo works
         - If E2E suites were NOT found, explicitly ask if they exist in an external directory or sibling repo and record `path`/`command` if enabled. **If absent, set `enabled: false` in `verify.testing_tiers` and MUST NOT fabricate non-existent E2E tests or commands.**
      5. **Task docs path (`docs/` vs `.ngpowers/docs/`) & Git mode (`local` vs `separate_repo`).**
      6. **AI-PSLC Runtime & Readiness (if `lifecycle_scope` is `pslc` or `e2e`):**
-        - Confirm auto-detected `pslc.runtime.mode`, target (`namespace` / `stack` / `compose_file`), and `governance.org_mode` (`solo` vs `small_team` vs `enterprise`).
+        - Confirm auto-detected `pslc.runtime.mode`, target (`namespace` / `stack` / `compose_file`), and `profile.org_mode` (`solo` | `small_team` | `platform_enabling`).
         - If `detect-runtime` reports `recommend_pdlc_only: true` (local-only / CLI / library with no deploy runtime), ask whether to switch to `pdlc`-only (`ngpowers reconfigure --preset pdlc-standard`) or use `pslc.runtime.mode: release_artifact`.
      7. **Product Owner Context & Observability (if `lifecycle_scope` is `pdlc` or `e2e` and `pdlc_subscope` is `all` or `discovery`):**
         - Run `ngpowers backlog setup --detect-only --json` to auto-detect observability hints (Prometheus, Grafana, Loki, OpenSearch/Kibana/PVS, Sentry, ClickHouse, Alertmanager, Datadog, PostHog, Zabbix, Tempo/Jaeger) and check `docs/product/product_context.md`.

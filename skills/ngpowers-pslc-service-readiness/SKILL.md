@@ -47,7 +47,7 @@ ngpowers service sync --file .ngpowers/services/api.yml --json
 ngpowers service orr --service <service_id> --strict --json
 ```
 The gate deterministically verifies:
-1. **Ownership & Bus-Factor** (`bus_factor >= 2` for `tier0`/`tier1` in team modes; automatically relaxed to `>= 1` when `governance.org_mode: solo` or overridden via `pslc.orr.min_bus_factor` / passport `min_bus_factor`)
+1. **Ownership & Bus-Factor** (`bus_factor >= 2` for `tier0`/`tier1` in team modes; automatically relaxed to `>= 1` when `profile.org_mode: solo` or overridden via `pslc.orr.min_bus_factor` / passport `min_bus_factor`)
 2. **SLO & Error Budget Policy**
 3. **Rollback Plan Existence & DR (RPO/RTO)** *(DR relaxed for `pslc.runtime.mode: release_artifact` / `local_dev`)*
 4. **Dependencies & Protected Processes**

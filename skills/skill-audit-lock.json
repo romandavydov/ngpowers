@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:00:56.723978+00:00",
+  "generated_at": "2026-12-24T19:08:24.476394+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -32,7 +32,7 @@
       "SKILL.md": "afe0b7399a8f71766b4f31f6d2030e85b926f20665e0752ca9b7caae8b69d9f6"
     },
     "ngpowers-bootstrap": {
-      "SKILL.md": "3767a8fc899f0de48f6014def4c3a2fbc9ddb3f1288cd633046b5393bc3963c4",
+      "SKILL.md": "a17c1243ab27eeb6938468bb22f5d0f870eb54f351a42c98c72221b386a31e59",
       "references/bootstrap-deep-scan.md": "03dc5627235e46406ca6d451742c5a0465270504aa28965e8a708360a169afea"
     },
     "ngpowers-bundle-optimizer": {
@@ -108,7 +108,7 @@
       "SKILL.md": "99f1c43ff37509789419aedde8e3f21c10ced719e21ec59319607fb7335407c6"
     },
     "ngpowers-grill-me": {
-      "SKILL.md": "f6bdca16dbb61c363eb40b932001344218be4177c699634ad9e06ca13f3d1a40"
+      "SKILL.md": "385d2a4e78baebe7a6ba844e7af38c5b668d8ded8c891bae6536348fc6a3abb7"
     },
     "ngpowers-js-security-scanner": {
       "SKILL.md": "2e96958fcbb2f1daf44394a66648d6ff3afa586f152bab6eccb4d77f3c31b483",
@@ -141,7 +141,7 @@
       "references/advanced-patterns.md": "6af07554cd7e31767908de03c37058f9a13a8f9a7176a54ce5514c7d12cd2232"
     },
     "ngpowers-prd-generator": {
-      "SKILL.md": "98301e7abfd78caf143d74fab55ec071220c7e40628f38cc0c8f1924d53d96c5"
+      "SKILL.md": "267155f2cd5fe80a121ab02c321b557d11e09084257314b6888ed22ec545083e"
     },
     "ngpowers-product-discovery": {
       "SKILL.md": "840d345ed4370afb3473285a43a6b940945cf158c5eeb68a4bc41cb870e1fb50",
@@ -164,7 +164,7 @@
       "SKILL.md": "daffdcbeb55a3a3f879efb6e3c4c07a0f52ec18ea4d686e7c97db8da702194a4"
     },
     "ngpowers-pslc-service-readiness": {
-      "SKILL.md": "be5e135721dac11af5ae2498dbb191b95f7e9673a3ec4de4a5ba44095ac231d9"
+      "SKILL.md": "1a5bbb2c2196dd3299a0297a3ce774c9121b27758c68907dc950a95aaa227ce5"
     },
     "ngpowers-pslc-triage": {
       "SKILL.md": "f7e9dfd2dc70ce639b7155d32b7d93cde9dd6c1e159267b5efc9cc4f4c430003"
