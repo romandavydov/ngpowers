@@ -81,7 +81,3 @@ suppressions:
   rule_id: EXT-SP-PE1
   path: SKILL.md
   reason: ngpowers-update documents upgrading the installed framework files.
-- skill: ngpowers-verify
-  rule_id: EXT-SP-EA2
-  path: SKILL.md
-  reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.

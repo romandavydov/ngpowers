@@ -124,8 +124,8 @@ def _verify_single_repo_pre_archival_gate(
     # 2. Determine target_branch dynamically from config.yml (component-aware in polyrepos)
     target_branch = "master"
     try:
-        from ngpowers.core.config import get_target_branch
-        cfg_branch = get_target_branch(cfg_root, component=component)
+        from ngpowers.core.config import get_target_branch, resolve_repo_target_branch
+        cfg_branch = resolve_repo_target_branch(repo_root, cfg_root, component=component) or get_target_branch(cfg_root, component=component)
         if cfg_branch:
             target_branch = cfg_branch
     except Exception:
@@ -190,7 +190,7 @@ def _verify_single_repo_pre_archival_gate(
     # 5. Merge branch_name into target_branch if not already merged
     if not is_ancestor:
         print(f"Branch '{branch_name}' is not yet merged into target branch '{target_branch}' in '{repo_root}'. Merging locally now...")
-        co_ok, _, co_err = run_cmd(["git", "checkout", target_branch], cwd=repo_root)
+        co_ok, _, co_err = run_cmd(["git", "switch", target_branch], cwd=repo_root)
         if co_ok:
             merged_ok, stdout, stderr = run_cmd(
                 ["git", "merge", branch_name, "--no-ff", "-m", f"Merge branch '{branch_name}' into {target_branch}"],
@@ -396,7 +396,7 @@ def merge_worktree(branch_name, force=False, repo_dir=None, local_merge=False):
 
     # 3. Perform local Git Merge into target_branch
     print(f"Merging branch '{branch_name}' into target branch '{target_branch}'...")
-    co_ok, _, co_err = run_cmd(["git", "checkout", target_branch], cwd=git_root)
+    co_ok, _, co_err = run_cmd(["git", "switch", target_branch], cwd=git_root)
     if not co_ok:
         print(f"Error checking out '{target_branch}': {co_err}", file=sys.stderr)
         return False
@@ -664,7 +664,7 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
                     continue
 
                 t_br = _validate_branch_name(resolve_repo_target_branch(r_abs, root, component=wt["component"]))
-                co_ok, _, co_err = run_cmd(["git", "checkout", t_br], cwd=r_abs)
+                co_ok, _, co_err = run_cmd(["git", "switch", t_br], cwd=r_abs)
                 if not co_ok:
                     payload = {
                         "status": "error",

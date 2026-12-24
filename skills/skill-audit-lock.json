@@ -1,17 +1,17 @@
 {
-  "generated_at": "2026-12-24T18:03:16.311629+00:00",
+  "generated_at": "2026-12-24T18:08:48.400592+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
       "SKILL.md": "6a00b30475a8593d2cbb1fb0300329f9517f9d80fe9de355f3db8301a95978c1",
-      "references/cli-and-ides.md": "ac5ddb62996b2c6e3fba954a46e7414244ebd7abe6db5be0cbe1e05065740520"
+      "references/cli-and-ides.md": "44efb4ba61122f66f7330c98493194f07882caadf01f73faa6404117ec17e3b7"
     },
     "ngpowers-agent-team": {
       "SKILL.md": "716ae63371c2941453364249b842297738eaa4c9a146d91598d72cac858c130f",
       "references/ide-adapters.md": "c6b860284e3a37e2b0b281f64f9d8c5dcc57f4bc112cb9e4cadc40d832f42ed4"
     },
     "ngpowers-api-specs-builder": {
-      "SKILL.md": "9d1af0eda99348e911fc250af40828f72ad2fa845c6d36a29327bf245812252e"
+      "SKILL.md": "d354494b133b6d4462df0dd4a8330c575b8b0ff8a183c27099c26dda2c79489d"
     },
     "ngpowers-architecture-resilience-audit": {
       "SKILL.md": "5dde08bbeb3498aae8545575193fcfc1ae5a39a5cf9a67def35d09d56f41e384"
@@ -49,7 +49,7 @@
       "SKILL.md": "2ae8d65ab9fb2907ea634d9e02fd3464a24269b663e8189f28fd7883a3f4cfbe"
     },
     "ngpowers-coder": {
-      "SKILL.md": "143869f906db7aa549952ab49028f5c6b432ac6d8c3e2a45b374522e0f23fd25"
+      "SKILL.md": "e0f76f0efb9f0696655e6ccae948ba1d28699b5d5be9ce49b41c5703d307aa59"
     },
     "ngpowers-csharp": {
       "SKILL.md": "90f8155e9f61fb39827abb6229f0305f7f7da51ffda9844b59ba1a165da12043",
@@ -72,7 +72,7 @@
       "SKILL.md": "6dc9f0d1b2fa71f91c12faac8c673bffa86c2d6ca2512546ee3362d5af314fa7"
     },
     "ngpowers-doc-craft": {
-      "SKILL.md": "6a95f0f9bc0650bbd88fed2978de88a08e37ee4dc032a5d8c8840ae8e744f2de",
+      "SKILL.md": "d0c6c11fd7b784ea7fd773dc2f383a958c9e95f46bc5774d92afc5d3a35f8624",
       "references/artifact-profiles.md": "f3a13a456a6a0cb54d2ec82ab4095f3a1a8e179b56d2a6ea569b26d742b6b1ab",
       "references/scoring-rubric.md": "64d91c6b4da92605aacaad08c88c9511cc51e54cbd2e1755476dec55c465ca7c",
       "references/slop-patterns-en.md": "5f87eb981b5ae6071c54f5a22ed1e6426e18ffc6382e9a3f9bbd72969178046b",
@@ -85,11 +85,11 @@
       "SKILL.md": "a3fb9f721fcb3dd07ef329ebe4db45f46e26127b48fcbb294e6e912bcecd60a8"
     },
     "ngpowers-frontend": {
-      "SKILL.md": "2f83251307c5a127a903149755560c8ff9e027fea38688b661240825debc172e",
+      "SKILL.md": "d49bc8d505c86cc524e3db69cd5080c689cb1cd88d85627316877bbce8f4233a",
       "references/testing-pyramid.md": "8b0b8181d6542792db3f729350d6f3580efca183a07fffc746ef40cdaceec7b1"
     },
     "ngpowers-git": {
-      "SKILL.md": "51c8815f47c5bdc73746c72213694916d639349987a83e0596059f13e726771c"
+      "SKILL.md": "cc3ab9316093eb15ece56ee0ff4d9af0daa55a0cfbb2bb562c7bba3ccae91993"
     },
     "ngpowers-go": {
       "SKILL.md": "9d8f3aca6a84ba07c7b555a09ce9c364b87d401e849b868cd8a7570be1b50931",
@@ -109,7 +109,7 @@
       "SKILL.md": "a32b28ae726118c6c3df1538c55cd25a35b6778a468c6a42c96f35ac22cde5ad"
     },
     "ngpowers-learn": {
-      "SKILL.md": "ecc1488ca55336f996f41bf07e352e5f539a701f23da892a400365fd810ec59e",
+      "SKILL.md": "5be118264e02bd451cb314884947fc20b3a6ca9c4775f57c92072910aa703e58",
       "references/proposal_template.md": "47d88455e9346070cad1ba832e46d000911cf42598c3c178976396f995b58ab9"
     },
     "ngpowers-mutation-testing": {
@@ -123,7 +123,7 @@
       "examples/Dockerfile": "c7e85cf636e5bd0ca59c655a10c4d95852a25b8c1215b93ec0e0053b44ad55c0"
     },
     "ngpowers-plan": {
-      "SKILL.md": "9e12753da4452fc1c42fb1ecec514f9bb46121dc49238ad2eac322f014047610"
+      "SKILL.md": "a5bf45fb71aa2a382dc4c15d3c56acb20831077558357d436fafae3fa39177ec"
     },
     "ngpowers-playwright-e2e": {
       "SKILL.md": "b7aab53bcbc1148782742f741555dca93266a4389ecb57b8b429063d7813923e",
@@ -133,30 +133,30 @@
       "SKILL.md": "98301e7abfd78caf143d74fab55ec071220c7e40628f38cc0c8f1924d53d96c5"
     },
     "ngpowers-product-discovery": {
-      "SKILL.md": "0f9309e387a6fbf145635c9af80b4b986ad34baa86d0357ff3b2721b1ec7f72f",
+      "SKILL.md": "840d345ed4370afb3473285a43a6b940945cf158c5eeb68a4bc41cb870e1fb50",
       "references/ost_and_scoring_guide.md": "26f21b6f424d85a1356464f96e7f57b1eabd91a9a2e5f99ad3d5abf16f39671a"
     },
     "ngpowers-pslc-change-risk": {
-      "SKILL.md": "23f74dd5e4eab99aa7d40d836375f921158e6dce8b1299c8a5e2f681ef458bb4",
+      "SKILL.md": "c4e60f2ebdc46ae41110924459285de1e8842cb809551ee31d64686aff459e34",
       "references/deploy-and-rollout-protocol.md": "52896636ad252ee68692a6396288b1cbf839921ac57d255956d0b50927fd8f30"
     },
     "ngpowers-pslc-drills": {
-      "SKILL.md": "56bd0c16363116b6e4485d1d36c569e297a830c2bb4cfa31929cf0b3958b6c24"
+      "SKILL.md": "d8738e28328630433b9283bc32954d4c558ac01c5b0d28e80786488befed2314"
     },
     "ngpowers-pslc-incident": {
       "SKILL.md": "822fae8e9ad6fa28ba6f9ef6b5327fceb841f4339c95ba1afbae17fe62f4d2a2"
     },
     "ngpowers-pslc-knowledge": {
-      "SKILL.md": "d087a3cb6952ebb100d529b332d00614eb4256c60ae7399c822adb3b59659b67"
+      "SKILL.md": "669d437b65e4a4c6cda5a28ac6f6a0d9d0a0e2747945fb5b01e8459b93c40407"
     },
     "ngpowers-pslc-runbooks": {
       "SKILL.md": "daffdcbeb55a3a3f879efb6e3c4c07a0f52ec18ea4d686e7c97db8da702194a4"
     },
     "ngpowers-pslc-service-readiness": {
-      "SKILL.md": "b08e829be0a9a3cf441d9872d9b25b8d849adade593183f7856d4911a1dc5687"
+      "SKILL.md": "be5e135721dac11af5ae2498dbb191b95f7e9673a3ec4de4a5ba44095ac231d9"
     },
     "ngpowers-pslc-triage": {
-      "SKILL.md": "ed3bcb8b499d2446baf660efe424b9fa2834058a448ee45622369a043607a4f7"
+      "SKILL.md": "f7e9dfd2dc70ce639b7155d32b7d93cde9dd6c1e159267b5efc9cc4f4c430003"
     },
     "ngpowers-purpose": {
       "SKILL.md": "83db9cf6cd14719608c577114a50224aa7f687b936389264e94b7de8ae6c6830",
@@ -198,7 +198,7 @@
       "SKILL.md": "15d74c7e9af9ae0846aa9b8a0eb1e92895df768f6dcee297f89806cf4ea4c8a2"
     },
     "ngpowers-verify": {
-      "SKILL.md": "110883652752620d5428a40679c034505e4fcdb9f931b0101bf4347a794ba725",
+      "SKILL.md": "0c1271c2fc02a73d77d92e6e2247be496729cd56b93b941d8e6e1233be94685f",
       "references/test-design-playbook.md": "bc8679ebc06ed8789134bd3a69b00e49d74c55d41066e8f18f1a4b499acb0ca7"
     },
     "ngpowers-webapp-testing": {

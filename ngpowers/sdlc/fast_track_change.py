@@ -15,6 +15,7 @@ from ngpowers.core.config import (
     find_git_root,
     find_task_worktrees,
     format_branch_name,
+    format_commit_message,
     get_project_root,
     get_target_branch,
     resolve_repo_target_branch,
@@ -243,7 +244,7 @@ def _resolve_existing_branch_for_task(project_root, task_id, repo_dir=None):
 
 
 def _resolve_existing_task_id(workspace_dir, branch_name):
-    """Resolves persisted task_id from worktree manifest or FastTrack branch prefix."""
+    """Resolves persisted task_id from worktree manifest or FastTrack/Hotfix branch prefix."""
     if workspace_dir:
         manifest_p = os.path.join(workspace_dir, ".ngpowers_task.json")
         if os.path.isfile(manifest_p):
@@ -254,9 +255,31 @@ def _resolve_existing_task_id(workspace_dir, branch_name):
                         return str(tid)
             except (OSError, json.JSONDecodeError):
                 pass
-    if branch_name and branch_name.startswith("FAST-") and "_" in branch_name:
+    if branch_name and branch_name.startswith(("FAST-", "HOTFIX-")) and "_" in branch_name:
         return branch_name.split("_", 1)[0]
     return None
+
+
+def _resolve_commit_description(workspace_dir, description, task_id=None, branch_name=None, title_prefix="FastTrack:"):
+    """Resolve commit summary from explicit description or persisted .ngpowers_task.json title."""
+    raw_desc = str(description or "").strip()
+    placeholders = {"close", str(task_id or "").strip(), str(branch_name or "").strip()}
+    if raw_desc and raw_desc not in placeholders:
+        return raw_desc
+    if workspace_dir:
+        manifest_p = os.path.join(workspace_dir, ".ngpowers_task.json")
+        if os.path.isfile(manifest_p):
+            try:
+                with open(manifest_p, "r", encoding="utf-8") as mf:
+                    title = str(json.load(mf).get("title") or "").strip()
+                if title:
+                    if title_prefix and title.lower().startswith(title_prefix.lower()):
+                        title = title[len(title_prefix):].strip()
+                    if title:
+                        return title
+            except (OSError, json.JSONDecodeError):
+                pass
+    return raw_desc or str(task_id or "").strip() or "micro-change"
 
 
 def _resolve_workspace_and_repo_for_start(project_root, branch_name, task_id, requested_repo_dir=None):
@@ -498,7 +521,9 @@ def fast_track_change(description, file_path=None, task_id=None, force=False, ac
 
     # Clean transient bytecode caches and commit pending edits on the worktree branch before merge
     from ngpowers.sdlc.worktree import commit_pending_worktree_changes
-    c_ok, c_err = commit_pending_worktree_changes(workspace_dir, f"fast-track({task_id}): {description}")
+    commit_desc = _resolve_commit_description(workspace_dir, description, task_id, branch_name, title_prefix="FastTrack:")
+    commit_msg = format_commit_message(task_id, commit_desc, project_root=project_root) or f"fast-track({task_id}): {commit_desc}"
+    c_ok, c_err = commit_pending_worktree_changes(workspace_dir, commit_msg)
     if not c_ok:
         _emit_ft_close("incomplete", error_code="git_command_failed", error_category="git_error")
         return {"status": "error", "branch": branch_name, "message": f"Failed to commit worktree changes: {c_err}"}
@@ -531,7 +556,8 @@ def fast_track_change(description, file_path=None, task_id=None, force=False, ac
         "repo_dir": effective_repo_dir,
         "target_branch": target_branch,
         "changed_files": changed_files,
-        "message": f"FastTrack micro-change '{description}' verified and merged into '{target_branch}'."
+        "commit_message": commit_msg,
+        "message": f"FastTrack micro-change '{commit_desc}' verified and merged into '{target_branch}'."
     }
 
 
@@ -550,7 +576,7 @@ def main():
 
     if args.action == "start" and not args.desc.strip():
         parser.error("--desc is required when --action is 'start'")
-    desc = args.desc.strip() or args.task or args.branch or "close"
+    desc = args.desc.strip()
 
     res = fast_track_change(
         desc,

@@ -944,6 +944,12 @@ def _git_stdout(repo_path, args):
 def resolve_repo_target_branch(repo_path, project_root=None, component=None):
     """Resolve the effective target branch existing locally in `repo_path`."""
     root_abs = os.path.abspath(project_root or _cfg().get_project_root())
+    if not component and repo_path and os.path.exists(os.path.join(repo_path, ".git")):
+        repo_norm = os.path.normcase(os.path.abspath(repo_path))
+        for repo in discover_git_repos(root_abs):
+            if os.path.normcase(os.path.abspath(repo["path"])) == repo_norm:
+                component = repo.get("component")
+                break
     target_branch = _cfg().get_target_branch(root_abs, component=component) or "main"
     if _git_branch_exists(repo_path, target_branch):
         return target_branch

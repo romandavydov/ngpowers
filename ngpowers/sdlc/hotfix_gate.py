@@ -10,8 +10,24 @@ import json
 import argparse
 from datetime import datetime
 
-from ngpowers.core.config import get_project_root, get_target_branch, get_git_strategy, get_docs_path, format_branch_name
-from ngpowers.sdlc.worktree import spawn_worktree, merge_worktree, run_cmd
+from ngpowers.core.config import (
+    find_git_root,
+    format_branch_name,
+    format_commit_message,
+    get_docs_path,
+    get_git_strategy,
+    get_project_root,
+    get_target_branch,
+)
+from ngpowers.sdlc.fast_track_change import (
+    _is_within_dir,
+    _resolve_commit_description,
+    _resolve_explicit_repo_dir,
+    _resolve_target_branch_for_repo,
+    _resolve_workspace_and_repo_for_close,
+    _resolve_workspace_and_repo_for_start,
+)
+from ngpowers.sdlc.worktree import _get_workspaces_root, merge_worktree, run_cmd, spawn_worktree
 
 
 def generate_postmortem_artifact(task_id, description, root_cause, resolution, project_root):
@@ -139,35 +155,55 @@ def run_hotfix_protocol(
     branch_name=None,
     test_cmd=None,
     allow_empty=False,
+    repo_dir=None,
 ):
-    project_root = get_project_root()
-    if action == "close" and not branch_name and task_id:
-        branch_name = _resolve_existing_hotfix_branch(project_root, task_id)
-
-    if not task_id:
-        import uuid
-        task_id = f"HOTFIX-{uuid.uuid4().hex[:6].upper()}"
-
-    desc_clean = (description or "").strip() or task_id
+    project_root = get_project_root(repo_dir) if (repo_dir and os.path.exists(repo_dir)) else get_project_root()
+    explicit_repo_dir = _resolve_explicit_repo_dir(project_root, repo_dir) if repo_dir else None
     git_strategy = get_git_strategy(project_root)
-    target_branch = get_target_branch(project_root)
-    branch_name = branch_name or format_branch_name(task_id, desc_clean, change_type="hotfix", project_root=project_root)
-    workspace_dir = os.path.join(project_root, ".ngpowers", "workspaces", branch_name)
 
     if action == "start":
+        effective_repo_dir = explicit_repo_dir
+        if not effective_repo_dir:
+            cwd_git = find_git_root(os.getcwd(), boundary_root=project_root)
+            if cwd_git and not _is_within_dir(cwd_git, _get_workspaces_root(project_root)):
+                effective_repo_dir = cwd_git
+        if not effective_repo_dir and os.path.exists(os.path.join(project_root, ".git")):
+            effective_repo_dir = project_root
+
+        if not task_id:
+            import uuid
+            task_id = f"HOTFIX-{uuid.uuid4().hex[:6].upper()}"
+
+        desc_clean = (description or "").strip() or task_id
+        branch_name = branch_name or format_branch_name(task_id, desc_clean, change_type="hotfix", project_root=project_root)
+        target_branch = _resolve_target_branch_for_repo(project_root, effective_repo_dir)
+
         print(f"[Hotfix] Emergency Bugfix Protocol Started for: '{description}'")
         print(f"[Hotfix] Strategy: {git_strategy} | Branch: {branch_name} | Target Merge: {target_branch}")
-        spawn_success = spawn_worktree(branch_name, task_id=task_id, title=f"Hotfix: {description}", track="hotfix")
+        spawn_success = spawn_worktree(
+            branch_name,
+            task_id=task_id,
+            title=f"Hotfix: {description}",
+            repo_dir=effective_repo_dir,
+            track="hotfix",
+        )
         if not spawn_success:
             return {"status": "error", "message": f"Failed to spawn worktree for {branch_name}"}
+        workspace_dir, resolved_repo_dir = _resolve_workspace_and_repo_for_start(
+            project_root,
+            branch_name,
+            task_id,
+            requested_repo_dir=effective_repo_dir,
+        )
         return {
             "status": "success",
             "action": "start",
             "task_id": task_id,
             "branch": branch_name,
+            "repo_dir": resolved_repo_dir,
             "workspace_dir": workspace_dir,
             "target_branch": target_branch,
-            "message": f"Hotfix worktree ready at {workspace_dir}. Apply fix, test, and run `ngpowers hotfix --action close --branch {branch_name}`."
+            "message": f"Hotfix worktree ready at {workspace_dir}. Apply fix, test, and run `ngpowers hotfix --action close --branch {branch_name} --task {task_id}`."
         }
 
     import time as _time
@@ -188,6 +224,30 @@ def run_hotfix_protocol(
             )
         except Exception:
             pass
+
+    if not branch_name and task_id:
+        branch_name = _resolve_existing_hotfix_branch(project_root, task_id)
+
+    workspace_dir, effective_repo_dir, resolved_branch, resolved_task_id, resolve_err = _resolve_workspace_and_repo_for_close(
+        project_root,
+        task_id=task_id,
+        branch_name=branch_name,
+        explicit_repo_dir=explicit_repo_dir,
+    )
+    if resolve_err:
+        _emit_hf_close("incomplete", error_code="worktree_missing", error_category="worktree_error")
+        return {"status": "error", "branch": resolved_branch or branch_name, "message": resolve_err}
+
+    task_id = resolved_task_id or task_id
+    if not task_id:
+        import uuid
+        task_id = f"HOTFIX-{uuid.uuid4().hex[:6].upper()}"
+
+    desc_clean = (description or "").strip() or task_id
+    branch_name = resolved_branch or branch_name or format_branch_name(task_id, desc_clean, change_type="hotfix", project_root=project_root)
+    if not workspace_dir:
+        workspace_dir = os.path.join(_get_workspaces_root(project_root), branch_name)
+    target_branch = _resolve_target_branch_for_repo(project_root, effective_repo_dir)
 
     if not os.path.isdir(workspace_dir):
         _emit_hf_close("incomplete", error_code="worktree_missing", error_category="worktree_error")
@@ -213,7 +273,9 @@ def run_hotfix_protocol(
         }
 
     from ngpowers.sdlc.worktree import commit_pending_worktree_changes
-    c_ok, c_err = commit_pending_worktree_changes(workspace_dir, f"hotfix({task_id}): {description}")
+    commit_desc = _resolve_commit_description(workspace_dir, description, task_id, branch_name, title_prefix="Hotfix:")
+    commit_msg = format_commit_message(task_id, commit_desc, project_root=project_root) or f"hotfix({task_id}): {commit_desc}"
+    c_ok, c_err = commit_pending_worktree_changes(workspace_dir, commit_msg)
     if not c_ok:
         _emit_hf_close("incomplete", error_code="git_command_failed", error_category="git_error")
         return {"status": "error", "branch": branch_name, "message": f"Failed to commit hotfix worktree changes: {c_err}"}
@@ -232,12 +294,12 @@ def run_hotfix_protocol(
             )
         except Exception:
             pass
-    merge_success = merge_worktree(branch_name, force=force)
+    merge_success = merge_worktree(branch_name, force=force, repo_dir=effective_repo_dir)
     if not merge_success:
         _emit_hf_close("incomplete", error_code="worktree_merge_failed", error_category="worktree_error")
         return {"status": "error", "message": f"Hotfix merge or teardown failed into {target_branch}"}
 
-    postmortem_rel = generate_postmortem_artifact(task_id, description, root_cause, resolution, project_root)
+    postmortem_rel = generate_postmortem_artifact(task_id, commit_desc, root_cause, resolution, project_root)
     print(f"[Hotfix] Postmortem report generated at: {postmortem_rel}")
 
     # Backward Bridge Contract: generate OpsFeedbackEvent -> Knowledge Mesh + [ADDED] SCN-OPS-* delta
@@ -249,7 +311,7 @@ def run_hotfix_protocol(
             incident_id=task_id,
             service_id=resolved_svc,
             category="reliability_risk",
-            summary=description,
+            summary=commit_desc,
             affected_files=changed_files,
             root_cause=root_cause,
             project_root=project_root,
@@ -263,11 +325,13 @@ def run_hotfix_protocol(
         "action": "close",
         "task_id": task_id,
         "branch": branch_name,
+        "repo_dir": effective_repo_dir,
         "target_branch": target_branch,
         "changed_files": changed_files,
+        "commit_message": commit_msg,
         "postmortem": postmortem_rel,
         "ops_feedback": feedback_res,
-        "message": f"Emergency Hotfix '{description}' verified, merged into '{target_branch}', and postmortem generated."
+        "message": f"Emergency Hotfix '{commit_desc}' verified, merged into '{target_branch}', and postmortem generated."
     }
 
 
@@ -275,6 +339,7 @@ def main():
     parser = argparse.ArgumentParser(description="Config-Driven Emergency Bugfix Protocol & Auto-Postmortem (start/close).")
     parser.add_argument("--action", choices=["start", "close"], default="start", help="Hotfix phase: start or close")
     parser.add_argument("--desc", default="", help="Bug description (required for --action start)")
+    parser.add_argument("--repo-dir", default=None, help="Target Git repository directory or component name (for polyrepo workspaces)")
     parser.add_argument("--task", default=None, help="Optional task ID")
     parser.add_argument("--branch", default=None, help="Existing hotfix branch name (for --action close)")
     parser.add_argument("--test-cmd", default=None, help="Verification command to execute inside worktree before merge")
@@ -287,7 +352,7 @@ def main():
 
     if args.action == "start" and not args.desc.strip():
         parser.error("--desc is required when --action is 'start'")
-    desc = args.desc.strip() or args.task or args.branch or "close"
+    desc = args.desc.strip()
 
     res = run_hotfix_protocol(
         desc,
@@ -299,6 +364,7 @@ def main():
         branch_name=args.branch,
         test_cmd=args.test_cmd,
         allow_empty=args.allow_empty,
+        repo_dir=args.repo_dir,
     )
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))

@@ -188,7 +188,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="setup",
         summary="Manage modular capability profiles, presets, and stack detection",
         module="ngpowers.cli.profile_manager",
-        examples=("ngpowers profile --help",),
+        examples=(
+            "ngpowers profile detect --json",
+            "ngpowers profile show --json",
+            "ngpowers profile apply-preset pdlc-standard",
+        ),
     ),
     CommandSpec(
         name="config",
@@ -224,7 +228,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Install or update managed Git hooks in a repository",
         module="ngpowers.cli.hooks",
         aliases=("setup-hooks",),
-        examples=("ngpowers hooks --help",),
+        examples=(
+            "ngpowers hooks",
+            "ngpowers hooks --with-pre-push",
+        ),
     ),
     CommandSpec(
         name="mcp",
@@ -326,7 +333,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="sdlc",
         summary="Run and inspect declarative YAML Golden Flows",
         module="ngpowers.sdlc.flow_engine",
-        examples=("ngpowers flow --help",),
+        examples=(
+            "ngpowers flow start --flow lite --task TASK-101 --json",
+            "ngpowers flow next --task TASK-101 --json",
+            "ngpowers flow advance --task TASK-101 --summary \"Step done\" --json",
+        ),
         common=True,
     ),
     CommandSpec(
@@ -404,7 +415,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="sdlc",
         summary="Render progress matrix and status across active Git worktrees",
         module="ngpowers.sdlc.worktree_dashboard",
-        examples=("ngpowers worktree-dashboard --help",),
+        examples=(
+            "ngpowers worktree-dashboard --json",
+            "ngpowers worktree-dashboard --watch --interval 3",
+        ),
     ),
     CommandSpec(
         name="archive",
@@ -422,14 +436,20 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="sdlc",
         summary="Execute the fast-track micro-change protocol for trivial edits",
         module="ngpowers.sdlc.fast_track_change",
-        examples=("ngpowers fast-track --help",),
+        examples=(
+            "ngpowers fast-track --action start --desc \"Fix typo\" --file src/app.py --task FAST-101 --json",
+            "ngpowers fast-track --action close --task FAST-101 [--repo-dir web-ui] --json",
+        ),
     ),
     CommandSpec(
         name="hotfix",
         group="sdlc",
         summary="Run emergency bugfix gate with automatic postmortem scaffolding",
         module="ngpowers.sdlc.hotfix_gate",
-        examples=("ngpowers hotfix --help",),
+        examples=(
+            "ngpowers hotfix --action start --desc \"Fix null guard\" --task HOTFIX-101 [--repo-dir web-ui] --json",
+            "ngpowers hotfix --action close --task HOTFIX-101 --test-cmd \"pytest\" --root-cause \"...\" --resolution \"...\" --json",
+        ),
     ),
     CommandSpec(
         name="epic-plan",
@@ -437,14 +457,20 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Plan parallel wave batches and run pre-flight readiness checks",
         module="ngpowers.sdlc.preflight_run",
         aliases=("run-preflight",),
-        examples=("ngpowers epic-plan --help",),
+        examples=(
+            "ngpowers epic-plan --epic EPIC-1 --json",
+            "ngpowers epic-plan --task TASK-101 --json",
+        ),
     ),
     CommandSpec(
         name="portfolio",
         group="sdlc",
         summary="Aggregate multi-repo portfolio status, blockers, and delivery radar",
         module="ngpowers.ops.portfolio_radar",
-        examples=("ngpowers portfolio --help",),
+        examples=(
+            "ngpowers portfolio status --json",
+            "ngpowers portfolio export --output portfolio.json",
+        ),
     ),
     CommandSpec(
         name="detect-tracker",
@@ -459,21 +485,24 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Diagnose stuck SDLC phases, gates, and workflow blockers",
         module="ngpowers.sdlc.diagnose_sdlc",
         aliases=("diagnose-sdlc",),
-        examples=("ngpowers diagnose --help",),
+        examples=(
+            "ngpowers diagnose --json",
+            "ngpowers diagnose --task TASK-101 --fix-task TASK-101 --json",
+        ),
     ),
     CommandSpec(
         name="policy",
         group="sdlc",
         summary="Evaluate declarative governance policies and execution gates",
         module="ngpowers.core.policy_engine",
-        examples=("ngpowers policy --help",),
+        examples=("ngpowers policy --stage verify --task TASK-101 --json",),
     ),
     CommandSpec(
         name="acp",
         group="sdlc",
         summary="Manage Agent Control Plane (R0-R5) autonomy gates and approvals",
         module="ngpowers.core.acp_gate",
-        examples=("ngpowers acp --help",),
+        examples=("ngpowers acp --actor agent --op deploy --resource orders-api --env stage --reversibility reversible",),
     ),
     CommandSpec(
         name="activate-subtask",
@@ -481,7 +510,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Activate an epic subtask on demand with isolated tracking",
         module="ngpowers.sdlc.activate_subtask",
         aliases=("activate-task",),
-        examples=("ngpowers activate-subtask --help",),
+        examples=(
+            "ngpowers activate-subtask --task TASK-101 --json",
+            "ngpowers activate-subtask --epic EPIC-1 --wave 1 --json",
+        ),
     ),
     CommandSpec(
         name="board",

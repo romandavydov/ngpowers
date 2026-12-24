@@ -333,6 +333,156 @@ class TestFastTrackPolyrepo(unittest.TestCase):
             self.assertIn("--repo-dir", cmd_list)
             self.assertIn("web-ui", cmd_list)
 
+    def test_fast_track_honors_commit_template_policy_and_recovers_description(self) -> None:
+        single = self.tmp / "ft_tpl_repo"
+        _init_git_repo(single, branch="main", files={"app.py": "def f():\n    return 1\n"})
+        (single / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        cfg = {
+            "version": "2.0",
+            "git": {
+                "target_branch": "main",
+                "commit_template": "[{tracker_id}] {description}",
+            },
+            "tracker": {
+                "default_prefix": "NGP",
+                "commit_id_policy": "optional",
+            },
+        }
+        (single / ".ngpowers" / "config.yml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+        cp_start = _run_cli(
+            single,
+            single,
+            "fast-track",
+            "--action", "start",
+            "--desc", "fix greeting return value",
+            "--file", "app.py",
+            "--task", "FAST-202",
+            "--json",
+            ng_home=self.ng_home,
+        )
+        self.assertEqual(cp_start.returncode, 0, cp_start.stdout + cp_start.stderr)
+        ws_dir = Path(_extract_json(cp_start.stdout)["workspace_dir"])
+        (ws_dir / "app.py").write_text("def f():\n    return 2\n", encoding="utf-8")
+
+        cp_close = _run_cli(
+            single,
+            single,
+            "fast-track",
+            "--action", "close",
+            "--task", "FAST-202",
+            "--json",
+            ng_home=self.ng_home,
+        )
+        self.assertEqual(cp_close.returncode, 0, cp_close.stdout + cp_close.stderr)
+        close_data = _extract_json(cp_close.stdout)
+        self.assertEqual(close_data["commit_message"], "[FAST-202] fix greeting return value")
+        log_out = subprocess.run(
+            ["git", "log", "--no-merges", "-1", "--format=%s"],
+            cwd=str(single),
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout.strip()
+        self.assertEqual(log_out, "[FAST-202] fix greeting return value")
+
+        # Verify commit_id_policy == 'none' strips tracker ID from commit message
+        cfg["tracker"]["commit_id_policy"] = "none"
+        (single / ".ngpowers" / "config.yml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+        cp_start_2 = _run_cli(
+            single,
+            single,
+            "fast-track",
+            "--action", "start",
+            "--desc", "bump return value again",
+            "--file", "app.py",
+            "--task", "FAST-203",
+            "--json",
+            ng_home=self.ng_home,
+        )
+        self.assertEqual(cp_start_2.returncode, 0, cp_start_2.stdout + cp_start_2.stderr)
+        ws_dir_2 = Path(_extract_json(cp_start_2.stdout)["workspace_dir"])
+        (ws_dir_2 / "app.py").write_text("def f():\n    return 3\n", encoding="utf-8")
+        cp_close_2 = _run_cli(
+            single,
+            single,
+            "fast-track",
+            "--action", "close",
+            "--task", "FAST-203",
+            "--json",
+            ng_home=self.ng_home,
+        )
+        self.assertEqual(cp_close_2.returncode, 0, cp_close_2.stdout + cp_close_2.stderr)
+        self.assertEqual(_extract_json(cp_close_2.stdout)["commit_message"], "bump return value again")
+
+    def test_hotfix_polyrepo_custom_workspace_and_commit_template(self) -> None:
+        poly, web, _ = self._make_polyrepo("hotfix_poly")
+        cfg_path = poly / ".ngpowers" / "config.yml"
+        cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+        cfg["git"]["commit_template"] = "{tracker_id}: {description}"
+        cfg["worktrees"] = {"mandatory": True, "workspace_dir": ".custom_wt"}
+        cfg["components"]["web-ui"]["target_branch"] = "release"
+        subprocess.run(["git", "checkout", "-b", "release"], cwd=str(web), check=True, capture_output=True)
+        cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+        cp_start = _run_cli(
+            poly,
+            poly,
+            "hotfix",
+            "--action", "start",
+            "--desc", "fix null guard in main",
+            "--repo-dir", "web-ui",
+            "--task", "HOTFIX-301",
+            "--json",
+            ng_home=self.ng_home,
+        )
+        self.assertEqual(cp_start.returncode, 0, cp_start.stdout + cp_start.stderr)
+        start_data = _extract_json(cp_start.stdout)
+        expected_ws = os.path.abspath(str(poly / ".custom_wt" / "HOTFIX-301" / "web-ui"))
+        self.assertEqual(os.path.normcase(os.path.abspath(start_data["workspace_dir"])), os.path.normcase(expected_ws))
+        self.assertEqual(start_data["target_branch"], "release")
+
+        target_file = Path(expected_ws) / "app" / "main.ts"
+        target_file.write_text("export const x = 2;\n", encoding="utf-8")
+
+        cp_close = _run_cli(
+            poly,
+            poly,
+            "hotfix",
+            "--action", "close",
+            "--repo-dir", "web-ui",
+            "--task", "HOTFIX-301",
+            "--root-cause", "Missing guard",
+            "--resolution", "Restored fallback value",
+            "--json",
+            ng_home=self.ng_home,
+        )
+        self.assertEqual(cp_close.returncode, 0, cp_close.stdout + cp_close.stderr)
+        close_data = _extract_json(cp_close.stdout)
+        self.assertEqual(close_data["target_branch"], "release")
+        self.assertEqual(close_data["commit_message"], "HOTFIX-301: fix null guard in main")
+        self.assertIn("export const x = 2;", (web / "app" / "main.ts").read_text(encoding="utf-8"))
+        self.assertTrue((poly / close_data["postmortem"]).is_file())
+        head_branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=str(web),
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout.strip()
+        self.assertEqual(head_branch, "release")
+        log_out = subprocess.run(
+            ["git", "log", "--no-merges", "-1", "--format=%s"],
+            cwd=str(web),
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout.strip()
+        self.assertEqual(log_out, "HOTFIX-301: fix null guard in main")
+
 
 if __name__ == "__main__":
     unittest.main()

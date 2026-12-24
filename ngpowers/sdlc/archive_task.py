@@ -522,7 +522,7 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
                     ):
                         head_br = _git_stdout(wt_repo, ["rev-parse", "--abbrev-ref", "HEAD"])
                         if head_br == wt_br and target_br:
-                            subprocess.run(["git", "checkout", target_br], cwd=wt_repo, capture_output=True, text=True)
+                            subprocess.run(["git", "switch", target_br], cwd=wt_repo, capture_output=True, text=True)
                         subprocess.run(["git", "branch", "-d", wt_br], cwd=wt_repo, capture_output=True, text=True)
                     if hasattr(db, "update_task_worktree_status"):
                         db.update_task_worktree_status(task_id, wt_br, "removed", repo_dir=wt["repo_raw"])

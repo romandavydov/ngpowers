@@ -17,7 +17,7 @@ Reference details for `ngpowers init | install | reconfigure | update | uninstal
 | `gigacode` | `.gigacode/` | `GIGACODE.md` | Yes | — |
 
 Notes:
-- Entry docs receive a bounded marker block using **portable relative Markdown links** to `.ngpowers/rules/ngpowers/RULES.md` and `.ngpowers/skills/ngpowers-agent-team/SKILL.md` (zero machine-local `file:///` URIs), plus Always-On orchestration policy and Component Routing. User-authored lines outside the markers are preserved.
+- Entry docs receive a bounded marker block using **portable relative Markdown links** to `.ngpowers/rules/ngpowers/RULES.md` and the core orchestration guide (zero machine-local `file:///` URIs), plus Always-On orchestration policy and Component Routing. User-authored lines outside the markers are preserved.
 - `windsurf` mounts `.windsurf/rules/ngpowers/` and writes `.windsurf/rules/ngpowers.md` while migrating legacy `.windsurfrules` (preserving user content). Managed `.gitignore` ignores only `.windsurf/rules/ngpowers/` and `.windsurf/rules/ngpowers.md`.
 - `.vscode/mcp.json` stores `ngpowers-triage` under both `mcpServers` and `servers` when `mcp_mode != "off"` and any of `vscode`, `cursor`, or `windsurf` is selected (or if `.vscode/mcp.json` already exists). It is not created for unrelated CLI/IDE selections.
 - On Windows, `antigravity` materializes skill directories as local copies with a `.ngpowers_managed` marker file instead of junctions; under ephemeral `uvx`, all managed directories use materialized copies.
@@ -49,7 +49,7 @@ Additional skills up to the full catalog (`55`) come from detected language/doma
 | `--preset` | 10 presets above | Quick modular lifecycle preset |
 | `--scope` | `project` \| `global` | Mount IDE assets locally or in `$NGPOWERS_HOME` |
 | `--interactive` | flag | Force 7-step interactive wizard (TTY only, even with `--events`/`--board`) |
-| `--non-interactive` | flag | Disable prompts for CI/agent runs |
+| `--non-interactive` | flag | Skip interactive TTY wizard when all options are passed explicitly (destructive uninstall still requires confirmation) |
 | `--quiet` | flag | Minimal stdout output |
 | `--check-update` | flag | Check remote version manifest during `update` |
 | `--cli` / `--no-cli` | flag (default `--cli`) | Toggle editable CLI registration via pip |
