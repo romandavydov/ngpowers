@@ -38,7 +38,7 @@ Read **ONLY** the reference file matching the target broker before writing broke
 - **Security card:** MUST follow [Messaging security invariants](../../templates/security/messaging.md).
 - **Transport & least-privilege ACLs:** Require TLS and broker authentication (SASL/SCRAM, mTLS, or NKeys/JWT via `*_env` / mounted creds). Scope topic/subject ACLs per service and tenant (no wildcard `*` / `>` grants across tenants).
 - **No PII/secrets in headers/logs:** Never place raw tokens, passwords, or unmasked PII in event headers, DLQ dumps, or error logs.
-- **Graceful teardown order:** Drain/stop consumers (`nc.Drain()` or Kafka poll stop + commit + flush) **before** closing DB pools or telemetry exporters.
+- **Graceful teardown order:** Drain/stop consumers (JetStream `consumeCtx.Drain()` or Kafka poll stop + commit) and Outbox/producer workers first, then flush broker connections (`nc.Drain()` / producer flush) and telemetry exporters, closing DB pools strictly last.
 
 ## 3. Verification, Boundaries & Failure Handling (Fail-Closed)
 

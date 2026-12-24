@@ -32,12 +32,13 @@ Apply when `go` is present in `detected_stacks`.
 `cmd/<app>` -> `internal/transport|handlers|delivery` -> `internal/usecase|service` -> `internal/repository|storage` -> `internal/domain|model` (pure entities & interfaces, zero ORM/HTTP imports).
 
 ### 2.2 Honest 5-Stage Graceful Shutdown
-1. `SetReady(false)` (readiness probe unhealthy).
-2. Stop ingress (`httpServer.Shutdown(ctx)` / `grpcServer.GracefulStop()`).
-3. Drain message broker subscriptions (`nc.Drain()`, never abrupt `nc.Close()`, *when using NATS*).
-4. Cancel `workerCtx` for tickers/relays/flushers and await `wg.Wait()` with bounded timeout.
-5. Close DB pools (`sqlDB.Close()`, Redis/cache) and telemetry exporters strictly last.
-- Flag: `ARCH-DETACHED-TICKER`, `ARCH-SHUTDOWN-ORDER-INVERSION`, `ARCH-NATS-NO-DRAIN`, `ARCH-DUPLICATE-SIGNAL-TRAP`, and `context.Background()` inside handlers/usecases (`context.WithoutCancel` allowed inside `singleflight.Do`).
+1. `SetReady(false)` (readiness probe unhealthy + K8s native `preStop.sleep` propagation delay).
+2. Stop ingress (`httpServer.Shutdown(shutdownCtx)` / `grpcServer.GracefulStop()` using a fresh bounded `shutdownCtx`).
+3. Drain inbound broker consumers (e.g., JetStream `consumeCtx.Drain()`, *when using NATS*), cancel `workerCtx` for tickers/Outbox relays/flushers, and await `wg.Wait()` with bounded timeout.
+4. Drain outbound broker connections (`nc.Drain()`, never abrupt `nc.Close()`, *when using NATS*) and flush OpenTelemetry exporters (`Shutdown(shutdownCtx)`).
+5. Close DB pools (`sqlDB.Close()`, Redis/cache) strictly last.
+- Flag: `ARCH-DETACHED-TICKER`, `ARCH-NATS-NO-DRAIN`, `ARCH-DUPLICATE-SIGNAL-TRAP`, `ARCH-CTX-BG` (`context.WithTimeout(context.WithoutCancel(ctx), d)` allowed inside `singleflight.Do`).
+- For deep resilience review (retries/budgets, circuit breakers, load shedding, Go 1.26/1.27 checks), apply `ngpowers-architecture-resilience-audit` *(when enabled by profile)*.
 
 ### 2.3 Contract Parity & Idempotency
 - Verify producer vs consumer payload keys and subjects match.

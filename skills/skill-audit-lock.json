@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T21:34:11.318875+00:00",
+  "generated_at": "2026-12-24T21:40:34.178831+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -15,16 +15,21 @@
       "references/contract-patterns.md": "ef9d12ac0cb9dd8f6f195431f0f6316fe5b77b33e93a807589352b819c41d5a4"
     },
     "ngpowers-architecture-resilience-audit": {
-      "SKILL.md": "e9a578188d2c5f548a64a46f2f9838a7a766bc031a199888e6f1f27a334c0bb0"
+      "SKILL.md": "c55d4f4a923f473593bc08e03b2b7075949eff1949af788636d6941c5aed0c80",
+      "references/csharp.md": "52e8a433641d6bd6242273ddcc17b157abb6f2d2e41344fd4519f2b8e0d6ad26",
+      "references/frontend-bff.md": "7e0900d37e36cad7f0845204684d368dca98f4c7e07aa5b64ea9ff3057b92794",
+      "references/go.md": "fef6672bd9200e460f22d5528d3800ef9926fe2cb4f0c07b81ce6c7cb2d4943c",
+      "references/python.md": "60ef4a4dab880cc9fce69dc0f2b12b398371abcc34935f3677d58b9deeca247b",
+      "references/rust.md": "8fd857a6dd8570bbe93ed7c41386e2e28ed0d6c64fca617426725870f4a8a89d"
     },
     "ngpowers-artifact-reverse-generator": {
       "SKILL.md": "179b9dac90b1aab77bddf6cf119395f1874bb6948d3ff7e2cb175a789f470ff9"
     },
     "ngpowers-audit": {
       "SKILL.md": "a55ea742b2cf70f53d762b7f8f44b275e10b440110da6df02b92b21cbc0b20bf",
-      "references/scoring-and-gates.md": "70ac8c975ad315da9ed9d136d7e548a64344dde54855f6c59399e647987b4e4d",
+      "references/scoring-and-gates.md": "2aa09c406843973ff18ebd418307e4a614d1fe506ba74d094a9888f965bc5399",
       "references/stacks/csharp.md": "886482ef647188012e421f2b8579bec3767638306fc3ada1a9492fcfc62c04c0",
-      "references/stacks/go.md": "b08f2501b88464ae5402e465a17a3fc230b2276e5f5c61c2284e668ea0cd24c0",
+      "references/stacks/go.md": "ce50a1aaa69d97f6ea29d051c7edf7ca89f0832c63102b85fba686126d2e5038",
       "references/stacks/python.md": "fd87df7ba971b184dbefda352470e8cf885c3074f2dd63593b39e5b16f507094",
       "references/stacks/rust.md": "d3ee8a15a1989851deb201f9d0efecf91228eabe0792f42ecbd5e9e2ebc92b61",
       "references/stacks/sql.md": "7fb49786aa89c4c75702ab261a86d7ff763d6acd7b35a987c75f4c3182f7977e",
@@ -130,7 +135,7 @@
       "references/proposal_template.md": "27f123b78097e51ce64380c9f6048c8d6ba7accc5740cb96da6370f1afa58546"
     },
     "ngpowers-messaging": {
-      "SKILL.md": "e75fea32db96007cc0ad91be881e3797c7ba2bb9a5741277bfc7649768698949",
+      "SKILL.md": "90963b8262ea499d195b11c67485333bd01827cfbfb0696fe8d184f8cb36f715",
       "references/kafka.md": "b023ab47b5b8507635928b9e380cadeab43d81525992343a5514a7251dab03c5",
       "references/nats-jetstream.md": "8f8f6cf7af74601d89d4b4a29c8af684a0b9e862d693664cc4f0a4417d547567"
     },

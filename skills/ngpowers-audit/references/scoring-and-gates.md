@@ -6,7 +6,7 @@ Shared scoring rules, God-file thresholds synchronized with `LOC_THRESHOLDS` in 
 
 ## 1. Language-Specific God-File & Complexity Matrix
 
-| Language / Layer | Optimal (No Warning) | Warning Zone (`WARN`) | God-File Blocker (`GOD_FILE`) | Cyclomatic Complexity *(External Linter)* |
+| Language / Layer | Optimal (`PASS`) | Warning Zone (`WARN`) | God-File Blocker (`GOD_FILE`) | Cyclomatic Complexity *(External Linter)* |
 | :--- | :--- | :--- | :--- | :--- |
 | **Go Production (`.go`)** | `<= 400` LOC | `401 – 600` LOC | **`> 600` LOC** | `<= 15` (`> 20` Blocker; `golangci-lint`/`gocyclo`) |
 | **Go Unit Tests (`_test.go`)** | `<= 600` LOC | `601 – 900` LOC | **`> 900` LOC** | Split by feature |
