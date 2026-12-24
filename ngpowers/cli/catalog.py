@@ -501,13 +501,6 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         examples=("ngpowers policy --stage verify --task TASK-101 --json",),
     ),
     CommandSpec(
-        name="acp",
-        group="sdlc",
-        summary="Manage Agent Control Plane (R0-R5) autonomy gates and approvals",
-        module="ngpowers.core.acp_gate",
-        examples=("ngpowers acp --actor agent --op deploy --resource orders-api --env stage --reversibility reversible",),
-    ),
-    CommandSpec(
         name="activate-subtask",
         group="sdlc",
         summary="Activate an epic subtask on demand with isolated tracking",
@@ -928,7 +921,26 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="ops",
         summary="Execute and verify declarative YAML operational runbooks",
         module="ngpowers.ops.runbook_engine",
-        examples=("ngpowers runbook --help",),
+        usage="ngpowers runbook <list|exec|propose|approve> [options]",
+        examples=(
+            "ngpowers runbook list --service orders-api --json",
+            "ngpowers runbook exec --id orders-api-restart --service orders-api --env prod --dry-run --json",
+            "ngpowers runbook exec --id orders-api-restart --service orders-api --env prod --hitl-token HITL-XXXX --json",
+            "ngpowers runbook propose --id dyn-cache-flush --service orders-api --cmd \"echo flushed\" --rollback \"echo restored\" --verify-cmd \"echo ok\" --json",
+        ),
+    ),
+    CommandSpec(
+        name="acp",
+        group="ops",
+        summary="Manage Agent Control Plane (R0-R5) autonomy gates and approvals",
+        module="ngpowers.core.acp_gate",
+        usage="ngpowers acp <check|approve|verify|revoke|restore|status> [options]",
+        examples=(
+            "ngpowers acp check --actor agent --op restart_service --resource orders-api --env prod --rollback-plan \"kubectl rollout undo\" --json",
+            "ngpowers acp status --json",
+            "ngpowers acp approve --token HITL-XXXX --approver sre-lead --rollback-plan \"kubectl rollout undo\" --json",
+            "ngpowers acp revoke --scope all --reason \"Anomaly detected\" --json",
+        ),
     ),
     CommandSpec(
         name="change",

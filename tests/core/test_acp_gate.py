@@ -233,6 +233,62 @@ class TestACPGate(unittest.TestCase):
         self.assertEqual(v_echo["post_verify_status"], "verified_ok")
         self.assertIn("healthy", v_echo["output"])
 
+        # Secret redaction on post_action_verify output
+        v_secret = acp_gate.post_action_verify(
+            res["action_id"],
+            verify_cmd=f'"{sys.executable}" -c "print(\'Bearer mySuperSecretToken123456\')"',
+            project_root=self.proj,
+        )
+        self.assertTrue(v_secret["passed"])
+        self.assertNotIn("mySuperSecretToken123456", v_secret["output"])
+        self.assertIn("[REDACTED_BEARER]", v_secret["output"])
+
+    def test_parse_safe_argv_mutating_classification_agent_approver_and_force_hitl(self):
+        # Safe argv parsing
+        argv_ok, err_ok = acp_gate.parse_safe_argv(f'"{sys.executable}" -c "import sys; print(1)"')
+        self.assertEqual(err_ok, "")
+        self.assertEqual(argv_ok[1:], ["-c", "import sys; print(1)"])
+
+        for bad in (
+            "echo ok && whoami",
+            "echo ok ; whoami",
+            "echo ok | cat",
+            "echo $(id)",
+            "echo `id`",
+            "echo ok;rm",
+            "echo ok\nwhoami",
+        ):
+            parsed, err = acp_gate.parse_safe_argv(bad)
+            self.assertIsNone(parsed, f"Expected rejected cmd: {bad}")
+            self.assertTrue(err, f"Expected error message for: {bad}")
+
+        # runbook_engine read-only actions are non-mutating
+        self.assertFalse(acp_gate.is_mutating_script_call("ngpowers.ops.runbook_engine", ["list"]))
+        self.assertFalse(acp_gate.is_mutating_script_call("ngpowers.ops.runbook_engine", ["exec", "--id", "base-service-restart", "--dry-run"]))
+        self.assertTrue(acp_gate.is_mutating_script_call("ngpowers.ops.runbook_engine", ["exec", "--id", "base-service-restart"]))
+        self.assertTrue(acp_gate.is_mutating_script_call("ngpowers.ops.runbook_engine", ["propose", "--id", "dyn-x", "--cmd", "echo ok"]))
+        self.assertTrue(acp_gate.is_mutating_script_call("ngpowers.ops.runbook_engine", ["approve", "--id", "dyn-x", "--approver", "sre-lead"]))
+
+        # force_hitl binds token to actual target_env (local/stage), not hardcoded prod
+        forced = acp_gate.evaluate_acp_action(
+            "agent", "patch_service", "orders-api", target_env="local", force_hitl=True, project_root=self.proj
+        )
+        self.assertEqual(forced["decision"], "REQUIRE_HITL")
+        self.assertIn("forced_hitl=True", forced["reason"])
+        tok = forced["approval_token"]
+
+        # Agent-identity approvers are rejected
+        for bot_name in ("agent", "AI", "bot", "ngpowers"):
+            bad_app = acp_gate.approve_hitl_token(tok, bot_name, project_root=self.proj)
+            self.assertEqual(bad_app["status"], "error", f"Expected rejection for approver={bot_name}")
+
+        # Human approval + verify against actual local env succeeds
+        good_app = acp_gate.approve_hitl_token(tok, "sre-lead", project_root=self.proj)
+        self.assertEqual(good_app["status"], "approved")
+        self.assertEqual(good_app["target_env"], "local")
+        ver = acp_gate.verify_hitl_token(tok, "orders-api", "local", expected_action="patch_service", project_root=self.proj)
+        self.assertTrue(ver["valid"], ver)
+
     def test_cli_main_dispatch_and_exit_codes(self):
         import io
         from unittest import mock

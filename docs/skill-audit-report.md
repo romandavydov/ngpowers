@@ -1,17 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 22:00:48 UTC
+- **Generated:** 2026-12-24 22:09:18 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
-- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `20`
+- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `19`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1915 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 20 | 64100 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 0 | 11436 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 1960 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 19 | 59234 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 0 | 11596 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -58,7 +58,7 @@
 | `ngpowers-pslc-drills` | **PASS** | 100 | 100 | 100 | 100 | 100 | 58 | 180 | 0 |
 | `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 183 | 0 |
 | `ngpowers-pslc-knowledge` | **PASS** | 100 | 100 | 100 | 100 | 100 | 76 | 177 | 0 |
-| `ngpowers-pslc-runbooks` | **PASS** | 100 | 100 | 100 | 100 | 100 | 74 | 177 | 0 |
+| `ngpowers-pslc-runbooks` | **PASS** | 100 | 100 | 100 | 100 | 100 | 101 | 158 | 0 |
 | `ngpowers-pslc-service-readiness` | **PASS** | 100 | 100 | 100 | 100 | 100 | 116 | 197 | 0 |
 | `ngpowers-pslc-triage` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 190 | 0 |
 | `ngpowers-purpose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 213 | 0 |

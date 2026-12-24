@@ -619,6 +619,8 @@ def classify_error(
         return "validation_error", "validation_failed"
     if cmd == "triage-db" and exit_code == 1:
         return "gate_failed", "db_migration_unsafe"
+    if cmd in ("acp", "runbook") and exit_code == 1:
+        return "gate_failed", "gate_blocked"
     if exit_code == 2:
         return "cli_usage_error", "cli_usage_error"
     if exit_code is not None and exit_code != 0:
