@@ -12,7 +12,7 @@
 | `QA-SEC-06` | Using production DB dumps with real PII/PAN in QA/staging (`A04:2025`) | Use strictly synthetic per-worker fixtures (`user_w${idx}_${uuid}`) or irreversible masking | CRIT |
 | `QA-SEC-07` | Hardcoded `BYPASS_RATE_LIMIT=true` or `/api/test/*` exposed to prod (`A02`) | Guard test handlers with dev/test build flags and assert `/api/test/*` returns `404` in staging smoke | HIGH |
 | `QA-SEC-08` | `trace: 'on'` and unredacted `Authorization`/`Cookie` in CI artifacts (`CWE-200`) | `trace: 'retain-on-failure'`, scrub secret headers/cookies from HAR, enforce short CI artifact TTL | HIGH |
-| `QA-SEC-09` | Mocking auth/business APIs (`route.fulfill({ status: 200 })`) or `.skip()` (`A10:2025`) | Allow `page.route` ONLY with `// @fault-injection` (`503`/`abort`) to verify `fail-closed` UI | CRIT |
+| `QA-SEC-09` | Mocking auth/business APIs (`route.fulfill({ status: 200 })`) or `.skip()` (`A10:2025`) | Allow `page.route`/`context.route` ONLY with `// @fault-injection` (`4xx`/`5xx` or `abort`) to verify `fail-closed` UI | CRIT |
 | `QA-SEC-10` | Ignoring `500 Internal Server Error` or stack traces in negative/fuzz tests (`A10:2025`) | Assert via Schemathesis/negative tests that invalid input returns `400`/`422`, never `500` with stack trace | MED |
 | `QA-SEC-11` | Missing AI Security Evals for LLM/RAG/MCP features (`OWASP ASI01/ASI06`) | Automated tests for Indirect Prompt Injection, RAG `tenant_id` isolation, and MCP file/network bounds | HIGH |
 | `QA-SEC-12` | Skipping session cookie flags and security headers in E2E smoke (`A02:2025`) | Assert `HttpOnly`, `Secure`, `SameSite`, `CSP`, `HSTS`, and `X-Content-Type-Options: nosniff` over HTTPS | MED |

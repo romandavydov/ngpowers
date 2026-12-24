@@ -467,6 +467,86 @@ class TestValidateTestHonesty(unittest.TestCase):
         viols = vth.scan_rust_test("rust_lt/tests/lifetime_test.rs", str(self.root))
         self.assertEqual(viols, [])
 
+    def test_e2e_route_mocks_and_support_files_coverage(self):
+        e2e_dir = self.root / "e2e"
+        pages_dir = e2e_dir / "pages"
+        utils_dir = e2e_dir / "utils"
+        pages_dir.mkdir(parents=True)
+        utils_dir.mkdir(parents=True)
+
+        spec_src = (
+            "import { test, expect } from '@playwright/test';\n"
+            "test('route mock matrix', async ({ page, context }) => {\n"
+            "  // 1. Happy-path 200 mock even with @fault-injection -> flagged\n"
+            "  // @fault-injection\n"
+            "  await page.route('**/api/orders', async (route) => {\n"
+            "    await route.fulfill({ status: 200, body: '{}' });\n"
+            "  });\n"
+            "  // 2. context.route expression-body arrow 200 -> flagged\n"
+            "  await context.route('**/api/cart', (route) => route.fulfill({ body: 'ok' }));\n"
+            "  // 3. Sync arrow 500 WITHOUT @fault-injection -> flagged\n"
+            "  await page.route('**/api/pay', (route) => { route.fulfill({ status: 500 }); });\n"
+            "  // 4. abort() WITHOUT @fault-injection -> flagged\n"
+            "  await page.route('**/api/profile', (route) => route.abort());\n"
+            "  // 5. 503 WITH @fault-injection -> allowed\n"
+            "  // @fault-injection\n"
+            "  await page.route('**/api/billing', async (route) => {\n"
+            "    await route.fulfill({ status: 503 });\n"
+            "  });\n"
+            "  // 6. abort() WITH @fault-injection -> allowed\n"
+            "  // @fault-injection\n"
+            "  await context.route('**/api/stream', (route) => route.abort());\n"
+            "  // 7. Non-business tracker route using fallback() -> allowed\n"
+            "  await page.route('**/*', async (route) => { await route.fallback(); });\n"
+            "  await expect(page.getByRole('main')).toBeVisible();\n"
+            "});\n"
+        )
+        (e2e_dir / "routes.spec.ts").write_text(spec_src, encoding="utf-8")
+
+        # Support files: hidden /api/ mock in fixture and waitForTimeout in Page Object
+        (pages_dir / "AuthPage.ts").write_text(
+            "export class AuthPage {\n"
+            "  constructor(private readonly page: any) {}\n"
+            "  async wait() { await this.page.waitForTimeout(250); }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (utils_dir / "fixtures.ts").write_text(
+            "export const setupMocks = async (page: any) => {\n"
+            "  await page.route('**/api/user', (route: any) => route.fulfill({ status: 200 }));\n"
+            "};\n",
+            encoding="utf-8",
+        )
+
+        # Full mode scans spec + support files without inflating scanned_e2e_spec_files
+        full_res = vth.run_audit(str(self.root), [], diff_only=False)
+        self.assertFalse(full_res["passed"])
+        self.assertEqual(full_res["scanned_e2e_spec_files"], 1)
+
+        spec_viols = [v for v in full_res["violations"] if v["file"].endswith("routes.spec.ts")]
+        self.assertEqual(len(spec_viols), 4, spec_viols)
+        self.assertTrue(all(v["rule"] == "E2E_BUSINESS_API_MOCK_200" for v in spec_viols))
+        unmarked_faults = [v for v in spec_viols if "without '// @fault-injection'" in v["detail"]]
+        self.assertEqual(len(unmarked_faults), 2, spec_viols)
+
+        page_viols = [v for v in full_res["violations"] if v["file"].endswith("AuthPage.ts")]
+        self.assertEqual([v["rule"] for v in page_viols], ["E2E_HARDCODED_WAIT"])
+        fix_viols = [v for v in full_res["violations"] if v["file"].endswith("fixtures.ts")]
+        self.assertEqual([v["rule"] for v in fix_viols], ["E2E_BUSINESS_API_MOCK_200"])
+
+        # Diff mode also scans changed support files
+        repo = self.root / "diff_sup_repo"
+        self._init_git_repo(repo, {"e2e/pages/CleanPage.ts": "export class CleanPage {}\n"})
+        (repo / "e2e" / "pages" / "BadPage.ts").write_text(
+            "export class BadPage { async f(page: any) { await page.waitForTimeout(100); } }\n",
+            encoding="utf-8",
+        )
+        diff_res = vth.run_audit(str(repo), [], diff_only=True, base_ref="master")
+        self.assertFalse(diff_res["passed"])
+        self.assertEqual(diff_res["scan_mode"], "diff")
+        self.assertEqual(diff_res["by_rule"].get("E2E_HARDCODED_WAIT"), 1)
+        self.assertEqual(diff_res["scanned_e2e_spec_files"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

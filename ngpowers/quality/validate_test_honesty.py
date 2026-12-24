@@ -46,10 +46,8 @@ RE_GO_ASSERT_SIGNAL = re.compile(
     re.IGNORECASE,
 )
 
-RE_TS_ROUTE_API = re.compile(
-    r"page\.route\s*\(\s*([^\n,]+),\s*async\s*\([^)]*\)\s*=>\s*\{",
-    re.MULTILINE,
-)
+RE_TS_ROUTE_CALL = re.compile(r"\b(?:page|context)\.route\s*\(")
+RE_FAULT_INJECTION_MARKER = re.compile(r"(?://|/\*)\s*@fault-injection\b")
 
 DEFAULT_TEST_HONESTY_CONFIG: Dict[str, List[str]] = {
     "forbidden_sql_tables": [],
@@ -128,6 +126,200 @@ def extract_brace_block(text: str, open_brace_idx: int, *, rust_mode: bool = Fal
                     return text[open_brace_idx : i + 1], i + 1
         i += 1
     return text[open_brace_idx:], n
+
+
+def extract_paren_block(text: str, open_paren_idx: int) -> Tuple[str, int]:
+    """Extract balanced (...) block starting at open_paren_idx, skipping strings and comments."""
+    depth = 0
+    i = open_paren_idx
+    n = len(text)
+    in_str = None
+    in_line_comment = False
+    in_block_comment = False
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+        elif in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 1
+        elif in_str:
+            if ch == "\\" and in_str != "`":
+                i += 1
+            elif ch == in_str:
+                in_str = None
+        else:
+            if ch == "/" and nxt == "/":
+                in_line_comment = True
+                i += 1
+            elif ch == "/" and nxt == "*":
+                in_block_comment = True
+                i += 1
+            elif ch in ("'", '"', "`"):
+                in_str = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    return text[open_paren_idx : i + 1], i + 1
+        i += 1
+    return text[open_paren_idx:], n
+
+
+def _split_first_call_arg(call_inner: str) -> Tuple[str, str]:
+    """Split call argument list at the first top-level comma, ignoring strings and comments."""
+    p_depth = 0
+    b_depth = 0
+    k_depth = 0
+    i = 0
+    n = len(call_inner)
+    in_str = None
+    in_line_comment = False
+    in_block_comment = False
+
+    while i < n:
+        ch = call_inner[i]
+        nxt = call_inner[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+        elif in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 1
+        elif in_str:
+            if ch == "\\" and in_str != "`":
+                i += 1
+            elif ch == in_str:
+                in_str = None
+        else:
+            if ch == "/" and nxt == "/":
+                in_line_comment = True
+                i += 1
+            elif ch == "/" and nxt == "*":
+                in_block_comment = True
+                i += 1
+            elif ch in ("'", '"', "`"):
+                in_str = ch
+            elif ch == "(":
+                p_depth += 1
+            elif ch == ")":
+                p_depth = max(0, p_depth - 1)
+            elif ch == "{":
+                b_depth += 1
+            elif ch == "}":
+                b_depth = max(0, b_depth - 1)
+            elif ch == "[":
+                k_depth += 1
+            elif ch == "]":
+                k_depth = max(0, k_depth - 1)
+            elif ch == "," and p_depth == 0 and b_depth == 0 and k_depth == 0:
+                return call_inner[:i], call_inner[i + 1 :]
+        i += 1
+    return call_inner, ""
+
+
+def _scan_e2e_route_mocks(content: str, norm_rel: str, biz_tokens: List[str]) -> List[Dict]:
+    """Detect business API route mocks and unmarked fault-injections in page/context.route calls."""
+    violations: List[Dict] = []
+    for m in RE_TS_ROUTE_CALL.finditer(content):
+        if _line_is_comment(content, m.start()):
+            continue
+        call_block, _ = extract_paren_block(content, m.end() - 1)
+        call_inner = call_block[1:-1] if call_block.endswith(")") else call_block[1:]
+        route_arg, handler_body = _split_first_call_arg(call_inner)
+        if not handler_body or not any(tok in route_arg for tok in biz_tokens):
+            continue
+        has_fulfill = bool(re.search(r"\bfulfill\s*\(", handler_body))
+        has_abort = bool(re.search(r"\babort\s*\(", handler_body))
+        if not has_fulfill and not has_abort:
+            continue
+
+        line_start = content.rfind("\n", 0, m.start()) + 1
+        prev1_start = content.rfind("\n", 0, max(0, line_start - 1)) + 1 if line_start > 0 else 0
+        preceding = content[prev1_start : m.start()]
+        has_fault_marker = bool(
+            RE_FAULT_INJECTION_MARKER.search(preceding)
+            or RE_FAULT_INJECTION_MARKER.search(handler_body)
+        )
+
+        statuses = [int(s) for s in re.findall(r"\bstatus\s*:\s*(\d+)", handler_body)]
+        is_pure_fault = (not has_fulfill and has_abort) or (
+            has_fulfill and bool(statuses) and all(st >= 400 for st in statuses)
+        )
+        if has_fault_marker and is_pure_fault:
+            continue
+
+        if not has_fault_marker and is_pure_fault:
+            detail = f"route({route_arg.strip()}) injects fault response without '// @fault-injection' marker."
+        else:
+            detail = f"route({route_arg.strip()}) mocks 200/OK response instead of hitting real service / fault-injection marker."
+        violations.append({
+            "rule": "E2E_BUSINESS_API_MOCK_200",
+            "file": norm_rel,
+            "line": line_number_at(content, m.start()),
+            "detail": detail,
+        })
+    return violations
+
+
+def _scan_e2e_hardcoded_waits(content: str, norm_rel: str) -> List[Dict]:
+    """Detect hardcoded page.waitForTimeout / this.page.waitForTimeout calls."""
+    violations: List[Dict] = []
+    re_wait_timeout = re.compile(r"\b(?:page|this\.page)\s*\.\s*waitForTimeout\s*\(")
+    for idx, raw_line in enumerate(content.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+            continue
+        if re_wait_timeout.search(stripped):
+            violations.append({
+                "rule": "E2E_HARDCODED_WAIT",
+                "file": norm_rel,
+                "line": idx,
+                "detail": "Hardcoded page.waitForTimeout(...) causes flakiness; use Web-First assertions.",
+            })
+    return violations
+
+
+def _is_e2e_support_file(low_fn: str, disp_low: str) -> bool:
+    """Return True for Playwright Page Object / fixture support files (excluding test specs)."""
+    if not low_fn.endswith((".ts", ".tsx", ".js", ".jsx")):
+        return False
+    if low_fn.endswith((".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.js", ".spec.tsx")):
+        return False
+    norm = f"/{disp_low}"
+    return (
+        "/pages/" in norm
+        or "/fixtures/" in norm
+        or low_fn.startswith("fixtures")
+        or low_fn.endswith((".page.ts", ".page.js", ".page.tsx", ".page.jsx"))
+    )
+
+
+def scan_e2e_support_file(
+    rel: str,
+    root: str,
+    config: Optional[Dict[str, List[str]]] = None,
+) -> List[Dict]:
+    """Scan Page Object / fixture support files for hidden business route mocks and hardcoded waits."""
+    abs_p = _resolve_file_path(rel, root)
+    content = _read_text_safe(abs_p)
+    if content is None:
+        return []
+    cfg = config or DEFAULT_TEST_HONESTY_CONFIG
+    norm_rel = rel.replace("\\", "/")
+    biz_tokens = cfg.get("business_api_tokens", ["/api/"]) or ["/api/"]
+    violations: List[Dict] = []
+    violations.extend(_scan_e2e_route_mocks(content, norm_rel, biz_tokens))
+    violations.extend(_scan_e2e_hardcoded_waits(content, norm_rel))
+    return violations
 
 
 def _display_path(abs_fp: str, root: str) -> str:
@@ -339,31 +531,9 @@ def scan_e2e_spec(
                 "detail": f"Per-spec DB cleanup helper '{m.group(0).strip()}' races with parallel Playwright workers.",
             })
 
-    # 4. Business API mocked with 200/201 via page.route + route.fulfill
+    # 4. Business API mocked via page.route / context.route (allow 4xx/5xx or abort ONLY with @fault-injection)
     biz_tokens = cfg.get("business_api_tokens", ["/api/"]) or ["/api/"]
-    for m in RE_TS_ROUTE_API.finditer(content):
-        route_arg = m.group(1)
-        brace_idx = m.end() - 1
-        handler_body, _ = extract_brace_block(content, brace_idx)
-        pre_start = max(0, content.rfind("\n", 0, max(0, m.start() - 120)))
-        preceding = content[pre_start : m.start()]
-        if "@fault-injection" in preceding or "@fault-injection" in handler_body:
-            continue
-        if "fulfill" not in handler_body:
-            continue
-        is_business_route = any(tok in route_arg for tok in biz_tokens)
-        if not is_business_route:
-            continue
-
-        statuses = [int(s) for s in re.findall(r"status\s*:\s*(\d+)", handler_body)]
-        is_pure_fault = bool(statuses) and all(st >= 400 or st == 204 for st in statuses)
-        if not is_pure_fault:
-            violations.append({
-                "rule": "E2E_BUSINESS_API_MOCK_200",
-                "file": norm_rel,
-                "line": line_number_at(content, m.start()),
-                "detail": f"page.route({route_arg.strip()}) mocks 200/OK response instead of hitting real service / fault-injection marker.",
-            })
+    violations.extend(_scan_e2e_route_mocks(content, norm_rel, biz_tokens))
 
     # 5. Skipped E2E tests without explicit '// @allow-skip' opt-out
     for m in re.finditer(r"\b(?:test|it|describe)\.(skip|fixme)\s*\(", content):
@@ -394,18 +564,7 @@ def scan_e2e_spec(
         })
 
     # 7. Hardcoded waits (page.waitForTimeout)
-    re_wait_timeout = re.compile(r"\b(?:page|this\.page)\s*\.\s*waitForTimeout\s*\(")
-    for idx, raw_line in enumerate(content.splitlines(), start=1):
-        stripped = raw_line.strip()
-        if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
-            continue
-        if re_wait_timeout.search(stripped):
-            violations.append({
-                "rule": "E2E_HARDCODED_WAIT",
-                "file": norm_rel,
-                "line": idx,
-                "detail": "Hardcoded page.waitForTimeout(...) causes flakiness; use Web-First assertions.",
-            })
+    violations.extend(_scan_e2e_hardcoded_waits(content, norm_rel))
 
     # 8. Conditional isVisible() guard without else branch (silently skips assertions)
     re_cond_visible = re.compile(r"\bif\s*\(\s*await\s+[^\n;{}]+?\.isVisible\s*\([^)]*\)\s*\)\s*\{")
@@ -1372,6 +1531,7 @@ def run_audit(
 
     go_pkgs: Dict[str, List[str]] = {}
     e2e_specs: List[str] = []
+    e2e_support_files: List[str] = []
     py_tests: List[str] = []
     ts_unit_tests: List[str] = []
     rust_tests: List[str] = []
@@ -1409,6 +1569,9 @@ def run_audit(
                 elif fn.endswith(".spec.ts"):
                     if in_scope:
                         e2e_specs.append(disp_fp)
+                elif _is_e2e_support_file(fn.lower(), disp_fp.lower()):
+                    if in_scope:
+                        e2e_support_files.append(disp_fp)
                 elif fn.endswith(ts_unit_exts):
                     if in_scope:
                         ts_unit_tests.append(disp_fp)
@@ -1434,7 +1597,7 @@ def run_audit(
         for files in go_pkgs.values()
     ) if changed_abs_filter is not None else bool(go_pkgs)
 
-    if not (has_pending_go or e2e_specs or py_tests or ts_unit_tests or rust_tests or cs_tests):
+    if not (has_pending_go or e2e_specs or e2e_support_files or py_tests or ts_unit_tests or rust_tests or cs_tests):
         return _empty_audit_result(scan_mode, t0)
 
     custom_helpers = _normalize_custom_helpers(cfg.get("custom_assert_helpers", []))
@@ -1467,6 +1630,8 @@ def run_audit(
             violations.extend(scan_go_package(pkg_rel, files, root, extra_helpers=go_extra))
     for spec_rel in sorted(e2e_specs):
         violations.extend(scan_e2e_spec(spec_rel, root, cfg, re_fake_insert, re_hook_clean))
+    for sup_rel in sorted(e2e_support_files):
+        violations.extend(scan_e2e_support_file(sup_rel, root, cfg))
     for py_rel in sorted(py_tests):
         violations.extend(scan_python_test(py_rel, root, extra_helpers=py_extra))
     for ts_rel in sorted(ts_unit_tests):

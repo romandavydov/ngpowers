@@ -363,6 +363,15 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
         svc_b_res = next(r for r in drifted["results"] if "svc-b" in r["component_dir"])
         self.assertEqual(svc_b_res["newer_code_files_count"], 1)
 
+    def test_detect_repo_profile_playwright_config_without_package_json(self):
+        pw_only = self.tmp / "pw-config-only"
+        pw_only.mkdir(parents=True, exist_ok=True)
+        (pw_only / "playwright.config.ts").write_text("export default {};\n", encoding="utf-8")
+
+        detected = profile_manager.detect_repo_profile(str(pw_only))
+        self.assertIn("playwright-e2e", detected["detected_stacks"])
+        self.assertTrue(detected["detected_testing"]["ui_e2e"])
+
 
 if __name__ == "__main__":
     unittest.main()

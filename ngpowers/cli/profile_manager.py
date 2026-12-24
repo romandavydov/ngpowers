@@ -436,6 +436,7 @@ def _scan_tree_for_profile(
                 dir_api_fws.add("playwright")
             if low.startswith("playwright.config."):
                 dir_ui_fws.add("playwright")
+                stacks.add("playwright-e2e")
             elif low.startswith("cypress.config.") or low == "cypress.json":
                 dir_ui_fws.add("cypress")
             elif low.startswith("wdio.conf."):

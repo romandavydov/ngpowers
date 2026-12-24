@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:30:24.185936+00:00",
+  "generated_at": "2026-12-24T19:33:34.768268+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -142,8 +142,8 @@
       "SKILL.md": "a5bf45fb71aa2a382dc4c15d3c56acb20831077558357d436fafae3fa39177ec"
     },
     "ngpowers-playwright-e2e": {
-      "SKILL.md": "b7aab53bcbc1148782742f741555dca93266a4389ecb57b8b429063d7813923e",
-      "references/advanced-patterns.md": "6af07554cd7e31767908de03c37058f9a13a8f9a7176a54ce5514c7d12cd2232"
+      "SKILL.md": "3a9a959e16e026940557d402cebd505a76d36d132ca022004d4f30d1948fb288",
+      "references/advanced-patterns.md": "704d97982c3e2caec2c5280e6429057e46c5a879e0d75ed8a0d38b364dfd8f56"
     },
     "ngpowers-prd-generator": {
       "SKILL.md": "24ed283ba8bce0ef6db2a899afdab1fa0789afff0a9da16653389ab6ce77a252"

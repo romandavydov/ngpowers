@@ -240,6 +240,34 @@ version: 1.3.0
         self.assertEqual(res_empty["regression_scenarios"], ["SCN-M-02"])
         self.assertFalse(os.path.exists(os.path.join(ext_ui, "spec-math-99.spec.ts")))
 
+    def test_auto_imports_project_fixtures_when_present(self):
+        spec_content = (
+            "---\nid: SPEC-FIX-01\nversion: 1.0.0\n---\n"
+            "### [SCN-FIX-01] Uses Fixtures [ADDED]\n"
+            "- **Type:** E2E\n- **Given** logged in\n"
+        )
+        spec_path = os.path.join(self.test_dir, "fix.delta.md")
+        with open(spec_path, "w", encoding="utf-8") as f:
+            f.write(spec_content)
+
+        # Without utils/fixtures.ts -> defaults to '@playwright/test'
+        out_default = os.path.join(self.test_dir, "tests", "e2e", "default.spec.ts")
+        self.generator.generate_for_spec(spec_path, output_file=out_default)
+        with open(out_default, "r", encoding="utf-8") as f:
+            self.assertIn("import { test, expect } from '@playwright/test';", f.read())
+
+        # With utils/fixtures.ts exporting test -> imports relative module without .ts
+        fixtures_dir = os.path.join(self.test_dir, "utils")
+        os.makedirs(fixtures_dir, exist_ok=True)
+        with open(os.path.join(fixtures_dir, "fixtures.ts"), "w", encoding="utf-8") as f:
+            f.write("import { test as base } from '@playwright/test';\nexport const test = base.extend({});\nexport { expect } from '@playwright/test';\n")
+
+        out_with_fix = os.path.join(self.test_dir, "tests", "with_fix.spec.ts")
+        self.generator.generate_for_spec(spec_path, output_file=out_with_fix)
+        with open(out_with_fix, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("import { test, expect } from '../utils/fixtures';", content)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,7 +31,7 @@ except ImportError:
 # Code Templates
 # ----------------------------------------------------------------------
 
-FILE_HEADER_TEMPLATE = """import {{ test, expect }} from '@playwright/test';
+FILE_HEADER_TEMPLATE = """import {{ test, expect }} from '{import_source}';
 
 /**
  * Test Suite for Spec: {spec_id} ({spec_title})
@@ -98,6 +98,42 @@ class E2EGenerator:
             revision=scenario.revision,
             gwt_comments=gwt_comments
         )
+
+    def resolve_fixtures_import(self, target_file_path: str) -> str:
+        """Return relative import path to an existing fixtures.ts exporting `test`, or '@playwright/test'."""
+        target_dir = os.path.dirname(os.path.abspath(target_file_path))
+        search_dirs = [
+            target_dir,
+            os.path.dirname(target_dir),
+            os.path.abspath(self.project_root),
+        ]
+        rel_candidates = (os.path.join("utils", "fixtures.ts"), "fixtures.ts")
+        seen = set()
+        for base_dir in search_dirs:
+            norm_base = os.path.normcase(base_dir)
+            if norm_base in seen or not os.path.isdir(base_dir):
+                continue
+            seen.add(norm_base)
+            for rel_cand in rel_candidates:
+                cand_path = os.path.join(base_dir, rel_cand)
+                if not os.path.isfile(cand_path):
+                    continue
+                try:
+                    with open(cand_path, "r", encoding="utf-8", errors="ignore") as f:
+                        src = f.read()
+                except OSError:
+                    continue
+                if re.search(r"\bexport\s+const\s+test\b|\bexport\s*\{[^}]*\btest\b[^}]*\}", src):
+                    try:
+                        rel_mod = os.path.relpath(cand_path, target_dir).replace("\\", "/")
+                    except ValueError:
+                        continue
+                    if rel_mod.endswith(".ts"):
+                        rel_mod = rel_mod[:-3]
+                    if not rel_mod.startswith("."):
+                        rel_mod = f"./{rel_mod}"
+                    return rel_mod
+        return "@playwright/test"
 
     def resolve_target_file(self, spec_id: str, custom_output: Optional[str] = None, test_type: str = "E2E") -> str:
         """Determines destination test file path, honoring verify.testing_tiers paths."""
@@ -200,8 +236,13 @@ class E2EGenerator:
 
         if eligible_new:
             if not existing_content or force:
+                import_source = self.resolve_fixtures_import(target_file_path)
                 content_parts = [
-                    FILE_HEADER_TEMPLATE.format(spec_id=spec_id, spec_title=scenarios[0].title or spec_id)
+                    FILE_HEADER_TEMPLATE.format(
+                        import_source=import_source,
+                        spec_id=spec_id,
+                        spec_title=scenarios[0].title or spec_id,
+                    )
                 ]
                 for scn in eligible_new:
                     content_parts.append(self.generate_test_stub(scn))
