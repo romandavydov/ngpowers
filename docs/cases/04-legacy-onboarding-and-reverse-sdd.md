@@ -27,8 +27,8 @@ Generate initial living specs from existing code and sync package trees automati
 # Generate baseline service_spec.md (or frontend_spec.md) from code
 ngpowers reverse-spec --dir services/payments --type service --json
 
-# Synchronize file tree for a specific service
-ngpowers sync-spec --service services/payments
+# Apply Delta Specs from a task PRD into Section 2 of service_spec.md
+ngpowers sync-spec --task TASK-101 --service services/payments --json
 ```
 
 After reviewing and adding domain invariants (living specs track Current State Only without internal `Delta Log` / changelogs — Git holds history), validate against SDD 2.0 (YAML frontmatter + `file:///` links):

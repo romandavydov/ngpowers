@@ -1,15 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 20:23:09 UTC
+- **Generated:** 2026-12-24 20:40:19 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
-- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
+- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `20`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1375 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1369 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 20 | 40165 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 0 | 8925 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -19,7 +21,7 @@
 | `ngpowers-agent-team` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 168 | 0 |
 | `ngpowers-api-specs-builder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 165 | 0 |
 | `ngpowers-architecture-resilience-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 171 | 0 |
-| `ngpowers-artifact-reverse-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 192 | 0 |
+| `ngpowers-artifact-reverse-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 99 | 184 | 0 |
 | `ngpowers-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 75 | 190 | 0 |
 | `ngpowers-board` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 183 | 0 |
 | `ngpowers-bootstrap` | **PASS** | 100 | 100 | 100 | 100 | 100 | 68 | 181 | 0 |
@@ -51,7 +53,7 @@
 | `ngpowers-plan` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 220 | 0 |
 | `ngpowers-playwright-e2e` | **PASS** | 100 | 100 | 100 | 100 | 100 | 74 | 176 | 0 |
 | `ngpowers-prd-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 161 | 0 |
-| `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 192 | 0 |
+| `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 171 | 0 |
 | `ngpowers-pslc-change-risk` | **PASS** | 100 | 100 | 100 | 100 | 100 | 78 | 145 | 0 |
 | `ngpowers-pslc-drills` | **PASS** | 100 | 100 | 100 | 100 | 100 | 58 | 214 | 0 |
 | `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 152 | 0 |

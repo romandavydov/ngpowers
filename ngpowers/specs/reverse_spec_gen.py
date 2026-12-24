@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 reverse_spec_gen.py - Reverse engineering spec generator for brownfield codebases.
-Scans source files (Go, Rust, Python, TS/JS) and generates baseline PSDD service specs with file:/// Ground Truth links.
+Scans source files (Go, Rust, C#, Python, TS/JS/TSX/JSX, SQL) and generates baseline PSDD service/frontend specs with portable relative Ground Truth links.
 """
 
 import os
@@ -17,6 +17,7 @@ from ngpowers.core.config import AGENT_ENV_DIRS, get_project_root, resolve_proje
 
 def scan_codebase_symbols(target_dir):
     symbols = {
+        "files": [],
         "routes": [],
         "classes_structs": [],
         "functions": [],
@@ -31,13 +32,13 @@ def scan_codebase_symbols(target_dir):
         "bin", "obj", ".vs", "TestResults", "packages",
     } | set(AGENT_ENV_DIRS)
     for root, dirs, files in os.walk(target_dir):
-        dirs[:] = [
+        dirs[:] = sorted(
             d for d in dirs
             if d not in ignored_rev_dirs and not d.startswith("target-")
-        ]
-        for file in files:
+        )
+        for file in sorted(files):
             ext = os.path.splitext(file)[1].lower()
-            if ext not in (".go", ".rs", ".cs", ".py", ".ts", ".js", ".sql"):
+            if ext not in (".go", ".rs", ".cs", ".py", ".ts", ".tsx", ".js", ".jsx", ".sql"):
                 continue
 
             full_path = os.path.join(root, file)
@@ -45,6 +46,7 @@ def scan_codebase_symbols(target_dir):
                 rel_path = os.path.relpath(full_path, get_project_root()).replace("\\", "/")
             except ValueError:
                 rel_path = os.path.relpath(full_path, target_dir).replace("\\", "/")
+            symbols["files"].append(rel_path)
             symbols["files_scanned"] += 1
 
             try:
@@ -86,10 +88,23 @@ def scan_codebase_symbols(target_dir):
     return symbols
 
 
-def generate_baseline_spec(target_dir, spec_type="service", lang=None):
+def generate_baseline_spec(target_dir, spec_type="service", lang=None, force=True):
     project_root = get_project_root()
     abs_target = os.path.abspath(target_dir) if os.path.isabs(target_dir) else os.path.join(project_root, target_dir)
-    rel_target = os.path.relpath(abs_target, project_root).replace("\\", "/")
+    try:
+        rel_target = os.path.relpath(abs_target, project_root).replace("\\", "/")
+    except ValueError:
+        rel_target = abs_target.replace("\\", "/")
+
+    output_filename = "service_spec.md" if spec_type == "service" else "frontend_spec.md"
+    output_path = os.path.join(abs_target, output_filename)
+    if not force and os.path.exists(output_path):
+        return {
+            "status": "blocked",
+            "passed": False,
+            "output_path": output_path,
+            "message": f"Specification already exists at {output_path}. Pass --force to overwrite.",
+        }
 
     symbols = scan_codebase_symbols(abs_target)
 
@@ -142,14 +157,25 @@ def generate_baseline_spec(target_dir, spec_type="service", lang=None):
         lines.append(f"* **Сканируемый каталог:** [`{rel_target}`](.)")
         lines.append(f"* **Обработано файлов:** {symbols['files_scanned']}")
         lines.append("")
-        lines.append("## 2. Обнаруженные эндпоинты / Маршруты API")
+        lines.append("## 2. Топология кодовой базы и ключевые файлы")
+        if symbols["files"]:
+            for f_rel in symbols["files"][:50]:
+                lines.append(f"* **[{f_rel}]({_spec_link(f_rel)})**")
+            if len(symbols["files"]) > 50:
+                lines.append(f"* ... и еще {len(symbols['files']) - 50} файлов.")
+        else:
+            lines.append("* Исходных файлов поддерживаемых типов в сканируемом каталоге не обнаружено.")
+        lines.append("")
+        lines.append("## 3. Обнаруженные эндпоинты API и структуры данных")
+        lines.append("")
+        lines.append("### Эндпоинты / Маршруты API")
         if symbols["routes"]:
             for r in symbols["routes"]:
                 lines.append(f"* `ROUTE` `{r['route']}` -> defined in [`{r['file']}`]({_spec_link(r['file'])})")
         else:
             lines.append("* Явных API-маршрутов в сканируемом каталоге не обнаружено.")
         lines.append("")
-        lines.append("## 3. Ключевые структуры данных и классы")
+        lines.append("### Ключевые структуры данных и классы")
         if symbols["classes_structs"]:
             for c in symbols["classes_structs"]:
                 lines.append(f"* `struct/class` `{c['name']}` -> [`{c['file']}`]({_spec_link(c['file'])})")
@@ -178,14 +204,25 @@ def generate_baseline_spec(target_dir, spec_type="service", lang=None):
         lines.append(f"* **Scanned Directory:** [`{rel_target}`](.)")
         lines.append(f"* **Files Scanned:** {symbols['files_scanned']}")
         lines.append("")
-        lines.append("## 2. Detected API Endpoints / Routes")
+        lines.append("## 2. Codebase Topology & Key Files")
+        if symbols["files"]:
+            for f_rel in symbols["files"][:50]:
+                lines.append(f"* **[{f_rel}]({_spec_link(f_rel)})**")
+            if len(symbols["files"]) > 50:
+                lines.append(f"* ... and {len(symbols['files']) - 50} more files.")
+        else:
+            lines.append("* No supported source files detected in the scanned directory.")
+        lines.append("")
+        lines.append("## 3. Detected API Endpoints & Data Structures")
+        lines.append("")
+        lines.append("### API Endpoints / Routes")
         if symbols["routes"]:
             for r in symbols["routes"]:
                 lines.append(f"* `ROUTE` `{r['route']}` -> defined in [`{r['file']}`]({_spec_link(r['file'])})")
         else:
             lines.append("* No explicit API routes detected in the scanned directory.")
         lines.append("")
-        lines.append("## 3. Key Data Structures & Classes")
+        lines.append("### Key Data Structures & Classes")
         if symbols["classes_structs"]:
             for c in symbols["classes_structs"]:
                 lines.append(f"* `struct/class` `{c['name']}` -> [`{c['file']}`]({_spec_link(c['file'])})")
@@ -210,14 +247,12 @@ def generate_baseline_spec(target_dir, spec_type="service", lang=None):
         lines.append("> Add verified BDD scenarios `### [SCN-*]` via Delta Specs (`.delta.md`) as the service evolves.")
         lines.append("")
 
-    output_filename = "service_spec.md" if spec_type == "service" else "frontend_spec.md"
-    output_path = os.path.join(abs_target, output_filename)
-
     with open(output_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
     return {
         "status": "success",
+        "passed": True,
         "output_path": output_path,
         "files_scanned": symbols["files_scanned"],
         "routes_count": len(symbols["routes"]),
@@ -230,10 +265,23 @@ def main():
     parser = argparse.ArgumentParser(description="Reverse engineering spec generator for brownfield codebases.")
     parser.add_argument("--dir", required=True, help="Target directory to scan")
     parser.add_argument("--type", choices=["service", "frontend"], default="service", help="Specification type")
+    parser.add_argument("--lang", choices=["en", "ru"], default=None, help="Output specification language (defaults to profile.language)")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing service_spec.md / frontend_spec.md")
     parser.add_argument("--json", action="store_true", help="Output result as JSON")
     args = parser.parse_args()
 
-    res = generate_baseline_spec(args.dir, args.type)
+    res = generate_baseline_spec(args.dir, args.type, lang=args.lang, force=args.force)
+    if res.get("status") != "success":
+        try:
+            from ngpowers.core.telemetry_remote import set_last_cli_error_code
+            set_last_cli_error_code("spec_overwrite_blocked")
+        except Exception:
+            pass
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"[BLOCKED] {res['message']}", file=sys.stderr)
+        sys.exit(1)
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:

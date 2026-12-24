@@ -335,6 +335,142 @@ class TestE2EAuditRegressions(unittest.TestCase):
         self.assertIn("internal/new-helper.go", updated_txt)
         self.assertIn("internal/fallback_new.go", updated_txt)
 
+    def test_reverse_spec_gen_overwrite_guard_tsx_lang_and_sync_compat(self):
+        import json
+        import subprocess
+        import sys
+        from ngpowers.specs import sync_service_spec
+
+        proj = self.tmp / "rev_guard_proj"
+        svc = proj / "services" / "web"
+        svc.mkdir(parents=True)
+        (proj / ".ngpowers").mkdir()
+        (svc / "App.tsx").write_text("export function App() { return null; }\n", encoding="utf-8")
+        (svc / "handler.go").write_text("package web\nfunc Serve() error { return nil }\n", encoding="utf-8")
+
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(ROOT)
+
+        first = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "reverse-spec", "--dir", str(svc), "--type", "service", "--json"],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        first_data = json.loads(first.stdout)
+        self.assertEqual(first_data["status"], "success")
+        self.assertTrue(first_data["passed"])
+
+        spec_path = Path(first_data["output_path"])
+        spec_txt = spec_path.read_text(encoding="utf-8")
+        self.assertIn("## 2. Codebase Topology & Key Files", spec_txt)
+        self.assertIn("App.tsx", spec_txt)
+        val = validate_spec.validate_spec_file(str(spec_path), project_root=str(proj), strict=True)
+        self.assertTrue(val["passed"], val["issues"])
+        self.assertEqual(val["warning_count"], 0, val["issues"])
+
+        # Custom edit must be preserved when --force is omitted
+        custom_txt = spec_txt + "\n<!-- curated marker -->\n"
+        spec_path.write_text(custom_txt, encoding="utf-8")
+        blocked = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "reverse-spec", "--dir", str(svc), "--type", "service", "--json"],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(blocked.returncode, 0)
+        blocked_data = json.loads(blocked.stdout)
+        self.assertEqual(blocked_data["status"], "blocked")
+        self.assertIn("curated marker", spec_path.read_text(encoding="utf-8"))
+
+        # --force --lang ru overwrites with Russian Topology heading
+        forced_ru = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "reverse-spec", "--dir", str(svc), "--type", "service", "--lang", "ru", "--force", "--json"],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(forced_ru.returncode, 0, forced_ru.stdout + forced_ru.stderr)
+        ru_txt = spec_path.read_text(encoding="utf-8")
+        self.assertIn("## 2. Топология кодовой базы и ключевые файлы", ru_txt)
+
+        # sync_service_spec must directly update reverse-spec-generated service_spec.md
+        prd_file = proj / "prd.md"
+        prd_file.write_text(
+            "## 1.1. Delta Specs\n"
+            "- **[ADDED]** `services/web/new_view.tsx` — Added view\n"
+            "- **[MODIFIED]** `services/web/App.tsx` — Updated layout\n"
+            "- **[REMOVED]** `services/web/handler.go` — Removed legacy handler\n",
+            encoding="utf-8",
+        )
+        deltas = sync_service_spec.parse_delta_specs_from_prd(str(prd_file))
+        sync_res = sync_service_spec.sync_service_spec(str(svc), deltas)
+        self.assertTrue(sync_res["updated"], sync_res)
+        self.assertNotIn("not found", sync_res.get("message", "").lower())
+        synced_txt = spec_path.read_text(encoding="utf-8")
+        self.assertIn("new_view.tsx", synced_txt)
+        self.assertIn("Updated layout", synced_txt)
+        self.assertNotIn("handler.go", synced_txt.split("## 3.")[0])
+
+    def test_sync_service_spec_preserves_h3_subsections_and_cli_fails_closed_without_prd_or_task(self):
+        import json
+        import subprocess
+        import sys
+        from ngpowers.specs import sync_service_spec
+
+        proj = self.tmp / "sync_h3_proj"
+        svc = proj / "services" / "api"
+        svc.mkdir(parents=True)
+        (proj / ".ngpowers").mkdir()
+        spec_file = svc / "service_spec.md"
+        spec_file.write_text(
+            "---\nid: api\nservice: api\nversion: 1.0.0\n---\n"
+            "# API\n\n"
+            "## 2. Codebase Topology, Packages & Key Files\n"
+            "### Packages, Subpackages & Key Modules\n"
+            "* **[internal/app.go](file:///internal/app.go)** — Old entrypoint\n\n"
+            "## 3. Data Storage & Schema Pointers\n"
+            "* PostgreSQL\n\n"
+            "## 6. System Behavior Scenarios (Living BDD Baseline)\n",
+            encoding="utf-8",
+        )
+
+        deltas = [
+            {"action": "MODIFIED", "file": "internal/app.go", "link": "file:///internal/app.go", "description": "Refactored entrypoint"},
+            {"action": "ADDED", "file": "internal/health.go", "link": "file:///internal/health.go", "description": "Healthcheck"},
+        ]
+        res = sync_service_spec.sync_service_spec(str(svc), deltas)
+        self.assertTrue(res["updated"], res)
+        updated = spec_file.read_text(encoding="utf-8")
+        self.assertIn("### Packages, Subpackages & Key Modules", updated)
+        self.assertIn("Refactored entrypoint", updated)
+        self.assertIn("internal/health.go", updated)
+        self.assertIn("## 3. Data Storage & Schema Pointers", updated)
+        self.assertIn("* PostgreSQL", updated)
+
+        # CLI must fail closed when neither --task nor --prd is provided
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(ROOT)
+        cli_res = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "sync-spec", "--service", str(svc)],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(cli_res.returncode, 0)
+        cli_data = json.loads(cli_res.stdout)
+        self.assertEqual(cli_data["status"], "error")
+        self.assertFalse(cli_data["passed"])
+
     def test_def09_readme_and_adoption_modes_counts_match_codebase(self):
         disk_skills = len([d for d in (ROOT / "skills").iterdir() if d.is_dir() and d.name.startswith("ngpowers-")])
         self.assertEqual(mcp_server.get_tools_for_mode("off"), [])

@@ -27,8 +27,8 @@ ngpowers setup-hooks
 # Генерация базового service_spec.md (или frontend_spec.md) из кода
 ngpowers reverse-spec --dir services/payments --type service --json
 
-# Точечная синхронизация дерева файлов выбранного сервиса
-ngpowers sync-spec --service services/payments
+# Применение дельта-спецификаций из PRD задачи в секцию 2 service_spec.md
+ngpowers sync-spec --task TASK-101 --service services/payments --json
 ```
 
 После проверки и дополнения бизнес-инвариантов командой (живая спека фиксирует только текущее состояние без внутреннего `Delta Log` / ченджлога — историю хранит Git) проверяем, что спецификация проходит нативный валидатор SDD 2.0 (frontmatter + ссылки `file:///`):

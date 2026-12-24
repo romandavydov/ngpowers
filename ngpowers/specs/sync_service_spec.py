@@ -86,9 +86,20 @@ def _match_topology_line(line: str, file_ref: str) -> bool:
     """Matches a topology bullet line targeting `file_ref` without substring collisions on sibling filenames."""
     norm_ref = file_ref.replace("\\", "/").lstrip("/")
     file_basename = os.path.basename(norm_ref)
-    if norm_ref and (f"[{norm_ref}]" in line or f"file:///{norm_ref}" in line or f"/{norm_ref})" in line):
+    if norm_ref and (
+        f"[{norm_ref}]" in line
+        or f"[`{norm_ref}`]" in line
+        or f"file:///{norm_ref}" in line
+        or f"/{norm_ref})" in line
+        or f"]({norm_ref})" in line
+    ):
         return True
-    if file_basename and (f"/{file_basename}" in line or f"[{file_basename}]" in line):
+    if file_basename and (
+        f"/{file_basename}" in line
+        or f"[{file_basename}]" in line
+        or f"[`{file_basename}`]" in line
+        or f"]({file_basename})" in line
+    ):
         return True
     return False
 
@@ -105,7 +116,11 @@ def sync_service_spec(service_dir, deltas):
     with open(spec_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    topology_section = re.search(r"(##\s*[^\n]*2\.\s*(?:Топология|Topology|Codebase Topology|System Architecture|Architecture)[\s\S]*?)(##|\Z)", content, re.IGNORECASE)
+    topology_section = re.search(
+        r"(^##\s*[^\n]*2\.\s*(?:Топология|Topology|Codebase Topology|System Architecture|Architecture)[\s\S]*?)(?=\n##(?!#)\s|\Z)",
+        content,
+        re.IGNORECASE | re.MULTILINE,
+    )
     if not topology_section:
         return {
             "status": "warning",
@@ -186,8 +201,24 @@ def main():
     parser.add_argument("--prd", help="Path to prd.md file")
     parser.add_argument("--service", help="Target service directory")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
+    parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
+    if not args.task and not args.prd:
+        try:
+            from ngpowers.core.telemetry_remote import set_last_cli_error_code
+            set_last_cli_error_code("sync_spec_source_missing")
+        except Exception:
+            pass
+        err = {
+            "status": "error",
+            "passed": False,
+            "updated": False,
+            "message": "Either --task or --prd must be provided to extract Delta Specs.",
+        }
+        print(json.dumps(err, indent=2, ensure_ascii=False))
+        sys.exit(1)
+
     resolved_db = resolve_db_path(args.db)
     project_root = resolve_project_root_from_db(resolved_db)
 

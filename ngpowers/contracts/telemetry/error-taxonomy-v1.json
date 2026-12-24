@@ -47,6 +47,8 @@
     "verify_spec_drift": "spec_drift",
     "spec_missing": "spec_drift",
     "spec_invalid": "spec_drift",
+    "spec_overwrite_blocked": "gate_failed",
+    "sync_spec_source_missing": "cli_usage_error",
     "tests_failed": "test_failure",
     "test_honesty_failed": "test_failure",
     "db_migration_unsafe": "gate_failed",

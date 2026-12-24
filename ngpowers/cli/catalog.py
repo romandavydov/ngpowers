@@ -593,7 +593,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="specs",
         summary="Synchronize service living specifications with current repository state",
         module="ngpowers.specs.sync_service_spec",
-        examples=("ngpowers sync-spec --help",),
+        usage="ngpowers sync-spec (--task TASK_ID | --prd PATH) [--service DIR] [--json]",
+        examples=(
+            "ngpowers sync-spec --task TASK-101 --service services/payments",
+            "ngpowers sync-spec --prd docs/active/TASK-101_payments/prd.md --service services/payments",
+        ),
     ),
     CommandSpec(
         name="sync-delta-spec",
@@ -607,7 +611,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="specs",
         summary="Reverse-engineer living specifications for brownfield codebases",
         module="ngpowers.specs.reverse_spec_gen",
-        examples=("ngpowers reverse-spec --help",),
+        usage="ngpowers reverse-spec --dir DIR [--type service|frontend] [--lang en|ru] [--force] [--json]",
+        examples=(
+            "ngpowers reverse-spec --dir services/payments --type service --json",
+            "ngpowers reverse-spec --dir apps/web --type frontend --force --json",
+        ),
     ),
     CommandSpec(
         name="validate-api",

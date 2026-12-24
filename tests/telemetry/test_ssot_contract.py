@@ -1039,6 +1039,37 @@ class TestTelemetrySsotContract(unittest.TestCase):
         self.assertEqual(classify_error(command="detect-drift", exit_code=1), ("spec_drift", "verify_spec_drift"))
         self.assertEqual(classify_error(command="security-scan", exit_code=1), ("security_scan_failed", "owasp_finding_blocking"))
 
+    def test_reverse_spec_and_sync_spec_error_codes(self):
+        from ngpowers.core.telemetry_remote import consume_last_cli_error_code
+        from ngpowers.specs import reverse_spec_gen, sync_service_spec
+
+        self.assertEqual(
+            classify_error(error_code="spec_overwrite_blocked"),
+            ("gate_failed", "spec_overwrite_blocked"),
+        )
+        self.assertEqual(
+            classify_error(error_code="sync_spec_source_missing"),
+            ("cli_usage_error", "sync_spec_source_missing"),
+        )
+
+        # reverse_spec_gen CLI records spec_overwrite_blocked when refusing to overwrite
+        svc = self.tmp / "rev_err_svc"
+        svc.mkdir(parents=True, exist_ok=True)
+        (svc / "service_spec.md").write_text("# Existing\n", encoding="utf-8")
+        consume_last_cli_error_code()
+        with mock.patch.object(sys, "argv", ["reverse_spec_gen", "--dir", str(svc), "--json"]):
+            with self.assertRaises(SystemExit) as ctx:
+                reverse_spec_gen.main()
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertEqual(consume_last_cli_error_code(), "spec_overwrite_blocked")
+
+        # sync_service_spec CLI records sync_spec_source_missing without --task or --prd
+        with mock.patch.object(sys, "argv", ["sync_service_spec", "--service", str(svc)]):
+            with self.assertRaises(SystemExit) as ctx2:
+                sync_service_spec.main()
+        self.assertEqual(ctx2.exception.code, 1)
+        self.assertEqual(consume_last_cli_error_code(), "sync_spec_source_missing")
+
 
 if __name__ == "__main__":
     unittest.main()

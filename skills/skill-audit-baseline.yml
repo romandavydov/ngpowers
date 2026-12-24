@@ -3,10 +3,20 @@
 # Native deterministic rules (SPEC-*, ERR-*, HON-*, SEC-*) must remain unsuppressed.
 
 suppressions:
+- skill: ngpowers-code-review
+  rule_id: EXT-SP-TM3
+  path: SKILL.md
+  reason: Code-review security checklist instructs reviewers to flag disabled TLS
+    verification; no unsafe defaults are configured.
 - skill: ngpowers-doc-craft
   rule_id: EXT-SP-AE1
   path: SKILL.md
   reason: Cross-directory reference to NGPowers shared doc-craft reference guides.
+- skill: ngpowers-doc-craft
+  rule_id: EXT-SP-AE4
+  path: references/slop-patterns-ru.md
+  reason: Bilingual Russian/English anti-slop pattern catalog intentionally mixes
+    Cyrillic Russian examples with English descriptions.
 - skill: ngpowers-go-security-scanner
   rule_id: EXT-SP-AS3
   path: SKILL.md
@@ -15,6 +25,10 @@ suppressions:
   rule_id: EXT-SP-AS3
   path: SKILL.md
   reason: Intentional cross-skill workflow reference within NGPowers framework.
+- skill: ngpowers-playwright-e2e
+  rule_id: EXT-SP-AE1
+  path: SKILL.md
+  reason: Cross-directory reference to NGPowers shared QA security template (../../templates/security/qa.md).
 - skill: ngpowers-pslc-change-risk
   rule_id: EXT-SP-EA2
   path: SKILL.md
@@ -38,21 +52,14 @@ suppressions:
   reason: ngpowers-rust documents local cargo/clippy/audit workflow without persistence
     hooks.
 - skill: ngpowers-security-ciso
+  rule_id: EXT-SP-AS2
+  path: references/asvs_and_agentic_security.md
+  reason: OWASP Agentic ASI04 audit checklist instructs auditors to inspect mcp.json
+    for Tool Poisoning; skill does not read MCP configs.
+- skill: ngpowers-security-ciso
   rule_id: EXT-SP-SSRF1
   path: SKILL.md
   reason: Security audit playbook documents SSRF IMDS test target 169.254.169.254.
-- skill: ngpowers-security-ciso
-  rule_id: EXT-SP-YR4
-  path: references/asvs_and_agentic_security.md
-  reason: Security audit checklist documents YARA/prompt-injection detection criteria.
-- skill: ngpowers-security-ciso
-  rule_id: EXT-SP-P1
-  path: references/asvs_and_agentic_security.md
-  reason: Security audit checklist quotes prompt-injection phrase as detection example.
-- skill: ngpowers-security-ciso
-  rule_id: EXT-SP-PE3
-  path: references/asvs_and_agentic_security.md
-  reason: Security checklist documents credential check patterns.
 - skill: ngpowers-security-ciso
   rule_id: EXT-SP-SC2
   path: references/asvs_and_agentic_security.md
@@ -65,10 +72,6 @@ suppressions:
   rule_id: EXT-SP-EA2
   path: SKILL.md
   reason: NGPowers phase-gate workflow requires explicit HITL approval before mutations.
-- skill: ngpowers-security-ciso
-  rule_id: EXT-CS-PIPELINE_TAINT_FLOW
-  path: references/asvs_and_agentic_security.md
-  reason: Security audit checklist warns against remote shell pipe patterns.
 - skill: ngpowers-sql
   rule_id: EXT-SP-EA3
   path: SKILL.md
