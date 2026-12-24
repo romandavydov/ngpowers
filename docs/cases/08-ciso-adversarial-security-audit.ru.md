@@ -34,6 +34,7 @@ ngpowers triage-security auto --json
 * `exit 1` (`VULNERABILITIES_FOUND`): найдены уязвимости.
 * `exit 2` (`INCOMPLETE_COVERAGE`): часть применимых сканеров не установлена (`missing_scanners` с командами установки и списком слепых зон). В режиме `maximum` это **блокирует гейт** (никаких тихих `exit 0`).
 * `owasp-scan` вычисляет исключения и игнорируемые директории относительно корня сканируемой области (проверяя код внутри `.ngpowers/workspaces/*` worktree), распознаёт Rust `tests.rs` / `*_test.rs` и безопасно маскирует встроенные `#[cfg(test)]` блоки.
+* Дополнительные флаги и проверки версий: `--semgrep-config <path>`, `--offline` (fail-closed для `semgrep --config auto`, проброс `--offline` в `osv-scanner`), отдельный скан истории `ngpowers triage-security gitleaks-git --json` и предупреждения `scanner_warnings` (`trivy` `CVE-2026-33634`, `gitleaks` `CVE-2026-63728`).
 
 ---
 
@@ -56,7 +57,7 @@ ngpowers security-surface --output-dir .ngpowers/security --json
 1. Проходит все юниты `coverage_ledger.json` через 4 угла атаки (параллельными субагентами или 4 линзами в `solo`):
    * `hunter_a_authz_idor`: матрица `Endpoint x Actor x Owner x SQL WHERE`, BOLA/IDOR, BFLA, JWT/DPoP;
    * `hunter_b_taint_injection`: многошаговый `Source -> Transform -> Sink` (SQLi, SSRF с post-DNS IP check, Path Traversal `os.OpenRoot`, Cmdi, XSS);
-   * `hunter_c_business_logic_race`: TOCTOU/double-spend, обход FSM, fail-open `A10:2026`;
+   * `hunter_c_business_logic_race`: TOCTOU/double-spend, обход FSM, fail-open `A10:2025`;
    * `hunter_d_supply_iac_ai`: CI/CD poisoning, K8s/Docker, TLS 1.3/PQC, Prompt Injection, MCP Tool Poisoning, AWI.
 2. Свежий **Adversarial Skeptic (`FP-Check`)** пытается опровергнуть каждого кандидата, присваивая `confirmed` (с полным `attack_path`), `needs_validation` или `rejected`.
 3. По каждой `confirmed` дыре проводится **Variant Analysis** по всей кодовой базе (`variant_search_done: true`), а для `CRITICAL`/`HIGH` добавляется негативный security-тест `[SCN-SEC-*]`.
@@ -72,6 +73,6 @@ ngpowers validate-security-audit \
   --task TASK-201 --strict --json
 ```
 
-* **Анти-отписочная защита:** гейт **блокирует** отчёт, если пропущен хотя бы один `high_risk`/`medium_risk` юнит, если в `checked_controls` написано формальное `"ok / looks fine"`, если не выполнены все 4 Hunter-линзы или отсутствует `attack_path` / `variant_search_done`.
+* **Анти-отписочная защита:** гейт **блокирует** отчёт, если пропущен хотя бы один `high_risk`/`medium_risk` юнит, если в `checked_controls` написано формальное `"ok / looks fine"`, если не выполнены все 4 Hunter-линзы или отсутствует `attack_path` / `skeptic_verdict: "confirmed"` / `variant_search_done` / `negative_test_ref` (для блокирующих `CRITICAL`/`HIGH` при `require_negative_security_tests: true`); временное принятие риска `POL-SEC-001` оформляется через `ngpowers policy resolve --policy POL-SEC-001 --fork risk_acceptance`.
 * **`CRITICAL`/`HIGH`:** пишутся в `state.db -> vulnerabilities` и блокируют merge через `POL-SEC-001`.
 * **`MEDIUM`/`LOW`, `needs_validation` и `missing_scanners`:** автоматически попадают в `state.db -> product_signals` (`source_type: ciso_audit`, `category: quality`) и учитываются в бэклоге Product Owner (`ngpowers backlog prioritize`).

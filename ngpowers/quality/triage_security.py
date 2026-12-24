@@ -20,13 +20,23 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.core.config import get_project_root, get_security_config
-from ngpowers.quality.triage_security_parsers import (
+from ngpowers.quality.triage_security_js import (
     JS_AUDIT_COMMANDS,
     JS_AUDIT_MAX_ITEMS,
     _JS_SEVERITY_RANK,
-    _parse_dotnet_vuln_json,
+    _find_js_audit_dirs,
     _parse_js_audit_output,
+    _resolve_js_audit_cmd,
+    run_js_audit_across_dirs,
+)
+from ngpowers.quality.triage_security_parsers import (
+    _parse_dotnet_vuln_json,
     compact_scanner_output,
+)
+from ngpowers.quality.triage_security_versions import (
+    check_scanner_version_safety,
+    parse_semver_tuple,
+    probe_scanner_version,
 )
 
 __all__ = [
@@ -38,6 +48,9 @@ __all__ = [
     "_parse_dotnet_vuln_json",
     "_parse_js_audit_output",
     "compact_scanner_output",
+    "check_scanner_version_safety",
+    "parse_semver_tuple",
+    "probe_scanner_version",
     "detect_applicable_scanners",
     "check_installed_tools",
     "run_single_scanner",
@@ -48,8 +61,9 @@ __all__ = [
 
 COMMAND_MAP: Dict[str, List[str]] = {
     "semgrep": ["semgrep", "scan", "--config", "auto", "--json", "--quiet"],
-    "gitleaks": ["gitleaks", "detect", "--no-git", "--report-format", "json", "--report-path", "-"],
-    "osv-scanner": ["osv-scanner", "--format", "json", "-r", "."],
+    "gitleaks": ["gitleaks", "dir", "--report-format", "json", "--report-path", "-", "."],
+    "gitleaks-git": ["gitleaks", "git", "--report-format", "json", "--report-path", "-", "."],
+    "osv-scanner": ["osv-scanner", "scan", "source", "--format=json", "-r", "."],
     "trivy": ["trivy", "fs", "--format", "json", "--scanners", "vuln,secret,misconfig", "."],
     "gosec": ["gosec", "-fmt=json", "./..."],
     "govulncheck": ["govulncheck", "-json", "./..."],
@@ -68,6 +82,7 @@ COMMAND_MAP: Dict[str, List[str]] = {
 INSTALL_HINTS: Dict[str, str] = {
     "semgrep": "pip install semgrep  (or: brew install semgrep)",
     "gitleaks": "brew install gitleaks  (or: winget install Gitleaks.Gitleaks / go install github.com/gitleaks/gitleaks/v8@latest)",
+    "gitleaks-git": "brew install gitleaks  (or: winget install Gitleaks.Gitleaks / go install github.com/gitleaks/gitleaks/v8@latest)",
     "osv-scanner": "go install github.com/google/osv-scanner/cmd/osv-scanner@latest  (or: brew install osv-scanner)",
     "trivy": "brew install trivy  (or: winget install AquaSecurity.Trivy)",
     "gosec": "go install github.com/securego/gosec/v2/cmd/gosec@latest",
@@ -86,7 +101,8 @@ INSTALL_HINTS: Dict[str, str] = {
 
 SCANNER_BLIND_SPOTS: Dict[str, str] = {
     "semgrep": "AST/dataflow SAST across polyglot source files and custom security rules",
-    "gitleaks": "Entropy-based secret & credential detection across files and git history",
+    "gitleaks": "Entropy-based secret & credential detection across working tree files",
+    "gitleaks-git": "Entropy-based secret & credential detection across Git commit history",
     "osv-scanner": "Cross-ecosystem SCA dependency CVE lookup (OSV/CISA KEV)",
     "trivy": "Filesystem/container CVE, secret, and IaC misconfiguration scan",
     "gosec": "Go-specific AST & taint security rules (G101-G7xx)",
@@ -104,11 +120,6 @@ SCANNER_BLIND_SPOTS: Dict[str, str] = {
 }
 
 _SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "__pycache__", ".ngpowers"}
-_JS_LOCKFILES: Dict[str, Tuple[str, ...]] = {
-    "pnpm-audit": ("pnpm-lock.yaml",),
-    "yarn-audit": ("yarn.lock",),
-    "npm-audit": ("package-lock.json", "npm-shrinkwrap.json"),
-}
 
 
 def _resolve_executable(cmd_list: List[str]) -> Optional[List[str]]:
@@ -188,68 +199,6 @@ def detect_applicable_scanners(project_root: Optional[str] = None) -> List[str]:
     return list(dict.fromkeys(scanners))
 
 
-def _find_js_audit_dirs(command: str, root: str, max_dirs: int = 5) -> List[str]:
-    """Find root or monorepo JS subdirectories containing matching lockfiles (depth <= 3)."""
-    lockfiles = _JS_LOCKFILES.get(command, ())
-    if any(os.path.isfile(os.path.join(root, lf)) for lf in lockfiles):
-        return [root]
-
-    lock_dirs: List[str] = []
-    pkg_dirs: List[str] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        rel = os.path.relpath(dirpath, root).replace("\\", "/") if dirpath != root else "."
-        depth = 0 if rel == "." else rel.count("/") + 1
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS and not d.startswith("."))
-        if depth > 3:
-            dirnames[:] = []
-            continue
-        low_files = {fn.lower() for fn in filenames}
-        if any(lf in low_files for lf in lockfiles):
-            lock_dirs.append(dirpath)
-        elif command == "npm-audit" and "package.json" in low_files:
-            pkg_dirs.append(dirpath)
-
-    if lock_dirs:
-        return sorted(lock_dirs)[:max_dirs]
-    if command == "npm-audit" and os.path.isfile(os.path.join(root, "package.json")):
-        return [root]
-    if pkg_dirs:
-        return sorted(pkg_dirs)[:max_dirs]
-    return [root]
-
-
-def _resolve_js_audit_cmd(command: str, resolved_cmd: List[str], target_dir: str) -> List[str]:
-    """Select Yarn Classic v1 (`yarn audit --json`) vs Yarn Berry (`yarn npm audit --json`)."""
-    if command != "yarn-audit":
-        return resolved_cmd
-    pkg_manager = ""
-    pkg_path = os.path.join(target_dir, "package.json")
-    if os.path.isfile(pkg_path):
-        try:
-            with open(pkg_path, "r", encoding="utf-8", errors="replace") as f:
-                pkg_data = json.load(f)
-            if isinstance(pkg_data, dict):
-                pkg_manager = str(pkg_data.get("packageManager") or "").strip().lower()
-        except (OSError, ValueError):
-            pkg_manager = ""
-
-    is_classic = False
-    if pkg_manager.startswith("yarn@1."):
-        is_classic = True
-    elif not os.path.isfile(os.path.join(target_dir, ".yarnrc.yml")):
-        lock_path = os.path.join(target_dir, "yarn.lock")
-        if os.path.isfile(lock_path):
-            try:
-                with open(lock_path, "r", encoding="utf-8", errors="replace") as f:
-                    header = f.read(512).lower()
-                if "# yarn lockfile v1" in header:
-                    is_classic = True
-            except OSError:
-                pass
-
-    return [resolved_cmd[0], "audit", "--json"] if is_classic else [resolved_cmd[0], "npm", "audit", "--json"]
-
-
 def _emit_local_roi_span(
     root: str,
     command: str,
@@ -280,141 +229,67 @@ def _emit_local_roi_span(
         pass
 
 
-def _run_js_audit_across_dirs(command: str, resolved_cmd: List[str], root: str) -> Dict[str, Any]:
-    """Execute JS audit scanner in root or discovered monorepo subdirs and aggregate fail-closed."""
-    target_dirs = _find_js_audit_dirs(command, root)
-    started = time.monotonic()
-    total_raw_bytes = 0
-    all_items: List[Dict[str, Any]] = []
-    agg_sev: Dict[str, int] = {}
-    agg_total = 0
-    errors: List[Dict[str, Any]] = []
-    single_result: Optional[Dict[str, Any]] = None
-    timed_out = False
-
-    for target_dir in target_dirs:
-        rel_dir = os.path.relpath(target_dir, root).replace("\\", "/") if target_dir != root else "."
-        cmd = _resolve_js_audit_cmd(command, resolved_cmd, target_dir)
+def _prepare_scanner_cmd(
+    command: str,
+    resolved_cmd: List[str],
+    root: str,
+    semgrep_config: Optional[str] = None,
+    offline: bool = False,
+) -> Tuple[Optional[List[str]], Optional[Dict[str, Any]]]:
+    """Apply semgrep_config and offline policy adjustments to a resolved scanner argv."""
+    cmd = list(resolved_cmd)
+    if command == "semgrep":
+        sec_cfg = get_security_config(root) or {}
+        cfg = (semgrep_config if semgrep_config is not None else str(sec_cfg.get("semgrep_config") or "auto")).strip() or "auto"
+        if offline and cfg == "auto":
+            return None, {
+                "status": "error",
+                "command": "semgrep",
+                "exit_code": 2,
+                "message": (
+                    "Semgrep '--config auto' requires network access. "
+                    "Pass '--semgrep-config <local-rules-path>' or configure 'security.semgrep_config' for --offline mode."
+                ),
+            }
         try:
-            res = subprocess.run(
-                cmd,
-                cwd=target_dir,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                shell=False,
-                timeout=120,
-            )
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            errors.append({"workspace": rel_dir, "error_code": "TIMEOUT", "message": f"Scanner '{command}' timed out after 120s."})
-            if len(target_dirs) == 1:
-                return {
-                    "status": "timeout",
-                    "command": command,
-                    "exit_code": 2,
-                    "message": f"Scanner '{command}' timed out after 120s.",
-                }
-            continue
+            idx = cmd.index("--config")
+            if idx + 1 < len(cmd):
+                cmd[idx + 1] = cfg
+        except ValueError:
+            cmd.extend(["--config", cfg])
+        return cmd, None
 
-        total_raw_bytes += len((res.stdout or "").encode("utf-8")) + len((res.stderr or "").encode("utf-8"))
-        parsed = _parse_js_audit_output(command, res.stdout or "", res.stderr or "", returncode=res.returncode)
-        if parsed is None:
-            if res.returncode != 0:
-                parsed = {
-                    "status": "error",
-                    "command": command,
-                    "exit_code": 1,
-                    "message": f"{command} exited with code {res.returncode} and no vulnerability details.",
-                }
-            else:
-                parsed = {
-                    "status": "clean",
-                    "command": command,
-                    "exit_code": 0,
-                    "semantic_audit_required": True,
-                    "message": f"Scanner ({command}) completed with 0 reported issues. Semantic audit still required.",
-                }
-        if len(target_dirs) == 1:
-            if rel_dir != ".":
-                parsed["workspace"] = rel_dir
-            single_result = parsed
-            break
+    if command == "osv-scanner" and offline and "--offline" not in cmd:
+        try:
+            r_idx = cmd.index("-r")
+            cmd.insert(r_idx, "--offline")
+        except ValueError:
+            cmd.append("--offline")
+        return cmd, None
 
-        if parsed.get("status") == "error":
-            errors.append({
-                "workspace": rel_dir,
-                "error_code": str(parsed.get("error_code") or "AUDIT_ERROR"),
-                "message": str(parsed.get("message") or f"{command} failed in {rel_dir}"),
-            })
-        elif parsed.get("status") == "vulnerabilities_found":
-            agg_total += int(parsed.get("vulnerabilities_count") or 0)
-            for sev_k, cnt in (parsed.get("severity_counts") or {}).items():
-                agg_sev[sev_k] = agg_sev.get(sev_k, 0) + int(cnt)
-            for item in (parsed.get("details") or {}).get("vulnerabilities") or []:
-                tagged = dict(item)
-                tagged["workspace"] = rel_dir
-                all_items.append(tagged)
-
-    duration_ms = max(1, int((time.monotonic() - started) * 1000))
-    if single_result is not None:
-        _emit_local_roi_span(root, command, duration_ms, total_raw_bytes, single_result)
-        return single_result
-
-    if all_items or agg_total > 0:
-        all_items.sort(key=lambda it: (_JS_SEVERITY_RANK.get(it.get("severity", "moderate"), 99), it.get("workspace", ""), it.get("package", "")))
-        top_items = all_items[:JS_AUDIT_MAX_ITEMS]
-        ordered_sev = {k: agg_sev[k] for k in ("critical", "high", "moderate", "low", "info") if k in agg_sev}
-        payload: Dict[str, Any] = {
-            "status": "vulnerabilities_found",
-            "command": command,
-            "exit_code": 1,
-            "workspaces_scanned": [os.path.relpath(d, root).replace("\\", "/") for d in target_dirs],
-            "vulnerabilities_count": max(agg_total, len(all_items)),
-            "severity_counts": ordered_sev,
-            "truncated": len(all_items) > JS_AUDIT_MAX_ITEMS or agg_total > len(top_items),
-            "raw_bytes": total_raw_bytes,
-            "details": {"vulnerabilities": top_items},
-        }
-        if errors:
-            payload["errors"] = errors
-    elif errors:
-        payload = {
-            "status": "timeout" if timed_out and len(errors) == len(target_dirs) else "error",
-            "command": command,
-            "exit_code": 2 if timed_out and len(errors) == len(target_dirs) else 1,
-            "workspaces_scanned": [os.path.relpath(d, root).replace("\\", "/") for d in target_dirs],
-            "message": f"{command} reported errors in {len(errors)} workspace(s).",
-            "errors": errors,
-        }
-    else:
-        payload = {
-            "status": "clean",
-            "command": command,
-            "exit_code": 0,
-            "workspaces_scanned": [os.path.relpath(d, root).replace("\\", "/") for d in target_dirs],
-            "semantic_audit_required": True,
-            "message": f"Scanner ({command}) completed cleanly across {len(target_dirs)} workspace(s). Semantic audit still required.",
-        }
-
-    _emit_local_roi_span(root, command, duration_ms, total_raw_bytes, payload)
-    return payload
+    return cmd, None
 
 
 def check_installed_tools(project_root: Optional[str] = None) -> Dict[str, Any]:
-    """Reports installed vs missing applicable scanners with exact install hints and blind spots."""
+    """Reports installed vs missing applicable scanners with exact install hints, blind spots, and version warnings."""
     root = os.path.abspath(project_root or get_project_root())
     applicable = detect_applicable_scanners(root)
     installed: List[str] = ["owasp-scan"]
     missing: List[Dict[str, str]] = []
+    scanner_warnings: List[Dict[str, str]] = []
 
     for tool in applicable:
         cmd = COMMAND_MAP.get(tool)
         if not cmd:
             continue
-        if _resolve_executable(cmd):
+        resolved = _resolve_executable(cmd)
+        if resolved:
             installed.append(tool)
+            if tool in ("trivy", "gitleaks"):
+                ver_text = probe_scanner_version(tool, resolved[0])
+                warning = check_scanner_version_safety(tool, ver_text)
+                if warning:
+                    scanner_warnings.append(warning)
         else:
             missing.append({
                 "tool": tool,
@@ -427,11 +302,17 @@ def check_installed_tools(project_root: Optional[str] = None) -> Dict[str, Any]:
         "applicable_scanners": ["owasp-scan"] + applicable,
         "installed_scanners": installed,
         "missing_scanners": missing,
+        "scanner_warnings": scanner_warnings,
         "all_installed": len(missing) == 0,
     }
 
 
-def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict[str, Any]:
+def run_single_scanner(
+    command: str,
+    project_root: Optional[str] = None,
+    semgrep_config: Optional[str] = None,
+    offline: bool = False,
+) -> Dict[str, Any]:
     """Executes one security scanner honestly; missing binaries return status='scanner_missing' & exit_code=2."""
     root = os.path.abspath(project_root or get_project_root())
     if command in ("owasp-scan", "ciso"):
@@ -456,8 +337,25 @@ def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict
             "blind_spot": SCANNER_BLIND_SPOTS.get(command, "Static/SCA security check"),
         }
 
+    resolved_cmd, prep_error = _prepare_scanner_cmd(
+        command,
+        resolved_cmd,
+        root,
+        semgrep_config=semgrep_config,
+        offline=offline,
+    )
+    if prep_error is not None or resolved_cmd is None:
+        return prep_error or {"status": "error", "command": command, "exit_code": 2, "message": f"Failed to prepare '{command}' command."}
+
     if command in JS_AUDIT_COMMANDS:
-        return _run_js_audit_across_dirs(command, resolved_cmd, root)
+        return run_js_audit_across_dirs(
+            command,
+            resolved_cmd,
+            root,
+            skip_dirs=_SKIP_DIRS,
+            run_cmd=subprocess.run,
+            emit_roi_span=_emit_local_roi_span,
+        )
 
     started = time.monotonic()
     try:
@@ -529,6 +427,8 @@ def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict
 def run_auto_security_triage(
     project_root: Optional[str] = None,
     strictness: Optional[str] = None,
+    semgrep_config: Optional[str] = None,
+    offline: bool = False,
 ) -> Dict[str, Any]:
     """Runs owasp-scan + ALL applicable installed scanners and honestly flags any missing_scanners."""
     root = os.path.abspath(project_root or get_project_root())
@@ -542,7 +442,7 @@ def run_auto_security_triage(
     vuln_scanners: List[str] = []
 
     for tool in tools_info["installed_scanners"]:
-        r = run_single_scanner(tool, project_root=root)
+        r = run_single_scanner(tool, project_root=root, semgrep_config=semgrep_config, offline=offline)
         executed.append(tool)
         results.append(r)
         if r.get("exit_code") == 1 or r.get("status") in ("vulnerabilities_found", "error") or r.get("verdict") == "BLOCKED":
@@ -566,21 +466,31 @@ def run_auto_security_triage(
         "executed_scanners": executed,
         "scanners_with_findings": vuln_scanners,
         "missing_scanners": missing,
+        "scanner_warnings": tools_info.get("scanner_warnings", []),
         "results": results,
     }
 
 
-def triage_security(command: str = "gosec", strictness: Optional[str] = None) -> None:
+def triage_security(
+    command: str = "gosec",
+    strictness: Optional[str] = None,
+    semgrep_config: Optional[str] = None,
+    offline: bool = False,
+) -> None:
     if command == "check-tools":
         res = check_installed_tools()
         print(json.dumps(res, indent=2, ensure_ascii=False))
         sys.exit(0 if res["all_installed"] else 2)
     if command == "auto":
-        res = run_auto_security_triage(strictness=strictness)
+        res = run_auto_security_triage(
+            strictness=strictness,
+            semgrep_config=semgrep_config,
+            offline=offline,
+        )
         print(json.dumps(res, indent=2, ensure_ascii=False))
         sys.exit(int(res["exit_code"]))
 
-    res = run_single_scanner(command)
+    res = run_single_scanner(command, semgrep_config=semgrep_config, offline=offline)
     print(json.dumps(res, indent=2, ensure_ascii=False))
     sys.exit(int(res.get("exit_code", 1)))
 
@@ -589,14 +499,21 @@ def main() -> None:
     supported = list(COMMAND_MAP.keys()) + ["owasp-scan", "ciso", "auto", "check-tools"]
     parser = argparse.ArgumentParser(
         prog="ngpowers triage-security",
-        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--offline] [--json]",
         description="NGPowers Zero-Theater Security Triage Orchestrator",
     )
     parser.add_argument("command", nargs="?", default="auto", choices=supported, help="Scanner or mode (auto | check-tools | ...)")
     parser.add_argument("--strictness", default=None, choices=["maximum", "balanced", "minimal"])
+    parser.add_argument("--semgrep-config", default=None, help="Semgrep rules config (e.g. 'auto' or local YAML path)")
+    parser.add_argument("--offline", action="store_true", help="Fail closed when a scanner requires network rules (e.g. semgrep --config auto); pass --offline to osv-scanner")
     parser.add_argument("--json", action="store_true", help="Output JSON (default)")
     args = parser.parse_args()
-    triage_security(args.command, strictness=args.strictness)
+    triage_security(
+        args.command,
+        strictness=args.strictness,
+        semgrep_config=args.semgrep_config,
+        offline=args.offline,
+    )
 
 
 if __name__ == "__main__":

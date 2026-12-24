@@ -3,21 +3,11 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
-JS_AUDIT_COMMANDS: Tuple[str, ...] = ("npm-audit", "pnpm-audit", "yarn-audit")
-JS_AUDIT_MAX_ITEMS = 10
 DEFAULT_MAX_FINDINGS = 10
 UNRECOGNIZED_JSON_MAX_BYTES = 4096
 
-_JS_SEVERITY_RANK: Dict[str, int] = {
-    "critical": 0,
-    "high": 1,
-    "moderate": 2,
-    "low": 3,
-    "info": 4,
-}
 _STD_SEVERITY_RANK: Dict[str, int] = {
     "critical": 0,
     "high": 1,
@@ -25,17 +15,6 @@ _STD_SEVERITY_RANK: Dict[str, int] = {
     "low": 3,
     "info": 4,
 }
-_JS_AUDIT_ERROR_RE = re.compile(
-    r"\b(?:ENOLOCK|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|E401|E403|ERR_PNPM_[A-Z0-9_]+|YN\d{4})\b"
-)
-_IGNORED_FIX_VALUES = frozenset({"", "none", "n/a", "<0.0.0"})
-
-
-def _normalize_js_severity(raw: Any) -> str:
-    sev = str(raw or "moderate").strip().lower()
-    if sev == "medium":
-        return "moderate"
-    return sev if sev in _JS_SEVERITY_RANK else "moderate"
 
 
 def _normalize_std_severity(raw: Any) -> str:
@@ -148,185 +127,6 @@ def _parse_dotnet_vuln_json(
                             "advisory_url": str(vuln.get("advisoryurl") or vuln.get("advisoryUrl") or ""),
                         })
     return vulnerabilities, error_problems, None
-
-
-def _extract_advisory_from_npm_v7_entry(pkg_name: str, entry: Dict[str, Any]) -> Dict[str, Any]:
-    title = ""
-    advisory_url = ""
-    for via in entry.get("via") or []:
-        if isinstance(via, dict):
-            if not title and via.get("title"):
-                title = str(via.get("title"))
-            if not advisory_url and via.get("url"):
-                advisory_url = str(via.get("url"))
-            if title and advisory_url:
-                break
-        elif isinstance(via, str) and not title:
-            title = f"Transitive via {via}"
-    raw_fix = entry.get("fixAvailable", False)
-    if isinstance(raw_fix, dict):
-        fix_available: Any = f"{raw_fix.get('name', '')}@{raw_fix.get('version', '')}".strip("@") or True
-    else:
-        fix_available = bool(raw_fix)
-    return {
-        "package": str(entry.get("name") or pkg_name),
-        "severity": _normalize_js_severity(entry.get("severity")),
-        "title": title or "Dependency vulnerability",
-        "advisory_url": advisory_url,
-        "fix_available": fix_available,
-        "direct": bool(entry.get("isDirect", False)),
-    }
-
-
-def _extract_advisory_dict_item(adv: Dict[str, Any]) -> Dict[str, Any]:
-    findings = adv.get("findings") or []
-    direct = False
-    if isinstance(findings, list):
-        for fd in findings:
-            if isinstance(fd, dict) and not fd.get("dev", False):
-                paths = fd.get("paths") or []
-                if any(">" not in str(p) for p in paths):
-                    direct = True
-                    break
-    rec = str(adv.get("recommendation") or adv.get("patched_versions") or "").strip()
-    return {
-        "package": str(adv.get("module_name") or adv.get("name") or ""),
-        "severity": _normalize_js_severity(adv.get("severity")),
-        "title": str(adv.get("title") or "Dependency vulnerability"),
-        "advisory_url": str(adv.get("url") or ""),
-        "fix_available": rec if rec else False,
-        "direct": direct,
-    }
-
-
-def _extract_yarn_berry_fix(children: Dict[str, Any]) -> Any:
-    for key in ("Patched Versions", "Recommendation"):
-        raw = str(children.get(key) or "").strip()
-        if raw and raw.lower() not in _IGNORED_FIX_VALUES:
-            return raw
-    return False
-
-
-def _parse_js_audit_output(
-    command: str,
-    stdout: str,
-    stderr: str,
-    max_items: int = JS_AUDIT_MAX_ITEMS,
-    returncode: int = 1,
-) -> Optional[Dict[str, Any]]:
-    """Parse and compact npm/pnpm/yarn audit JSON or NDJSON output."""
-    objs = _parse_json_objects(stdout)
-    items: List[Dict[str, Any]] = []
-    meta_counts: Dict[str, int] = {}
-
-    for obj in objs:
-        err_obj = obj.get("error")
-        if isinstance(err_obj, dict) and (err_obj.get("code") or err_obj.get("summary") or err_obj.get("detail")):
-            err_code = str(err_obj.get("code") or "AUDIT_ERROR")
-            err_msg = str(err_obj.get("summary") or err_obj.get("detail") or f"{command} failed").strip()
-            return {
-                "status": "error",
-                "command": command,
-                "exit_code": 1,
-                "error_code": err_code,
-                "message": err_msg,
-            }
-
-        obj_type = str(obj.get("type") or "")
-        if obj_type == "auditAdvisory" and isinstance(obj.get("data"), dict):
-            adv = obj["data"].get("advisory")
-            if isinstance(adv, dict):
-                items.append(_extract_advisory_dict_item(adv))
-            continue
-        if obj_type == "auditSummary" and isinstance(obj.get("data"), dict):
-            vmap = obj["data"].get("vulnerabilities")
-            if isinstance(vmap, dict):
-                for k, v in vmap.items():
-                    if isinstance(v, (int, float)):
-                        sev_k = _normalize_js_severity(k)
-                        meta_counts[sev_k] = meta_counts.get(sev_k, 0) + int(v)
-            continue
-
-        children = obj.get("children")
-        if isinstance(children, dict) and ("Severity" in children or "Issue" in children):
-            items.append({
-                "package": str(obj.get("value") or ""),
-                "severity": _normalize_js_severity(children.get("Severity")),
-                "title": str(children.get("Issue") or "Dependency vulnerability"),
-                "advisory_url": str(children.get("URL") or ""),
-                "fix_available": _extract_yarn_berry_fix(children),
-                "direct": False,
-            })
-            continue
-
-        vulns_dict = obj.get("vulnerabilities")
-        if isinstance(vulns_dict, dict):
-            for pkg_name, entry in vulns_dict.items():
-                if isinstance(entry, dict):
-                    items.append(_extract_advisory_from_npm_v7_entry(pkg_name, entry))
-
-        adv_dict = obj.get("advisories")
-        if isinstance(adv_dict, dict):
-            for adv in adv_dict.values():
-                if isinstance(adv, dict):
-                    items.append(_extract_advisory_dict_item(adv))
-
-        meta = obj.get("metadata")
-        if isinstance(meta, dict) and isinstance(meta.get("vulnerabilities"), dict):
-            for k, v in meta["vulnerabilities"].items():
-                if k == "total":
-                    continue
-                if isinstance(v, (int, float)):
-                    sev_k = _normalize_js_severity(k)
-                    meta_counts[sev_k] = max(meta_counts.get(sev_k, 0), int(v))
-
-    if not objs:
-        if returncode == 0:
-            return None
-        raw_output = (stdout or "") + "\n" + (stderr or "")
-        lines = [line.strip() for line in raw_output.splitlines() if line.strip()]
-        if _JS_AUDIT_ERROR_RE.search(raw_output):
-            return {
-                "status": "error",
-                "command": command,
-                "exit_code": 1,
-                "message": lines[0] if lines else f"{command} failed with non-JSON error output.",
-                "top_findings": lines[:15],
-            }
-        return {
-            "status": "vulnerabilities_found",
-            "command": command,
-            "exit_code": 1,
-            "top_findings": lines[:15],
-        }
-
-    computed_counts: Dict[str, int] = {}
-    for item in items:
-        s = item["severity"]
-        computed_counts[s] = computed_counts.get(s, 0) + 1
-
-    severity_counts: Dict[str, int] = {}
-    for sev_key in ("critical", "high", "moderate", "low", "info"):
-        val = max(computed_counts.get(sev_key, 0), meta_counts.get(sev_key, 0))
-        if val > 0:
-            severity_counts[sev_key] = val
-
-    total_count = max(len(items), sum(severity_counts.values()))
-    if total_count == 0 and not items:
-        return None
-
-    items.sort(key=lambda it: (_JS_SEVERITY_RANK.get(it["severity"], 99), it["package"], it["title"]))
-    top_items = items[:max_items]
-    return {
-        "status": "vulnerabilities_found",
-        "command": command,
-        "exit_code": 1,
-        "vulnerabilities_count": total_count,
-        "severity_counts": severity_counts,
-        "truncated": len(items) > max_items or total_count > len(top_items),
-        "raw_bytes": len((stdout or "").encode("utf-8")),
-        "details": {"vulnerabilities": top_items},
-    }
 
 
 def _safe_int(value: Any) -> int:
@@ -620,6 +420,7 @@ _SCANNER_EXTRACTORS = {
     "pip-audit": _extract_pip_audit_findings,
     "cargo-audit": _extract_cargo_audit_findings,
     "gitleaks": _extract_gitleaks_findings,
+    "gitleaks-git": _extract_gitleaks_findings,
     "checkov": _extract_checkov_findings,
     "hadolint": _extract_hadolint_findings,
 }

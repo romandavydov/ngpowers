@@ -218,10 +218,11 @@ class TestCisoAdversarialAuditV3(unittest.TestCase):
                         "severity": "MEDIUM",
                         "verification_status": "confirmed",
                         "cwe": "CWE-770",
-                        "owasp": "A04:2026",
+                        "owasp": "A04:2025",
                         "file": "api/invoice.go",
                         "line": 68,
                         "attack_path": "GET /invoices/:id/pdf -> unbounded wkhtmltopdf invocation without per-tenant quota.",
+                        "skeptic_verdict": "confirmed",
                         "variant_search_done": True,
                         "remediation": "Add token-bucket rate limiter per tenant on export routes.",
                     },
@@ -230,7 +231,7 @@ class TestCisoAdversarialAuditV3(unittest.TestCase):
                         "severity": "HIGH",
                         "verification_status": "needs_validation",
                         "cwe": "CWE-290",
-                        "owasp": "A01:2026",
+                        "owasp": "A01:2025",
                         "file": "api/invoice.go",
                         "line": 12,
                     },
@@ -261,6 +262,85 @@ class TestCisoAdversarialAuditV3(unittest.TestCase):
         self.assertTrue(ssm._is_test_path("crates/lab/src/tests.rs"))
         self.assertFalse(ssm._is_test_path("crates/lab/src/queue_rbac.rs"))
         self.assertFalse(ssm._is_test_path("crates/lab/src/attests.rs"))
+
+    def test_validate_security_audit_enforces_skeptic_verdict_and_negative_test_ref(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ng_dir = os.path.join(tmp, ".ngpowers")
+            os.makedirs(ng_dir, exist_ok=True)
+            db_path = os.path.join(ng_dir, "state.db")
+            StateDB(db_path)
+
+            base_hunters = [
+                "hunter_a_authz_idor",
+                "hunter_b_taint_injection",
+                "hunter_c_business_logic_race",
+                "hunter_d_supply_iac_ai",
+            ]
+            base_finding = {
+                "title": "Missing tenant filter on invoice fetch",
+                "severity": "HIGH",
+                "verification_status": "confirmed",
+                "cwe": "CWE-639",
+                "owasp": "A01:2025",
+                "file": "api/invoice.go",
+                "line": 44,
+                "attack_path": "GET /invoices/:id -> handler passes path id directly to repo.GetByID(id) without tenant_id.",
+                "variant_search_done": True,
+                "remediation": "Filter SQL query by auth.TenantID(ctx).",
+            }
+
+            # 1. Missing skeptic_verdict -> BLOCKED
+            r_no_skeptic = {
+                "hunters_executed": base_hunters,
+                "missing_scanners": [],
+                "reviewed_units": [],
+                "findings": [dict(base_finding, negative_test_ref="api/invoice_test.go::TestCrossTenantDenied")],
+            }
+            v_no_skeptic = vsa.validate_security_audit(
+                report=r_no_skeptic, ledger=None, task_id="TASK-910", strictness="maximum", project_root=tmp, db_path=db_path
+            )
+            self.assertEqual(v_no_skeptic["verdict"], "BLOCKED")
+            self.assertTrue(any("skeptic_verdict" in e for e in v_no_skeptic["errors"]), v_no_skeptic["errors"])
+
+            # 2. Blocking HIGH finding missing negative_test_ref -> BLOCKED with explicit error
+            r_no_neg = {
+                "hunters_executed": base_hunters,
+                "missing_scanners": [],
+                "reviewed_units": [],
+                "findings": [dict(base_finding, skeptic_verdict="confirmed")],
+            }
+            v_no_neg = vsa.validate_security_audit(
+                report=r_no_neg, ledger=None, task_id="TASK-911", strictness="maximum", project_root=tmp, db_path=db_path
+            )
+            self.assertEqual(v_no_neg["verdict"], "BLOCKED")
+            self.assertTrue(any("negative_test_ref" in e for e in v_no_neg["errors"]), v_no_neg["errors"])
+
+            # 3. Blocking HIGH finding with skeptic_verdict + negative_test_ref -> ONLY blocking vuln error
+            r_full_high = {
+                "hunters_executed": base_hunters,
+                "missing_scanners": [],
+                "reviewed_units": [],
+                "findings": [dict(base_finding, skeptic_verdict="confirmed", negative_test_ref="api/invoice_test.go::TestCrossTenantDenied")],
+            }
+            v_full_high = vsa.validate_security_audit(
+                report=r_full_high, ledger=None, task_id="TASK-912", strictness="maximum", project_root=tmp, db_path=db_path
+            )
+            self.assertEqual(v_full_high["verdict"], "BLOCKED")
+            self.assertEqual(len(v_full_high["errors"]), 1, v_full_high["errors"])
+            self.assertIn("confirmed blocking", v_full_high["errors"][0])
+
+            # 4. Non-blocking MEDIUM finding with skeptic_verdict and without negative_test_ref -> PASSED
+            med_finding = dict(base_finding, severity="MEDIUM", skeptic_verdict="confirmed")
+            r_med = {
+                "hunters_executed": base_hunters,
+                "missing_scanners": [],
+                "reviewed_units": [],
+                "findings": [med_finding],
+            }
+            v_med = vsa.validate_security_audit(
+                report=r_med, ledger=None, task_id="TASK-913", strictness="maximum", project_root=tmp, db_path=db_path
+            )
+            self.assertEqual(v_med["verdict"], "PASSED", v_med["errors"])
 
 
 if __name__ == "__main__":

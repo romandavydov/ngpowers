@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-security_owasp_scan.py - CISO 2026 Security Scanner (OWASP Top 10:2026, Agentic AI/MCP, NHI, Supply Chain & PCI-DSS).
+security_owasp_scan.py - CISO Security Scanner (OWASP Top 10:2025, Agentic AI/MCP 2026, NHI, Supply Chain & PCI-DSS).
 Scans codebase for AI/Cloud secrets, Non-Human Identity leaks, financial leaks (PAN/CVV with Luhn check),
 SQLi/LDAPi (single-line & multi-line), XSS, SSRF, RCE, JWT/OAuth flaws, supply chain risks,
 fail-open exception handling, insecure TLS/crypto, and Agentic/MCP security violations.
@@ -127,31 +127,31 @@ IGNORED_FILES: Set[str] = {
 
 
 OWASP_RULES: List[Dict[str, Any]] = [
-    # A01:2026 Broken Access Control & SSRF
+    # A01:2025 Broken Access Control & SSRF
     {
         "id": "CISO-A01-001",
-        "category": "A01:2026 Broken Access Control",
+        "category": "A01:2025 Broken Access Control",
         "title": "Hardcoded Auth Bypass / Security Override",
         "pattern": r'(?i)\b(?:skip_auth|disable_security|bypass_auth|allow_anonymous_admin)\s*[:=]\s*true\b',
         "severity": "HIGH",
     },
     {
         "id": "CISO-A01-002",
-        "category": "A01:2026 Broken Access Control",
+        "category": "A01:2025 Broken Access Control",
         "title": "Permissive CORS Wildcard",
         "pattern": r'(?i)access-control-allow-origin\s*[:=]\s*["\']\*["\']',
         "severity": "MEDIUM",
     },
     {
         "id": "CISO-A01-003",
-        "category": "A01:2026 Broken Access Control (SSRF)",
+        "category": "A01:2025 Broken Access Control (SSRF)",
         "title": "Potential SSRF (Unvalidated Request Input in Outbound HTTP Call)",
         "pattern": r'(?i)(?:http\.(?:Get|Post)|fetch|axios\.(?:get|post|request)|requests\.(?:get|post))\s*\(\s*(?:req\.(?:query|body|params)|r\.URL\.Query\(\)|request\.(?:args|form|json))',
         "severity": "HIGH",
     },
     {
         "id": "CISO-A01-004",
-        "category": "A01:2026 Broken Access Control (CORS)",
+        "category": "A01:2025 Broken Access Control (CORS)",
         "title": "Permissive CORS Origin Reflection in ASP.NET Core",
         "pattern": r'SetIsOriginAllowed\s*\([^)]*=>\s*true\s*\)',
         "severity": "HIGH",
@@ -159,7 +159,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A01-005",
-        "category": "A01:2026 Broken Access Control (Next.js)",
+        "category": "A01:2025 Broken Access Control (Next.js)",
         "title": "Permissive Next.js Wildcard Origin or Image RemotePattern (* / **)",
         "pattern": r'(?:allowedOrigins\s*:\s*\[\s*["\']\*["\']\s*\]|hostname\s*:\s*["\']\*\*["\'])',
         "severity": "HIGH",
@@ -181,31 +181,31 @@ OWASP_RULES: List[Dict[str, Any]] = [
         "exts": [".json"],
     },
 
-    # A02:2026 Security Misconfiguration
+    # A02:2025 Security Misconfiguration
     {
         "id": "CISO-A02-001",
-        "category": "A02:2026 Security Misconfiguration",
+        "category": "A02:2025 Security Misconfiguration",
         "title": "TLS Certificate Validation Disabled (MITM Risk)",
         "pattern": r'(?:(?i:InsecureSkipVerify|insecure_skip_verify)\s*[:=]\s*true|(?i:rejectUnauthorized)\s*:\s*false|\bverify\s*=\s*False\b|NODE_TLS_REJECT_UNAUTHORIZED\s*[:=]\s*["\']?0["\']?)',
         "severity": "HIGH",
     },
     {
         "id": "CISO-A02-002",
-        "category": "A02:2026 Security Misconfiguration",
+        "category": "A02:2025 Security Misconfiguration",
         "title": "Debug Mode Enabled in Source Code",
         "pattern": r'(?i)\b(?:debug\s*=\s*true|gin_mode\s*[:=]\s*["\']debug["\'])',
         "severity": "MEDIUM",
     },
     {
         "id": "CISO-A02-003",
-        "category": "A02:2026 Security Misconfiguration",
+        "category": "A02:2025 Security Misconfiguration",
         "title": "Default or Weak Admin Credentials Hardcoded",
         "pattern": r'(?i)\b(?:password|passwd|admin_password)\s*[:=]\s*["\'](?:admin|root|password|123456|admin123|qwerty)["\']',
         "severity": "HIGH",
     },
     {
         "id": "CISO-A02-004",
-        "category": "A02:2026 Security Misconfiguration",
+        "category": "A02:2025 Security Misconfiguration",
         "title": "TLS Certificate Validation Disabled in Rust or C#",
         "pattern": r'(?:danger_accept_invalid_certs\s*\(\s*true\s*\)|DangerousAcceptAnyServerCertificateValidator|ServerCertificateCustomValidationCallback\s*=\s*\([^)]*\)\s*=>\s*true)',
         "severity": "HIGH",
@@ -213,7 +213,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A02-005",
-        "category": "A02:2026 Security Misconfiguration",
+        "category": "A02:2025 Security Misconfiguration",
         "title": "Django Wildcard ALLOWED_HOSTS Configuration",
         "pattern": r'ALLOWED_HOSTS\s*=\s*\[\s*["\']\*["\']\s*\]',
         "severity": "HIGH",
@@ -221,17 +221,17 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A02-006",
-        "category": "A02:2026 Security Misconfiguration",
+        "category": "A02:2025 Security Misconfiguration",
         "title": "Secret Exposed in Client-Bundled Env Variable (NEXT_PUBLIC_ / VITE_)",
         "pattern": r'(?i)\b(?:NEXT_PUBLIC|VITE)_[A-Z0-9_]*(?:SECRET|PRIVATE_KEY|PASSWORD|SERVICE_ROLE|API_SECRET)\b\s*[:=]',
         "severity": "HIGH",
         "exts": [".ts", ".tsx", ".js", ".jsx", ".mjs", ".env"],
     },
 
-    # A03:2026 Software Supply Chain Failures
+    # A03:2025 Software Supply Chain Failures
     {
         "id": "CISO-A03-001",
-        "category": "A03:2026 Supply Chain Failures",
+        "category": "A03:2025 Supply Chain Failures",
         "title": "Unpinned Container Base Image (:latest tag)",
         "pattern": r'(?i)^\s*FROM\s+[a-z0-9._/\-]+:latest\b',
         "severity": "MEDIUM",
@@ -239,14 +239,14 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A03-002",
-        "category": "A03:2026 Supply Chain Failures",
+        "category": "A03:2025 Supply Chain Failures",
         "title": "Unverified Remote Script Execution (curl/wget piped to shell)",
         "pattern": r'(?i)\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b',
         "severity": "CRITICAL",
     },
     {
         "id": "CISO-A03-003",
-        "category": "A03:2026 Supply Chain Failures",
+        "category": "A03:2025 Supply Chain Failures",
         "title": "CI/CD Pipeline Poisoning (pull_request_target or Inline Event Script Injection)",
         "pattern": r'(?:^\s*pull_request_target\s*:|\bon\s*:\s*pull_request_target\b|run\s*:[^\n]*\$\{\{\s*github\.event\.(?:pull_request\.(?:title|body|head\.ref)|issue\.(?:title|body)|comment\.body|head_commit\.message))',
         "severity": "HIGH",
@@ -254,45 +254,45 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A03-004",
-        "category": "A02:2026 Security Misconfiguration (Kubernetes)",
+        "category": "A02:2025 Security Misconfiguration (Kubernetes)",
         "title": "Insecure Kubernetes Pod or Admission Webhook Security Context",
         "pattern": r'(?:\bprivileged\s*:\s*true\b|\ballowPrivilegeEscalation\s*:\s*true\b|\brunAsUser\s*:\s*0\b|\bfailurePolicy\s*:\s*Ignore\b)',
         "severity": "HIGH",
         "exts": [".yml", ".yaml"],
     },
 
-    # A04:2026 Cryptographic Failures, NHI Secrets & PCI-DSS
+    # A04:2025 Cryptographic Failures, NHI Secrets & PCI-DSS
     {
         "id": "CISO-A04-001",
-        "category": "A04:2026 Cryptographic & NHI Secrets",
+        "category": "A04:2025 Cryptographic & NHI Secrets",
         "title": "AI / Cloud Provider Secret Key Leak (OpenAI / Anthropic / AWS / GitHub / Slack / Stripe)",
         "pattern": r'(?:\bsk-(?:proj|ant)-[A-Za-z0-9_\-]{16,}\b|\bAKIA[0-9A-Z]{16}\b|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b|\bglpat-[A-Za-z0-9_\-]{16,}\b|\bxox[baprs]-[A-Za-z0-9\-]{16,}\b|\bsk_live_[A-Za-z0-9]{16,}\b)',
         "severity": "CRITICAL",
     },
     {
         "id": "CISO-A04-002",
-        "category": "A04:2026 Cryptographic & NHI Secrets",
+        "category": "A04:2025 Cryptographic & NHI Secrets",
         "title": "AWS Secret Access Key Leak",
         "pattern": r'(?i)(?:aws_access_key_id|aws_secret_access_key)\s*[:=]\s*["\'][A-Za-z0-9/+=]{16,}["\']',
         "severity": "CRITICAL",
     },
     {
         "id": "CISO-A04-003",
-        "category": "A04:2026 Cryptographic & NHI Secrets",
+        "category": "A04:2025 Cryptographic & NHI Secrets",
         "title": "Unencrypted RSA/EC/SSH/PGP Private Key",
         "pattern": r'-----BEGIN\s+(?:RSA|OPENSSH|EC|DSA|PGP|PRIVATE)\s+KEY-----',
         "severity": "CRITICAL",
     },
     {
         "id": "CISO-A04-004",
-        "category": "A04:2026 Cryptographic & NHI Secrets",
+        "category": "A04:2025 Cryptographic & NHI Secrets",
         "title": "Hardcoded API Key / JWT Secret / Non-Human Identity Token",
         "pattern": r'(?i)\b(?:api_key|apikey|secret_key|jwt_secret|auth_token|token_secret|client_secret|private_key)\s*[:=]\s*["\'](?!.*(?:env|process|os\.getenv|os\.Getenv|env::|\$\{))[A-Za-z0-9_\-\.:/]{16,}["\']',
         "severity": "HIGH",
     },
     {
         "id": "CISO-A04-005",
-        "category": "A04:2026 Cryptographic Failures (PCI-DSS)",
+        "category": "A04:2025 Cryptographic Failures (PCI-DSS)",
         "title": "Credit Card PAN Financial Data Leak (Visa/Mastercard)",
         "pattern": r'(?<![.\w])(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14})(?![.\w])',
         "severity": "CRITICAL",
@@ -300,37 +300,37 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A04-006",
-        "category": "A04:2026 Cryptographic Failures",
+        "category": "A04:2025 Cryptographic Failures",
         "title": "Weak Hashing or Deprecated Cipher (MD5 / SHA1 / RC4 / DES)",
         "pattern": r'(?i)\b(?:md5\.new|sha1\.new|crypto/md5|crypto/sha1|crypto/rc4|crypto/des|hashlib\.md5|hashlib\.sha1|createHash\(\s*["\'](?:md5|sha1)["\']\s*\))',
         "severity": "MEDIUM",
     },
     {
         "id": "CISO-A04-007",
-        "category": "A04:2026 Cryptographic Failures",
+        "category": "A04:2025 Cryptographic Failures",
         "title": "Insecure Non-Cryptographic PRNG Used for Security Material",
         "pattern": r'(?i)(?:token|secret|nonce|otp|password|key|salt)[^\n=;]*[:=][^\n;]*(?:\bmath/rand\b|\brand\.(?:Int|Intn|Read|Uint64)\b|\bMath\.random\s*\()',
         "severity": "HIGH",
     },
 
-    # A05:2026 Injection (SQL, LDAP, Command, XSS)
+    # A05:2025 Injection (SQL, LDAP, Command, XSS)
     {
         "id": "CISO-A05-001",
-        "category": "A05:2026 Injection",
+        "category": "A05:2025 Injection",
         "title": "SQL / LDAP Injection (Unescaped String Formatting or Concatenation)",
         "pattern": r'(?i)(?:(?:fmt\.Sprintf|execute|query)\s*\(\s*["\'](?:SELECT|INSERT|UPDATE|DELETE|\(&\(objectClass)[^"\']*(?:%s|%v)[^"\']*["\']|\.(?:Query|QueryRow|Exec|Raw|execute)\s*\(\s*(?:fmt\.Sprintf\(|["\'](?:SELECT|INSERT|UPDATE|DELETE)[^"\']*["\']\s*\+)|(?<!\w)f["\'](?:SELECT|INSERT|UPDATE|DELETE)\b(?![^"\']*=\s*\?)[^"\']*\{[^"\']+\})',
         "severity": "CRITICAL",
     },
     {
         "id": "CISO-A05-002",
-        "category": "A05:2026 Injection",
+        "category": "A05:2025 Injection",
         "title": "Command Injection Risk (Shell Execution with Dynamic Input)",
         "pattern": r'(?i)(?:(?:exec\.Command|child_process\.exec|subprocess\.Popen)\s*\([^)]*shell\s*=\s*True|subprocess\.(?:run|call)\s*\(\s*(?:f["\']|[^"\'\)\s]+\s*\+)[^)]*shell\s*=\s*True|\bos\.system\s*\(\s*(?:f["\']|[^"\'\)\s]+\s*\+))',
         "severity": "HIGH",
     },
     {
         "id": "CISO-A05-003",
-        "category": "A05:2026 Injection (XSS)",
+        "category": "A05:2025 Injection (XSS)",
         "title": "Cross-Site Scripting (XSS) Sink (dangerouslySetInnerHTML / innerHTML / v-html)",
         "pattern": r'(?:dangerouslySetInnerHTML|\.innerHTML\s*=(?!\s*(?:""|\'\'|``))|v-html\s*=)',
         "severity": "HIGH",
@@ -338,7 +338,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A05-004",
-        "category": "A05:2026 Injection (RCE)",
+        "category": "A05:2025 Injection (RCE)",
         "title": "Dangerous Dynamic Code Execution (eval / exec)",
         "pattern": r'(?:(?<![.\w])eval\s*\([^)]+\)|(?<![.\w])exec\s*\(\s*(?:req\.|request\.|user_|input|f["\']))',
         "severity": "CRITICAL",
@@ -346,7 +346,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A05-006",
-        "category": "A05:2026 Injection",
+        "category": "A05:2025 Injection",
         "title": "SQL Injection in EF Core (FromSqlRaw / ExecuteSqlRaw with String Interpolation)",
         "pattern": r'\b(?:FromSqlRaw|ExecuteSqlRaw(?:Async)?)\s*\(\s*\$["@]',
         "severity": "CRITICAL",
@@ -354,7 +354,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A05-007",
-        "category": "A05:2026 Injection (XXE)",
+        "category": "A05:2025 Injection (XXE)",
         "title": "XML External Entity (XXE) Risk in .NET",
         "pattern": r'(?:DtdProcessing\s*=\s*DtdProcessing\.Parse|new\s+XmlUrlResolver\s*\(\s*\))',
         "severity": "HIGH",
@@ -362,7 +362,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A05-008",
-        "category": "A05:2026 Injection",
+        "category": "A05:2025 Injection",
         "title": "Command Injection Risk in Go (exec.Command Shell Invocation)",
         "pattern": r'\bexec\.Command(?:Context)?\s*\([^)]*["\'](?:sh|bash|cmd|powershell)["\']\s*,\s*["\'](?:-c|/c)["\']',
         "severity": "HIGH",
@@ -370,48 +370,48 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A05-009",
-        "category": "A05:2026 Injection (XSS / Markdown)",
+        "category": "A05:2025 Injection (XSS / Markdown)",
         "title": "Unsafe Raw HTML Rendering in Markdown / LLM Pipeline (rehype-raw)",
         "pattern": r'(?:\brehypeRaw\b|["\']rehype-raw["\']|\ballowDangerousHtml\s*:\s*true\b)',
         "severity": "HIGH",
         "exts": [".js", ".jsx", ".ts", ".tsx"],
     },
 
-    # A07:2026 Authentication & Identity Failures (JWT / OAuth 2.1)
+    # A07:2025 Authentication Failures (JWT / OAuth 2.1)
     {
         "id": "CISO-A07-001",
-        "category": "A07:2026 Identification & Auth",
+        "category": "A07:2025 Authentication Failures",
         "title": "Plaintext Password Comparison",
         "pattern": r'(?i)\buser\.password\s*==\s*',
         "severity": "HIGH",
     },
     {
         "id": "CISO-A07-002",
-        "category": "A07:2026 Identification & Auth (JWT)",
+        "category": "A07:2025 Authentication Failures (JWT)",
         "title": "JWT Unverified Parsing or 'alg: none' Acceptance",
         "pattern": r'(?:jwt\.ParseUnverified\s*\(|verify_signature["\']?\s*[:=]\s*False|["\']?\balg\b["\']?\s*:\s*["\']none["\']|jwt\.UnsafeAllowNoneSignatureType)',
         "severity": "CRITICAL",
     },
     {
         "id": "CISO-A07-003",
-        "category": "A07:2026 Identification & Auth (Web Storage)",
+        "category": "A07:2025 Authentication Failures (Web Storage)",
         "title": "Sensitive Auth Token / Secret Stored in Browser Web Storage",
         "pattern": r'(?i)\b(?:localStorage|sessionStorage)\.setItem\s*\(\s*["\'][^"\']*(?:token|jwt|auth|secret|api_?key|refresh|session)[^"\']*["\']',
         "severity": "HIGH",
         "exts": [".js", ".jsx", ".ts", ".tsx"],
     },
 
-    # A08:2026 Software & Data Integrity Failures
+    # A08:2025 Software or Data Integrity Failures
     {
         "id": "CISO-A08-001",
-        "category": "A08:2026 Integrity Failures",
+        "category": "A08:2025 Integrity Failures",
         "title": "Insecure Deserialization (pickle / yaml.unsafe_load)",
         "pattern": r'(?:pickle\.loads|yaml\.unsafe_load)\s*\(',
         "severity": "CRITICAL",
     },
     {
         "id": "CISO-A08-002",
-        "category": "A08:2026 Integrity Failures",
+        "category": "A08:2025 Integrity Failures",
         "title": "Unsafe .NET Deserialization RCE (BinaryFormatter / TypeNameHandling)",
         "pattern": r'(?:\bnew\s+(?:BinaryFormatter|SoapFormatter|NetDataContractSerializer|LosFormatter)\s*\(|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects|Arrays))',
         "severity": "CRITICAL",
@@ -419,7 +419,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A08-003",
-        "category": "A08:2026 Integrity Failures",
+        "category": "A08:2025 Integrity Failures",
         "title": "Unsafe Python or ML Model Deserialization (torch.load / yaml.load / pickle.load)",
         "pattern": r'(?:\btorch\.load\s*\([^)]*weights_only\s*=\s*False|\byaml\.load\s*\([^)]*Loader\s*=\s*yaml\.(?:Loader|UnsafeLoader|FullLoader)|\bpickle\.load\s*\()',
         "severity": "CRITICAL",
@@ -427,26 +427,26 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A08-004",
-        "category": "A08:2026 Integrity Failures",
+        "category": "A08:2025 Integrity Failures",
         "title": "Unsafe Archive Extraction Without PEP 706 filter=",
         "pattern": r'\.extractall\s*\((?![^)]*\bfilter\s*=)[^)]*\)',
         "severity": "HIGH",
         "exts": [".py"],
     },
 
-    # A09:2026 Security Logging & Monitoring Failures
+    # A09:2025 Security Logging and Alerting Failures
     {
         "id": "CISO-A09-001",
-        "category": "A09:2026 Logging Failures",
+        "category": "A09:2025 Logging Failures",
         "title": "Sensitive Auth Token / Password / PAN Logged to Output",
         "pattern": r'(?i)(?:log|logger|console)\.(?:info|debug|print|println|printf|warn|error)\s*\([^)]*\b(?:password|passwd|secret_key|api_key|credit_card|cvv|private_key|bearer_token)\b',
         "severity": "MEDIUM",
     },
 
-    # A10:2026 Mishandling of Exceptional Conditions (Fail-Open)
+    # A10:2025 Mishandling of Exceptional Conditions (Fail-Open)
     {
         "id": "CISO-A10-001",
-        "category": "A10:2026 Exceptional Conditions",
+        "category": "A10:2025 Exceptional Conditions",
         "title": "Unbounded Context in Network or Database Call (Missing Timeout)",
         "pattern": r'(?i)(?:http\.(?:Get|Post|NewRequestWithContext)|db\.(?:QueryContext|ExecContext))\s*\(\s*context\.Background\(\)',
         "severity": "MEDIUM",
@@ -454,7 +454,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A10-002",
-        "category": "A10:2026 Exceptional Conditions",
+        "category": "A10:2025 Exceptional Conditions",
         "title": "Python requests Call Without Timeout (DoS Risk)",
         "pattern": r'\brequests\.(?:get|post|put|patch|delete|head|request)\s*\((?![^)]*\btimeout\s*=)[^)]*\)',
         "severity": "MEDIUM",
@@ -462,7 +462,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "CISO-A10-003",
-        "category": "A10:2026 Exceptional Conditions",
+        "category": "A10:2025 Exceptional Conditions",
         "title": "QA Test-Bypass Flag Hardcoded Outside Tests",
         "pattern": r'(?i)\b(?:BYPASS_RATE_LIMIT|QA_AUTH_BYPASS|DISABLE_RATE_LIMIT)\s*[:=]\s*["\']?true["\']?',
         "severity": "HIGH",
@@ -483,7 +483,7 @@ OWASP_RULES: List[Dict[str, Any]] = [
 MULTILINE_OWASP_RULES: List[Dict[str, Any]] = [
     {
         "id": "CISO-A05-005",
-        "category": "A05:2026 Injection",
+        "category": "A05:2025 Injection",
         "title": "Multi-line SQL / LDAP Injection (Unescaped Sprintf in Query)",
         "pattern": r'(?is)\bfmt\.Sprintf\s*\(\s*["`]\s*(?:SELECT|INSERT|UPDATE|DELETE|\(&\(objectClass)\b[^"`]*(?:%s|%v)[^"`]*["`]\s*,',
         "severity": "CRITICAL",
@@ -1414,7 +1414,7 @@ def scan_owasp_security(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="NGPowers CISO 2026 Security Scanner (OWASP Top 10:2026, Agentic/MCP, NHI, Supply Chain & PCI-DSS)."
+        description="NGPowers CISO Security Scanner (OWASP Top 10:2025, Agentic/MCP 2026, NHI, Supply Chain & PCI-DSS)."
     )
     parser.add_argument("--dir", "--project-root", "--root", dest="dir", default=None, help="Target project root directory.")
     parser.add_argument("--target-dir", dest="target_dir", default=None, help="Subdirectory path to scope the scan.")
@@ -1444,7 +1444,7 @@ def main() -> None:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
         counts = res["severity_counts"]
-        print("[NGPowers] CISO 2026 Security Scanner (OWASP 2026 + Agentic/MCP + NHI + PCI-DSS)")
+        print("[NGPowers] CISO Security Scanner (OWASP Top 10:2025 + Agentic/MCP 2026 + NHI + PCI-DSS)")
         print("=" * 84)
         print(
             f"Pre-Filter Status: {res['prefilter_status']} (Gate Verdict: {res['verdict']}) | "

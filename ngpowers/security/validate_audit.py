@@ -5,7 +5,7 @@ Enforces Cloudflare/Trail-of-Bits-grade deterministic validation over semantic a
 1. Coverage Ledger completeness (100% high+medium risk in `maximum`, 100% high_risk in `balanced`).
 2. Anti-Rubber-Stamp check (blocks generic "ok / looks fine" reviews lacking concrete checked_controls & 4 hunters).
 3. Evidence & Proof enforcement for every `confirmed` finding (file, line, CWE, OWASP, attack_path, skeptic_verdict,
-   variant_search_done, remediation).
+   variant_search_done, remediation, and negative_test_ref for blocking findings when require_negative_security_tests is true).
 4. Zero-Theater scanner completeness check (`missing_scanners` blocks in `maximum` unless active POL-SEC-001 risk_acceptance).
 5. Logs `CRITICAL`/`HIGH` to `state.db -> vulnerabilities`, feeds `MEDIUM`/`LOW`/`needs_validation`/`missing_scanners`
    into `state.db -> product_signals` for Product Owner Backlog, and records strictness downgrades in `audit.jsonl`.
@@ -99,6 +99,7 @@ def validate_security_audit(
     block_sevs = {str(s).upper() for s in (sec_cfg.get("block_on_severities") or ["CRITICAL", "HIGH"])}
     req_all_scanners = bool(sec_cfg.get("require_all_applicable_scanners", True)) if eff_strictness == "maximum" else False
     req_variants = bool(sec_cfg.get("require_variant_analysis", True)) if eff_strictness in ("maximum", "balanced") else False
+    req_neg_tests = bool(sec_cfg.get("require_negative_security_tests", True)) if eff_strictness in ("maximum", "balanced") else False
     sync_po = bool(sec_cfg.get("sync_findings_to_po_backlog", True))
 
     resolved_db = resolve_db_path(db_path, project_root=root)
@@ -236,7 +237,19 @@ def validate_security_audit(
         if req_variants and not bool(fnd.get("variant_search_done")):
             errors.append(f"Confirmed finding '{title}' requires Variant Analysis (`variant_search_done: true`) across the repo.")
 
+        skeptic_verdict = str(fnd.get("skeptic_verdict") or "").strip().lower()
+        if skeptic_verdict != "confirmed":
+            errors.append(
+                f"Confirmed finding '{title}' requires Skeptic FP-Check sign-off ('skeptic_verdict: confirmed')."
+            )
+
         if sev in block_sevs:
+            if req_neg_tests:
+                neg_ref = str(fnd.get("negative_test_ref") or "").strip()
+                if not neg_ref or RUBBER_STAMP_RE.match(neg_ref) or len(neg_ref) < 5:
+                    errors.append(
+                        f"Confirmed blocking finding '{title}' requires a reproducible negative security test reference ('negative_test_ref' / [SCN-SEC-*])."
+                    )
             confirmed_blocking.append(fnd)
         else:
             confirmed_non_blocking.append(fnd)

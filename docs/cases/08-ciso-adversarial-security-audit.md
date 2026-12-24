@@ -34,6 +34,7 @@ ngpowers triage-security auto --json
 * `exit 1` (`VULNERABILITIES_FOUND`): findings detected.
 * `exit 2` (`INCOMPLETE_COVERAGE`): one or more applicable scanners are absent (`missing_scanners` lists install commands and blind spots). Under `maximum` strictness this **blocks the gate** (no silent `exit 0`).
 * `owasp-scan` resolves exclusions relative to the scanned root (so it checks `.ngpowers/workspaces/*` worktrees cleanly), recognizes Rust `tests.rs` / `*_test.rs`, and masks inline `#[cfg(test)]` blocks safely.
+* Optional flags and supply-chain checks: `--semgrep-config <path>`, `--offline` (fails closed on `semgrep --config auto`, passes `--offline` to `osv-scanner`), explicit history scan `ngpowers triage-security gitleaks-git --json`, and `scanner_warnings` advisories (`trivy` `CVE-2026-33634`, `gitleaks` `CVE-2026-63728`).
 
 ---
 
@@ -56,7 +57,7 @@ Outputs:
 1. Audits every `coverage_ledger.json` unit through 4 attack lenses (parallel subagents or 4 sequential lenses in `solo`):
    * `hunter_a_authz_idor`: `Endpoint x Actor x Owner x SQL WHERE` matrix, BOLA/IDOR, BFLA, JWT/DPoP;
    * `hunter_b_taint_injection`: multi-hop `Source -> Transform -> Sink` (SQLi, SSRF with post-DNS IP check, Path Traversal `os.OpenRoot`, CMDi, XSS);
-   * `hunter_c_business_logic_race`: TOCTOU/double-spend, FSM bypass, fail-open `A10:2026`;
+   * `hunter_c_business_logic_race`: TOCTOU/double-spend, FSM bypass, fail-open `A10:2025`;
    * `hunter_d_supply_iac_ai`: CI/CD poisoning, K8s/Docker, TLS 1.3/PQC, Prompt Injection, MCP Tool Poisoning, AWI.
 2. Fresh **Adversarial Skeptic (`FP-Check`)** attempts to refute each candidate, classifying `confirmed` (with full `attack_path`), `needs_validation`, or `rejected`.
 3. Every `confirmed` issue triggers **Variant Analysis** across the entire codebase (`variant_search_done: true`), and `CRITICAL`/`HIGH` findings require negative security tests `[SCN-SEC-*]`.
@@ -72,6 +73,6 @@ ngpowers validate-security-audit \
   --task TASK-201 --strict --json
 ```
 
-* **Anti-rubber-stamp defense:** blocks any report skipping a `high_risk`/`medium_risk` unit, writing hollow `checked_controls` like `"ok / looks fine"`, omitting any of the 4 Hunter lenses, or missing `attack_path` / `variant_search_done`.
+* **Anti-rubber-stamp defense:** blocks any report skipping a `high_risk`/`medium_risk` unit, writing hollow `checked_controls` like `"ok / looks fine"`, omitting any of the 4 Hunter lenses, or missing `attack_path` / `skeptic_verdict: "confirmed"` / `variant_search_done` / `negative_test_ref` (for blocking `CRITICAL`/`HIGH` findings when `require_negative_security_tests: true`); time-bound `POL-SEC-001` risk acceptance uses `ngpowers policy resolve --policy POL-SEC-001 --fork risk_acceptance`.
 * **`CRITICAL`/`HIGH`:** written to `state.db -> vulnerabilities` and block merge via `POL-SEC-001`.
 * **`MEDIUM`/`LOW`, `needs_validation` & `missing_scanners`:** routed automatically into `state.db -> product_signals` (`source_type: ciso_audit`, `category: quality`) for Product Owner prioritization (`ngpowers backlog prioritize`).

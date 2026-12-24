@@ -1,6 +1,4 @@
-# Skeptic FP-Check, Variant Analysis & Audit JSON Schema (Adversarial CISO)
-
-Synthesized from `cloudflare/security-audit-skill` (Phase 3–5 Verifier + Schema) and `trailofbits/skills` (`fp-check` + `variant-analysis`).
+# Skeptic FP-Check, Variant Analysis & Audit JSON Schema
 
 ---
 
@@ -31,6 +29,8 @@ Whenever a finding reaches `confirmed`:
 ## 3. Required `.ngpowers/security/security_audit.json` Schema
 
 Validated deterministically by `ngpowers validate-security-audit`:
+- **Enforced by CLI gate:** `reviewed_units` (`file`, non-hollow `checked_controls`, `hunters_applied` for `high_risk` in `maximum`), `hunters_executed` (all 4 in `maximum`), `missing_scanners` (blocked in `maximum` unless active `POL-SEC-001` `risk_acceptance`), and for each `confirmed` finding: `file`, `line > 0`, `cwe`, `owasp`, `attack_path`, `remediation`, `skeptic_verdict == "confirmed"`, `variant_search_done: true` (in `maximum`/`balanced`), and `negative_test_ref` for blocking (`CRITICAL`/`HIGH`) findings when `security.require_negative_security_tests: true`.
+- **Audit-trail metadata (reporting/manual review):** `task_id`, `service_id`, `strictness`, `asvs_level`, `executed_scanners`, `variant_locations`.
 
 ```json
 {
@@ -66,7 +66,7 @@ Validated deterministically by `ngpowers validate-security-audit`:
       "severity": "CRITICAL",
       "verification_status": "confirmed",
       "cwe": "CWE-639",
-      "owasp": "A01:2026",
+      "owasp": "A01:2025",
       "file": "services/checkout/invoice_handler.go",
       "line": 74,
       "attack_path": "GET /api/invoices/{id} -> handler.go:L74 parses id from path -> repo.GetInvoice(id) at repo.go:L120 queries WHERE id=$1 without Claims.TenantID -> any authenticated user downloads other tenants' invoices.",

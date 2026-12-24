@@ -809,7 +809,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="security-scan",
         group="security",
-        summary="Run CISO OWASP Top 10:2026 static and dependency security scan",
+        summary="Run CISO OWASP Top 10:2025 static and dependency security scan",
         module="ngpowers.security.owasp_scan",
         aliases=("owasp-scan", "security-owasp-scan"),
         examples=(
@@ -823,7 +823,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="security",
         summary="Orchestrate multi-scanner security triage and tool checks",
         module="ngpowers.quality.triage_security",
-        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--offline] [--json]",
         examples=(
             "ngpowers triage-security auto --json",
             "ngpowers triage-security check-tools --json",

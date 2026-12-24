@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:33:34.768268+00:00",
+  "generated_at": "2026-12-24T19:38:35.980266+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -109,14 +109,14 @@
       "references/memory-and-gc.md": "cc37b5d61cb7111aff44ec404bf6f4cc34c6f2d3bb2bb5760dc0e3a799b99605"
     },
     "ngpowers-go-security-scanner": {
-      "SKILL.md": "dce865d8696f62eb1f62141d837acded7f41728c4551f4f95692e38bf0c9ff51",
+      "SKILL.md": "cbbffbd284c69c1754b472768701e9f0411161bb4534b4d15c27e4dea03fff1d",
       "references/go-scanners-and-triage.md": "d28467903f884a830ae9abea1e124018700f1e79e39d5027ad9e12c6c3a83747"
     },
     "ngpowers-grill-me": {
       "SKILL.md": "385d2a4e78baebe7a6ba844e7af38c5b668d8ded8c891bae6536348fc6a3abb7"
     },
     "ngpowers-js-security-scanner": {
-      "SKILL.md": "2e96958fcbb2f1daf44394a66648d6ff3afa586f152bab6eccb4d77f3c31b483",
+      "SKILL.md": "375a4c16d973c3b1762fec73186704d95e642783374f4a52c044b86abf750908",
       "references/js-nextjs-checks.md": "48ad3c2bb91aa34af855656bb24c54708da47b6cd0d263e1ec2cb53f7256d5fc"
     },
     "ngpowers-learn": {
@@ -196,10 +196,10 @@
       "SKILL.md": "3ccd92364d19833f269e8189b2f896b06b33e08c94eb2f8314768b152515c296"
     },
     "ngpowers-security-ciso": {
-      "SKILL.md": "273465d8f7705ee79dc622f2db4613246b4e88c31cdc033645041859e73c0715",
-      "references/asvs_and_agentic_security.md": "309f65abbe264220a2b3ba53cd04191179156b8155b1171483d04bfa30ed0167",
-      "references/fp_check_and_variants.md": "b43a203513e7d5e0fd4a4cb6350aa3d86bd71a3af9365cf5678dfdeab3f7080b",
-      "references/hunting_playbooks.md": "053975c49bc46a4388384faf54a18e967d4dbf033c6cc87e3d9e8f8acbb175c9"
+      "SKILL.md": "82238f59caa0cd3b436ba16e75fb51b083f46b0382e2a36cae3d1e2eedaf4850",
+      "references/asvs_and_agentic_security.md": "a43efaf5aaa755f160fa7b586bcc54f41f37fad71b4dc8118ac8b8cde2510f2d",
+      "references/fp_check_and_variants.md": "4ce06eb87f221f52ad6929a663d0dede6483fcb3ec66487007e4535ceb66832f",
+      "references/hunting_playbooks.md": "cc87ce2ace476b315e91012464ab442e1d02e644fe84986504062590ffff6f49"
     },
     "ngpowers-skill-creator": {
       "SKILL.md": "9814a8c6c92832c848792e2006bc5b77093894451237e9d663fbb45fa59e9673",

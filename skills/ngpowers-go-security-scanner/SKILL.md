@@ -8,7 +8,7 @@ metadata:
 
 # Go Security Scanner (`ngpowers-go-security-scanner`)
 
-Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inline when omitted by `agent_roster: lean`) for read-only, Zero-Theater audits of Go services and modules under **`security.strictness: maximum`** by default.
+Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, mounted in both `lean` and `full` rosters; execute inline only if explicitly removed or subagents are unavailable) for read-only, Zero-Theater audits of Go services and modules under **`security.strictness: maximum`** by default.
 
 ## When to Use / Delegate
 
@@ -59,7 +59,7 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inl
 4. **Race & semantic review (Verify-Before-Claim):**
    - Run `ngpowers triage-go test -- -race -shuffle=on ./...` (fall back to `go test -race ./...` only if needed) whenever concurrent structures, goroutines, or channels change; `ngpowers triage-go lint` covers `gosec` only if enabled in `.golangci.yml` v2.
    - Review 100% of `high_risk`/`medium_risk` units in `.ngpowers/security/coverage_ledger.json` and `removed_security_controls` against [`templates/security/go.md`](../../templates/security/go.md) and [`references/go-scanners-and-triage.md`](references/go-scanners-and-triage.md): `G104` unhandled errors / fail-closed auth, `G204` `exec.Command` without shell and with `--`, `G304` / `os.OpenRoot` (`os.Root` on Go `1.25.12+/1.26.5+/1.27.2+`), `G701–G707` taint flows, Go 1.27 removed legacy TLS/X.509 `GODEBUG` flags (`tlsrsakex`, `tls3des`, `tls10server`, `x509negativeserial`), `#nosec` / `//nolint:gosec` / `// Code generated` suppressions, goroutine leaks, SQL/LDAP interpolation, data races, `net.Dialer.Control` SSRF post-DNS IP checks, TLS 1.3 + `X25519MLKEM768`, and `govulncheck -mode=binary` / stdlib DB lag cross-check against `go.mod`/Dockerfile plus `#cgo`/`.syso` supply-chain checks.
-   - Verify every candidate against real `file:line` source (never copy raw scanner noise). Assign `confirmed | needs_validation | rejected`, record `attack_path` (`Source -> Transform -> Missing Guard -> Sink`), and run repo-wide Variant Analysis (`variant_search_done: true`) for every `confirmed` issue.
+   - Verify every candidate against real `file:line` source (never copy raw scanner noise). Assign `confirmed | needs_validation | rejected`, record `skeptic_verdict: "confirmed"` and `attack_path` (`Source -> Transform -> Missing Guard -> Sink`), run repo-wide Variant Analysis (`variant_search_done: true`) for every `confirmed` issue, and attach `negative_test_ref` for blocking (`CRITICAL`/`HIGH`) findings.
 5. **Enforce Anti-Rubber-Stamp gate & persist findings:**
    ```bash
    ngpowers validate-security-audit \

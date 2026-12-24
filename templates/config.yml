@@ -351,6 +351,7 @@ security:
   require_negative_security_tests: true # require [SCN-SEC-*] tests for CRITICAL/HIGH STRIDE threats & findings
   require_variant_analysis: true # search whole repo for variants of every confirmed finding
   sync_findings_to_po_backlog: true # auto-feed MEDIUM/LOW/needs_validation/missing_scanners into product_signals
+  semgrep_config: "auto" # "auto" (uses Semgrep registry) or local rules path/pack (e.g. ".semgrep.yml") for offline/air-gapped scans
   exclude_paths: [] # Repo- or scope-relative dirs/globs skipped by owasp-scan (e.g. ["data/seeds/**", "fixtures/**"])
 
 # --- Git Worktree Isolation ---

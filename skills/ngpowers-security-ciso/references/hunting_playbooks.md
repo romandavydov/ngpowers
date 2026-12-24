@@ -1,6 +1,4 @@
-# 4-Hunter Semantic Auditing Playbooks (Adversarial CISO)
-
-Synthesized from top open-source AppSec skills (`cloudflare/security-audit-skill`, `trailofbits/skills`, `Code-VulnScan-Skill`, `Agentic-Bug-Hunter`, `anthropics/claude-code-security-review`).
+# 4-Hunter Semantic Auditing Playbooks
 
 ---
 
@@ -18,6 +16,7 @@ Synthesized from top open-source AppSec skills (`cloudflare/security-audit-skill
 4. **JWT / OAuth 2.1 / Session Checks:**
    - Reject `alg: none` and RS256->HS256 confusion (`WithValidMethods` / explicit allowlist).
    - Validate `iss`, `aud`, `exp`, `nbf`; verify token revocation/rotation on password/role change; check `HttpOnly`, `Secure`, `SameSite` on cookies.
+   - Enforce OAuth 2.1 / RFC 9700 BCP: mandatory PKCE, exact `redirect_uri` matching, no Implicit/ROPC grants, and no bearer tokens in URL query strings.
 
 ---
 
@@ -41,7 +40,7 @@ Trace untrusted data across **all intermediate variables, DTOs, helpers, and sto
 
 ---
 
-## Hunter C: Business Logic, FSM, Concurrency & Fail-Closed (`A10:2026`)
+## Hunter C: Business Logic, FSM, Concurrency & Fail-Closed (`A10:2025`)
 
 1. **Race Conditions / TOCTOU (`CWE-362`):**
    - Look for **Read-Check-Act** outside atomic locks/transactions: balance withdrawals, coupon/promo redemption, quota enforcement, one-time token consumption, invite limits.
@@ -50,7 +49,7 @@ Trace untrusted data across **all intermediate variables, DTOs, helpers, and sto
 2. **FSM & Workflow Bypass:**
    - Can a user jump directly from `draft` to `completed` / `paid` by calling a later endpoint out of order?
    - Check negative/zero quantities, float rounding in money calculations (must use integer minor units or decimal), and replay of webhooks (verify HMAC signature + timestamp + nonce).
-3. **Fail-Closed & Resource Exhaustion (`OWASP A10:2026`):**
+3. **Fail-Closed & Resource Exhaustion (`OWASP A10:2025`):**
    - Check `catch` / `except` / `if err != nil` in auth, payment, rate-limit, and permission paths: on error or DB/Redis outage, does it **deny** (`fail-closed`) or silently allow (`fail-open`)?
    - Verify body size caps (`MaxBytesReader`), HTTP/DB timeouts (`context.WithTimeout`), pagination caps, and bounded caches/rate-limiters.
 
@@ -62,7 +61,8 @@ Trace untrusted data across **all intermediate variables, DTOs, helpers, and sto
    - Inspect every deleted security/auth/validation/timeout line in `git diff`. Confirm the protection was moved to an equivalent or stronger layer, not silently dropped.
 2. **Supply Chain & IaC:**
    - Check lockfiles, `Dockerfile` (no `:latest`, non-root `USER`, no secrets in `ARG`/`ENV`), K8s (`runAsNonRoot`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem`), GitHub Actions (no `pull_request_target` + untrusted checkout, no `${{ github.event.*.body }}` inside `run:`, pinned action SHAs).
+   - Verify scanner/action version safety: `trivy-action >= v0.35.0` pinned by commit SHA, avoid compromised `trivy` `v0.69.4`–`v0.69.6` (`CVE-2026-33634`), and require `gitleaks >= 8.30.1` (`CVE-2026-63728`).
 3. **Crypto & Secrets:**
-   - Argon2id for passwords (or bcrypt with <=72-byte cap), AES-256-GCM / ChaCha20-Poly1305, CSPRNG (`crypto/rand`, `secrets`, `crypto.randomBytes`), constant-time secret comparison, TLS 1.2+/1.3 (PQC `X25519MLKEM768` ready), zero hardcoded NHI keys.
+   - Argon2id for passwords (or bcrypt with <=72-byte cap), AES-256-GCM / ChaCha20-Poly1305, CSPRNG (`crypto/rand`, `secrets`, `crypto.randomBytes`), constant-time secret comparison, TLS 1.2+/1.3 (`RFC 10024` `X25519MLKEM768` ready), zero hardcoded NHI keys.
 4. **AI / LLM / MCP / Skill Security:**
    - See `asvs_and_agentic_security.md` (prompt boundaries, tool least privilege, MCP tool poisoning, AWI).

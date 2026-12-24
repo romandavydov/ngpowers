@@ -8,7 +8,7 @@ metadata:
 
 # JS / Frontend Security Scanner (`ngpowers-js-security-scanner`)
 
-Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inline when omitted by `agent_roster: lean`) for read-only, Zero-Theater audits of JS/TS, React, and Next.js applications under **`security.strictness: maximum`** by default.
+Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, mounted in both `lean` and `full` rosters; execute inline only if explicitly removed or subagents are unavailable) for read-only, Zero-Theater audits of JS/TS, React, and Next.js applications under **`security.strictness: maximum`** by default.
 
 ## When to Use / Delegate
 
@@ -56,7 +56,7 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inl
    ```
 4. **Semantic & supply-chain audit (Verify-Before-Claim):**
    - Review 100% of `high_risk` and `medium_risk` units in `.ngpowers/security/coverage_ledger.json` and every `removed_security_controls` entry across the 6 layers in [`references/js-nextjs-checks.md`](./references/js-nextjs-checks.md).
-   - Challenge every scanner finding and manual candidate against real `file:line` source (never copy raw scanner noise). Assign `confirmed | needs_validation | rejected`, record `attack_path` (`Source -> Transform -> Missing Guard -> Sink`), and run repo-wide Variant Analysis (`variant_search_done: true`) for every `confirmed` issue.
+   - Challenge every scanner finding and manual candidate against real `file:line` source (never copy raw scanner noise). Assign `confirmed | needs_validation | rejected`, record `skeptic_verdict: "confirmed"` and `attack_path` (`Source -> Transform -> Missing Guard -> Sink`), run repo-wide Variant Analysis (`variant_search_done: true`) for every `confirmed` issue, and attach `negative_test_ref` for blocking (`CRITICAL`/`HIGH`) findings.
 5. **Enforce Anti-Rubber-Stamp gate & persist findings:**
    ```bash
    ngpowers validate-security-audit \

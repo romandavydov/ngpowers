@@ -472,6 +472,7 @@ def _build_fallback_default_config() -> Dict[str, Any]:
             "require_negative_security_tests": True,
             "require_variant_analysis": True,
             "sync_findings_to_po_backlog": True,
+            "semgrep_config": "auto",
             "exclude_paths": [],
         },
         "events": {

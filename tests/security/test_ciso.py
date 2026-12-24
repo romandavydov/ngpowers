@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Unit tests for CISO 2026 Security Scanner (security_owasp_scan.py).
+Unit tests for CISO Security Scanner (OWASP Top 10:2025 + Agentic AI/MCP 2026).
 """
 
 import os
@@ -1343,6 +1343,124 @@ pub fn prod_after_types() -> &'static str {
         res_clean = scan_owasp_security(project_root=str(clean_dir))
         self.assertEqual(res_clean["verdict"], "PASSED", res_clean["findings"])
         self.assertEqual(res_clean["vulnerabilities_count"], 0)
+
+    def test_modernized_triage_commands_offline_and_gitleaks_git_redaction(self) -> None:
+        self.assertEqual(triage_security.COMMAND_MAP["gitleaks"][1], "dir")
+        self.assertNotIn("detect", triage_security.COMMAND_MAP["gitleaks"])
+        self.assertEqual(triage_security.COMMAND_MAP["gitleaks-git"][1], "git")
+        self.assertEqual(
+            triage_security.COMMAND_MAP["osv-scanner"][:4],
+            ["osv-scanner", "scan", "source", "--format=json"],
+        )
+
+        # gitleaks-git parser strips Secret / Match fields
+        gitleaks_out = json.dumps([
+            {
+                "RuleID": "github-pat",
+                "File": "config/app.py",
+                "StartLine": 4,
+                "Description": "Leaked token",
+                "Secret": "RAW_TOKEN_VALUE_999",
+                "Match": "token = RAW_TOKEN_VALUE_999",
+            }
+        ])
+        gl_res = triage_security.compact_scanner_output("gitleaks-git", gitleaks_out, "", returncode=1)
+        self.assertIsNotNone(gl_res)
+        self.assertNotIn("RAW_TOKEN_VALUE_999", json.dumps(gl_res))
+        self.assertEqual(gl_res["details"]["findings"][0]["rule_id"], "github-pat")
+
+        # semgrep --offline fails closed when config is 'auto'
+        with mock.patch.object(triage_security, "_resolve_executable", return_value=["semgrep", "scan", "--config", "auto", "--json", "--quiet"]):
+            err_offline = triage_security.run_single_scanner("semgrep", project_root=self.temp_dir, offline=True)
+        self.assertEqual(err_offline["status"], "error")
+        self.assertEqual(err_offline["exit_code"], 2)
+        self.assertIn("--semgrep-config", err_offline["message"])
+
+        # semgrep --offline succeeds with explicit local config path
+        seen_cmds = []
+
+        def _capture_run(cmd, **kwargs):
+            seen_cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"results": []}', stderr="")
+
+        with mock.patch.object(triage_security, "_resolve_executable", return_value=["semgrep", "scan", "--config", "auto", "--json", "--quiet"]), \
+             mock.patch.object(triage_security.subprocess, "run", side_effect=_capture_run):
+            ok_local = triage_security.run_single_scanner(
+                "semgrep",
+                project_root=self.temp_dir,
+                semgrep_config=".semgrep.yml",
+                offline=True,
+            )
+        self.assertEqual(ok_local["status"], "clean")
+        self.assertEqual(seen_cmds[0][seen_cmds[0].index("--config") + 1], ".semgrep.yml")
+
+        # semgrep honors security.semgrep_config from config.yml
+        ng_dir = Path(self.temp_dir) / ".ngpowers"
+        ng_dir.mkdir(exist_ok=True)
+        (ng_dir / "config.yml").write_text(
+            "version: '2.0'\nsecurity:\n  semgrep_config: rules/local.yml\n",
+            encoding="utf-8",
+        )
+        seen_cmds.clear()
+        with mock.patch.object(triage_security, "_resolve_executable", return_value=["semgrep", "scan", "--config", "auto", "--json", "--quiet"]), \
+             mock.patch.object(triage_security.subprocess, "run", side_effect=_capture_run):
+            ok_cfg = triage_security.run_single_scanner("semgrep", project_root=self.temp_dir, offline=True)
+        self.assertEqual(ok_cfg["status"], "clean")
+        self.assertEqual(seen_cmds[0][seen_cmds[0].index("--config") + 1], "rules/local.yml")
+
+        # osv-scanner passes --offline when requested
+        seen_cmds.clear()
+        with mock.patch.object(triage_security, "_resolve_executable", return_value=["osv-scanner", "scan", "source", "--format=json", "-r", "."]), \
+             mock.patch.object(triage_security.subprocess, "run", side_effect=_capture_run):
+            ok_osv = triage_security.run_single_scanner("osv-scanner", project_root=self.temp_dir, offline=True)
+        self.assertEqual(ok_osv["status"], "clean")
+        self.assertIn("--offline", seen_cmds[0])
+
+    def test_scanner_version_safety_warnings_trivy_and_gitleaks(self) -> None:
+        for bad_ver in ("Version: 0.69.4", "Version: 0.69.5", "0.69.6"):
+            warn = triage_security.check_scanner_version_safety("trivy", bad_ver)
+            self.assertIsNotNone(warn, bad_ver)
+            self.assertEqual(warn["cve"], "CVE-2026-33634")
+            self.assertEqual(warn["severity"], "CRITICAL")
+
+        for safe_ver in ("Version: 0.69.3", "Version: 0.70.0"):
+            self.assertIsNone(triage_security.check_scanner_version_safety("trivy", safe_ver), safe_ver)
+
+        gl_warn = triage_security.check_scanner_version_safety("gitleaks", "v8.30.0")
+        self.assertIsNotNone(gl_warn)
+        self.assertEqual(gl_warn["cve"], "CVE-2026-63728")
+        self.assertEqual(gl_warn["severity"], "HIGH")
+        self.assertIsNone(triage_security.check_scanner_version_safety("gitleaks", "8.30.1"))
+
+        # check_installed_tools surfaces scanner_warnings without crashing on fake binaries
+        proj = Path(self.temp_dir) / "warn_proj"
+        proj.mkdir(exist_ok=True)
+        (proj / "Dockerfile").write_text("FROM alpine:3.21\n", encoding="utf-8")
+
+        def _fake_probe(tool: str, exe_path: str) -> str:
+            if tool == "trivy":
+                return "Version: 0.69.4"
+            if tool == "gitleaks":
+                return "8.30.0"
+            return ""
+
+        with mock.patch.object(triage_security, "_resolve_executable", side_effect=lambda cmd: [cmd[0]] + cmd[1:]), \
+             mock.patch.object(triage_security, "probe_scanner_version", side_effect=_fake_probe):
+            info = triage_security.check_installed_tools(str(proj))
+        cves = {w["cve"] for w in info["scanner_warnings"]}
+        self.assertEqual(cves, {"CVE-2026-33634", "CVE-2026-63728"})
+
+    def test_owasp_scan_uses_2025_web_labels_and_2026_agentic_labels(self) -> None:
+        from ngpowers.security.owasp_scan import MULTILINE_OWASP_RULES, OWASP_RULES
+
+        all_rules = OWASP_RULES + MULTILINE_OWASP_RULES
+        for rule in all_rules:
+            cat = rule["category"]
+            if rule["id"].startswith("CISO-ASI-"):
+                self.assertIn(":2026", cat, f"Agentic rule {rule['id']} should stay :2026: {cat}")
+            else:
+                self.assertIn(":2025", cat, f"OWASP rule {rule['id']} should be :2025: {cat}")
+                self.assertNotIn(":2026", cat, f"Stale :2026 label on {rule['id']}: {cat}")
 
 
 if __name__ == "__main__":
