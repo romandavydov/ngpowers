@@ -485,9 +485,12 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Diagnose stuck SDLC phases, gates, and workflow blockers",
         module="ngpowers.sdlc.diagnose_sdlc",
         aliases=("diagnose-sdlc",),
+        usage="ngpowers diagnose [--dir DIR] [--task ID] [--stale-days N] [--db PATH] [--json] [--fix-all | --fix-task ID] [--force]",
         examples=(
             "ngpowers diagnose --json",
-            "ngpowers diagnose --task TASK-101 --fix-task TASK-101 --json",
+            "ngpowers diagnose --task TASK-105 --json",
+            "ngpowers diagnose --fix-task TASK-105",
+            "ngpowers diagnose --fix-all --force",
         ),
     ),
     CommandSpec(

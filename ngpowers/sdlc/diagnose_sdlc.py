@@ -8,6 +8,7 @@ classify, and explain stuck tasks, abandoned worktrees, and DB desynchronization
 import os
 import sys
 import json
+import time
 import shutil
 import sqlite3
 import subprocess
@@ -144,6 +145,14 @@ class SDLCDiagnosticEngine:
                     if branch_ref.startswith("refs/heads/"):
                         branch_ref = branch_ref[11:]
                     current_entry["branch"] = branch_ref
+                elif line == "locked" or line.startswith("locked "):
+                    current_entry["locked"] = True
+                    current_entry["lock_reason"] = line[7:].strip() if line.startswith("locked ") else ""
+                elif line == "prunable" or line.startswith("prunable "):
+                    current_entry["prunable"] = True
+                    current_entry["prunable_reason"] = line[9:].strip() if line.startswith("prunable ") else ""
+                elif line == "detached":
+                    current_entry["detached"] = True
 
             if current_entry:
                 entries.append(current_entry)
@@ -164,8 +173,37 @@ class SDLCDiagnosticEngine:
 
         return worktrees
 
+    def _is_branch_squash_merged(self, repo_root, target_branch, branch):
+        """Return True if branch content is already reflected in target_branch (e.g. via squash/rebase merge)."""
+        if not target_branch or not branch or branch == target_branch:
+            return False
+        code_mb, merge_base, _ = run_cmd(
+            ["git", "merge-base", f"refs/heads/{target_branch}", f"refs/heads/{branch}"],
+            cwd=repo_root,
+        )
+        if code_mb != 0 or not merge_base:
+            return False
+        code_bt, branch_tree, _ = run_cmd(["git", "rev-parse", "--verify", f"{branch}^{{tree}}"], cwd=repo_root)
+        code_mbt, mb_tree, _ = run_cmd(["git", "rev-parse", "--verify", f"{merge_base}^{{tree}}"], cwd=repo_root)
+        if code_bt != 0 or code_mbt != 0 or not branch_tree or not mb_tree or branch_tree == mb_tree:
+            return False
+        code_tt, target_tree, _ = run_cmd(
+            ["git", "rev-parse", "--verify", f"refs/heads/{target_branch}^{{tree}}"],
+            cwd=repo_root,
+        )
+        if code_tt != 0 or not target_tree:
+            return False
+        code_mt, out_mt, _ = run_cmd(
+            ["git", "merge-tree", "--write-tree", f"refs/heads/{target_branch}", f"refs/heads/{branch}"],
+            cwd=repo_root,
+        )
+        if code_mt != 0 or not out_mt:
+            return False
+        first_line = next((ln.strip() for ln in out_mt.splitlines() if ln.strip()), "")
+        return bool(first_line) and first_line == target_tree
+
     def get_git_merged_branches(self):
-        """Returns set of local branch names merged into target_branch (and not unmerged elsewhere)."""
+        """Returns set of local branch names merged (including squash-merged) into target_branch and not unmerged elsewhere."""
         merged_branches = set()
         unmerged_branches = set()
         for _, repo_root, comp_target_branch in self._get_git_repo_targets():
@@ -184,6 +222,7 @@ class SDLCDiagnosticEngine:
                     if branch_name and branch_name not in (effective_target, self.target_branch):
                         merged_branches.add(branch_name)
 
+            repo_unmerged = set()
             code_nm, out_nm, _ = run_cmd(["git", "branch", "--no-merged", effective_target], cwd=repo_root)
             if code_nm == 0 and out_nm:
                 for line in out_nm.splitlines():
@@ -191,7 +230,16 @@ class SDLCDiagnosticEngine:
                     if branch_name.startswith(("* ", "+ ")):
                         branch_name = branch_name[2:].strip()
                     if branch_name:
-                        unmerged_branches.add(branch_name)
+                        repo_unmerged.add(branch_name)
+
+            for b in list(repo_unmerged):
+                if b not in (effective_target, self.target_branch) and self._is_branch_squash_merged(
+                    repo_root, effective_target, b
+                ):
+                    merged_branches.add(b)
+                    repo_unmerged.discard(b)
+
+            unmerged_branches.update(repo_unmerged)
 
         return merged_branches - unmerged_branches
 
@@ -201,41 +249,43 @@ class SDLCDiagnosticEngine:
             return {}
 
         state_db = StateDB(self.db_path)
+        try:
+            # Get tasks
+            tasks_raw = state_db.run_query(
+                "SELECT task_id, branch_name, current_phase, status, updated_at, COALESCE(spec_path, '') FROM tasks;"
+            )
+            tasks = {}
+            for row in tasks_raw:
+                tasks[row[0]] = {
+                    "task_id": row[0],
+                    "branch_name": row[1],
+                    "current_phase": row[2],
+                    "status": row[3],
+                    "updated_at": row[4],
+                    "spec_path": row[5],
+                }
 
-        # Get tasks
-        tasks_raw = state_db.run_query(
-            "SELECT task_id, branch_name, current_phase, status, updated_at, COALESCE(spec_path, '') FROM tasks;"
-        )
-        tasks = {}
-        for row in tasks_raw:
-            tasks[row[0]] = {
-                "task_id": row[0],
-                "branch_name": row[1],
-                "current_phase": row[2],
-                "status": row[3],
-                "updated_at": row[4],
-                "spec_path": row[5],
-            }
+            # Attach defects count
+            defects_raw = state_db.run_query("SELECT task_id, COUNT(*) FROM defects WHERE status = 'open' GROUP BY task_id;")
+            for row in defects_raw:
+                if row[0] in tasks:
+                    tasks[row[0]]["open_defects"] = row[1]
 
-        # Attach defects count
-        defects_raw = state_db.run_query("SELECT task_id, COUNT(*) FROM defects WHERE status = 'open' GROUP BY task_id;")
-        for row in defects_raw:
-            if row[0] in tasks:
-                tasks[row[0]]["open_defects"] = row[1]
+            # Attach vulnerabilities count
+            vulns_raw = state_db.run_query("SELECT task_id, COUNT(*) FROM vulnerabilities WHERE status = 'open' GROUP BY task_id;")
+            for row in vulns_raw:
+                if row[0] in tasks:
+                    tasks[row[0]]["open_vulnerabilities"] = row[1]
 
-        # Attach vulnerabilities count
-        vulns_raw = state_db.run_query("SELECT task_id, COUNT(*) FROM vulnerabilities WHERE status = 'open' GROUP BY task_id;")
-        for row in vulns_raw:
-            if row[0] in tasks:
-                tasks[row[0]]["open_vulnerabilities"] = row[1]
+            # Attach task artifacts
+            artifacts_raw = state_db.run_query("SELECT task_id, artifact_dir, created_at FROM task_artifacts;")
+            for row in artifacts_raw:
+                if row[0] in tasks:
+                    tasks[row[0]]["artifact_dir"] = row[1]
 
-        # Attach task artifacts
-        artifacts_raw = state_db.run_query("SELECT task_id, artifact_dir, created_at FROM task_artifacts;")
-        for row in artifacts_raw:
-            if row[0] in tasks:
-                tasks[row[0]]["artifact_dir"] = row[1]
-
-        return tasks
+            return tasks
+        finally:
+            state_db.close()
 
     def inspect_worktree_status(self, wt_path):
         """Inspects worktree directory for uncommitted changes, untracked files, and last commit timestamp."""
@@ -456,6 +506,9 @@ class SDLCDiagnosticEngine:
 
     def run_diagnostics(self, filter_task_id=None):
         """Main diagnostic entry point. Runs full inspection and returns structured report."""
+        db_exists = os.path.exists(self.db_path)
+        warnings = []
+        id_collisions_error = None
         git_worktrees = self.get_git_worktrees()
         merged_branches = self.get_git_merged_branches()
         db_tasks = self.get_db_tasks()
@@ -503,6 +556,14 @@ class SDLCDiagnosticEngine:
 
         def _loc(en_txt: str, ru_txt: str) -> str:
             return ru_txt if lang == "ru" else en_txt
+
+        if not db_exists:
+            warnings.append(
+                _loc(
+                    f"state.db not found at {self.db_path}; task counts may be incomplete and orphan worktree auto-cleanup is guarded without --force.",
+                    f"Файл state.db не найден по пути {self.db_path}; данные по задачам неполные, автоочистка осиротевших worktree заблокирована без --force.",
+                )
+            )
 
         # 1. Analyze Database Tasks vs File System & Git Worktrees
         for task_id, task in db_tasks.items():
@@ -578,9 +639,16 @@ class SDLCDiagnosticEngine:
                         "worktree_paths": [w["path"] for w in task_wts],
                         "repo_root": wt.get("repo_root", self.project_root),
                         "worktrees": [
-                            {"path": w["path"], "repo_root": w.get("repo_root"), "branch": w.get("branch")}
+                            {
+                                "path": w["path"],
+                                "repo_root": w.get("repo_root"),
+                                "branch": w.get("branch"),
+                                "locked": bool(w.get("locked")),
+                                "lock_reason": w.get("lock_reason", ""),
+                            }
                             for w in task_wts
                         ],
+                        "locked": any(bool(w.get("locked")) for w in task_wts),
                         "uncommitted_files": uncommitted_sample,
                         "db_status": db_status,
                     },
@@ -655,7 +723,7 @@ class SDLCDiagnosticEngine:
                     "description_en": "Feature branch was merged into target branch outside of NGPowers CLI.",
                     "explanation": _loc(
                         f"Branch {branch} was merged directly into {self.target_branch} without running ngpowers worktree merge.",
-                        f"Ветка {branch} была напрямую слита в {self.target_branch} (например, через Git CLI или GitHub PR), но процедура ngpowers_merge_worktree не была выполнена.",
+                        f"Ветка {branch} была напрямую слита в {self.target_branch} (например, через Git CLI или GitHub PR), но процедура ngpowers worktree merge не была выполнена.",
                     ),
                     "details": {
                         "branch": branch,
@@ -689,7 +757,7 @@ class SDLCDiagnosticEngine:
                         "open_defects": task.get("open_defects", 0),
                         "open_vulnerabilities": task.get("open_vulnerabilities", 0),
                     },
-                    "recommended_fix": f"ngpowers state-db report --task {task_id}",
+                    "recommended_fix": f"ngpowers state report --task {task_id}",
                 })
 
             # --- Check E: STALE_INACTIVE / STALE_UNCOMMITTED ---
@@ -722,7 +790,7 @@ class SDLCDiagnosticEngine:
                         if any_dirty
                         else _loc(
                             f"Abandoned (no activity > {self.stale_days} days)",
-                            "Заброшена пользователем (нет активности > 7 дней)",
+                            f"Заброшена пользователем (нет активности > {self.stale_days} дней)",
                         )
                     )
                     anomalies.append({
@@ -757,9 +825,12 @@ class SDLCDiagnosticEngine:
             db_task_ids = set(db_tasks.keys())
 
             def _append_orphan(entry_label, entry_abs, ws_root, sub_wts=None):
-                if filter_task_id:
+                orphan_tid = f"UNKNOWN-{entry_label}"
+                if filter_task_id and filter_task_id not in (orphan_tid, entry_label):
                     return
                 rel_ws_root = os.path.relpath(ws_root, self.project_root).replace("\\", "/")
+                wt_meta = wt_by_path.get(os.path.normcase(entry_abs), {})
+                is_locked = bool(wt_meta.get("locked")) or any(bool(sw.get("locked")) for sw in (sub_wts or []))
                 details = {
                     "worktree_path": entry_abs,
                     "branch": entry_label,
@@ -768,11 +839,12 @@ class SDLCDiagnosticEngine:
                         if os.path.normcase(ws_root) != os.path.normcase(self.workspaces_dir)
                         else self.project_root
                     ),
+                    "locked": is_locked,
                 }
                 if sub_wts:
                     details["sub_worktrees"] = sub_wts
                 anomalies.append({
-                    "task_id": f"UNKNOWN-{entry_label}",
+                    "task_id": orphan_tid,
                     "branch": entry_label,
                     "type": "ORPHAN_WORKTREE_DIR",
                     "severity": "WARNING",
@@ -844,55 +916,64 @@ class SDLCDiagnosticEngine:
                                     "path": lw["path"],
                                     "branch": lw.get("branch", ""),
                                     "repo_root": wt_by_path.get(os.path.normcase(lw["path"]), {}).get("repo_root"),
+                                    "locked": bool(wt_by_path.get(os.path.normcase(lw["path"]), {}).get("locked")),
+                                    "lock_reason": wt_by_path.get(os.path.normcase(lw["path"]), {}).get("lock_reason", ""),
                                 }
                                 for lw in leaf_wts
                             ]
                             _append_orphan(entry, entry_path, ws_root, sub_wts=sub_info)
 
         # 3. Stateless task ID collision check across docs/epics and docs/active
-        try:
-            col_db = StateDB(self.db_path)
+        if db_exists:
             try:
-                col_rep = col_db.check_id_collisions()
-            finally:
-                col_db.close()
-            for col in col_rep.get("collisions", []):
-                anomalies.append({
-                    "task_id": col["task_id"],
-                    "branch": "",
-                    "type": "TASK_ID_COLLISION",
-                    "severity": "CRITICAL",
-                    "category": "BLOCKING_ERROR",
-                    "title": _loc(
-                        "Duplicate task ID collision detected",
-                        "Обнаружена коллизия идентификатора задачи",
-                    ),
-                    "description_en": f"Duplicate task ID {col['task_id']} ({col['kind']}) found in multiple locations.",
-                    "explanation": _loc(
-                        f"Task ID {col['task_id']} ({col['kind']}) appears in multiple directories/specs: {', '.join(col['locations'])}.",
-                        f"Идентификатор задачи {col['task_id']} ({col['kind']}) встречается сразу в нескольких "
-                        f"директориях/спеках: {', '.join(col['locations'])}.",
-                    ),
-                    "details": {"kind": col["kind"], "locations": col["locations"]},
-                    "recommended_fix": _loc(
-                        "Renumber the duplicate spec via ngpowers state get-next-task-id and verify with ngpowers state check-id-collisions",
-                        "Перенумеруйте дублирующуюся спецификацию через ngpowers state get-next-task-id "
-                        "и проверьте ngpowers state check-id-collisions",
-                    ),
-                })
-        except Exception:
-            pass
+                col_db = StateDB(self.db_path)
+                try:
+                    col_rep = col_db.check_id_collisions()
+                finally:
+                    col_db.close()
+                for col in col_rep.get("collisions", []):
+                    anomalies.append({
+                        "task_id": col["task_id"],
+                        "branch": "",
+                        "type": "TASK_ID_COLLISION",
+                        "severity": "CRITICAL",
+                        "category": "BLOCKING_ERROR",
+                        "title": _loc(
+                            "Duplicate task ID collision detected",
+                            "Обнаружена коллизия идентификатора задачи",
+                        ),
+                        "description_en": f"Duplicate task ID {col['task_id']} ({col['kind']}) found in multiple locations.",
+                        "explanation": _loc(
+                            f"Task ID {col['task_id']} ({col['kind']}) appears in multiple directories/specs: {', '.join(col['locations'])}.",
+                            f"Идентификатор задачи {col['task_id']} ({col['kind']}) встречается сразу в нескольких "
+                            f"директориях/спеках: {', '.join(col['locations'])}.",
+                        ),
+                        "details": {"kind": col["kind"], "locations": col["locations"]},
+                        "recommended_fix": _loc(
+                            "Renumber the duplicate spec via ngpowers state get-next-task-id and verify with ngpowers state check-id-collisions",
+                            "Перенумеруйте дублирующуюся спецификацию через ngpowers state get-next-task-id "
+                            "и проверьте ngpowers state check-id-collisions",
+                        ),
+                    })
+            except Exception as exc:
+                id_collisions_error = str(exc)
+                warnings.append(f"check_id_collisions failed: {exc}")
 
         report = {
             "timestamp": now.isoformat(),
             "language": lang,
             "target_branch": self.target_branch,
             "stale_days_threshold": self.stale_days,
+            "db_exists": db_exists,
+            "db_path": self.db_path,
             "total_tasks_in_db": len(db_tasks),
             "total_worktrees_active": len(candidate_worktrees),
             "anomalies_count": len(anomalies),
             "anomalies": anomalies,
+            "warnings": warnings,
         }
+        if id_collisions_error is not None:
+            report["id_collisions_error"] = id_collisions_error
 
         try:
             from ngpowers.core.config import load_profile
@@ -903,21 +984,58 @@ class SDLCDiagnosticEngine:
                     project_root=self.project_root,
                     db_path=self.db_path,
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            report["pslc_readiness_error"] = str(exc)
+            warnings.append(f"check_pslc_completeness failed: {exc}")
 
         return report
 
-    def fix_anomalies(self, task_id=None, fix_all=False):
-        """Fixes detected anomalies safely."""
+    def _inspect_fix_worktree_safety(self, details):
+        """Return (is_dirty, dirty_files_sample, is_locked) for real Git worktrees referenced in anomaly details."""
+        sub_items = details.get("worktrees") or details.get("sub_worktrees") or []
+        is_locked = bool(details.get("locked")) or any(bool(item.get("locked")) for item in sub_items)
+        paths_to_check = []
+        for item in sub_items:
+            p = item.get("path")
+            if p:
+                paths_to_check.append(p)
+        ws_path = details.get("worktree_path")
+        if ws_path and ws_path not in paths_to_check:
+            paths_to_check.append(ws_path)
+
+        is_dirty = False
+        dirty_files = []
+        for p in paths_to_check:
+            if not p or not os.path.exists(os.path.join(p, ".git")):
+                continue
+            status_info = self.inspect_worktree_status(p)
+            if status_info.get("is_dirty"):
+                is_dirty = True
+                for f_entry in status_info.get("uncommitted_files") or []:
+                    if len(dirty_files) < 5:
+                        dirty_files.append(f_entry)
+        return is_dirty, dirty_files, is_locked
+
+    def fix_anomalies(self, task_id=None, fix_all=False, force=False):
+        """Fixes detected anomalies safely; skips dirty/locked Git worktrees unless force=True."""
         report = self.run_diagnostics(filter_task_id=task_id)
+        db_exists = report.get("db_exists", os.path.exists(self.db_path))
         anomalies = report.get("anomalies", [])
 
         if not anomalies:
-            return {"status": "success", "message": "No anomalies found to fix."}
+            return {
+                "status": "success",
+                "message": "No anomalies found to fix.",
+                "fixed_count": 0,
+                "skipped_count": 0,
+                "details": [],
+                "skipped": [],
+            }
 
         fixed_count = 0
+        skipped_count = 0
         fixed_details = []
+        skipped_details = []
 
         for anomaly in anomalies:
             a_type = anomaly.get("type")
@@ -925,16 +1043,60 @@ class SDLCDiagnosticEngine:
             branch = anomaly.get("branch")
             details = anomaly.get("details") or {}
 
-            if not fix_all and task_id and t_id != task_id:
+            if not fix_all and task_id and t_id != task_id and branch != task_id:
                 continue
 
             if a_type == "ORPHAN_DB_RECORD":
+                _t0 = time.perf_counter()
                 state_db = StateDB(self.db_path)
-                state_db.run_query("DELETE FROM tasks WHERE task_id = ?;", (t_id,), commit=True)
+                try:
+                    for tbl in ("task_worktrees", "task_artifacts", "test_runs", "phase_attempts", "episodic_memory"):
+                        state_db.run_query(f"DELETE FROM {tbl} WHERE task_id = ?;", (t_id,), commit=True)
+                    state_db.run_query("DELETE FROM tasks WHERE task_id = ?;", (t_id,), commit=True)
+                finally:
+                    state_db.close()
+                try:
+                    from ngpowers.core.telemetry_remote import emit_task_close_event
+                    emit_task_close_event(
+                        outcome="incomplete",
+                        command="cancel-item",
+                        duration_ms=round((time.perf_counter() - _t0) * 1000),
+                        error_category="user_aborted",
+                        error_code="task_cancelled",
+                        project_root=self.project_root,
+                    )
+                except Exception:
+                    pass
                 fixed_count += 1
                 fixed_details.append(f"Purged orphan DB record for task {t_id}")
 
             elif a_type in ("ARCHIVED_WORKTREE_DIRTY", "ORPHAN_WORKTREE_DIR"):
+                if a_type == "ORPHAN_WORKTREE_DIR" and not db_exists and not force:
+                    skipped_count += 1
+                    msg = (
+                        f"Skipped {t_id}: state.db not found at {self.db_path}; "
+                        "verify via 'ngpowers doctor' or re-run with --force"
+                    )
+                    skipped_details.append(msg)
+                    fixed_details.append(msg)
+                    continue
+                is_dirty, dirty_files, is_locked = self._inspect_fix_worktree_safety(details)
+                if is_locked and not force:
+                    skipped_count += 1
+                    msg = f"Skipped locked worktree for {t_id}; unlock via 'git worktree unlock <path>' or re-run with --force"
+                    skipped_details.append(msg)
+                    fixed_details.append(msg)
+                    continue
+                if is_dirty and not force:
+                    skipped_count += 1
+                    msg = (
+                        f"Skipped dirty Git worktree for {t_id} ({len(dirty_files)} uncommitted file(s)); "
+                        "review git status/diff or re-run with --force"
+                    )
+                    skipped_details.append(msg)
+                    fixed_details.append(msg)
+                    continue
+
                 sub_items = details.get("worktrees") or details.get("sub_worktrees") or []
                 if sub_items:
                     removed_all = True
@@ -990,7 +1152,9 @@ class SDLCDiagnosticEngine:
         return {
             "status": "success",
             "fixed_count": fixed_count,
-            "details": fixed_details
+            "skipped_count": skipped_count,
+            "details": fixed_details,
+            "skipped": skipped_details,
         }
 
 
@@ -1008,12 +1172,31 @@ def print_cli_report(report):
 
     anomalies = report.get("anomalies", [])
     is_ru = report.get("language") == "ru"
-    if not anomalies:
+    db_exists = report.get("db_exists", True)
+    warnings = report.get("warnings") or []
+    if not db_exists:
         print(
-            " 🎉 Система полностью здорова! Нет зависших задач или осиротевших worktree."
+            f" ⚠️  state.db не найден: {report.get('db_path', '')} — проверка неполная, запустите 'ngpowers doctor'."
             if is_ru
-            else " System healthy. No stuck tasks or orphaned worktrees."
+            else f" [WARNING] state.db not found: {report.get('db_path', '')} — incomplete check; run 'ngpowers doctor'."
         )
+    if warnings:
+        print(f" Warnings ({len(warnings)}):")
+        for w in warnings:
+            print(f"   - {w}")
+    if not anomalies:
+        if db_exists and not warnings:
+            print(
+                " 🎉 Система полностью здорова! Нет зависших задач или осиротевших worktree."
+                if is_ru
+                else " System healthy. No stuck tasks or orphaned worktrees."
+            )
+        else:
+            print(
+                " Аномалии не обнаружены, но есть предупреждения (см. выше)."
+                if is_ru
+                else " No anomalies reported, but diagnostic warnings were emitted (see above)."
+            )
     else:
         severity_icons = (
             {
@@ -1071,17 +1254,26 @@ def main():
     parser.add_argument("--json", action="store_true", help="Output diagnostic report in JSON format")
     parser.add_argument("--fix-all", action="store_true", help="Automatically resolve all safe anomalies")
     parser.add_argument("--fix-task", default=None, help="Automatically resolve anomalies for specific task ID")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow --fix-all / --fix-task to remove dirty or locked Git worktrees",
+    )
 
     args = parser.parse_args()
 
     engine = SDLCDiagnosticEngine(db_path=args.db, stale_days=args.stale_days, project_root=args.target_dir)
 
     if args.fix_all or args.fix_task:
-        res = engine.fix_anomalies(task_id=args.fix_task, fix_all=args.fix_all)
+        res = engine.fix_anomalies(task_id=args.fix_task, fix_all=args.fix_all, force=args.force)
         if args.json:
             print(json.dumps(res, indent=2, ensure_ascii=False))
         else:
-            print(f"Fix operation finished. Fixed items: {res.get('fixed_count', 0)}")
+            skipped_cnt = res.get("skipped_count", 0)
+            summary = f"Fix operation finished. Fixed items: {res.get('fixed_count', 0)}"
+            if skipped_cnt > 0:
+                summary += f" | Skipped: {skipped_cnt}"
+            print(summary)
             for item in res.get("details", []):
                 print(f" - {item}")
         return

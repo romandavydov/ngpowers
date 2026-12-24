@@ -385,7 +385,7 @@ def check_pslc_completeness(
                 "or change assessments recorded."
             ),
             "recommended_fix": (
-                "Switch to 'ngpowers profile set --lifecycle pdlc' to save Turn-0 tokens, "
+                "Switch to 'ngpowers profile apply-preset --preset pdlc-standard' to save Turn-0 tokens, "
                 "or record releases via 'ngpowers bridge record-deploy --service <id>'"
             ),
         })

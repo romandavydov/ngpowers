@@ -502,7 +502,7 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
     print(f"To start working, change directory to: {workspace_dir}")
     return True
 
-def _cleanup_single_worktree_dir(repo_git_root, workspace_dir):
+def _cleanup_single_worktree_dir(repo_git_root, workspace_dir, force=False):
     """Unlink internal junctions/manifests and remove a single Git worktree directory."""
     if is_junction_or_symlink(workspace_dir):
         remove_junction_or_link(workspace_dir)
@@ -538,7 +538,12 @@ def _cleanup_single_worktree_dir(repo_git_root, workspace_dir):
         dirs[:] = kept_dirs
 
     if os.path.exists(os.path.join(repo_git_root, ".git")):
-        success, _, _ = run_cmd(["git", "worktree", "remove", workspace_dir, "--force"], cwd=repo_git_root)
+        rm_cmd = (
+            ["git", "worktree", "remove", workspace_dir, "--force", "--force"]
+            if force
+            else ["git", "worktree", "remove", workspace_dir, "--force"]
+        )
+        success, _, _ = run_cmd(rm_cmd, cwd=repo_git_root)
         if not success:
             print(f"Warning: git worktree remove returned error. Ensure no processes are locking files in {workspace_dir}.", file=sys.stderr)
 
@@ -547,6 +552,8 @@ def _cleanup_single_worktree_dir(repo_git_root, workspace_dir):
             print(f"Cleaned up directory: {workspace_dir}")
 
     if os.path.exists(os.path.join(repo_git_root, ".git")):
+        if force:
+            run_cmd(["git", "worktree", "unlock", workspace_dir], cwd=repo_git_root)
         auto_prune_worktrees(repo_git_root)
     return True
 
@@ -621,7 +628,7 @@ def remove_worktree(branch_name, repo_dir=None, force=False, stop_services=False
             print(f"Workspace directory does not exist: {workspace_dir}")
             auto_prune_worktrees(git_root)
         else:
-            _cleanup_single_worktree_dir(git_root, workspace_dir)
+            _cleanup_single_worktree_dir(git_root, workspace_dir, force=force)
             _prune_empty_workspace_parents(workspace_dir, ws_root)
     else:
         # Polyrepo workspace: clean up linked worktrees for branch_name across all component repos
@@ -636,13 +643,13 @@ def remove_worktree(branch_name, repo_dir=None, force=False, stop_services=False
             r_path = repo["path"]
             wt_checkout = _find_branch_worktree_dir(r_path, branch_name)
             if wt_checkout and os.path.normcase(os.path.abspath(wt_checkout)) != os.path.normcase(os.path.abspath(r_path)):
-                _cleanup_single_worktree_dir(r_path, wt_checkout)
+                _cleanup_single_worktree_dir(r_path, wt_checkout, force=force)
                 _prune_empty_workspace_parents(wt_checkout, ws_root)
                 removed_any = True
 
         cand_ws = os.path.join(ws_root, branch_name)
         if os.path.exists(cand_ws):
-            _cleanup_single_worktree_dir(project_root, cand_ws)
+            _cleanup_single_worktree_dir(project_root, cand_ws, force=force)
             _prune_empty_workspace_parents(cand_ws, ws_root)
             removed_any = True
 
