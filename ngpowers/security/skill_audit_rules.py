@@ -216,6 +216,7 @@ class AuditReport:
     skills: List[SkillAuditResult]
     catalog_findings: List[Finding]
     summary: Dict[str, Any]
+    lockfile: Dict[str, Any] = field(default_factory=dict)
 
 def _is_ignored_path(rel_parts: Sequence[str]) -> bool:
     return any(part in SKIP_WALK_DIRS or part.endswith(".egg-info") for part in rel_parts)

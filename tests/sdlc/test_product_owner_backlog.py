@@ -271,6 +271,125 @@ class TestProductOwnerBacklog(unittest.TestCase):
             self.assertFalse(po2["needs_setup"])
             self.assertTrue(po2["observability_configured"])
 
+    def test_prioritize_preserves_pslc_ops_urgency_multiplier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = self._init_temp_project(tmp, depth="standard")
+            pslc_bridge.emit_ops_feedback(
+                incident_id="INC-URG-99",
+                service_id="orders-api",
+                category="reliability_risk",
+                summary="Repeated timeout spike on orders-api",
+                project_root=tmp,
+                db_path=db_path,
+            )
+            be.ingest_signals(service_id="orders-api", project_root=tmp, db_path=db_path)
+            sigs = be.list_signals(
+                service_id="orders-api", source_type="pslc_ops", project_root=tmp, db_path=db_path
+            )["signals"]
+            self.assertGreaterEqual(len(sigs), 1)
+            pslc_sig_id = sigs[0]["signal_id"]
+            self.assertTrue(pslc_sig_id.startswith("SIG-"))
+
+            item = be.add_backlog_item(
+                title="Stabilize orders-api retry budget",
+                service_id="orders-api",
+                category="value",
+                appetite="S",
+                evidence_refs=[pslc_sig_id],
+                reach=200,
+                impact=1.0,
+                confidence=0.8,
+                effort=1.0,
+                value_lift=6.0,
+                engagement_lift=5.0,
+                quality_lift=5.0,
+                project_root=tmp,
+                db_path=db_path,
+            )
+            prio = be.prioritize_backlog(service_id="orders-api", project_root=tmp, db_path=db_path)
+            ranked = next(r for r in prio["ranked_backlog"] if r["item_id"] == item["item_id"])
+            self.assertEqual(ranked["wsjf_score"], item["scores"]["wsjf_score"])
+            self.assertEqual(ranked["composite_score"], item["scores"]["composite_score"])
+
+    def test_setup_product_context_matches_template_sections(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".ngpowers"), exist_ok=True)
+            with open(os.path.join(tmp, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump({"version": "2.0", "profile": {"language": "en"}}, f)
+            with open(os.path.join(tmp, "SYSTEM_MAP.md"), "w", encoding="utf-8") as f:
+                f.write("# System Map\n")
+
+            res_en = be.setup_product_and_observability(
+                owner="alice-po",
+                product_name="DemoSvc",
+                north_star="Weekly Active Teams",
+                skip_observability=True,
+                project_root=tmp,
+            )
+            ctx_en_path = os.path.join(tmp, res_en["product_context_path"])
+            ctx_en = Path(ctx_en_path).read_text(encoding="utf-8")
+            self.assertIn("| Axis | Metric | Current | Target | Source / PromQL / Dashboard |", ctx_en)
+            self.assertIn("## 4. Current Quarter Strategic Bets", ctx_en)
+            self.assertIn("## 5. Hard Anti-Goals", ctx_en)
+            self.assertIn("## 6. Key Capability Map (As-Is Links)", ctx_en)
+            self.assertIn("[SYSTEM_MAP.md](../../SYSTEM_MAP.md)", ctx_en)
+            self.assertIn("../signals/", ctx_en)
+
+            os.remove(ctx_en_path)
+            with open(os.path.join(tmp, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump({"version": "2.0", "profile": {"language": "ru"}}, f)
+
+            res_ru = be.setup_product_and_observability(
+                owner="Алиса",
+                product_name="DemoSvc",
+                north_star="WAU",
+                skip_observability=True,
+                project_root=tmp,
+            )
+            ctx_ru_path = os.path.join(tmp, res_ru["product_context_path"])
+            ctx_ru = Path(ctx_ru_path).read_text(encoding="utf-8")
+            self.assertIn("| Ось | Метрика | Текущее значение | Цель | Источник / PromQL / Дашборд |", ctx_ru)
+            self.assertIn("## 4. Стратегические ставки текущего квартала (Strategic Bets)", ctx_ru)
+            self.assertIn("## 5. Жёсткие Anti-Goals", ctx_ru)
+            self.assertIn("## 6. Карта ключевых возможностей (As-Is Links)", ctx_ru)
+            self.assertIn("[SYSTEM_MAP.md](../../SYSTEM_MAP.md)", ctx_ru)
+            self.assertIn("../signals/", ctx_ru)
+
+            # Custom project template pack override is respected
+            os.remove(ctx_ru_path)
+            custom_pack_dir = os.path.join(tmp, ".ngpowers", "template-packs", "custom-po")
+            os.makedirs(custom_pack_dir, exist_ok=True)
+            with open(os.path.join(custom_pack_dir, "pack.yml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump({"language": "en", "extends": "en"}, f)
+            with open(os.path.join(custom_pack_dir, "product_context.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Custom Pack Context: [Product Name]\n\n"
+                    "* Owner: [Name / Role]\n"
+                    "* NSM: [Primary value metric, e.g., Weekly Active Teams completing >= 3 workflows]\n"
+                    "* Custom Marker: ACME_TEMPLATE_OK\n\n"
+                    "## 5. Hard Anti-Goals\n* [Exclusion 1]\n\n"
+                    "## 6. Key Capability Map (As-Is Links)\n* [placeholder](../../OLD.md)\n"
+                )
+            with open(os.path.join(tmp, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump({"version": "2.0", "profile": {"language": "en"}, "templates": {"pack": "custom-po"}}, f)
+
+            res_custom = be.setup_product_and_observability(
+                owner="carol-po",
+                product_name="OrdersPlatform",
+                north_star="Daily Verified Orders",
+                anti_goals=["No unverified crypto tips"],
+                skip_observability=True,
+                project_root=tmp,
+            )
+            ctx_custom = Path(os.path.join(tmp, res_custom["product_context_path"])).read_text(encoding="utf-8")
+            self.assertIn("# Custom Pack Context: OrdersPlatform", ctx_custom)
+            self.assertIn("* Owner: carol-po", ctx_custom)
+            self.assertIn("* NSM: Daily Verified Orders", ctx_custom)
+            self.assertIn("* Custom Marker: ACME_TEMPLATE_OK", ctx_custom)
+            self.assertIn("* No unverified crypto tips", ctx_custom)
+            self.assertIn("[SYSTEM_MAP.md](../../SYSTEM_MAP.md)", ctx_custom)
+            self.assertIn("../signals/", ctx_custom)
+
 
 if __name__ == "__main__":
     unittest.main()

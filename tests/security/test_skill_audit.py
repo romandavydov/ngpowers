@@ -569,6 +569,60 @@ class TestSkillAudit(unittest.TestCase):
             rep_weak = skill_audit.audit_skills([weak_prose], str(root), scanners_spec="native", run_catalog_checks=False)
             self.assertIn("SPEC-006", {f.rule_id for f in rep_weak.skills[0].findings})
 
+    def test_render_json_includes_explicit_lockfile_status(self):
+        import io
+        import contextlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir = _make_skill(root, "ngpowers-lock-json")
+            lock_path = root / "skills" / "skill-audit-lock.json"
+
+            # verify_lock=False -> not_checked
+            rep_unchecked = skill_audit.audit_skills(
+                [sdir], str(root), scanners_spec="native", verify_lock=False, lock_path=lock_path, run_catalog_checks=False
+            )
+            j_unchecked = json.loads(skill_audit.render_json(rep_unchecked))
+            self.assertFalse(j_unchecked["lockfile"]["checked"])
+            self.assertIsNone(j_unchecked["lockfile"]["verified"])
+            self.assertEqual(j_unchecked["lockfile"]["status"], "not_checked")
+
+            # CLI --update-lock --verify-lock --json emits pure parseable JSON on stdout
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = skill_audit.main([
+                    "--project-root", str(root),
+                    "--skill", "ngpowers-lock-json",
+                    "--scanners", "native",
+                    "--update-lock",
+                    "--verify-lock",
+                    "--json",
+                ])
+            self.assertEqual(rc, 0)
+            j_ok = json.loads(out_buf.getvalue())
+            self.assertTrue(j_ok["lockfile"]["checked"])
+            self.assertTrue(j_ok["lockfile"]["verified"])
+            self.assertEqual(j_ok["lockfile"]["status"], "ok")
+            self.assertEqual(j_ok["lockfile"]["issues"], 0)
+            self.assertTrue(j_ok["lockfile"]["updated"])
+            self.assertEqual(j_ok["lockfile"]["updated_skills"], 1)
+            self.assertIn("Updated SHA-256 lockfile", err_buf.getvalue())
+
+            # Mutated skill -> verified=False, status=failed, issues>=1
+            (sdir / "SKILL.md").write_text(
+                (sdir / "SKILL.md").read_text(encoding="utf-8") + "\nTampered.\n",
+                encoding="utf-8",
+            )
+            rep_bad = skill_audit.audit_skills(
+                [sdir], str(root), scanners_spec="native", verify_lock=True, lock_path=lock_path, run_catalog_checks=False
+            )
+            j_bad = json.loads(skill_audit.render_json(rep_bad))
+            self.assertTrue(j_bad["lockfile"]["checked"])
+            self.assertFalse(j_bad["lockfile"]["verified"])
+            self.assertEqual(j_bad["lockfile"]["status"], "failed")
+            self.assertGreaterEqual(j_bad["lockfile"]["issues"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

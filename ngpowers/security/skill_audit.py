@@ -536,6 +536,31 @@ def audit_skills(
         "stale_suppressions": stale_suppressions,
     }
 
+    lockfile_issues = sum(
+        1
+        for sr in skill_results
+        for f in sr.findings
+        if f.rule_id == "HON-005" and not f.suppressed
+    )
+    if verify_lock:
+        lockfile_info: Dict[str, Any] = {
+            "checked": True,
+            "verified": lockfile_issues == 0,
+            "status": "ok" if lockfile_issues == 0 else "failed",
+            "path": resolved_lock.as_posix(),
+            "exists": resolved_lock.is_file(),
+            "issues": lockfile_issues,
+        }
+    else:
+        lockfile_info = {
+            "checked": False,
+            "verified": None,
+            "status": "not_checked",
+            "path": resolved_lock.as_posix(),
+            "exists": resolved_lock.is_file(),
+            "issues": 0,
+        }
+
     return AuditReport(
         generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         framework_root=str(get_framework_root()),
@@ -544,6 +569,7 @@ def audit_skills(
         skills=skill_results,
         catalog_findings=catalog_findings,
         summary=summary,
+        lockfile=lockfile_info,
     )
 
 def render_terminal(report: AuditReport) -> str:
@@ -563,6 +589,9 @@ def render_terminal(report: AuditReport) -> str:
         lines.append(
             f"Stale Baseline Suppressions: {s['stale_suppressions_count']} (run 'ngpowers skill-audit --prune-baseline' to clean)"
         )
+    if report.lockfile.get("checked"):
+        lf_status = "VERIFIED" if report.lockfile.get("verified") else f"FAILED ({report.lockfile.get('issues', 0)} issue(s))"
+        lines.append(f"Lockfile: {lf_status} ({report.lockfile.get('path', '')})")
     lines.append("-" * 78)
     lines.append("Scanners:")
     for st in report.scanners:
@@ -620,6 +649,9 @@ def render_markdown(report: AuditReport) -> str:
     out.append(
         f"- **Active Findings:** CRITICAL `{sc['CRITICAL']}` | HIGH `{sc['HIGH']}` | MEDIUM `{sc['MEDIUM']}` | LOW `{sc['LOW']}` | INFO `{sc['INFO']}` | Suppressed `{s['suppressed_findings']}`"
     )
+    if report.lockfile.get("checked"):
+        lf_status = "VERIFIED" if report.lockfile.get("verified") else f"FAILED ({report.lockfile.get('issues', 0)} issue(s))"
+        out.append(f"- **Lockfile:** {lf_status} (`{report.lockfile.get('path', '')}`)")
     out.append("")
     sec_no = 1
     out.append(f"## {sec_no}. Scanner Pipeline & Versions")
@@ -691,6 +723,7 @@ def render_json(report: AuditReport) -> str:
         "framework_root": report.framework_root,
         "target_scope": report.target_scope,
         "summary": report.summary,
+        "lockfile": report.lockfile,
         "scanners": [asdict(s) for s in report.scanners],
         "catalog_findings": [asdict(f) for f in report.catalog_findings],
         "skills": [
@@ -907,14 +940,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _safe_print("No matching skills selected.", stream=sys.stderr)
         return 1
 
+    effective_format = "json" if args.json else args.format
     resolved_lock_path = _resolve_default_lock_path(project_root, args.lock_file)
+    updated_count = 0
     if args.update_lock:
         is_partial = bool((args.skill or args.since) and not args.all)
         lock_data = update_lockfile(resolved_lock_path, target_skills, merge_existing=is_partial)
+        updated_count = len(target_skills)
         total_locked = len(lock_data.get("skills", {}))
+        status_stream = sys.stderr if (effective_format in ("json", "sarif") and not args.output) else sys.stdout
         _safe_print(
             f"[Skill Audit] Updated SHA-256 lockfile at {resolved_lock_path} "
-            f"({len(target_skills)} updated, {total_locked} total skills)."
+            f"({updated_count} updated, {total_locked} total skills).",
+            stream=status_stream,
         )
 
     report = audit_skills(
@@ -927,6 +965,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         lock_path=resolved_lock_path,
         run_catalog_checks=run_catalog,
     )
+    if args.update_lock:
+        report.lockfile["updated"] = True
+        report.lockfile["updated_skills"] = updated_count
 
     if args.require_external:
         ext_ok = any(st.executed and st.name != "native" for st in report.scanners)
@@ -942,7 +983,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             report.summary["stale_suppressions_count"] = 0
             report.summary["stale_suppressions"] = []
 
-    effective_format = "json" if args.json else args.format
     if effective_format == "markdown":
         rendered = render_markdown(report)
     elif effective_format == "json":
