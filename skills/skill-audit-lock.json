@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:15:00.160100+00:00",
+  "generated_at": "2026-12-24T19:19:31.192690+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -133,8 +133,8 @@
       "references/polyglot-engines-and-contracts.md": "9b53ca5f73c04a3e95795e6f871da3e52df348d05d0ca4427e0062fae993db0b"
     },
     "ngpowers-pgo-performance": {
-      "SKILL.md": "13c0b26cd1014b08fe8eddbb77fcbf49476f39203ed9bb9315d40c4b21aa10a0",
-      "examples/Dockerfile": "c7e85cf636e5bd0ca59c655a10c4d95852a25b8c1215b93ec0e0053b44ad55c0"
+      "SKILL.md": "29167c974d058cb265089d8296cfcb516ed008b470b18daeca374999a578c924",
+      "references/docker-and-ci.md": "dc7f7024993cf0de1a125b873fabf09629a8e8900934b7ce01e482ddd37e5004"
     },
     "ngpowers-plan": {
       "SKILL.md": "a5bf45fb71aa2a382dc4c15d3c56acb20831077558357d436fafae3fa39177ec"

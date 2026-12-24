@@ -46,6 +46,10 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
             profile_manager.apply_preset("pdlc-lite", {"stacks": ["go"]}),
             str(ROOT),
         ))
+        standard_skills = set(profile_manager.resolve_enabled_skills(
+            profile_manager.apply_preset("pdlc-standard", {"stacks": ["go"]}),
+            str(ROOT),
+        ))
         strict_skills = set(profile_manager.resolve_enabled_skills(
             profile_manager.apply_preset("pdlc-strict", {"stacks": ["go"]}),
             str(ROOT),
@@ -55,6 +59,8 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertIn("ngpowers-go", lite_skills)
         self.assertIn("ngpowers-security-ciso", lite_skills)
         self.assertNotIn("ngpowers-architecture-resilience-audit", lite_skills)
+        self.assertNotIn("ngpowers-pgo-performance", lite_skills)
+        self.assertIn("ngpowers-pgo-performance", standard_skills)
         self.assertIn("ngpowers-architecture-resilience-audit", strict_skills)
         self.assertIn("ngpowers-security-ciso", strict_skills)
         self.assertIn("ngpowers-pgo-performance", strict_skills)

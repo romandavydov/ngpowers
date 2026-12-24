@@ -50,6 +50,8 @@ TEXT_EXTENSIONS = frozenset({
 
 SKIP_WALK_DIRS = frozenset({"__pycache__", ".git", ".pytest_cache", "node_modules", ".venv", "venv"})
 
+_ALLOWED_SKILL_SUBDIRS = frozenset({"references", "scripts", "assets"})
+
 DEFAULT_MAX_SKILL_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
 
 _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
@@ -61,6 +63,12 @@ _MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 _FILE_URI_RE = re.compile(r"file:///([^\s\)#>\"'`]+)")
 
 _INLINE_PATH_RE = re.compile(r"`((?:\./)?(?:references|scripts|templates|rules|assets)/[A-Za-z0-9._/\-]+)`")
+
+_NONPORTABLE_SKILL_PATH_RE = re.compile(
+    r"(?:^|[\s`('\"])(\.(?:ngpowers|agents)/skills/[a-z0-9][a-z0-9\-]*/[A-Za-z0-9._/\-]+)"
+)
+
+_GO_UNSAFE_LISTEN_RE = re.compile(r"\bhttp\.ListenAndServe(?:TLS)?\s*\(")
 
 _HTML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
 
@@ -497,6 +505,23 @@ def _analyze_spec(skill_dir: Path, skill_md_text: Optional[str]) -> Tuple[List[F
             remediation="Add 'license: MIT' (or matching SPDX identifier) to SKILL.md frontmatter.",
         ))
 
+    for child in sorted(skill_dir.iterdir()):
+        if not child.is_dir() or child.is_symlink():
+            continue
+        if child.name in SKIP_WALK_DIRS or child.name.endswith(".egg-info"):
+            continue
+        if child.name not in _ALLOWED_SKILL_SUBDIRS:
+            findings.append(Finding(
+                rule_id="SPEC-012",
+                dimension="spec",
+                severity="LOW",
+                engine="native",
+                file=f"{child.name}/",
+                line=1,
+                message=f"Non-standard skill subdirectory '{child.name}/' (expected only references/, scripts/, or assets/).",
+                remediation="Move documentation/examples into references/ or static templates into assets/.",
+            ))
+
     for cur_root, dirs, fnames in os.walk(skill_dir):
         cur_p = Path(cur_root)
         dirs[:] = sorted(
@@ -795,6 +820,20 @@ def _analyze_errors(skill_dir: Path, files: List[Path], project_root: str) -> Li
         # Markdown link & local reference verification
         if suffix in (".md", ".markdown"):
             for idx, line in _strip_fenced_code_lines(lines):
+                if not _EXCLUSION_CONTEXT_RE.search(line):
+                    for npm in _NONPORTABLE_SKILL_PATH_RE.finditer(line):
+                        bad_ref = npm.group(1)
+                        findings.append(Finding(
+                            rule_id="ERR-006",
+                            dimension="errors",
+                            severity="MEDIUM",
+                            engine="native",
+                            file=rel,
+                            line=idx,
+                            snippet=bad_ref,
+                            message=f"Non-portable installed skill file path '{bad_ref}'.",
+                            remediation="Use a skill-relative Markdown link (e.g. ./references/...).",
+                        ))
                 line_no_inline_code = re.sub(r"``[^\n]*?``|`[^`\n]+`", "INLINE_CODE", line)
                 md_targets: List[str] = []
                 for m in _MD_LINK_RE.finditer(line_no_inline_code):
@@ -1308,6 +1347,20 @@ def _analyze_security(skill_dir: Path, files: List[Path]) -> List[Finding]:
                         message=f"Unsafe or destructive command pattern: {desc}.",
                         remediation="Guard destructive commands behind explicit confirmation or mark as anti-pattern.",
                     ))
+
+            # SEC-008: Unsafe bare Go http.ListenAndServe/ListenAndServeTLS without timeouts
+            if suffix in (".md", ".markdown", ".go") and _GO_UNSAFE_LISTEN_RE.search(line) and not in_exclusion:
+                findings.append(Finding(
+                    rule_id="SEC-008",
+                    dimension="security",
+                    severity="MEDIUM",
+                    engine="native",
+                    file=rel,
+                    line=idx,
+                    snippet=line.strip()[:140],
+                    message="Unsafe bare Go http.ListenAndServe/ListenAndServeTLS without timeouts (GO-SEC-10 / gosec G114).",
+                    remediation="Use an explicit &http.Server with ReadHeaderTimeout, ReadTimeout, WriteTimeout, and IdleTimeout.",
+                ))
 
             # SEC-007: Unpinned packages or URL shorteners
             if _SHORTENER_RE.search(line):

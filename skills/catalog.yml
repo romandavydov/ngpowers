@@ -204,7 +204,7 @@ skills:
   ngpowers-pgo-performance:
     pack: stacks
     subscope: delivery
-    min_depth: strict
+    min_depth: standard
     stack: go
     addon: null
   ngpowers-rust:

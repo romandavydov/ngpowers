@@ -215,6 +215,39 @@ class TestSkillAudit(unittest.TestCase):
             self.assertEqual(len(sec006), 1)
             self.assertLessEqual(rep.skills[0].overall_score, 59)
 
+    def test_spec012_err006_sec008_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir = _make_skill(
+                root,
+                "ngpowers-blindspots",
+                body=(
+                    "Reference `.ngpowers/skills/ngpowers-demo/examples/Dockerfile`.\n"
+                    "Bare dir `.ngpowers/skills` is allowed.\n"
+                    "```go\n"
+                    'http.ListenAndServe("localhost:6060", nil)\n'
+                    "srv.ListenAndServe()\n"
+                    "```\n"
+                    "MUST NOT use `http.ListenAndServe(..., nil)` without timeouts.\n"
+                    "On error stop.\n"
+                ),
+                extra_files={
+                    "examples/Dockerfile": "FROM scratch\n",
+                    "references/ok.md": "# ok\n",
+                    "scripts/ok.py": "def ok():\n    return 1\n",
+                },
+            )
+            rep = skill_audit.audit_skills([sdir], str(root), scanners_spec="native", run_catalog_checks=False)
+            findings = rep.skills[0].findings
+            spec012 = [f for f in findings if f.rule_id == "SPEC-012"]
+            err006 = [f for f in findings if f.rule_id == "ERR-006"]
+            sec008 = [f for f in findings if f.rule_id == "SEC-008"]
+            self.assertEqual([f.file for f in spec012], ["examples/"])
+            self.assertEqual(len(err006), 1)
+            self.assertIn("ngpowers-demo/examples/Dockerfile", err006[0].snippet)
+            self.assertEqual(len(sec008), 1)
+            self.assertIn("http.ListenAndServe", sec008[0].snippet)
+
     def test_inline_and_baseline_suppressions(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
