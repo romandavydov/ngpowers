@@ -717,10 +717,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Detect documentation fluff, broken claims, and EN/RU parity drift",
         module="ngpowers.specs.check_doc_slop",
         aliases=("deslop", "doc-craft"),
-        usage="ngpowers check-doc-slop [--file PATH | --dir DIR | --parity] [--json]",
+        usage="ngpowers check-doc-slop [--file PATH | --dir DIR | --parity | --fact-lock BEFORE AFTER] [--mode off|advisory|strict] [--json]",
         examples=(
             "ngpowers deslop docs/ --json",
             "ngpowers check-doc-slop --parity --json",
+            "ngpowers check-doc-slop --fact-lock before.md after.md --json",
         ),
     ),
     CommandSpec(

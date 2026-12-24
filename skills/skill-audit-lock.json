@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:38:35.980266+00:00",
+  "generated_at": "2026-12-24T19:47:21.993792+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -78,11 +78,11 @@
       "SKILL.md": "6dc9f0d1b2fa71f91c12faac8c673bffa86c2d6ca2512546ee3362d5af314fa7"
     },
     "ngpowers-doc-craft": {
-      "SKILL.md": "d0c6c11fd7b784ea7fd773dc2f383a958c9e95f46bc5774d92afc5d3a35f8624",
-      "references/artifact-profiles.md": "f3a13a456a6a0cb54d2ec82ab4095f3a1a8e179b56d2a6ea569b26d742b6b1ab",
-      "references/scoring-rubric.md": "64d91c6b4da92605aacaad08c88c9511cc51e54cbd2e1755476dec55c465ca7c",
-      "references/slop-patterns-en.md": "5f87eb981b5ae6071c54f5a22ed1e6426e18ffc6382e9a3f9bbd72969178046b",
-      "references/slop-patterns-ru.md": "87796d1bdad4505ec7728d54291dfac75d59302f1e878cb9274dc5a3739cdce7"
+      "SKILL.md": "ca1065891c4a1978bcb95bd52b067f207b8337f226b85b65a5c232dff717fe3a",
+      "references/artifact-profiles.md": "c80b5a049ed009cdffe22852bb9dab0bcaec2af6dc18e8818fd878b4b50d45ce",
+      "references/scoring-rubric.md": "d48bca43684dfefe01afb6c81fd91cade8233d0df6c68032ac80c1b508176b98",
+      "references/slop-patterns-en.md": "2780253ba95a09c00ffd1d6a00c340ae42d9fc3398751b64355b67dd7a0cdea9",
+      "references/slop-patterns-ru.md": "cf340fe7be60dc94ddd10095d80d35bb20167e98c6a82f2d37566b20eb9f375a"
     },
     "ngpowers-events-ops": {
       "SKILL.md": "f7c1aecce9c03fe9157b7a2dfeff0653ce7139c92e4f4910322f3b3e1af3066b"

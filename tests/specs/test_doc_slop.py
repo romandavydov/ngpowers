@@ -367,6 +367,179 @@ class TestDocSlopAndCraft(unittest.TestCase):
         self.assertTrue(res_sub_adv["doc_budget_exceeded"])
         self.assertTrue(any("size budget" in w.lower() for w in res_sub_adv["warnings"]))
 
+    def test_fact_lock_passes_on_fact_preserving_rewrite(self):
+        from ngpowers.specs import doc_fact_lock
+
+        before = self._write(
+            "before.md",
+            (
+                "# Service Update\n\n"
+                "In today's fast-paced world, this service handles 500 RPS at p95 <= 120 ms as of 2026-12-23 14:12 UTC.\n"
+                "- [MODIFIED] [handler.go](file:///src/handler.go) — [SCN-SEC-01] check\n"
+                "Requests MUST NOT bypass auth.\n\n"
+                "```go\nreturn 429\n```\n"
+            ),
+        )
+        after = self._write(
+            "after.md",
+            (
+                "# Service Update\n\n"
+                "Handles 500 RPS at p95 <= 120 ms (measured 2026-12-23 14:12 UTC).\n"
+                "- [MODIFIED] [handler.go](file:///src/handler.go) — [SCN-SEC-01] rate limit check\n"
+                "Requests MUST NOT bypass auth.\n\n"
+                "```go\nreturn 429\n```\n"
+            ),
+        )
+        rep = doc_fact_lock.check_fact_lock(str(before), str(after))
+        self.assertTrue(rep["passed"], f"Unexpected fact-lock failure: {rep}")
+        self.assertEqual(rep["dropped"], {})
+        self.assertFalse(rep["fenced_blocks_changed"])
+        self.assertEqual(rep["unicode_issues"], [])
+
+    def test_fact_lock_blocks_dropped_facts_and_unicode_homoglyphs(self):
+        from ngpowers.specs import doc_fact_lock
+
+        before = self._write(
+            "fl_before.md",
+            (
+                "Latency <= 120 ms on 2026-12-23.\n"
+                "See [spec](file:///docs/spec.md) and [SCN-SEC-01].\n"
+                "Requests MUST verify tokens.\n"
+                "```python\nx = 1\n```\n"
+            ),
+        )
+        after_bad = self._write(
+            "fl_after_bad.md",
+            (
+                "Latency is fast on 2026-12-23.\n"
+                "See spec.\n"
+                "Requests should verify tokens.\n"
+                "```python\nx = 2\n```\n"
+                "Check \u200bаpi endpoint.\n"
+            ),
+        )
+        rep = doc_fact_lock.check_fact_lock(str(before), str(after_bad))
+        self.assertFalse(rep["passed"])
+        self.assertEqual(rep["status"], "failed")
+        self.assertIn("numbers", rep["dropped"])
+        self.assertIn("links", rep["dropped"])
+        self.assertIn("scn_ids", rep["dropped"])
+        self.assertIn("rfc2119_keywords", rep["dropped"])
+        self.assertTrue(rep["fenced_blocks_changed"])
+        kinds = {u["kind"] for u in rep["unicode_issues"]}
+        self.assertIn("hidden_unicode", kinds)
+        self.assertIn("mixed_script_homoglyph", kinds)
+
+    def test_fact_lock_cli_fail_closed_on_missing_file(self):
+        import subprocess
+
+        valid = self._write("fl_ok.md", "Keeps 99.9% SLA on 2026-12-23.\n")
+        missing = str(Path(self.tmp.name) / "does_not_exist.md")
+        binary = self._write("fl_bin.md", "data")
+        binary.write_bytes(b"hello\x00world")
+
+        r_miss = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "check-doc-slop", "--fact-lock", str(valid), missing, "--json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(r_miss.returncode, 0)
+        self.assertEqual(json.loads(r_miss.stdout)["status"], "error")
+
+        r_bin = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "check-doc-slop", "--fact-lock", str(valid), str(binary), "--json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(r_bin.returncode, 0)
+        self.assertEqual(json.loads(r_bin.stdout)["status"], "error")
+
+        r_ok = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "check-doc-slop", "--fact-lock", str(valid), str(valid), "--json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+        self.assertTrue(json.loads(r_ok.stdout)["passed"])
+
+    def test_doc_craft_skill_dir_passes_strict_slop_check(self):
+        skill_dir = ROOT / "skills" / "ngpowers-doc-craft"
+        md_files = sorted(skill_dir.rglob("*.md"))
+        self.assertEqual(len(md_files), 5)
+        for md_file in md_files:
+            res = check_doc_slop.check_doc_slop(str(md_file), mode="strict")
+            self.assertTrue(res["passed"], f"{md_file} failed strict check: {res}")
+            self.assertEqual(res["slop_score"], 0, f"{md_file} unexpected slop: {res}")
+            self.assertEqual(res["grade"], "clean", f"{md_file} not clean: {res}")
+
+    def test_detect_profile_adr_avoids_substring_false_positives(self):
+        self.assertEqual(check_doc_slop.detect_profile("micro_adr.md"), "adr")
+        self.assertEqual(check_doc_slop.detect_profile("docs/adr/001-cache.md"), "adr")
+        self.assertEqual(check_doc_slop.detect_profile("adr/002-queue.md"), "adr")
+        self.assertEqual(check_doc_slop.detect_profile("adr-001.md"), "adr")
+        self.assertEqual(check_doc_slop.detect_profile("001_adr.md"), "adr")
+        self.assertEqual(check_doc_slop.detect_profile("docs/address.md"), "generic")
+        self.assertEqual(check_doc_slop.detect_profile("quadrant.md"), "generic")
+
+    def test_fact_lock_ignores_ordered_list_renumbering_but_locks_headings_and_metrics(self):
+        from ngpowers.specs import doc_fact_lock
+
+        before = self._write(
+            "fl_list_before.md",
+            (
+                "## 1. Goals\n\n"
+                "1. Keep latency under 120 ms.\n"
+                "2. Cap retries at 3 attempts.\n"
+                "3. Return HTTP 429 when throttled.\n"
+            ),
+        )
+        after_renum = self._write(
+            "fl_list_after_ok.md",
+            (
+                "## 1. Goals\n\n"
+                "1. Keep latency under 120 ms and cap retries at 3 attempts.\n"
+                "2. Return HTTP 429 when throttled.\n"
+            ),
+        )
+        rep_ok = doc_fact_lock.check_fact_lock(str(before), str(after_renum))
+        self.assertTrue(rep_ok["passed"], f"List renumbering should pass: {rep_ok}")
+
+        after_bad_heading = self._write(
+            "fl_list_after_bad.md",
+            (
+                "## Goals\n\n"
+                "1. Keep latency under 120 ms and cap retries at 3 attempts.\n"
+                "2. Return HTTP 429 when throttled.\n"
+            ),
+        )
+        rep_bad = doc_fact_lock.check_fact_lock(str(before), str(after_bad_heading))
+        self.assertFalse(rep_bad["passed"])
+        self.assertIn("numbers", rep_bad["dropped"])
+
+        after_bad_metric = self._write(
+            "fl_list_after_bad_metric.md",
+            (
+                "## 1. Goals\n\n"
+                "1. Keep latency low and cap retries at 3 attempts.\n"
+                "2. Return HTTP 429 when throttled.\n"
+            ),
+        )
+        rep_bad_m = doc_fact_lock.check_fact_lock(str(before), str(after_bad_metric))
+        self.assertFalse(rep_bad_m["passed"])
+        self.assertIn("120", rep_bad_m["dropped"]["numbers"])
+
+    def test_check_doc_slop_facade_exports_patterns_and_scanners(self):
+        self.assertTrue(isinstance(check_doc_slop.RU_CALQUE_PATTERNS, list))
+        self.assertTrue(isinstance(check_doc_slop.CATEGORY_WEIGHTS, dict))
+        self.assertTrue(callable(check_doc_slop.mask_protected_spans))
+        self.assertTrue(callable(check_doc_slop.detect_language))
+
 
 if __name__ == "__main__":
     unittest.main()
