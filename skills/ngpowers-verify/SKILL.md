@@ -121,5 +121,5 @@ Return a concise Phase 4 summary covering:
 - `ngpowers self-heal-runner --scenario <name> [--framework pytest|gotest|playwright]` — compact failure diagnostics.
 - `ngpowers learn-context --task <feature_id>` — extract learning signals from `state.db`.
 - `ngpowers archive --task <feature_id> [--local-merge]` — archive artifacts to `docs/archive/YYYY/QX/`.
-- `ngpowers-changelog-generator` *(when enabled by profile)* — generate release changelog prior to commit.
+- `ngpowers-changelog-generator` *(when enabled by profile)* — draft customer-facing release notes / `CHANGELOG.md` (distinct from `ngpowers-git` Phase 4 commit body).
 - [references/test-design-playbook.md](references/test-design-playbook.md) — Test Placement (`regression | extend | new | push_down`), pre-code corner-case techniques, and UI state matrix.

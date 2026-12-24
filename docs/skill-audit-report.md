@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 19:52:50 UTC
+- **Generated:** 2026-12-24 20:10:26 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
@@ -9,7 +9,7 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1293 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1406 ms | Built-in |
 
 ## 2. Skill Scorecard
 
@@ -21,12 +21,12 @@
 | `ngpowers-architecture-resilience-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 171 | 0 |
 | `ngpowers-artifact-reverse-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 192 | 0 |
 | `ngpowers-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 75 | 190 | 0 |
-| `ngpowers-board` | **PASS** | 100 | 100 | 100 | 100 | 100 | 51 | 174 | 0 |
+| `ngpowers-board` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 183 | 0 |
 | `ngpowers-bootstrap` | **PASS** | 100 | 100 | 100 | 100 | 100 | 68 | 181 | 0 |
 | `ngpowers-bundle-optimizer` | **PASS** | 100 | 100 | 100 | 100 | 100 | 77 | 176 | 0 |
 | `ngpowers-business-alignment` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 160 | 0 |
 | `ngpowers-caching` | **PASS** | 100 | 100 | 100 | 100 | 100 | 54 | 159 | 0 |
-| `ngpowers-changelog-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 151 | 0 |
+| `ngpowers-changelog-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 83 | 188 | 0 |
 | `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 179 | 0 |
 | `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 113 | 177 | 0 |
 | `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 172 | 0 |
@@ -54,7 +54,7 @@
 | `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 192 | 0 |
 | `ngpowers-pslc-change-risk` | **PASS** | 100 | 100 | 100 | 100 | 100 | 78 | 145 | 0 |
 | `ngpowers-pslc-drills` | **PASS** | 100 | 100 | 100 | 100 | 100 | 58 | 214 | 0 |
-| `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 68 | 152 | 0 |
+| `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 152 | 0 |
 | `ngpowers-pslc-knowledge` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 151 | 0 |
 | `ngpowers-pslc-runbooks` | **PASS** | 100 | 100 | 100 | 100 | 100 | 74 | 145 | 0 |
 | `ngpowers-pslc-service-readiness` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 218 | 0 |
@@ -63,7 +63,7 @@
 | `ngpowers-python` | **PASS** | 100 | 100 | 100 | 100 | 100 | 77 | 183 | 0 |
 | `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 219 | 0 |
 | `ngpowers-rust` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 161 | 0 |
-| `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 163 | 0 |
+| `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 55 | 163 | 0 |
 | `ngpowers-security-ciso` | **PASS** | 100 | 100 | 100 | 100 | 100 | 123 | 182 | 0 |
 | `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 159 | 0 |
 | `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 199 | 0 |

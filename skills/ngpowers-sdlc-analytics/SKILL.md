@@ -48,3 +48,8 @@ ngpowers state export-dashboard
 - **Feature Report**: [sdlc_report_TASK-1003.html](file://<project_root>/.ngpowers/reports/sdlc_report_TASK-1003.html)
 - **Enterprise Project Dashboard**: [sdlc_dashboard.html](file://<project_root>/.ngpowers/reports/sdlc_dashboard.html)
 ```
+
+## 3. Guardrails & Failure Handling
+
+- **Read-only reporting:** **MUST NOT** mutate task statuses in `.ngpowers/state.db` or fabricate DORA/gate verdicts when records are absent.
+- **Missing or failed inputs:** If `.ngpowers/state.db` or `<feature_id>` is missing, or any `ngpowers state` command exits non-zero, stop and report the exact error without emitting a report summary.

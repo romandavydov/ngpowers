@@ -14,6 +14,7 @@ from urllib.parse import unquote
 import yaml
 
 from ngpowers.core.config import discover_split_workspace_roots
+from ngpowers.skills_tools.quick_validate import _GUARDRAIL_RE, _strip_markdown_code
 
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
@@ -84,11 +85,6 @@ _GENERIC_USER_NAMES = frozenset({
     "user", "username", "yourname", "your-user", "example", "alice", "bob",
     "dev", "developer", "runner", "ubuntu", "vscode", "app", "nonroot",
 })
-
-_GUARDRAIL_MARKERS = (
-    "error", "fail", "fallback", "edge case", "must not", "forbidden",
-    "boundary", "missing", "empty", "stop", "block", "escalat", "never",
-)
 
 _ZERO_WIDTH_CHARS = frozenset({0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF})
 
@@ -479,8 +475,7 @@ def _analyze_spec(skill_dir: Path, skill_md_text: Optional[str]) -> Tuple[List[F
             remediation="Offload detailed examples/checklists into references/*.md.",
         ))
 
-    body_lower = skill_md_text[body_start:].lower()
-    if not any(marker in body_lower for marker in _GUARDRAIL_MARKERS):
+    if not _GUARDRAIL_RE.search(_strip_markdown_code(skill_md_text[body_start:])):
         findings.append(Finding(
             rule_id="SPEC-006",
             dimension="spec",

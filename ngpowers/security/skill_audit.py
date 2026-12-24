@@ -59,7 +59,7 @@ from ngpowers.security.skill_audit_rules import (
     _FILE_URI_RE,
     _FRONTMATTER_RE,
     _GENERIC_USER_NAMES,
-    _GUARDRAIL_MARKERS,
+    _GUARDRAIL_RE,
     _HARDCODED_USER_PATH_RE,
     _HEX_ESCAPE_BLOB_RE,
     _HTML_COMMENT_RE,

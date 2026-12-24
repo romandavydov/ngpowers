@@ -162,6 +162,30 @@ class TestSkillsTools(unittest.TestCase):
         self.assertTrue(valid, msg)
         self.assertEqual(warns, [])
 
+    def test_quick_validate_guardrail_ignores_fenced_and_inline_code(self) -> None:
+        code_only = self.tmp / "skills" / "code-only-guardrail"
+        code_only.mkdir(parents=True, exist_ok=True)
+        (code_only / "SKILL.md").write_text(
+            "---\nname: code-only-guardrail\ndescription: Valid concise desc.\n---\n"
+            "# Title\nStatus badge: `BLOCKED`.\n\n"
+            "```markdown\n- Fixed upload failures.\nstatus=error\n```\n",
+            encoding="utf-8",
+        )
+        ok_code, msg_code, warns_code = quick_validate.inspect_skill(code_only)
+        self.assertTrue(ok_code, msg_code)
+        self.assertTrue(any("guardrail" in w.lower() for w in warns_code), warns_code)
+
+        prose_ok = self.tmp / "skills" / "prose-guardrail"
+        prose_ok.mkdir(parents=True, exist_ok=True)
+        (prose_ok / "SKILL.md").write_text(
+            "---\nname: prose-guardrail\ndescription: Valid concise desc.\n---\n"
+            "# Title\nMUST NOT modify files when input is empty; stop and report the error.\n",
+            encoding="utf-8",
+        )
+        ok_prose, msg_prose, warns_prose = quick_validate.inspect_skill(prose_ok)
+        self.assertTrue(ok_prose, msg_prose)
+        self.assertEqual(warns_prose, [])
+
     def test_package_skill_strict_filtering_and_size_limit(self) -> None:
         dist = self.tmp / "dist"
         skill_dir = self.tmp / "skills" / "warn-pkg"

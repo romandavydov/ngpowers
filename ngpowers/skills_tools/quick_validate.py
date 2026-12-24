@@ -98,10 +98,11 @@ def inspect_skill(skill_path: str | Path) -> Tuple[bool, str, List[str]]:
     if line_count > 180:
         warnings.append(f"SKILL.md has {line_count} lines (> 180); move details into references/.")
 
-    if _TODO_RE.search(description) or _TODO_RE.search(_strip_markdown_code(body)):
+    stripped_body = _strip_markdown_code(body)
+    if _TODO_RE.search(description) or _TODO_RE.search(stripped_body):
         warnings.append("Unresolved [TODO...] placeholder found in SKILL.md.")
 
-    if not _GUARDRAIL_RE.search(body):
+    if not _GUARDRAIL_RE.search(stripped_body):
         warnings.append("Missing explicit edge-case or guardrail guidance (e.g., error/fallback/MUST NOT/boundary).")
 
     return True, "Skill is valid!", warnings

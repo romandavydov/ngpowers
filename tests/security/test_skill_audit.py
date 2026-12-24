@@ -526,6 +526,37 @@ class TestSkillAudit(unittest.TestCase):
             pruned = json.loads(lock_path.read_text(encoding="utf-8"))
             self.assertEqual(sorted(pruned["skills"].keys()), ["ngpowers-alpha"])
 
+    def test_spec_006_ignores_fenced_code_blocks_and_uses_word_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Only matches inside fenced/inline code ("failures", "known_error", `BLOCKED`) -> must flag SPEC-006
+            fenced_only = _make_skill(
+                root,
+                "ngpowers-fenced-only",
+                body=(
+                    "## Example\n"
+                    "Status badge: `BLOCKED`.\n"
+                    "```markdown\n"
+                    "- Fixed upload failures for large images.\n"
+                    "status=known_error\n"
+                    "```\n"
+                ),
+            )
+            rep_bad = skill_audit.audit_skills([fenced_only], str(root), scanners_spec="native", run_catalog_checks=False)
+            self.assertIn("SPEC-006", {f.rule_id for f in rep_bad.skills[0].findings})
+
+            # Explicit guardrail in prose outside fenced block -> must pass without SPEC-006
+            with_prose = _make_skill(
+                root,
+                "ngpowers-prose-guardrail",
+                body=(
+                    "## Guardrails\n"
+                    "MUST NOT modify files when input is empty; stop and report the error.\n"
+                ),
+            )
+            rep_ok = skill_audit.audit_skills([with_prose], str(root), scanners_spec="native", run_catalog_checks=False)
+            self.assertNotIn("SPEC-006", {f.rule_id for f in rep_ok.skills[0].findings})
+
 
 if __name__ == "__main__":
     unittest.main()

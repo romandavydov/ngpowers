@@ -66,3 +66,8 @@ ngpowers problem problem-update --id <PRB-ID> --status known_error --runbook <wo
 ngpowers problem resolve --id <PRB-ID> --json
 ```
 Any recurring problem (`recurrence_count >= 2`) **MUST** either have an approved workaround runbook or an active linked PDLC task before being deprioritized.
+
+## 4. Guardrails & Failure Handling
+
+- **MUST NOT** execute production mitigation runbooks without running `--dry-run` first and receiving an approved `--hitl-token`, and **MUST NOT** skip regression tests during emergency hotfixes.
+- **Missing or failed inputs:** If incident ID, service name, or log files are missing, or any `ngpowers incident` / `ngpowers problem` command exits non-zero, stop and report the exact error before mutating state or closing the incident.

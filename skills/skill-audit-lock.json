@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T20:02:38.676641+00:00",
+  "generated_at": "2026-12-24T20:10:04.145547+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -49,7 +49,8 @@
       "references/redis-valkey.md": "dc44a744591ed73110c67837934e3958c0e19b3e6f4e345fd8a2c6cbcd6d5e68"
     },
     "ngpowers-changelog-generator": {
-      "SKILL.md": "73ae00a8d2174a8e2717450e4d9382e98ca7c14abe0ed6bcd2ecee74c6e39eb4"
+      "SKILL.md": "f2bc3661c45ab985c8ba6894928dbb0c5b0df78e8b4d5d440c9331ac1d13e744",
+      "references/format-mapping.md": "53b32f91ae59be4c0a5bae1462721bbd010fe40cb428ea15b71bdd41a046f1d6"
     },
     "ngpowers-code-review": {
       "SKILL.md": "4eb9428a0d370c0d8d8cd8246619752f500c9a0b118faa8150f0168b9e9c9472"
@@ -161,7 +162,7 @@
       "SKILL.md": "d8738e28328630433b9283bc32954d4c558ac01c5b0d28e80786488befed2314"
     },
     "ngpowers-pslc-incident": {
-      "SKILL.md": "822fae8e9ad6fa28ba6f9ef6b5327fceb841f4339c95ba1afbae17fe62f4d2a2"
+      "SKILL.md": "8bd29c9e709e4fe0fce6f5ba54da580cb3277ed5e19a97354c0632754c751ddc"
     },
     "ngpowers-pslc-knowledge": {
       "SKILL.md": "669d437b65e4a4c6cda5a28ac6f6a0d9d0a0e2747945fb5b01e8459b93c40407"
@@ -194,7 +195,7 @@
       "references/testing-and-numeric-invariants.md": "ad951bd219b2d77af5359535b22c6adc08f186eb86f367133145679b064fcbcb"
     },
     "ngpowers-sdlc-analytics": {
-      "SKILL.md": "3ccd92364d19833f269e8189b2f896b06b33e08c94eb2f8314768b152515c296"
+      "SKILL.md": "e9dce53094d59ce53d9d23fc4c4bfd6561d996a2f4610c34843984637969efcb"
     },
     "ngpowers-security-ciso": {
       "SKILL.md": "82238f59caa0cd3b436ba16e75fb51b083f46b0382e2a36cae3d1e2eedaf4850",
@@ -224,7 +225,7 @@
       "SKILL.md": "15d74c7e9af9ae0846aa9b8a0eb1e92895df768f6dcee297f89806cf4ea4c8a2"
     },
     "ngpowers-verify": {
-      "SKILL.md": "d5a1766a4e9d8bbd4d0b3b163695df73aa6374fc8cc7c5a577f91d5674f8a175",
+      "SKILL.md": "17f53e633f89f6b26e76a4f3c369eb11ce482ef96e4c1b974a2758586404836d",
       "references/test-design-playbook.md": "bc8679ebc06ed8789134bd3a69b00e49d74c55d41066e8f18f1a4b499acb0ca7"
     },
     "ngpowers-webapp-testing": {
