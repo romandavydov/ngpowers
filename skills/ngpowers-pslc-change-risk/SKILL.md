@@ -1,6 +1,6 @@
 ---
 name: ngpowers-pslc-change-risk
-description: Day 1 pre-deploy 6-factor change risk scoring (tier, blast radius, incident hotspots, migrations, error budget) and SLO post-deploy verification.
+description: 'Day 1 pre-deploy 6-factor change risk scoring, RELEASE_FREEZE, and SLO post-deploy verification. Triggers: change risk, pre-deploy, post-deploy, риск деплоя, релиз.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

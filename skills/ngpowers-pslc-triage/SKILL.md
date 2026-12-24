@@ -1,6 +1,6 @@
 ---
 name: ngpowers-pslc-triage
-description: 'Day 2 multi-source operational triage and RCA: Golden Signals / RED / USE diagnostics, log compression, deploy correlation, and runbook matching.'
+description: 'Day 2 multi-source ops triage and RCA: Golden Signals/RED/USE, log compression, deploy correlation. Triggers: ops triage, rca, триаж инцидента, разбор логов.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

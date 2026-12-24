@@ -1,6 +1,6 @@
 ---
 name: ngpowers-pslc-runbooks
-description: 'Executable YAML runbooks and ACP control plane: protected-process pre-flight, AST conditions, single-use HITL tokens with TTL, and auto-rollback.'
+description: 'Executable YAML runbooks and ACP control plane: protected-process guard, AST conditions, HITL tokens, auto-rollback. Triggers: runbook, hitl token, ранбук, плейбук.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

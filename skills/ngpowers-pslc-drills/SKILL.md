@@ -1,6 +1,6 @@
 ---
 name: ngpowers-pslc-drills
-description: 'Anti-Degradation, GameDays, and No-AI Emergency Drills (AI-PSLC): prevent human engineering skill atrophy under high AI autonomy via manual task quotas, structured No-AI fault drills, and fallback readiness audits.'
+description: 'GameDays and No-AI emergency drills: prevent skill atrophy via manual quotas, fault drills, and fallback audits. Triggers: gameday, no-ai drill, учения, тренировка.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

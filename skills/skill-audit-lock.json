@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T21:40:34.178831+00:00",
+  "generated_at": "2026-12-24T21:45:59.298170+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -164,26 +164,26 @@
       "references/ost_and_scoring_guide.md": "3caa67d8d2ea58b205f2fe6d1c2fef881bde6f99448f2999f5b42c19264bb80a"
     },
     "ngpowers-pslc-change-risk": {
-      "SKILL.md": "c4e60f2ebdc46ae41110924459285de1e8842cb809551ee31d64686aff459e34",
+      "SKILL.md": "b7fda999476196ac20b7b3e7019527c9373e6f9e1ea281821f6069547f7b7065",
       "references/deploy-and-rollout-protocol.md": "52896636ad252ee68692a6396288b1cbf839921ac57d255956d0b50927fd8f30"
     },
     "ngpowers-pslc-drills": {
-      "SKILL.md": "d8738e28328630433b9283bc32954d4c558ac01c5b0d28e80786488befed2314"
+      "SKILL.md": "56a98b2102b3f67d32566f1ca2258e9a2b66039e9b47d1a3b4d2e44def91ac26"
     },
     "ngpowers-pslc-incident": {
-      "SKILL.md": "8bd29c9e709e4fe0fce6f5ba54da580cb3277ed5e19a97354c0632754c751ddc"
+      "SKILL.md": "283f63f64cc6d0856e9e8c54b8cad847bc5b3b0b12cebb2db6f7ea7ec7ee8204"
     },
     "ngpowers-pslc-knowledge": {
-      "SKILL.md": "345cb4fa3f465e2f687d3ef6be860e355a041d9d49a4078e79e9aa0a12b7c360"
+      "SKILL.md": "1c9d69dd29e18060c63d0ba6dd5ad72a314140f16a8e0297a21f3ac070ab82d9"
     },
     "ngpowers-pslc-runbooks": {
-      "SKILL.md": "daffdcbeb55a3a3f879efb6e3c4c07a0f52ec18ea4d686e7c97db8da702194a4"
+      "SKILL.md": "5b4a3dc23356250e9009ce9eb0bfe9c4a148f02b961fe3efbd8534f12ac01bbe"
     },
     "ngpowers-pslc-service-readiness": {
-      "SKILL.md": "1a5bbb2c2196dd3299a0297a3ce774c9121b27758c68907dc950a95aaa227ce5"
+      "SKILL.md": "05bb55776c26ad901ad3faf3fcfdba0893839af462fc4f3305453b97f8a7ee71"
     },
     "ngpowers-pslc-triage": {
-      "SKILL.md": "f7e9dfd2dc70ce639b7155d32b7d93cde9dd6c1e159267b5efc9cc4f4c430003"
+      "SKILL.md": "4f23bd02a25750b085af4dc1ec218d71de7277143e89b5ff31b2d8a8134b4722"
     },
     "ngpowers-purpose": {
       "SKILL.md": "83db9cf6cd14719608c577114a50224aa7f687b936389264e94b7de8ae6c6830",

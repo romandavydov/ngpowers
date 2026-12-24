@@ -652,6 +652,188 @@ class TestPslcOnboardingAndHardening(unittest.TestCase):
         self.assertIsNone(diag_pdlc_data.get("pslc_readiness"))
         self.assertEqual(diag_pdlc_data["anomalies_count"], 0)
 
+    def test_service_lifecycle_hardening_doc_refs_transitions_and_passport_lookup(self) -> None:
+        proj = self.tmp / "lc_hard"
+        (proj / ".ngpowers" / "services").mkdir(parents=True)
+        (proj / ".ngpowers" / "runbooks" / "custom").mkdir(parents=True)
+        (proj / "docs").mkdir(parents=True)
+        (proj / "docs" / "rollback.md").write_text("# Rollback\n", encoding="utf-8")
+        (proj / "docs" / "sunset.md").write_text("# Sunset\n", encoding="utf-8")
+        outside_md = self.tmp / "outside.md"
+        outside_md.write_text("# Outside\n", encoding="utf-8")
+
+        custom_rb = {
+            "id": "pay-restart",
+            "title": "Payments Restart",
+            "status": "APPROVED",
+            "acp_level": "R2",
+            "protected_processes": ["postgres"],
+            "steps": [{"id": "s1", "kind": "context_fetch", "description": "Check pods"}],
+        }
+        (proj / ".ngpowers" / "runbooks" / "custom" / "pay-restart.yml").write_text(
+            yaml.safe_dump(custom_rb, sort_keys=False), encoding="utf-8"
+        )
+        cfg = {
+            "project": {"name": "team-hard"},
+            "profile": {"org_mode": "small_team"},
+            "pslc": {"runtime": {"mode": "kubernetes", "namespace": "prod"}},
+        }
+        (proj / ".ngpowers" / "config.yml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+        db_path = str(proj / ".ngpowers" / "state.db")
+
+        # 1. Path traversal / external absolute path blocked in rollback_plan_ref during evaluate_orr
+        for bad_ref in ("../outside.md", str(outside_md)):
+            service_lifecycle.upsert_service(
+                "trav-svc",
+                owner="alice",
+                tier="tier1_high",
+                rollback_plan_ref=bad_ref,
+                protected_processes=["postgres"],
+                runbook_refs=["pay-restart"],
+                observability={"health_endpoint": "/healthz", "alerts_ref": "alerts/trav.yml"},
+                dr={"rpo_minutes": 15, "rto_minutes": 30},
+                project_root=str(proj),
+                db_path=db_path,
+            )
+            orr_bad = service_lifecycle.evaluate_orr("trav-svc", strict=False, project_root=str(proj), db_path=db_path)
+            self.assertFalse(orr_bad["passed"])
+            self.assertTrue(any("outside project root" in g for g in orr_bad["blocking_gaps"]), orr_bad)
+
+        # 2. Passport filename != service_id still resolves min_bus_factor: 1;
+        #    missing bus_factor_by_component emits warning and bus_factor_known=False
+        gw_passport = {
+            "service_id": "payments-gw",
+            "owner": "alice",
+            "tier": "tier0_critical",
+            "min_bus_factor": 1,
+            "slo": {"availability_pct": 99.9, "error_rate_pct": 0.1},
+            "error_budget_policy": {"window_days": 30, "burn_freeze_threshold_pct": 100.0},
+            "protected_processes": ["postgres"],
+            "runbook_refs": ["pay-restart"],
+            "rollback_plan_ref": "docs/rollback.md",
+            "observability": {"health_endpoint": "/healthz", "alerts_ref": "alerts/gw.yml"},
+            "disaster_recovery": {"rpo_minutes": 15, "rto_minutes": 30},
+        }
+        gw_file = proj / ".ngpowers" / "services" / "custom_passport_name.yml"
+        gw_file.write_text(yaml.safe_dump(gw_passport, sort_keys=False), encoding="utf-8")
+        service_lifecycle.sync_service_passport(str(gw_file), project_root=str(proj), db_path=db_path)
+        metrics_exporter.register_competency("payments-gw", "alice", level="primary", project_root=str(proj), db_path=db_path)
+        orr_gw = service_lifecycle.evaluate_orr("payments-gw", strict=True, project_root=str(proj), db_path=db_path)
+        self.assertTrue(orr_gw["passed"], f"Expected mismatched-filename passport min_bus_factor=1 to pass: {orr_gw}")
+        c1_gw = next(c for c in orr_gw["checks"] if c["criterion"] == "ownership_and_bus_factor")
+        self.assertEqual(c1_gw["min_bus_factor"], 1)
+        self.assertTrue(c1_gw["bus_factor_known"])
+
+        service_lifecycle.upsert_service(
+            "no-bf-svc",
+            owner="alice",
+            tier="tier1_high",
+            slo={"availability_pct": 99.9, "error_rate_pct": 0.1},
+            error_budget_policy={"window_days": 30, "burn_freeze_threshold_pct": 100.0},
+            protected_processes=["postgres"],
+            runbook_refs=["pay-restart"],
+            rollback_plan_ref="docs/rollback.md",
+            observability={"health_endpoint": "/healthz", "alerts_ref": "alerts/nobf.yml"},
+            dr={"rpo_minutes": 15, "rto_minutes": 30},
+            project_root=str(proj),
+            db_path=db_path,
+        )
+        orr_nobf = service_lifecycle.evaluate_orr("no-bf-svc", strict=False, project_root=str(proj), db_path=db_path)
+        self.assertTrue(orr_nobf["passed"], f"Missing bus_factor should warn without failing non-strict ORR: {orr_nobf}")
+        c1_nobf = next(c for c in orr_nobf["checks"] if c["criterion"] == "ownership_and_bus_factor")
+        self.assertFalse(c1_nobf["bus_factor_known"])
+        self.assertTrue(any("bus_factor data" in w for w in orr_nobf["warnings"]), orr_nobf)
+
+        # 3. deprecate_service() transition enforcement and sunset_plan_ref validation
+        inc_dep = service_lifecycle.deprecate_service("no-bf-svc", "docs/sunset.md", project_root=str(proj), db_path=db_path)
+        # no-bf-svc is now 'ready' after ORR passed; test an actual 'incubating' service
+        service_lifecycle.upsert_service(
+            "inc-only", owner="alice", lifecycle_stage="incubating", project_root=str(proj), db_path=db_path
+        )
+        bad_trans = service_lifecycle.deprecate_service("inc-only", "docs/sunset.md", project_root=str(proj), db_path=db_path)
+        self.assertEqual(bad_trans["status"], "error")
+        self.assertIn("not allowed", bad_trans["message"])
+
+        # Missing file, traversal, and external path rejected on ready service
+        for bad_sp in ("docs/missing-sunset.md", "../outside.md", str(outside_md)):
+            res_bad = service_lifecycle.deprecate_service("no-bf-svc", bad_sp, project_root=str(proj), db_path=db_path)
+            self.assertEqual(res_bad["status"], "error", f"Expected error for {bad_sp}: {res_bad}")
+
+        # Valid https:// URL accepted
+        self.assertEqual(inc_dep["status"], "deprecated")
+        idem_url = service_lifecycle.deprecate_service(
+            "no-bf-svc", "https://example.com/sunset/no-bf-svc", project_root=str(proj), db_path=db_path
+        )
+        self.assertEqual(idem_url["status"], "deprecated")
+
+        # Valid in-repo file accepted, and deleting it blocks decommission_service()
+        idem_file = service_lifecycle.deprecate_service("no-bf-svc", "docs/sunset.md", project_root=str(proj), db_path=db_path)
+        self.assertEqual(idem_file["status"], "deprecated")
+        (proj / "docs" / "sunset.md").unlink()
+        blk_missing = service_lifecycle.decommission_service("no-bf-svc", project_root=str(proj), db_path=db_path)
+        self.assertEqual(blk_missing["status"], "BLOCKED_DECOMMISSION")
+        self.assertTrue(any("does not exist" in b for b in blk_missing["blockers"]), blk_missing)
+
+        # Decommissioned service cannot transition back to deprecated
+        service_lifecycle.upsert_service(
+            "retired-svc", owner="alice", lifecycle_stage="decommissioned", project_root=str(proj), db_path=db_path
+        )
+        bad_retired = service_lifecycle.deprecate_service("retired-svc", "https://example.com/sunset", project_root=str(proj), db_path=db_path)
+        self.assertEqual(bad_retired["status"], "error")
+        self.assertIn("not allowed", bad_retired["message"])
+
+        # 4. pslc_onboard.check_pslc_completeness() reuses validate_doc_ref and flags traversal rollback_plan_ref
+        service_lifecycle.upsert_service(
+            "trav-rel-svc",
+            owner="alice",
+            tier="tier1_high",
+            rollback_plan_ref="../outside.md",
+            project_root=str(proj),
+            db_path=db_path,
+        )
+        prof = profile_manager.apply_preset("e2e-strict", {"stacks": [], "org_mode": "small_team"})
+        profile_manager.save_profile(str(proj), prof)
+        doc_res = pslc_onboard.check_pslc_completeness(project_root=str(proj), db_path=db_path)
+        rb_gaps = [g for g in doc_res["gaps"] if g["code"] == "PSLC_MISSING_ROLLBACK_FILE"]
+        self.assertTrue(rb_gaps, f"Expected PSLC_MISSING_ROLLBACK_FILE gap, got: {doc_res['gaps']}")
+        self.assertIn("trav-rel-svc:../outside.md", rb_gaps[0]["message"])
+        self.assertIn(f"trav-svc:{outside_md}", rb_gaps[0]["message"])
+
+        # 5. upsert_service() preserves fields when omitted (None) and clears on explicit ""
+        service_lifecycle.upsert_service(
+            "clear-svc",
+            owner="alice",
+            rollback_plan_ref="docs/rollback.md",
+            sunset_plan_ref="https://example.com/sunset",
+            project_root=str(proj),
+            db_path=db_path,
+        )
+        preserved = service_lifecycle.upsert_service("clear-svc", project_root=str(proj), db_path=db_path)
+        self.assertEqual(preserved["owner"], "alice")
+        self.assertEqual(preserved["rollback_plan_ref"], "docs/rollback.md")
+        self.assertEqual(preserved["sunset_plan_ref"], "https://example.com/sunset")
+
+        # Partial YAML omitting keys preserves existing values
+        partial_yml = proj / ".ngpowers" / "services" / "clear-svc.yml"
+        partial_yml.write_text(yaml.safe_dump({"service_id": "clear-svc"}, sort_keys=False), encoding="utf-8")
+        p_sync = service_lifecycle.sync_service_passport(str(partial_yml), project_root=str(proj), db_path=db_path)
+        self.assertEqual(p_sync["service"]["owner"], "alice")
+        self.assertEqual(p_sync["service"]["rollback_plan_ref"], "docs/rollback.md")
+        self.assertEqual(p_sync["service"]["sunset_plan_ref"], "https://example.com/sunset")
+
+        # Explicit empty string clears the field in state.db
+        partial_yml.write_text(
+            yaml.safe_dump(
+                {"service_id": "clear-svc", "rollback_plan_ref": "", "sunset_plan_ref": ""},
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        c_sync = service_lifecycle.sync_service_passport(str(partial_yml), project_root=str(proj), db_path=db_path)
+        self.assertEqual(c_sync["service"]["owner"], "alice")
+        self.assertEqual(c_sync["service"]["rollback_plan_ref"], "")
+        self.assertEqual(c_sync["service"]["sunset_plan_ref"], "")
+
     # ------------------------------------------------------------------
     # 8. archive_task.py resolves real service_id instead of "default"
     # ------------------------------------------------------------------

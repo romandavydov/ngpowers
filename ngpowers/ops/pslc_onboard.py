@@ -9,6 +9,8 @@ Bridges the gap between empty post-init PSLC scaffolding and operational Day 1 /
 - Audits PSLC completeness (`ngpowers pslc doctor`) and detects unintegrated deploy/CI scripts
 """
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -33,7 +35,7 @@ from ngpowers.core.config import (
 from ngpowers.ops.ops_triage import validate_readonly_command
 from ngpowers.cli.profile_manager import detect_runtime_topology
 from ngpowers.ops.runbook_engine import _find_runbook_file, execute_runbook
-from ngpowers.ops.service_lifecycle import evaluate_orr, sync_all_service_passports
+from ngpowers.ops.service_lifecycle import evaluate_orr, sync_all_service_passports, validate_doc_ref
 from ngpowers.core.state_db import StateDB, resolve_db_path
 
 bootstrap_framework_paths()
@@ -294,9 +296,9 @@ def check_pslc_completeness(
         ref_str = (rb_ref or "").strip()
         if not ref_str:
             missing_rb_files.append(f"{sid}:<empty>")
-        elif ref_str.endswith((".md", ".yml", ".yaml")):
-            cand = ref_str if os.path.isabs(ref_str) else os.path.join(root, ref_str)
-            if not os.path.isfile(cand):
+        else:
+            rb_ok, _rb_err = validate_doc_ref(ref_str, root, "rollback_plan_ref", require_file_exists=True)
+            if not rb_ok:
                 missing_rb_files.append(f"{sid}:{ref_str}")
 
         if tier in ("tier0_critical", "tier1_high") and effective_mode in CLUSTER_OR_SERVER_MODES:
