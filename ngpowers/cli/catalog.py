@@ -949,7 +949,12 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="ops",
         summary="Compress multi-source operational signals for fast incident triage",
         module="ngpowers.ops.ops_triage",
-        examples=("ngpowers ops-triage --help",),
+        usage="ngpowers ops-triage [--service ID] [--log-file PATH] [--text TEXT] [--connector NAME|all] [--since WINDOW] [--json]",
+        examples=(
+            "ngpowers ops-triage --help",
+            "ngpowers ops-triage --service orders-api --log-file logs/app.log --json",
+            "ngpowers ops-triage --service orders-api --connector all --since 2h --json",
+        ),
     ),
     CommandSpec(
         name="drill",

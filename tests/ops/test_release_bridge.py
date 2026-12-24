@@ -743,6 +743,21 @@ class TestReleaseBridgeEpic(unittest.TestCase):
             self.assertEqual(cat, expected_cat)
             self.assertEqual(norm, code)
 
+    def test_triage_ci_logs_reuses_ops_triage_top_signatures(self):
+        structured_log = json.dumps({
+            "timestamp": "2026-12-20T10:00:00Z",
+            "level": "ERROR",
+            "msg": "db pool exhausted",
+        })
+        triage = triage_ci_logs(
+            structured_log,
+            service_id="orders-api",
+            run_id="r-sig",
+            project_root=str(self.tmp),
+        )
+        self.assertTrue(triage["top_errors"])
+        self.assertTrue(any("db pool exhausted" in err for err in triage["top_errors"]))
+
         # Doctor never leaks raw token values
         with mock.patch.dict(os.environ, {"TEST_CI_TOKEN": "super-secret-value"}):
             doc = release_doctor(project_root=str(self.tmp))

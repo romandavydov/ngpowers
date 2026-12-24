@@ -6,6 +6,8 @@ time-window deployment/ChangePassport correlation, read-only Context Connectors 
 and automatic Runbook & Knowledge Mesh instruction ranking with mandatory ai_generated_disclaimer.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -32,11 +34,17 @@ from ngpowers.core.state_db import StateDB, resolve_db_path
 
 bootstrap_framework_paths()
 
-RE_TS = re.compile(r"\b\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\b")
+RE_TS = re.compile(r"\b\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b")
 RE_TRACE_KV = re.compile(r"\b(?:trace|trace_id|request_id|req_id|span_id)=[^\s,]+", re.IGNORECASE)
 RE_HEX_OR_NUM = re.compile(r"\b(?:0x[0-9a-fA-F]+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|\d{4,})\b")
-RE_STACK_CONT = re.compile(r"^\s+(?:at\s+|File\s+\"|goroutine\s+\d+|\.\.\.|Caused by:|Traceback|\[0x)")
-RE_ERROR_LINE = re.compile(r"\b(ERROR|FATAL|PANIC|CRITICAL|Exception|OOMKilled|CrashLoopBackOff|50\d)\b", re.IGNORECASE)
+RE_STACK_CONT = re.compile(
+    r"^(?:\s+(?:at\s+|File\s+\"|goroutine\s+\d+|\.\.\.|Caused by:|Traceback|\[0x|(?:/|[A-Za-z]:\\)[^\s:]+\.(?:go|py|js|ts|cs|java):\d+)|\s*--- End of stack trace\b)"
+)
+RE_ERROR_LINE = re.compile(
+    r"\b(?:ERROR|FATAL|PANIC|CRITICAL|Exception|OOMKilled|CrashLoopBackOff)\b|"
+    r"(?:(?:http|status|code)[=: ]+50\d\b|(?:HTTP/\d(?:\.\d)?\s+|\"\s+)50\d\b|\b50[0-4]\s+(?:Internal|Bad Gateway|Service Unavailable|Gateway Timeout|Error)\b)",
+    re.IGNORECASE,
+)
 RE_WARN_LINE = re.compile(r"\b(WARN|WARNING|TIMEOUT|RETRY|DEADLOCK)\b", re.IGNORECASE)
 RE_SHELL_META = re.compile(r"[;&|`$><\r\n]")
 RE_SAFE_READONLY_CMD = re.compile(
@@ -289,6 +297,41 @@ def _normalize_signature(line: str) -> str:
     return norm[:120]
 
 
+def _format_json_timestamp(raw_ts: Any) -> str:
+    """Normalizes JSON timestamps (ISO, epoch seconds/ms, or OTel timeUnixNano) to UTC ISO string."""
+    if raw_ts is None or isinstance(raw_ts, bool):
+        return ""
+    val: Optional[float] = None
+    if isinstance(raw_ts, (int, float)):
+        val = float(raw_ts)
+    elif isinstance(raw_ts, str):
+        s = raw_ts.strip()
+        if not s:
+            return ""
+        if re.fullmatch(r"\d+(?:\.\d+)?", s):
+            try:
+                val = float(s)
+            except ValueError:
+                return s
+        else:
+            return s
+    else:
+        return str(raw_ts)
+
+    if val is not None and val >= 1e9:
+        if val >= 1e15:
+            sec = val / 1e9
+        elif val >= 1e12:
+            sec = val / 1e3
+        else:
+            sec = val
+        try:
+            return datetime.fromtimestamp(sec, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except (OSError, OverflowError, ValueError):
+            return str(raw_ts)
+    return str(raw_ts)
+
+
 def _extract_structured_events(raw_log_text: str) -> Tuple[List[str], List[str], List[str], str]:
     """Parses JSON logs, folds multi-line stacktraces, and extracts error/warn lines + first_seen."""
     raw_lines = [ln for ln in raw_log_text.splitlines() if ln.strip()]
@@ -299,9 +342,13 @@ def _extract_structured_events(raw_log_text: str) -> Tuple[List[str], List[str],
             try:
                 obj = json.loads(stripped)
                 if isinstance(obj, dict):
-                    lvl = str(obj.get("level") or obj.get("severity") or obj.get("lvl") or "INFO").upper()
-                    ts = str(obj.get("timestamp") or obj.get("ts") or obj.get("time") or "")
-                    msg = str(obj.get("error") or obj.get("msg") or obj.get("message") or stripped)
+                    lvl = str(obj.get("level") or obj.get("severity") or obj.get("severityText") or obj.get("lvl") or "INFO").upper()
+                    ts = _format_json_timestamp(obj.get("timestamp") or obj.get("ts") or obj.get("time") or obj.get("timeUnixNano"))
+                    raw_msg = obj.get("error") or obj.get("msg") or obj.get("message") or obj.get("body") or stripped
+                    if isinstance(raw_msg, dict):
+                        msg = str(raw_msg.get("stringValue") or json.dumps(raw_msg, ensure_ascii=False))
+                    else:
+                        msg = str(raw_msg)
                     trace_id = str(obj.get("trace_id") or obj.get("traceId") or "")
                     parts = [p for p in (ts, lvl, msg, f"trace={trace_id}" if trace_id else "") if p]
                     folded.append(" ".join(parts))
@@ -445,10 +492,10 @@ def _collect_connector_context(
         try:
             if argv and argv[0] in ("cat", "tail") and shutil.which(argv[0]) is None:
                 out_txt = _read_local_file_native(argv, project_root)
-                out_txt = guard.redact_text(out_txt)
+                out_txt = guard.sanitize_input(guard.redact_text(out_txt))
             else:
                 res = backend.execute(argv, cwd=project_root, timeout=15, shell=False)
-                out_txt = guard.redact_text(str(res.get("stdout", "")) + "\n" + str(res.get("stderr", "")))
+                out_txt = guard.sanitize_input(guard.redact_text(str(res.get("stdout", "")) + "\n" + str(res.get("stderr", ""))))
             if out_txt.strip():
                 if len(target_names) > 1:
                     collected_chunks.append(f"=== [connector:{cname}] ===\n{out_txt.strip()}")
@@ -495,14 +542,18 @@ def compress_ops_context(
     connector_name: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
+    since: str = "2h",
 ) -> Dict[str, Any]:
     started = time.monotonic()
     root = os.path.abspath(project_root or get_project_root())
     resolved_db = resolve_db_path(db_path, project_root=root)
     db = StateDB(resolved_db)
+    guard = GuardrailsMiddleware(project_root=root)
+    eff_since = (since or "2h").strip() or "2h"
 
+    safe_raw = guard.sanitize_input(guard.redact_text(raw_log_text or ""))
     conn_text, mcp_hints = _collect_connector_context(service_id, connector_name, root)
-    combined_raw = "\n".join(p for p in (raw_log_text, conn_text) if p and p.strip())
+    combined_raw = "\n".join(p for p in (safe_raw, conn_text) if p and p.strip())
 
     folded, error_lines, warn_lines, first_seen = _extract_structured_events(combined_raw)
     sig_counter = Counter(_normalize_signature(ln) for ln in (error_lines or warn_lines))
@@ -570,23 +621,45 @@ def compress_ops_context(
     ]
 
     observability_signals: List[Dict[str, Any]] = []
+    obs_connector_status: Dict[str, Dict[str, Any]] = {}
+    obs_errors: List[str] = []
     try:
         from ngpowers.ops.observability_connectors import collect_system_signals
         obs_res = collect_system_signals(
             service_id=service_id,
             sources=["external"],
-            since="2h",
+            since=eff_since,
             project_root=root,
             db_path=resolved_db,
         )
         observability_signals = [
-            {"signal_id": s["signal_id"], "source": s["source_type"], "summary": s["summary"]}
+            {
+                "signal_id": s["signal_id"],
+                "source": s["source_type"],
+                "summary": guard.sanitize_input(guard.redact_text(str(s.get("summary") or ""))),
+            }
             for s in (obs_res.get("signals") or [])[:5]
         ]
+        for cname, st_info in (obs_res.get("connector_status") or {}).items():
+            if not isinstance(st_info, dict):
+                continue
+            status_val = str(st_info.get("status") or "")
+            if status_val == "skipped":
+                continue
+            err_codes = [str(c) for c in (st_info.get("error_codes") or []) if c]
+            obs_connector_status[cname] = {"status": status_val, "error_codes": err_codes}
+            if status_val != "ok":
+                detail = ", ".join(err_codes) if err_codes else status_val or "unknown"
+                obs_errors.append(f"{cname}: {detail}")
         for hk, hv in (obs_res.get("mcp_connector_hints") or {}).items():
             mcp_hints.setdefault(hk, hv)
-    except Exception:
-        pass
+    except Exception as exc:
+        obs_errors.append(f"observability_collect_error: {type(exc).__name__}")
+
+    prompt_injection_blocked = (
+        "[BLOCKED_PROMPT_INJECTION]" in combined_raw
+        or any("[BLOCKED_PROMPT_INJECTION]" in sig["summary"] for sig in observability_signals)
+    )
 
     digest_payload = {
         "service_id": service_id or "unknown",
@@ -600,7 +673,11 @@ def compress_ops_context(
         "downstream_blast_radius": blast_radius,
         "recommended_runbooks": recommended_runbooks,
         "related_knowledge": related_knowledge,
+        "observability_since": eff_since,
         "observability_signals": observability_signals,
+        "observability_connector_status": obs_connector_status,
+        "observability_errors": obs_errors,
+        "prompt_injection_blocked": prompt_injection_blocked,
         "mcp_connector_hints": mcp_hints,
         "ai_generated_disclaimer": True,
         "disclaimer_text": "AI-compressed triage digest: verify root cause against raw telemetry before destructive Prod actions.",
@@ -619,6 +696,7 @@ def compress_ops_context(
                 "tokens_saved": max(0, (eff_raw - out_bytes) // 4),
                 "error_count": len(error_lines),
                 "signatures_count": len(top_signatures),
+                "observability_errors_count": len(obs_errors),
             },
             emit_remote=False,
         )
@@ -628,20 +706,36 @@ def compress_ops_context(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NGPowers Multi-Source Ops Triage Context Compressor (<40 lines)")
+    parser = argparse.ArgumentParser(description="NGPowers Multi-Source Ops Triage Context Compressor")
     parser.add_argument("--service", default="", help="Target service ID")
     parser.add_argument("--log-file", default="", help="Path to raw log file")
     parser.add_argument("--text", default="", help="Inline raw log text")
     parser.add_argument("--connector", default="", help="Named local read-only connector from config.yml -> pslc.context_connectors.local_commands")
+    parser.add_argument("--since", default="2h", help="Lookback window for external observability connectors (default: 2h)")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
 
     raw = args.text
-    if args.log_file and os.path.isfile(args.log_file):
+    if args.log_file:
+        if not os.path.isfile(args.log_file):
+            try:
+                from ngpowers.core.telemetry_remote import set_last_cli_error_code
+                set_last_cli_error_code("file_not_found")
+            except Exception:
+                pass
+            if args.json:
+                print(json.dumps({
+                    "status": "error",
+                    "error_code": "file_not_found",
+                    "message": f"Log file not found: {args.log_file}",
+                }, indent=2, ensure_ascii=False))
+            else:
+                print(f"[OpsTriage] ERROR: Log file not found: {args.log_file}", file=sys.stderr)
+            sys.exit(2)
         with open(args.log_file, "r", encoding="utf-8", errors="ignore") as f:
             raw = f.read()
 
-    digest = compress_ops_context(raw, service_id=args.service, connector_name=args.connector)
+    digest = compress_ops_context(raw, service_id=args.service, connector_name=args.connector, since=args.since)
     if args.json:
         print(json.dumps(digest, indent=2, ensure_ascii=False))
     else:
@@ -652,6 +746,8 @@ def main() -> None:
             print(f"  Suspected Release: {digest['suspected_release']['task_id']} ({digest['suspected_release']['commit_sha']})")
         if digest["recommended_runbooks"]:
             print("  Recommended Runbooks: " + ", ".join(r["runbook_id"] for r in digest["recommended_runbooks"]))
+        if digest.get("observability_errors"):
+            print("  Observability Warnings: " + "; ".join(digest["observability_errors"]))
         print(f"  Note: {digest['disclaimer_text']}")
 
 

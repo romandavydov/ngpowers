@@ -435,7 +435,25 @@ def verify_post_deploy(
             violations.append(f"Observed latency_p99_ms={observed_p99_ms}ms exceeds SLO limit {limit}ms.")
 
     raw_logs = log_text
-    if log_file and os.path.isfile(log_file):
+    if log_file:
+        if not os.path.isfile(log_file):
+            try:
+                from ngpowers.core.telemetry_remote import set_last_cli_error_code
+                set_last_cli_error_code("file_not_found")
+            except Exception:
+                pass
+            return {
+                "service_id": service_id,
+                "deployment_id": deployment_id,
+                "status": "ERROR",
+                "error_code": "file_not_found",
+                "passed": False,
+                "message": f"Log file not found: {log_file}",
+                "violations": [f"Log file not found: {log_file}"],
+                "verify_output": cmd_output,
+                "triage_digest": None,
+                "recommended_rollback": rb_ref,
+            }
         with open(log_file, "r", encoding="utf-8", errors="ignore") as f:
             raw_logs = f.read()
 

@@ -124,6 +124,7 @@ def triage_incident(
     root_cause_hint: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
+    since: str = "2h",
 ) -> Dict[str, Any]:
     """Runs multi-source ops_triage, links ChangePassport & signatures, and advances status to 'triaged'."""
     root = os.path.abspath(project_root or get_project_root())
@@ -134,11 +135,29 @@ def triage_incident(
         return {"status": "error", "message": f"Incident not found: {incident_id}"}
 
     raw = raw_log_text
-    if log_file and os.path.isfile(log_file):
+    if log_file:
+        if not os.path.isfile(log_file):
+            try:
+                from ngpowers.core.telemetry_remote import set_last_cli_error_code
+                set_last_cli_error_code("file_not_found")
+            except Exception:
+                pass
+            return {
+                "status": "error",
+                "error_code": "file_not_found",
+                "message": f"Log file not found: {log_file}",
+            }
         with open(log_file, "r", encoding="utf-8", errors="ignore") as f:
             raw = f.read()
 
-    digest = compress_ops_context(raw, service_id=inc["service_id"], connector_name=connector_name, project_root=root, db_path=resolved_db)
+    digest = compress_ops_context(
+        raw,
+        service_id=inc["service_id"],
+        connector_name=connector_name,
+        project_root=root,
+        db_path=resolved_db,
+        since=since,
+    )
     sigs = [item["signature"] for item in digest.get("top_signatures", [])]
     suspected_passport = (digest.get("suspected_release") or {}).get("passport_id", "") or inc["suspected_passport_id"]
     merged_files = sorted(set(inc["affected_files"]) | set(affected_files or []))
@@ -542,6 +561,7 @@ def main() -> None:
     parser.add_argument("--log-file", default="", help="Raw log file path for triage")
     parser.add_argument("--text", default="", help="Inline log text for triage")
     parser.add_argument("--connector", default="", help="Read-only local context connector name")
+    parser.add_argument("--since", default="2h", help="Lookback window for external observability connectors during triage (default: 2h)")
     parser.add_argument("--files", nargs="*", default=[], help="Affected files")
     parser.add_argument("--root-cause", default="", help="Root cause description")
     parser.add_argument("--runbook", default="", help="Runbook ID for mitigation or problem workaround")
@@ -580,6 +600,7 @@ def main() -> None:
             connector_name=args.connector,
             affected_files=args.files,
             root_cause_hint=args.root_cause,
+            since=args.since,
         )
     elif args.action == "mitigate":
         if not args.id or not args.runbook:

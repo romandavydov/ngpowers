@@ -110,8 +110,12 @@ def triage_ci_logs(
     if redacted_tail.strip():
         try:
             digest = compress_ops_context(redacted_tail, service_id=service_id or "release", project_root=root)
-            for item in (digest.get("top_errors") or []):
-                msg = str(item.get("sample") or item.get("pattern") or item).strip() if isinstance(item, dict) else str(item).strip()
+            for item in (digest.get("top_signatures") or []):
+                msg = (
+                    str(item.get("signature") or item.get("sample") or item.get("pattern") or item).strip()
+                    if isinstance(item, dict)
+                    else str(item).strip()
+                )
                 msg = guard.sanitize_input(guard.redact_text(msg))[:200]
                 key = msg.lower()
                 if msg and key not in seen:
