@@ -19,10 +19,6 @@ suppressions:
   rule_id: EXT-SP-AS3
   path: SKILL.md
   reason: Intentional cross-skill workflow reference within NGPowers framework.
-- skill: ngpowers-learn
-  rule_id: EXT-SP-P6
-  path: SKILL.md
-  reason: ngpowers-learn guides capturing project lessons into AGENTS.md/SKILL.md.
 - skill: ngpowers-pslc-change-risk
   rule_id: EXT-SP-EA2
   path: SKILL.md

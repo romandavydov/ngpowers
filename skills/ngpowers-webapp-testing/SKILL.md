@@ -1,6 +1,6 @@
 ---
 name: ngpowers-webapp-testing
-description: 'Run local web app QA stacks: with-server lifecycle, triage-qa wrappers, worker isolation, and QA gates. Triggers: webapp testing, with-server, локальный стенд, e2e-прогон.'
+description: 'Run local web app QA stacks: with-server lifecycle, triage-qa wrappers, worker isolation, and QA gates. Triggers: webapp testing, with-server, локальный стенд, e2e прогон.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

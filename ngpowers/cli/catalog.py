@@ -1051,7 +1051,12 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="context",
         summary="Extract compact retrospective learning signals from completed work",
         module="ngpowers.sdlc.learn_context",
-        examples=("ngpowers learn-context --help",),
+        usage="ngpowers learn-context [--task TASK_ID] [--dir DIR] [--stale-days DAYS] [--record-title TITLE --record-body BODY --scope repo|skill|global] [--json]",
+        examples=(
+            "ngpowers learn-context --json",
+            "ngpowers learn-context --task TASK-101 --json",
+            'ngpowers learn-context --record-title "UTC timestamps" --record-body "Use timezone-aware UTC datetimes" --scope repo',
+        ),
     ),
     CommandSpec(
         name="scratchpad",

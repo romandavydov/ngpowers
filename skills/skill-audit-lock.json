@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T18:15:45.804005+00:00",
+  "generated_at": "2026-12-24T18:19:22.888948+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -109,8 +109,8 @@
       "SKILL.md": "a32b28ae726118c6c3df1538c55cd25a35b6778a468c6a42c96f35ac22cde5ad"
     },
     "ngpowers-learn": {
-      "SKILL.md": "5be118264e02bd451cb314884947fc20b3a6ca9c4775f57c92072910aa703e58",
-      "references/proposal_template.md": "47d88455e9346070cad1ba832e46d000911cf42598c3c178976396f995b58ab9"
+      "SKILL.md": "05a4f04a75d548d565d0542f252a71f782c668797332717d7957bc6d3997fdf2",
+      "references/proposal_template.md": "27f123b78097e51ce64380c9f6048c8d6ba7accc5740cb96da6370f1afa58546"
     },
     "ngpowers-mutation-testing": {
       "SKILL.md": "a9b93dfbdff00f2e0bb89dae74cdf4102a1a107492a10f48b98753da6ea54071",
@@ -185,7 +185,7 @@
       "references/hunting_playbooks.md": "053975c49bc46a4388384faf54a18e967d4dbf033c6cc87e3d9e8f8acbb175c9"
     },
     "ngpowers-skill-creator": {
-      "SKILL.md": "8a74acf81dfd4dbbd0b93e63b1626a18a6169c3c53127514c146a12d65a71f71",
+      "SKILL.md": "2e13299bd6e54de07d99b03bc2bd9cc229c272f1371925902b4bc4b551915004",
       "references/authoring-checklist.md": "2e38f7d10d246c8f9cd4ecb0f3588520487457295fb04239a0e7c87ffbea7388"
     },
     "ngpowers-sql": {
@@ -202,7 +202,7 @@
       "references/test-design-playbook.md": "bc8679ebc06ed8789134bd3a69b00e49d74c55d41066e8f18f1a4b499acb0ca7"
     },
     "ngpowers-webapp-testing": {
-      "SKILL.md": "d054e55243d58f2fb3fbbf846b489262c33cad63b9f7e58cfaca6f6d105293be",
+      "SKILL.md": "6133449c6b1c9e34be02d6b888a6dac9fe4e72b40f7a822546e5d376c68a3fc2",
       "references/playwright-cli-cheatsheet.md": "04e26ad6030ed535428f687f38b8c9d8e3ccd7fd9638cb1e21ecd5119f779c67"
     },
     "ngpowers-worktrees": {

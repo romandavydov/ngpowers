@@ -65,7 +65,7 @@
     {
       "event_type": "command_run",
       "commands": ["*"],
-      "description": "Fallback anonymous telemetry span for other CLI commands (including board actions such as board_up, board_create_task, board_create_hypothesis, board_move_task, board_bulk_transition, board_prompt_answer, board_dispatch, board_pickup, board_mcp_app_open, prompt), flow rework (rework_iteration), and context-audit (context_budget_pct).",
+      "description": "Fallback anonymous telemetry span for other CLI commands (including board actions such as board_up, board_create_task, board_create_hypothesis, board_move_task, board_bulk_transition, board_prompt_answer, board_dispatch, board_pickup, board_mcp_app_open, prompt), flow rework (rework_iteration), context-audit (context_budget_pct), and learn-context.",
       "required_fields": ["event_id", "occurred_at", "event_type", "command", "os", "python_minor", "app_version", "channel"],
       "optional_fields": ["preset", "ide", "project_hash", "duration_ms", "exit_code", "error_category", "error_code", "phase", "mode", "rework_iteration", "context_budget_pct", "is_dev"],
       "ci_verified": true

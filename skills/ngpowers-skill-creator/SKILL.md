@@ -37,4 +37,4 @@ Scaffold, author, and validate NGPowers skills using adaptive authoring archetyp
      ngpowers quick-validate skills/<skill-name> --strict
      ngpowers package-skill skills/<skill-name> ./dist
      ```
-5. Report the created skill path and remind to register it in `plugin.json` and `skills/catalog.yml` if shipped with NGPowers.
+5. Report the created skill path. If shipped with NGPowers, register it in `plugin.json` and `skills/catalog.yml`, then refresh and verify the lockfile (`python -m ngpowers skill-audit --root . --all --update-lock --scanners native` and `--verify-lock`).

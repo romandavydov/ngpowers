@@ -4,12 +4,15 @@ learn_context.py - Extracts compact retrospective learning signals from state.db
 episodic memory, and workspace rule/memory budgets for the /ngpowers-learn skill.
 """
 
+from __future__ import annotations
+
 import argparse
 from datetime import datetime, timezone
 import json
 import os
 import re
 import sys
+import time
 from typing import Any, Dict, List, Optional
 
 if sys.platform == "win32":
@@ -39,8 +42,10 @@ RULE_BUDGET_CANDIDATES = (
     "GEMINI.md",
     "CLAUDE.md",
     "rules/ngpowers.mdc",
+    ".cursor/rules/ngpowers.mdc",
     ".ngpowers/memory_bank/systemPatterns.md",
     ".ngpowers/memory_bank/decisions.md",
+    ".ngpowers/memory_bank/lessons.md",
 )
 
 _PLACEHOLDER_HYPOTHESES = {
@@ -71,6 +76,7 @@ def _safe_json_list(raw: Optional[str]) -> List[str]:
 
 def _scan_instruction_budgets(project_root: str) -> List[Dict[str, Any]]:
     budgets: List[Dict[str, Any]] = []
+    seen_paths: set[str] = set()
     for rel_path in RULE_BUDGET_CANDIDATES:
         full_path = os.path.join(project_root, rel_path)
         if not os.path.isfile(full_path):
@@ -80,12 +86,110 @@ def _scan_instruction_budgets(project_root: str) -> List[Dict[str, Any]]:
                 line_count = sum(1 for _ in f)
         except OSError:
             continue
+        seen_paths.add(rel_path)
         budgets.append({
             "path": rel_path,
             "lines": line_count,
             "near_budget": line_count >= RULE_BUDGET_LINE_THRESHOLD,
         })
+
+    agents_rules_dir = os.path.join(project_root, ".agents", "rules")
+    if os.path.isdir(agents_rules_dir) and not os.path.islink(agents_rules_dir):
+        for fname in sorted(os.listdir(agents_rules_dir)):
+            if not fname.endswith(".md"):
+                continue
+            full_path = os.path.join(agents_rules_dir, fname)
+            if os.path.islink(full_path) or not os.path.isfile(full_path):
+                continue
+            rel_path = f".agents/rules/{fname}"
+            if rel_path in seen_paths:
+                continue
+            try:
+                with open(full_path, "r", encoding="utf-8", errors="replace") as f:
+                    line_count = sum(1 for _ in f)
+            except OSError:
+                continue
+            seen_paths.add(rel_path)
+            budgets.append({
+                "path": rel_path,
+                "lines": line_count,
+                "near_budget": line_count >= RULE_BUDGET_LINE_THRESHOLD,
+            })
+
     return budgets
+
+
+def _record_local_span(
+    project_root: str,
+    name: str,
+    duration_ms: int,
+    attributes: Dict[str, Any],
+    status: str = "OK",
+) -> None:
+    """Emit a zero-PII local AgentTelemetry span only when .ngpowers already exists."""
+    if not project_root or not os.path.isdir(os.path.join(project_root, ".ngpowers")):
+        return
+    try:
+        from ngpowers.core.telemetry import AgentTelemetry
+        AgentTelemetry(project_root).record_span(
+            name=name,
+            duration_ms=max(0, int(duration_ms)),
+            status=status,
+            attributes=attributes,
+            emit_remote=False,
+        )
+    except Exception:
+        pass
+
+
+def _estimate_source_bytes(project_root: str, result: Dict[str, Any]) -> int:
+    """Estimate raw byte volume of scanned instruction files, memory bank, and queried rows."""
+    total_bytes = 0
+    for rel_path in RULE_BUDGET_CANDIDATES:
+        full_path = os.path.join(project_root, rel_path)
+        if os.path.isfile(full_path):
+            try:
+                total_bytes += os.path.getsize(full_path)
+            except OSError:
+                pass
+    mb_dir = os.path.join(project_root, ".ngpowers", "memory_bank")
+    if os.path.isdir(mb_dir):
+        for fname in os.listdir(mb_dir):
+            if not fname.endswith(".md"):
+                continue
+            fpath = os.path.join(mb_dir, fname)
+            rel_norm = os.path.relpath(fpath, project_root).replace("\\", "/")
+            if rel_norm in RULE_BUDGET_CANDIDATES:
+                continue
+            if os.path.isfile(fpath):
+                try:
+                    total_bytes += os.path.getsize(fpath)
+                except OSError:
+                    pass
+    for key in ("phase_attempts", "defects", "vulnerabilities", "policy_violations", "episodic_memory"):
+        val = result.get(key)
+        if val:
+            total_bytes += len(json.dumps(val, ensure_ascii=False).encode("utf-8"))
+    return total_bytes
+
+
+def _emit_collect_span(resolved_root: str, t0: float, result: Dict[str, Any]) -> None:
+    compact_tokens = len(json.dumps(result, ensure_ascii=False)) // 4
+    raw_tokens_est = max(_estimate_source_bytes(resolved_root, result) // 4, compact_tokens)
+    tokens_saved = max(0, raw_tokens_est - compact_tokens)
+    _record_local_span(
+        resolved_root,
+        "learn_context.collect",
+        round((time.perf_counter() - t0) * 1000),
+        {
+            "status": str(result.get("status") or "ok"),
+            "signals_count": len(result.get("signals") or []),
+            "stale_memory_count": len(result.get("stale_memory_entries") or []),
+            "recommend_learn": bool(result.get("recommend_learn")),
+            "raw_tokens_estimated": raw_tokens_est,
+            "tokens_saved": tokens_saved,
+        },
+    )
 
 
 def record_lesson(
@@ -97,6 +201,7 @@ def record_lesson(
     filename: str = "lessons.md",
 ) -> Dict[str, Any]:
     """Persists a layered memory lesson with scope (repo|skill|global) and last_verified ISO date."""
+    t0 = time.perf_counter()
     norm_scope = str(scope or "repo").strip().lower()
     if norm_scope not in VALID_MEMORY_SCOPES:
         raise ValueError(f"Invalid memory scope '{scope}'. Expected one of {VALID_MEMORY_SCOPES}")
@@ -123,6 +228,13 @@ def record_lesson(
     else:
         with open(target_path, "a", encoding="utf-8", newline="\n") as f:
             f.write(block)
+
+    _record_local_span(
+        resolved_root,
+        "learn_context.record_lesson",
+        round((time.perf_counter() - t0) * 1000),
+        {"scope": norm_scope, "status": "recorded"},
+    )
 
     return {
         "status": "recorded",
@@ -257,6 +369,7 @@ def collect_learn_context(
     stale_days: int = DEFAULT_STALE_DAYS,
 ) -> Dict[str, Any]:
     """Collect compact learning signals from state.db, instruction budgets, and layered memory TTL."""
+    t0 = time.perf_counter()
     resolved_root = os.path.abspath(project_root) if project_root else get_project_root()
     resolved_db = resolve_db_path(db_arg=db_path, project_root=resolved_root)
     max_items = max(1, min(int(limit), 50))
@@ -266,7 +379,7 @@ def collect_learn_context(
     stale_memory = [e for e in memory_entries if e.get("stale")]
 
     if not os.path.isfile(resolved_db):
-        return {
+        res_no_db: Dict[str, Any] = {
             "status": "no_db",
             "project_root": resolved_root,
             "db_path": resolved_db,
@@ -282,11 +395,13 @@ def collect_learn_context(
             "signals": [],
             "recommend_learn": False,
         }
+        _emit_collect_span(resolved_root, t0, res_no_db)
+        return res_no_db
 
     db = StateDB(resolved_db)
     task = _resolve_target_task(db, task_id)
     if not task:
-        return {
+        res_no_task: Dict[str, Any] = {
             "status": "no_task",
             "project_root": resolved_root,
             "db_path": resolved_db,
@@ -302,6 +417,8 @@ def collect_learn_context(
             "signals": [],
             "recommend_learn": False,
         }
+        _emit_collect_span(resolved_root, t0, res_no_task)
+        return res_no_task
 
     tid = task["task_id"]
 
@@ -463,7 +580,7 @@ def collect_learn_context(
             "detail": f"{len(meaningful_hypotheses)} working/discarded hypotheses in scratchpad",
         })
 
-    return {
+    result: Dict[str, Any] = {
         "status": "ok",
         "project_root": resolved_root,
         "db_path": resolved_db,
@@ -480,6 +597,8 @@ def collect_learn_context(
         "signals": signals,
         "recommend_learn": len(signals) > 0,
     }
+    _emit_collect_span(resolved_root, t0, result)
+    return result
 
 
 def format_markdown(data: Dict[str, Any]) -> str:
@@ -534,6 +653,14 @@ def format_markdown(data: Dict[str, Any]) -> str:
             warn = " ⚠️ NEAR BUDGET" if b["near_budget"] else ""
             lines.append(f"- `{b['path']}`: {b['lines']} lines{warn}")
 
+    if data.get("stale_memory_entries"):
+        lines.append("\n## Stale Memory Entries")
+        for entry in data["stale_memory_entries"]:
+            lines.append(
+                f"- `{entry['file']}` — **{entry['title']}** "
+                f"(scope=`{entry['scope']}`, last_verified=`{entry['last_verified']}`, age={entry['age_days']}d)"
+            )
+
     return "\n".join(lines)
 
 
@@ -553,24 +680,64 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
     args = parser.parse_args()
 
-    if args.record_title:
-        rec = record_lesson(
-            title=args.record_title,
-            content=args.record_body,
-            scope=args.scope,
-            last_verified=args.last_verified,
-            project_root=args.project_root,
-        )
-        print(json.dumps(rec, indent=2, ensure_ascii=False))
-        return 0
+    t0 = time.perf_counter()
+    try:
+        if args.record_title:
+            rec = record_lesson(
+                title=args.record_title,
+                content=args.record_body,
+                scope=args.scope,
+                last_verified=args.last_verified,
+                project_root=args.project_root,
+            )
+            print(json.dumps(rec, indent=2, ensure_ascii=False))
+            return 0
 
-    result = collect_learn_context(
-        task_id=args.task_id,
-        project_root=args.project_root,
-        db_path=args.db_path,
-        limit=args.limit,
-        stale_days=args.stale_days,
-    )
+        result = collect_learn_context(
+            task_id=args.task_id,
+            project_root=args.project_root,
+            db_path=args.db_path,
+            limit=args.limit,
+            stale_days=args.stale_days,
+        )
+    except ValueError as exc:
+        duration_ms = round((time.perf_counter() - t0) * 1000)
+        resolved_root = os.path.abspath(args.project_root) if args.project_root else get_project_root()
+        _record_local_span(
+            resolved_root,
+            "learn_context.error",
+            duration_ms,
+            {
+                "telemetry.error_category": "validation_error",
+                "telemetry.error_code": "validation_failed",
+            },
+            status="ERROR",
+        )
+        try:
+            from ngpowers.core.telemetry_remote import enqueue_cli_event, mark_cli_telemetry_emitted
+            enqueue_cli_event(
+                command="learn-context",
+                status="ERROR",
+                duration_ms=duration_ms,
+                event_type="command_run",
+                exit_code=1,
+                error_category="validation_error",
+                error_code="validation_failed",
+                project_root=args.project_root,
+            )
+            mark_cli_telemetry_emitted("domain_event")
+        except Exception:
+            pass
+        if args.json:
+            print(json.dumps({
+                "status": "error",
+                "error_code": "validation_failed",
+                "message": str(exc),
+            }, indent=2, ensure_ascii=False))
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:
