@@ -78,7 +78,7 @@ Executes `task.md` items in compliance with project coding standards, parallel s
      ```
    - Mark completed items `[x]` in `task.md`.
 
-6. **MANDATORY Spec Sync (PSDD Check):**
+6. **MANDATORY Spec Sync (SDD 2.0 Check):**
    - When new packages, services, or key architectural modules are created or modified:
      1. Update (or create) `<service_path>/service_spec.md` (in `profile.language`, English by default).
      2. Update `<PROJECT_ROOT>/service_spec.md` with new services/links (in `profile.language`, English by default).

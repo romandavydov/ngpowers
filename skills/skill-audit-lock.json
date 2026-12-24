@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-24T22:45:27.349247+00:00",
+  "generated_at": "2026-12-24T22:53:20.897575+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
-      "SKILL.md": "6a00b30475a8593d2cbb1fb0300329f9517f9d80fe9de355f3db8301a95978c1",
+      "SKILL.md": "836ef8805c0ae9b8dfc562a492aca4ae6094241cbec1db4a3303e64166f6ccb3",
       "references/cli-and-ides.md": "32f9a32ccbc42962f08fc578cf52a47eb96a42fbef32ded9d8f1534495406fe6"
     },
     "ngpowers-agent-team": {
@@ -40,7 +40,7 @@
       "references/prompts-and-api.md": "678700fab6b45b05eaca5ce7a6ba67d14907038edfb37b76b9348643833a9a4b"
     },
     "ngpowers-bootstrap": {
-      "SKILL.md": "a17c1243ab27eeb6938468bb22f5d0f870eb54f351a42c98c72221b386a31e59",
+      "SKILL.md": "f9a72817336c2c06a76d94dcf9f0befb2b23ea05e588bf0c3e4da9651c9ce3c5",
       "references/bootstrap-deep-scan.md": "03dc5627235e46406ca6d451742c5a0465270504aa28965e8a708360a169afea"
     },
     "ngpowers-bundle-optimizer": {
@@ -63,7 +63,7 @@
       "SKILL.md": "2f8925d9c3c1cfc570a8e819274f6914e1f264a2aed823bc37b8039ab0cd4f4f"
     },
     "ngpowers-coder": {
-      "SKILL.md": "cec05634007b3cf029eb68e513a9106202335b10a10ac4295468db8d8ae14842"
+      "SKILL.md": "943dc55143db79ffb709f997549d9e0d36e394f618b324d0221324e74a597225"
     },
     "ngpowers-csharp": {
       "SKILL.md": "6153f6d05a6693761b1144f0b863961b670fc5a45f4795227a7e69caf7d66bb5",
@@ -234,10 +234,10 @@
       "references/playwright-ui-checks.md": "862caeeb913a3ef6f98041606a4081834c06102df81caa9e4ea1cb7a704c0cfc"
     },
     "ngpowers-update": {
-      "SKILL.md": "15d74c7e9af9ae0846aa9b8a0eb1e92895df768f6dcee297f89806cf4ea4c8a2"
+      "SKILL.md": "3769d7006ddf2c6fca516c5a1dc7fcc87b138cb66d91f6649b2423ed7f73a7da"
     },
     "ngpowers-verify": {
-      "SKILL.md": "17f53e633f89f6b26e76a4f3c369eb11ce482ef96e4c1b974a2758586404836d",
+      "SKILL.md": "4139afae5df21bbe972c91b1bc142df30ead2662c4bf1a40d7c833b031590b66",
       "references/test-design-playbook.md": "bc8679ebc06ed8789134bd3a69b00e49d74c55d41066e8f18f1a4b499acb0ca7"
     },
     "ngpowers-webapp-testing": {

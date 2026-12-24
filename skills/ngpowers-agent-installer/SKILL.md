@@ -84,7 +84,7 @@ Return a concise summary (`<= 15` lines) covering:
 - **MUST NOT** run `uninstall` or change `--preset` / `--scope` without explicit user intent.
 - **MUST NOT** overwrite or delete user-owned `.git/hooks/*` or custom IDE skills/plugins.
 - Delegate when enabled:
-  - Codebase scan, `CODESTYLE.md`, and living PSDD specs -> `ngpowers-bootstrap` (when enabled).
+  - Codebase scan, `CODESTYLE.md`, and living SDD 2.0 specs -> `ngpowers-bootstrap` (when enabled).
   - Config drift audit, stale worktree pruning, and spec drift checks -> `ngpowers-update` (when enabled).
   - Broken worktrees or `state.db` desyncs -> `ngpowers-diagnostics` (when enabled).
   - Day-0 AI-PSLC readiness and runtime onboarding -> `ngpowers pslc onboard --apply` / `ngpowers-pslc-service-readiness` (when enabled).

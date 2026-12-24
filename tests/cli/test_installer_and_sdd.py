@@ -1094,6 +1094,92 @@ class TestWave1InstallerAndSDD(unittest.TestCase):
         self.assertTrue(custom_toml.is_file())
         self.assertFalse((proj / ".codex" / "agents" / "ngpowers-backend-dev.toml").exists())
 
+    def test_update_ngpowers_forwards_onboard_pslc(self):
+        proj = Path(self.tmp.name) / "upd_onboard_pslc"
+        proj.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=str(proj), check=True)
+        install_agent_env.install_ngpowers(
+            str(proj),
+            selected_envs=["opencode"],
+            install_cli=False,
+            preset="pslc-supervised",
+            quiet=True,
+        )
+        upd = install_agent_env.update_ngpowers(
+            str(proj),
+            selected_envs=["opencode"],
+            install_cli=False,
+            preset="pslc-supervised",
+            onboard_pslc=True,
+            quiet=True,
+        )
+        self.assertIn("pslc_onboard", upd)
+        self.assertIsInstance(upd["pslc_onboard"], dict)
+
+        env = os.environ.copy()
+        env["FRAMEWORK_ROOT"] = str(ROOT)
+        env["PYTHONPATH"] = str(ROOT)
+        env["PROJECT_ROOT"] = str(proj)
+        env["NGPOWERS_HOME"] = self.home_dir
+        # Run WITHOUT --quiet to verify --json produces strictly valid JSON stdout
+        # and forwards --onboard-pslc / --events / --board* flags during update.
+        cp = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "ngpowers",
+                "update",
+                "--dir",
+                str(proj),
+                "--preset",
+                "pslc-supervised",
+                "--onboard-pslc",
+                "--events",
+                "on",
+                "--board",
+                "on",
+                "--board-port",
+                "27425",
+                "--non-interactive",
+                "--no-cli",
+                "--json",
+            ],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        self.assertEqual(cp.returncode, 0, f"stderr={cp.stderr}\nstdout={cp.stdout}")
+        payload = json.loads(cp.stdout)
+        self.assertEqual(payload.get("status"), "success")
+        self.assertIn("pslc_onboard", payload)
+
+        cfg = load_config(str(proj))
+        self.assertTrue((cfg.get("events") or {}).get("enabled"))
+        self.assertTrue((cfg.get("board") or {}).get("enabled"))
+        self.assertEqual((cfg.get("board") or {}).get("port"), 27425)
+        addons = set((cfg.get("profile") or {}).get("addons") or [])
+        self.assertIn("events", addons)
+        self.assertIn("board", addons)
+
+        # Uninstall with --json WITHOUT --quiet must also emit strictly valid JSON stdout
+        cp_un = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "uninstall", "--dir", str(proj), "--json"],
+            cwd=str(proj),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        self.assertEqual(cp_un.returncode, 0, f"stderr={cp_un.stderr}\nstdout={cp_un.stdout}")
+        un_payload = json.loads(cp_un.stdout)
+        self.assertEqual(un_payload.get("status"), "success")
+
 
 if __name__ == "__main__":
     unittest.main()

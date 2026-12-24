@@ -120,6 +120,12 @@ class TestCliHelpUx(unittest.TestCase):
             self.assertIn(f"ngpowers {cmd}", cp.stdout)
             self.assertIn("Usage:", cp.stdout)
 
+        for doc_args in (("help", "doctor"), ("doctor", "--help")):
+            cp_doc = _run_cli(self.cfg_dir, *doc_args, ng_home=self.ng_home)
+            self.assertEqual(cp_doc.returncode, 0, f"{doc_args} failed: {cp_doc.stderr}")
+            self.assertIn("--qa", cp_doc.stdout)
+            self.assertIn("--migrate-config", cp_doc.stdout)
+
         for cmd, canonical in (
             ("install", "install"),
             ("update", "update"),

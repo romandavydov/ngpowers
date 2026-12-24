@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 22:46:23 UTC
+- **Generated:** 2026-12-24 22:53:58 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
@@ -9,7 +9,7 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 2045 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1429 ms | Built-in |
 
 ## 2. Skill Scorecard
 
@@ -68,7 +68,7 @@
 | `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 159 | 0 |
 | `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 199 | 0 |
 | `ngpowers-ui-ux-brandbook-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 91 | 187 | 0 |
-| `ngpowers-update` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 187 | 0 |
+| `ngpowers-update` | **PASS** | 100 | 100 | 100 | 100 | 100 | 108 | 196 | 0 |
 | `ngpowers-verify` | **PASS** | 100 | 100 | 100 | 100 | 100 | 125 | 174 | 0 |
 | `ngpowers-webapp-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 191 | 0 |
 | `ngpowers-worktrees` | **PASS** | 100 | 100 | 100 | 100 | 100 | 129 | 175 | 0 |

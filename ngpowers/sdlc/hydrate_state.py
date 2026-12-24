@@ -5,6 +5,7 @@ Scans docs/active/* specification folders and updates local SQLite state.db.
 Allows zero-maintenance team synchronization across git checkout / pull / merge.
 """
 
+import argparse
 import os
 import sys
 import re
@@ -324,5 +325,16 @@ def hydrate_state():
     return updated_tasks
 
 
-if __name__ == "__main__":
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="ngpowers hydrate",
+        description="Hydrate local SQLite state.db from Git-as-Code task specs, service passports, and knowledge seeds.",
+    )
+    # Use parse_known_args so Git post-checkout/post-merge hook positional args ("$@") never fail.
+    parser.parse_known_args(argv)
     hydrate_state()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

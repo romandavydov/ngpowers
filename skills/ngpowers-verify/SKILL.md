@@ -55,7 +55,7 @@ Execute all 6 steps sequentially without skipping:
 
 ---
 
-### Step 3. MANDATORY Spec Delta Sync (PSDD)
+### Step 3. MANDATORY Spec Delta Sync (SDD 2.0)
 > [!CRITICAL]
 > You MUST NOT close Phase 4 or archive the task without syncing local service specs and the Global Master Index. Project docs (`service_spec.md`, `walkthrough.md`) follow `profile.language` (English by default).
 

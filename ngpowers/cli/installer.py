@@ -476,7 +476,7 @@ def install_ngpowers(
         from ngpowers.core.state_db import StateDB
         StateDB(os.path.join(ngpowers_dir, "state.db")).close()
     except Exception as exc:
-        print(f"Warning initializing state.db: {exc}")
+        print(f"Warning initializing state.db: {exc}", file=sys.stderr)
 
     for sdir in SHARED_SUBDIRS:
         if sdir == "templates":
@@ -546,7 +546,7 @@ def install_ngpowers(
             )
             log("[OK] Product Owner context & observability settings initialized.")
         except Exception as exc:
-            print(f"Warning initializing product/observability setup: {exc}")
+            print(f"Warning initializing product/observability setup: {exc}", file=sys.stderr)
 
     cursor_mdc_hash: Optional[str] = prev_manifest.get("cursor_mdc_template_sha256")
     if effective_scope == "global":
@@ -581,10 +581,10 @@ def install_ngpowers(
 
     try:
         from ngpowers.cli.hooks import install_git_hook
-        install_git_hook(target_dir)
+        install_git_hook(target_dir, quiet=quiet)
         log("[OK] Git pre-commit quality gate hook installed.")
     except Exception as exc:
-        print(f"Warning setting up git hooks: {exc}")
+        print(f"Warning setting up git hooks: {exc}", file=sys.stderr)
 
     _sync_managed_gitignore(target_dir, selected_envs)
     _sync_vscode_mcp_json(target_dir, ngpowers_root, selected_envs, eff_mcp_mode, ephemeral_uvx, log)
@@ -639,6 +639,13 @@ def update_ngpowers(
     preset: Optional[str] = None,
     install_scope: Optional[str] = None,
     quiet: bool = False,
+    onboard_pslc: bool = False,
+    events_toggle: Optional[str] = None,
+    board_toggle: Optional[str] = None,
+    board_port: Optional[int] = None,
+    board_launch: Optional[str] = None,
+    board_driver: Optional[str] = None,
+    board_mcp_app: Optional[str] = None,
     org_mode: Optional[str] = None,
     agent_roster: Optional[str] = None,
     include_admin_skills: Optional[bool] = None,
@@ -646,13 +653,17 @@ def update_ngpowers(
     language: Optional[str] = None,
     template_pack: Optional[str] = None,
     interactive: bool = False,
+    as_json: bool = False,
 ) -> Dict[str, Any]:
     if not quiet:
         print(f"[NGPowers Installer] Updating NGPowers framework at: {target_dir}")
     res = install_ngpowers(
         target_dir, selected_envs=selected_envs, install_cli=install_cli, preset=preset,
-        install_scope=install_scope, quiet=quiet, org_mode=org_mode, agent_roster=agent_roster,
-        include_admin_skills=include_admin_skills, mcp_mode=mcp_mode, language=language, template_pack=template_pack,
+        install_scope=install_scope, quiet=quiet, onboard_pslc=onboard_pslc,
+        events_toggle=events_toggle, board_toggle=board_toggle, board_port=board_port,
+        board_launch=board_launch, board_driver=board_driver, board_mcp_app=board_mcp_app,
+        org_mode=org_mode, agent_roster=agent_roster, include_admin_skills=include_admin_skills,
+        mcp_mode=mcp_mode, language=language, template_pack=template_pack, as_json=as_json,
     )
     if interactive and not quiet and res.get("testing_tiers_verification"):
         if _prompt_verify_testing_tiers_on_update(target_dir, res["testing_tiers_verification"]):
@@ -700,6 +711,7 @@ def main() -> None:
 
     target_dir = os.path.abspath(args.dir)
     action = _resolve_action(parser, args)
+    effective_quiet = bool(args.quiet or args.json)
     wizard_profile = run_interactive_wizard(target_dir) if _should_run_wizard(args, action, sys.stdin.isatty()) else None
 
     if action in ("install", "init", "reconfigure"):
@@ -707,7 +719,7 @@ def main() -> None:
             target_dir, selected_envs=args.env or (wizard_profile.get("ides") if wizard_profile else None),
             install_cli=args.cli, preset=args.preset,
             install_scope=args.scope or (wizard_profile.get("install_scope") if wizard_profile else None),
-            profile=wizard_profile, quiet=args.quiet, onboard_pslc=args.onboard_pslc,
+            profile=wizard_profile, quiet=effective_quiet, onboard_pslc=args.onboard_pslc,
             events_toggle=args.events, board_toggle=args.board, board_port=args.board_port,
             board_launch=args.board_launch, board_driver=args.board_driver, board_mcp_app=args.board_mcp_app,
             org_mode=args.org_mode, agent_roster=args.agent_roster, include_admin_skills=args.include_admin_skills,
@@ -716,21 +728,26 @@ def main() -> None:
     elif action == "update":
         res = update_ngpowers(
             target_dir, selected_envs=args.env, install_cli=args.cli, preset=args.preset, install_scope=args.scope,
-            quiet=args.quiet, org_mode=args.org_mode, agent_roster=args.agent_roster, include_admin_skills=args.include_admin_skills,
-            mcp_mode=args.mcp_mode, language=args.lang, template_pack=args.template_pack,
-            interactive=(sys.stdin.isatty() and not args.non_interactive and not args.quiet),
+            quiet=effective_quiet, onboard_pslc=args.onboard_pslc,
+            events_toggle=args.events, board_toggle=args.board, board_port=args.board_port,
+            board_launch=args.board_launch, board_driver=args.board_driver, board_mcp_app=args.board_mcp_app,
+            org_mode=args.org_mode, agent_roster=args.agent_roster,
+            include_admin_skills=args.include_admin_skills, mcp_mode=args.mcp_mode, language=args.lang,
+            template_pack=args.template_pack,
+            interactive=(sys.stdin.isatty() and not args.non_interactive and not effective_quiet),
+            as_json=args.json,
         )
         if args.check_update:
             try:
                 from ngpowers.core.update_notifier import check_updates_now
                 upd_res = check_updates_now(force=True, project_root=target_dir)
                 res["update_check"] = upd_res
-                if not args.quiet and not args.json and upd_res.get("update_available"):
+                if not effective_quiet and upd_res.get("update_available"):
                     print(f"[NGPowers] New version available: {upd_res['current_version']} -> {upd_res['latest_version']} (mirror={upd_res.get('mirror') or '-'})")
             except Exception as exc:
                 res["update_check"] = {"status": "error", "error": str(exc)}
     else:
-        res = uninstall_ngpowers(target_dir)
+        res = uninstall_ngpowers(target_dir, quiet=effective_quiet)
 
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))

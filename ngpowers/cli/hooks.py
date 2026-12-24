@@ -149,11 +149,11 @@ def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_ro
             os.chmod(hook_path, st.st_mode | stat.S_IEXEC)
         return True
     except Exception as e:
-        print(f"Failed to write hook {hook_name} in {hook_path}: {e}")
+        print(f"Failed to write hook {hook_name} in {hook_path}: {e}", file=sys.stderr)
         return False
 
 
-def install_hooks_in_dir(git_dir, include_pre_push=False):
+def install_hooks_in_dir(git_dir, include_pre_push=False, quiet=False):
     git_dir = os.path.abspath(git_dir)
     if os.path.basename(os.path.normpath(git_dir)) != ".git":
         candidate_git = os.path.join(git_dir, ".git")
@@ -189,10 +189,11 @@ def install_hooks_in_dir(git_dir, include_pre_push=False):
                     os.chmod(dst_pre_push, st.st_mode | stat.S_IEXEC)
                 installed_names.append("pre-push")
             except Exception as e:
-                print(f"Failed to write hook pre-push in {dst_pre_push}: {e}")
+                print(f"Failed to write hook pre-push in {dst_pre_push}: {e}", file=sys.stderr)
 
     if len(installed_names) >= 3:
-        print(f"Successfully installed NGPowers hooks ({', '.join(installed_names)}) in: {hooks_dir}")
+        if not quiet:
+            print(f"Successfully installed NGPowers hooks ({', '.join(installed_names)}) in: {hooks_dir}")
         return True
     return False
 
@@ -222,22 +223,22 @@ def _collect_configured_git_repos(root_dir):
     return repos
 
 
-def install_git_hook(git_dir):
+def install_git_hook(git_dir, quiet=False):
     git_dir = os.path.abspath(git_dir)
-    installed_any = install_hooks_in_dir(git_dir)
+    installed_any = install_hooks_in_dir(git_dir, quiet=quiet)
 
     seen = {os.path.normcase(git_dir)}
     for target_repo in _collect_configured_git_repos(git_dir):
         norm = os.path.normcase(target_repo)
         if norm not in seen:
             seen.add(norm)
-            if install_hooks_in_dir(target_repo):
+            if install_hooks_in_dir(target_repo, quiet=quiet):
                 installed_any = True
 
     return installed_any
 
 
-def uninstall_hooks_in_dir(git_dir):
+def uninstall_hooks_in_dir(git_dir, quiet=False):
     """Remove NGPowers-managed Git hooks in git_dir and restore backed-up user hooks."""
     result = {"removed": [], "restored": [], "preserved": []}
     git_dir = os.path.abspath(git_dir)
@@ -266,20 +267,24 @@ def uninstall_hooks_in_dir(git_dir):
                 try:
                     os.replace(backup_path, hook_path)
                     result["restored"].append(hook_name)
-                    print(f"[OK] Restored custom Git {hook_name} hook from backup.")
+                    if not quiet:
+                        print(f"[OK] Restored custom Git {hook_name} hook from backup.")
                 except OSError:
                     result["removed"].append(hook_name)
-                    print(f"[OK] Removed NGPowers Git {hook_name} hook.")
+                    if not quiet:
+                        print(f"[OK] Removed NGPowers Git {hook_name} hook.")
             else:
                 result["removed"].append(hook_name)
-                print(f"[OK] Removed NGPowers Git {hook_name} hook.")
+                if not quiet:
+                    print(f"[OK] Removed NGPowers Git {hook_name} hook.")
         else:
             result["preserved"].append(hook_name)
-            print(f"[SKIP] Preserved custom Git {hook_name} hook (not NGPowers-managed).")
+            if not quiet:
+                print(f"[SKIP] Preserved custom Git {hook_name} hook (not NGPowers-managed).")
     return result
 
 
-def uninstall_git_hook(target_dir):
+def uninstall_git_hook(target_dir, quiet=False):
     """Remove NGPowers-managed Git hooks across target_dir and configured split/child repos."""
     target_dir = os.path.abspath(target_dir)
     summary = {"repos": [], "removed": 0, "restored": 0, "preserved": 0}
@@ -289,7 +294,7 @@ def uninstall_git_hook(target_dir):
         if norm in seen:
             continue
         seen.add(norm)
-        res = uninstall_hooks_in_dir(repo_dir)
+        res = uninstall_hooks_in_dir(repo_dir, quiet=quiet)
         if res["removed"] or res["restored"] or res["preserved"]:
             summary["repos"].append({"root": repo_dir, **res})
             summary["removed"] += len(res["removed"])

@@ -363,6 +363,47 @@ class TestHydrateAndPreCommitGateRegressions(unittest.TestCase):
         self.assertIn("CISO-A07-002", res_blocked.stderr)
         self.assertIn("crates/auth-lab/src/rbac.rs", res_blocked.stderr)
 
+    def test_hydrate_cli_help_does_not_create_db_and_accepts_git_hook_args(self):
+        empty_proj = self.tmp_dir / "hydrate_help_empty"
+        empty_proj.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env["FRAMEWORK_ROOT"] = str(ROOT)
+        env["PYTHONPATH"] = str(ROOT)
+        env["PROJECT_ROOT"] = str(empty_proj)
+
+        for cmd_name in ("hydrate", "hydrate-state"):
+            cp = subprocess.run(
+                [sys.executable, "-m", "ngpowers", cmd_name, "--help"],
+                cwd=str(empty_proj),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+            self.assertEqual(cp.returncode, 0, f"{cmd_name} --help stderr={cp.stderr}")
+            self.assertIn("usage: ngpowers hydrate", cp.stdout.lower())
+            self.assertFalse((empty_proj / ".ngpowers" / "state.db").exists())
+
+        # Git post-checkout / post-merge hooks invoke hydrate-state with positional args
+        hook_repo = self.tmp_dir / "hydrate_hook_args_repo"
+        _init_git_repo(hook_repo, branch="main", files={"README.md": "# Hook test\n"})
+        old_cwd = os.getcwd()
+        old_proj = os.environ.get("PROJECT_ROOT")
+        try:
+            os.chdir(hook_repo)
+            os.environ["PROJECT_ROOT"] = str(hook_repo)
+            rc = hydrate_state.main(["0000000", "1111111", "1"])
+        finally:
+            os.chdir(old_cwd)
+            if old_proj is None:
+                os.environ.pop("PROJECT_ROOT", None)
+            else:
+                os.environ["PROJECT_ROOT"] = old_proj
+        self.assertEqual(rc, 0)
+        self.assertTrue((hook_repo / ".ngpowers" / "state.db").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

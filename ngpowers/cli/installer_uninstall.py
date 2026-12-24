@@ -32,12 +32,13 @@ from ngpowers.cli.installer_links import (
 from ngpowers.core.config import get_framework_root
 
 
-def uninstall_ngpowers(target_dir: str) -> Dict[str, Any]:
+def uninstall_ngpowers(target_dir: str, quiet: bool = False) -> Dict[str, Any]:
     """Remove NGPowers-managed assets while preserving user code, custom hooks, state.db, and MCP servers."""
     ngpowers_root = get_framework_root()
     target_dir = os.path.abspath(target_dir)
     target_norm = os.path.normcase(target_dir)
-    print(f"[NGPowers Installer] Uninstalling NGPowers from: {target_dir}")
+    if not quiet:
+        print(f"[NGPowers Installer] Uninstalling NGPowers from: {target_dir}")
 
     ngpowers_dir = os.path.join(target_dir, ".ngpowers")
     manifest = _load_manifest(ngpowers_dir)
@@ -83,7 +84,8 @@ def uninstall_ngpowers(target_dir: str) -> Dict[str, Any]:
             if env_key != "vscode":
                 _remove_dir_if_empty(os.path.join(env_dir, "rules"))
                 _remove_dir_if_empty(env_dir)
-            print(f"[OK] Cleaned NGPowers links from {info['dir']}")
+            if not quiet:
+                print(f"[OK] Cleaned NGPowers links from {info['dir']}")
 
     mcp_json_path = os.path.join(target_dir, ".vscode", "mcp.json")
     if os.path.isfile(mcp_json_path):
@@ -133,7 +135,7 @@ def uninstall_ngpowers(target_dir: str) -> Dict[str, Any]:
 
     _remove_dir_if_empty(os.path.join(ngpowers_dir, "skills"))
 
-    git_hooks_summary = uninstall_git_hook(target_dir)
+    git_hooks_summary = uninstall_git_hook(target_dir, quiet=quiet)
 
     manifest_file = os.path.join(ngpowers_dir, ".installed_manifest.json")
     if os.path.isfile(manifest_file):
@@ -142,5 +144,6 @@ def uninstall_ngpowers(target_dir: str) -> Dict[str, Any]:
         except OSError:
             pass
 
-    print("[OK] NGPowers completely uninstalled (Source code, state.db & user skills untouched).")
+    if not quiet:
+        print("[OK] NGPowers completely uninstalled (Source code, state.db & user skills untouched).")
     return {"status": "success", "git_hooks": git_hooks_summary}

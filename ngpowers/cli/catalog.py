@@ -168,17 +168,19 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         name="doctor",
         group="setup",
         summary="Verify environment health, DB isolation, and readiness",
-        usage="ngpowers doctor [--dir DIR] [--target DIR] [--fix] [--json]",
+        usage="ngpowers doctor [--dir DIR] [--target DIR] [--fix] [--qa] [--json]",
         details=(
             "Options:\n"
-            "  --dir, --target DIR   Target project directory (defaults to detected root)\n"
-            "  --fix                 Auto-migrate missing config schema sections and initialize DB\n"
-            "  --json                Output structured diagnostic report as JSON\n"
-            "  -h, --help            Show this help message"
+            "  --dir, --target DIR      Target project directory (defaults to detected root)\n"
+            "  --fix, --migrate-config  Auto-migrate missing config schema sections and initialize DB\n"
+            "  --qa                     Check QA E2E testing tiers, mutation engines, and pre-commit readiness only\n"
+            "  --json                   Output structured diagnostic report as JSON\n"
+            "  -h, --help               Show this help message"
         ),
         examples=(
             "ngpowers doctor",
             "ngpowers doctor --fix",
+            "ngpowers doctor --qa --json",
             "ngpowers doctor --dir ./my-app --json",
         ),
         common=True,
