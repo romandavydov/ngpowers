@@ -201,6 +201,62 @@ class TestPhase6QaDx(unittest.TestCase):
             rs_cmd = triage_rust.build_cargo_command("test", ["--with-coverage"], cwd=str(repo))
             self.assertEqual(rs_cmd[1:3], ["llvm-cov", "--lcov"])
 
+    def test_triage_go_double_dash_subtests_and_race_parser(self):
+        repo = self.tmp / "go_triage_repo"
+        repo.mkdir(parents=True, exist_ok=True)
+
+        cmd_race = triage_go.build_go_test_command(["--", "-race", "-shuffle=on", "./..."], project_root=str(repo))
+        self.assertNotIn("--", cmd_race)
+        self.assertEqual(cmd_race, ["go", "test", "-race", "-shuffle=on", "./..."])
+
+        cmd_cov = triage_go.build_go_test_command(
+            ["--with-coverage", "--", "-race", "./pkg/..."],
+            project_root=str(repo),
+        )
+        self.assertNotIn("--", cmd_cov)
+        self.assertIn("-cover", cmd_cov)
+        self.assertIn("-race", cmd_cov)
+        self.assertIn("./pkg/...", cmd_cov)
+        self.assertTrue(any(a.startswith("-coverprofile=") and ".ngpowers/cache/coverage/coverage.out" in a for a in cmd_cov))
+
+        subtest_out = (
+            "--- FAIL: TestUser/invalid_id (0.00s)\n"
+            "    user_test.go:42: expected 400 got 500\n"
+            "FAIL\n"
+        )
+        sub_errs = triage_go.parse_go_test(subtest_out, "")
+        self.assertEqual(len(sub_errs), 1)
+        self.assertEqual(sub_errs[0]["file"], "user_test.go")
+        self.assertEqual(sub_errs[0]["line"], 42)
+        self.assertIn("TestUser/invalid_id", sub_errs[0]["message"])
+
+        race_out = (
+            "==================\n"
+            "WARNING: DATA RACE\n"
+            "Write at 0x00c00000c318 by goroutine 10:\n"
+            "  example.com/pkg.TestRace.func2()\n"
+            "      C:/work/pkg/cache_test.go:18 +0x7b\n"
+            "\n"
+            "Previous write at 0x00c00000c318 by goroutine 9:\n"
+            "  example.com/pkg.TestRace.func1()\n"
+            "      C:/work/pkg/cache_test.go:17 +0x7b\n"
+            "---\n"
+            "--- FAIL: TestRace (0.01s)\n"
+            "FAIL\n"
+        )
+        race_errs = triage_go.parse_go_test(race_out, "")
+        self.assertEqual(len(race_errs), 1)
+        self.assertEqual(race_errs[0]["file"], "C:/work/pkg/cache_test.go")
+        self.assertEqual(race_errs[0]["line"], 18)
+        self.assertIn("WARNING: DATA RACE", race_errs[0]["message"])
+        self.assertIn("Write at 0x00c00000c318", race_errs[0]["message"])
+
+        build_cmd = triage_go.build_go_build_command(["--", "-tags=integration", "./..."])
+        self.assertEqual(build_cmd, ["go", "build", "-tags=integration", "./..."])
+
+        lint_cmd = triage_go.build_go_lint_command(["--", "--timeout=2m"])
+        self.assertEqual(lint_cmd, ["golangci-lint", "run", "--timeout=2m"])
+
     def test_mutation_runner_exclude_functions_and_cache(self):
         src = (
             "def _bootstrap_ngpowers():\n"

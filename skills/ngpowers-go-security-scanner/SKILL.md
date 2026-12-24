@@ -29,7 +29,7 @@ Wrappers output compact JSON with the top 3 High/Critical findings, or `{"status
 - **Key rule checks:**
   - **G104:** Unhandled errors. Verify every error return is checked or explicitly discarded with `_`.
   - **G204:** Subprocess execution. Audit `exec.Command` calls against command injection; MUST NOT pass unvalidated user input.
-  - **G304:** Path traversal. Sanitize user file paths with `filepath.Clean` and enforce sandbox root confinement.
+  - **G304:** Path traversal. Enforce root confinement via `os.OpenRoot` (`os.Root`, Go 1.24+; avoid relying on `filepath.Join`/`filepath.Clean` alone).
 - **Record vulnerabilities in `state.db`:**
   - MUST log High/Critical findings in SQLite to enforce the release gate:
     ```bash

@@ -17,7 +17,7 @@
 | `GO-SEC-11` | `InsecureSkipVerify: true` or overly restricted `CurvePreferences` (`A02/A04`) | Forbid `InsecureSkipVerify`; `MinVersion: tls.VersionTLS13` with default `X25519MLKEM768` (FIPS 203) | HIGH |
 | `GO-SEC-12` | `cgo`/`libxml2` external entities or unbounded `encoding/xml` (`CWE-611`) | Avoid cgo XML; enforce `http.MaxBytesReader` + token depth limit (`<= 32`) + reject `xml.Directive` | MED |
 | `GO-SEC-13` | `context.Background()` in HTTP/DB calls or `_ = err` in auth checks (`A10:2025`) | Propagate `r.Context()` + `context.WithTimeout`; enforce `fail-closed` on error or panic | HIGH |
-| `GO-SEC-14` | Ignoring dependency CVEs without call graph or raw tools in Go MCP (`A03/ASI02`) | Check reachability via `govulncheck ./...` (KEV/EPSS); sandbox MCP with `os.Root` + strict `validator/v10` | HIGH |
+| `GO-SEC-14` | Ignoring dependency/stdlib CVEs, untrusted `#cgo`/`.syso`, or raw Go MCP tools (`A03/ASI02`) | Check reachability via `govulncheck ./...` + binary stdlib toolchain (`go version -m` / `govulncheck -mode=binary`, KEV/EPSS); audit untrusted `#cgo`/`.syso` directives; sandbox MCP with `os.Root` + strict `validator/v10` | HIGH |
 
 ## PR / Verify Gate
 - **BLOCKED if** `ngpowers triage-security gosec` or `ngpowers triage-security owasp-scan` reports CRITICAL/HIGH findings.

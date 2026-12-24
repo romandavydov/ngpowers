@@ -1,6 +1,6 @@
 ---
 name: ngpowers-go
-description: 'Go development standard for services, modules, and libraries (Clean Architecture, consumer interfaces, table-driven tests, triage). Triggers: go, golang, microservice.'
+description: 'Go standard for *.go/go.mod services & libraries (layout, consumer interfaces, tests, triage-go). Triggers: golang, go.mod, разработка go, тесты go.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -8,116 +8,114 @@ metadata:
 
 # Go Development (`ngpowers-go`)
 
-Engineering standard for server applications, microservices, and libraries in **Go**.
+Engineering standard for server applications, services, modules, and libraries in **Go**.
 
-## Core Resources
+## Core Resources & Security
 
-Follow [Effective Go](https://go.dev/doc/effective_go) and the repository's existing style (`CODESTYLE.md`, `.golangci.yml`).
-For security audits and defensive invariants, consult [Go security invariants](../../templates/security/go.md).
+- Follow [Effective Go](https://go.dev/doc/effective_go), [Code Review Comments](https://go.dev/wiki/CodeReviewComments), and repo style (`CODESTYLE.md`, `.golangci.yml`).
+- For defensive invariants and security reviews, MUST follow [Go security invariants](../../templates/security/go.md).
 
-## Performance, Debugging & Optimization
+## Preconditions & Scope Boundaries
 
-For latency-critical paths, leaks, or bottleneck investigations:
-- **Debugging & Profiling:** See [references/debugging-and-profiling.md](references/debugging-and-profiling.md) (`pprof`, `-race`, `dlv`, goroutine leaks, memory delta).
-- **`ngpowers-go-optimization`** *(when enabled by profile)*: Memory management, concurrency, and efficient I/O patterns.
-- **`ngpowers-pgo-performance`** *(when enabled by profile)*: Profile-Guided Optimization (PGO) to cut CPU and memory usage.
+Before editing or reviewing Go code, MUST read `go.mod` (Go version and existing dependencies), `.golangci.yml`, and `CODESTYLE.md` if present.
 
-MUST benchmark and profile (`pprof`) before introducing complex optimizations.
+**Delegate specialized work instead of duplicating it here:**
+- **`ngpowers-go-optimization`** *(when enabled by profile)*: allocations, `sync.Pool`, escape analysis, hot-path I/O.
+- **`ngpowers-pgo-performance`** *(when enabled by profile)*: CPU Profile-Guided Optimization (`-pgo`) builds.
+- **`ngpowers-go-security-scanner`** *(when enabled by profile)*: `gosec`, `govulncheck`, and OWASP/CISO SAST scans.
+- **`ngpowers-architecture-resilience-audit`** *(when enabled by profile)*: timeouts, jittered retries, circuit breakers, 5-phase graceful shutdown.
+
+**Load references conditionally:**
+- Read [references/debugging-and-profiling.md](references/debugging-and-profiling.md) **only when** investigating bugs, data races, or CPU/memory/goroutine leaks.
+- Read [references/testing-pyramid.md](references/testing-pyramid.md) **only when** designing integration, contract, fuzz, `synctest`, or mutation test tiers.
 
 ## Stack Selection (Read-Before-Assume)
 
-Before writing code, MUST inspect `go.mod` and reuse existing repository libraries:
-- **HTTP / RPC transport:** stdlib `net/http` (Go 1.22+ ServeMux), `chi`, `gin`, `echo`, `fiber`, or `google.golang.org/grpc`.
-- **Database access:** `database/sql`, `pgx`, `sqlc`, `sqlx`, or `gorm` — match the existing project.
-- **Logging:** stdlib `log/slog`, `uber-go/zap`, `rs/zerolog`, or the project's internal logger.
-- **Config & validation:** env loaders (`caarlos0/env`, `cleanenv`, `viper`) and struct validation (`go-playground/validator/v10` or explicit `Validate()`).
-- **Utilities:** Avoid heavy utility libraries when stdlib `slices`, `maps`, and `cmp` suffice.
-- **Testing:** stdlib `testing`, `stretchr/testify/require` (if present in `go.mod`), mock generators (`mockery`, `gomock`), or compact functional stubs.
+Reuse libraries already declared in `go.mod`. Prefer the standard library before adding new external dependencies:
+- **HTTP / RPC:** stdlib `net/http` (Go 1.22+ `ServeMux` routing), or existing `chi`/`gin`/`echo`/`fiber`/`google.golang.org/grpc`.
+- **Database:** match `go.mod` (`database/sql`, `pgx`, `sqlc`, `sqlx`, or `gorm`).
+- **Logging:** stdlib `log/slog`, or existing `zap`/`zerolog`/internal logger.
+- **Config & validation:** existing env loaders (`caarlos0/env`, `cleanenv`, `viper`) and `validator/v10` or explicit `Validate()`.
+- **Utilities:** stdlib `slices`, `maps`, `cmp`, and `uuid` (Go 1.27+) over heavy utility deps.
+- **Testing:** stdlib `testing`, `testing/synctest` (Go 1.25+), and existing `testify`, `mockery`, or `gomock`.
 
 ## Clean Architecture & Package Layout
 
-Standard microservice/application layout:
-- `cmd/<app>/main.go`: Entrypoint (config init, DI wiring, server startup, graceful shutdown).
-- `internal/domain` (or `internal/model`): Pure domain models, invariants, and domain errors (zero HTTP/gRPC/DB driver dependencies).
-- `internal/usecase` (or `internal/service`): Business logic and workflow orchestration.
-- `internal/repository` (or `internal/storage`): Data access layer (SQL, Redis, S3).
+- `cmd/<app>/main.go`: entrypoint (config, DI wiring, server startup, graceful shutdown).
+- `internal/domain` (or `internal/model`): pure models, invariants, domain errors (zero HTTP/gRPC/DB driver deps).
+- `internal/usecase` (or `internal/service`): business logic and workflow orchestration.
+- `internal/repository` (or `internal/storage`): data access (SQL, Redis, S3).
 - `internal/transport` (or `internal/handlers`, `internal/api`): HTTP/gRPC handlers and queue consumers.
 
-## Coding Standards & Best Practices
+## Dependency Injection (Consumer-Side Interfaces)
 
-### Dependency Injection (Consumer-Side Interfaces)
-Define narrow unexported interfaces on the **consumer** side (the calling package), not the implementation package:
+Define narrow unexported interfaces on the **consumer** side (calling package), not in the implementation package:
 
 ```go
-package api
-
-import (
-	"context"
-	"encoding/json"
-	"net/http"
-)
-
-type User struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 type userGetter interface {
 	GetUser(ctx context.Context, id string) (User, error)
 }
 
-type UserHandler struct {
-	users userGetter
-}
+type UserHandler struct{ users userGetter }
 
-func NewUserHandler(users userGetter) *UserHandler {
-	return &UserHandler{users: users}
+func NewUserHandler(users userGetter) *UserHandler { return &UserHandler{users: users} }
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("encode json response", "err", err)
+	}
 }
 
 func (h *UserHandler) GetUser(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	user, err := h.users.GetUser(r.Context(), id)
-	if err != nil {
-		http.Error(w, `{"error":"failed to fetch user"}`, http.StatusInternalServerError)
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing user id"})
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(user)
+	user, err := h.users.GetUser(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to fetch user"})
+		return
+	}
+	writeJSON(w, http.StatusOK, user)
 }
 ```
 
-### Testing (Table-Driven Tests & Mocks)
-- See [references/testing-pyramid.md](references/testing-pyramid.md) for the 4-tier Go testing pyramid (`unit`, `httptest`/`bufconn`, `testcontainers`, `fuzz`/`gremlins`).
-- Write deterministic table-driven tests (`*_test.go`) using `t.Run(...)`.
-- When using `testify`, prefer `require` for preconditions (halts immediately, preventing `nil` dereference panics) and `assert` for result field checks.
-- When `mockery` (`with-expecter: true`) is configured, use typed `mock.EXPECT()`. Without a generator, define a compact stub struct directly in `*_test.go` implementing the consumer interface.
-- All tests MUST be order-independent and pass under `-race -shuffle=on`. Test helpers MUST call `t.Helper()`.
+## Testing (Table-Driven Tests & Mocks)
 
-### Architectural Guardrails & Code Hygiene
-- Naming: `req` for requests, `res`/`resp` for responses, `ctx context.Context` as the first function parameter.
-- Use `any` instead of `interface{}`.
-- MUST wrap errors with context via `fmt.Errorf("fetch user %s: %w", id, err)` and inspect via `errors.Is` / `errors.As`.
-- **File size limit:** Keep production files within **300–400 lines**. Decompose large files by domain responsibility.
-- **Handler design:**
-  - Keep the handler package flat to prevent circular imports.
-  - Split God handlers into focused domain handlers accepting only required constructor dependencies.
-  - Place route wiring at router initialization (`routes.go` / `server.go` / `main.go`).
+- Write deterministic table-driven tests (`*_test.go`) using `t.Run(...)`; test helpers MUST call `t.Helper()`.
+- All tests MUST be order-independent and pass under `-race -shuffle=on`.
+- **`mockery` v3 vs v2:** In `mockery` v3, expecters (`mock.EXPECT()`) are enabled by default and `with-expecter` is removed (keep `with-expecter: true` only in legacy v2 configs, or run `mockery migrate`). Without a generator, define a compact stub struct in `*_test.go`.
+- See [references/testing-pyramid.md](references/testing-pyramid.md) for the 4-tier pyramid, `require`/`assert`, `testing/synctest`, `sqlmock`, and `gremlins unleash`.
 
----
+## Architectural Guardrails & Modern Go Gotchas
 
-## Verification, Testing & Linting
+- **Context & errors:** Pass `ctx context.Context` as the first parameter and never store it in structs. Keep error strings lowercase without trailing punctuation; wrap with `fmt.Errorf("fetch user %s: %w", id, err)` and inspect via `errors.Is` / `errors.As`.
+- **Idioms & size:** Use `any` instead of `interface{}` and prefer `var s []T` over `[]T{}` for empty slices. Keep production files within **300–400 lines** (excluding `*_test.go`). Keep handler packages flat, split God handlers by domain, and wire routes in `routes.go`/`server.go`/`main.go`.
+- **Go 1.27 `encoding/json/v2` default:** `nil` slices/maps marshal as `[]`/`{}` (not `null`), field matching is strictly case-sensitive, and duplicate keys or invalid UTF-8 fail unmarshaling (temporary rollback: `GOEXPERIMENT=nojsonv2` or `DefaultOptionsV1`).
+- **Filesystem & supply chain:** Use `os.OpenRoot` (`os.Root`, Go 1.24+) for untrusted paths. Audit untrusted `#cgo`/`.syso` build directives and check compiled stdlib toolchain versions (`go version -m`) alongside `govulncheck`.
+- **`golangci-lint` v2 & `go fix`:** v2 configs require `version: "2"` with a dedicated `formatters` section (`golangci-lint fmt`; migrate v1 via `golangci-lint migrate`). Use `go fix` modernizers when upgrading Go versions.
 
-Run checks via NGPowers triage wrappers to keep context concise:
+## Verification, Fail-Closed & Output Contract
 
-- **Build:** `ngpowers triage-go build` *(replaces raw `go build`)*
-- **Lint:** `ngpowers triage-go lint` *(replaces `golangci-lint run`)*
-- **Tests:** `ngpowers triage-go test` *(replaces `go test`)*
+Run checks via NGPowers triage wrappers:
+- **Build:** `ngpowers triage-go build`
+- **Lint:** `ngpowers triage-go lint`
+- **Tests:** `ngpowers triage-go test`
+- **Tests with coverage:** `ngpowers triage-go test --with-coverage`
+- **Race & shuffle:** `ngpowers triage-go test -race -shuffle=on ./...` *(avoid passing `--` before Go flags)*
 
-Wrappers filter noise and emit compact JSON with the top 3 critical errors (`file -> line -> description`), or `{"status": "success"}` (exit code 0).
-
-Pass extra flags after `--`:
-`ngpowers triage-go test -- -race -shuffle=on ./...`
+**Actual `triage-go` output:**
+- Exit `0`: `{"status": "success"}`.
+- Exit `1`: JSON `{"status": "failed", "error_count": N, "errors": [...]}` with up to the first 3 `{file, line, message}` entries (data races are surfaced first), followed by a `--- ERROR SUMMARY ---` text block.
 
 **Lint suppression (`//nolint`):**
-- Use `//nolint` only as a last resort; fix root causes first.
-- MUST NOT write bare `//nolint` — always specify the linter and reason: `//nolint:gosec // reason`.
+- MUST NOT write bare `//nolint`; always specify linter and reason: `//nolint:gosec // reason`.
+
+**Fail-Closed & Verify-Before-Claim:**
+- If `go.mod` is missing or a required tool (`go`, `golangci-lint`, `dlv`, `gremlins`) is absent or exits non-zero, **STOP** and report the exact command and error. MUST NOT claim build/lint/race passed without executing them.
+
+**Output Contract:**
+- Summarize modified files, exact verification commands executed (`build`, `lint`, `test -race`) with pass/fail status, and any skipped checks or blockers.

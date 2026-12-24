@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T04:52:15.864477+00:00",
+  "generated_at": "2026-12-24T18:03:16.311629+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -92,15 +92,15 @@
       "SKILL.md": "51c8815f47c5bdc73746c72213694916d639349987a83e0596059f13e726771c"
     },
     "ngpowers-go": {
-      "SKILL.md": "37a4fa83a188a5d4af097a596a807d3dee9225578702e7172fca7fbfd64ca6c7",
-      "references/debugging-and-profiling.md": "9d1702ef37cf8166101720c367f3fcd05e1093fb3501a1d0552061c75f0f70a2",
-      "references/testing-pyramid.md": "4a13697bbee05216a0eeb04854168ddb7b2e30104daf11ed0f83b21a0379448e"
+      "SKILL.md": "9d8f3aca6a84ba07c7b555a09ce9c364b87d401e849b868cd8a7570be1b50931",
+      "references/debugging-and-profiling.md": "97a56dcb7c399893e6b455b70e5d59cfd0ab5eeb016340f784dc670ff4089208",
+      "references/testing-pyramid.md": "1f650c8b84c8ab015d3558ca41f9edaeae9b0f848d143f4d6999f80a5a094c7f"
     },
     "ngpowers-go-optimization": {
       "SKILL.md": "64dd7dc635859745874937f8d2d47bd79f50eb32b7f25808f4aed4934ed8bbda"
     },
     "ngpowers-go-security-scanner": {
-      "SKILL.md": "151939661cce739c2ec939441a4a58ab931abc3fa979b3b78d7661108aeeda8f"
+      "SKILL.md": "ef1e67fa779c7504a553db562f0f151f0e47a858dd069ada91950473ac415e64"
     },
     "ngpowers-grill-me": {
       "SKILL.md": "f6bdca16dbb61c363eb40b932001344218be4177c699634ad9e06ca13f3d1a40"
@@ -185,8 +185,8 @@
       "references/hunting_playbooks.md": "053975c49bc46a4388384faf54a18e967d4dbf033c6cc87e3d9e8f8acbb175c9"
     },
     "ngpowers-skill-creator": {
-      "SKILL.md": "c0330f2150e893422ad73d6216b2e9c4c55ceed17d8bac5ffd1f474c01bba222",
-      "references/authoring-checklist.md": "e91ae20b1de37cba4d94545f7b41703e2c466a2a7b644524c8a2abe516bd323a"
+      "SKILL.md": "8a74acf81dfd4dbbd0b93e63b1626a18a6169c3c53127514c146a12d65a71f71",
+      "references/authoring-checklist.md": "2e38f7d10d246c8f9cd4ecb0f3588520487457295fb04239a0e7c87ffbea7388"
     },
     "ngpowers-sql": {
       "SKILL.md": "3ffd6a2cce1883ae5ebffe2e6355ab8635d91bd025b6a1e2ebb27718cefa8656"

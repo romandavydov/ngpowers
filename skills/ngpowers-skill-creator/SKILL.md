@@ -1,6 +1,6 @@
 ---
 name: ngpowers-skill-creator
-description: 'Create and validate a new custom NGPowers skill (SKILL.md, references/, scripts/). Triggers: create skill, new skill, "создай навык", "новый скилл".'
+description: 'Create and validate a new custom NGPowers skill (SKILL.md, references/). Triggers: create skill, new skill, "создай навык", "новый скилл".'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -18,8 +18,8 @@ Scaffold, author, and validate NGPowers skills using adaptive authoring archetyp
      - **Technical / Operational Skill** (code, CLI, API, audit, analytics, runbooks): include Role/Objective, Deterministic Step-by-Step Procedure (`MUST` / `MUST NOT`), Explicit Output Contract (schema/bounds), Edge Cases & Failure Handling (empty/corrupt input, failed command, missing preconditions), and Scope Boundaries (forbidden actions / off-topic guardrails).
      - **Advisory / Communication / Role Skill** (interviews, reviews, reports, persona guides): include Context & Objective, Audience & Tone, Reasoning Sequence, and Structured Response Format.
 
-2. **Scaffold the Skill Directory (`SKILL.md` + `references/`, plus `scripts/` for custom external skills only):**
-   *(Built-in NGPowers repository skills under `skills/` MUST remain declarative — `SKILL.md` + `references/` only; place executable Python code inside `ngpowers/` per `AGENTS.md`.)*
+2. **Scaffold the Declarative Skill Directory (`SKILL.md` + `references/`):**
+   *(Built-in NGPowers skills under `skills/` MUST remain strictly declarative — `SKILL.md` + `references/` only, with executable CLI logic in `ngpowers/` and `ngpowers/cli/catalog.py`. `scripts/` is allowed only for standalone custom external user skills.)*
    ```bash
    ngpowers init-skill <skill-name> --path skills
    ```

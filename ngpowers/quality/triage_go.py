@@ -51,12 +51,19 @@ def parse_go_lint(stdout, stderr):
             })
     return errors
 
+def _strip_leading_passthrough_sep(args):
+    items = list(args)
+    if items and items[0] == "--":
+        return items[1:]
+    return items
+
+
 def parse_go_test(stdout, stderr):
     errors = []
     combined = stdout + "\n" + stderr
     lines = combined.splitlines()
     
-    test_fail_pattern = re.compile(r"^--- FAIL:\s+(\w+)")
+    test_fail_pattern = re.compile(r"^--- FAIL:\s+(\S+)")
     file_err_pattern = re.compile(r"^\s+((?:[a-zA-Z]:)?[^:\s]+_test\.go):(\d+):\s*(.+)$")
     
     i = 0
@@ -91,6 +98,39 @@ def parse_go_test(stdout, stderr):
             i = j - 1
         i += 1
         
+    if "WARNING: DATA RACE" in combined:
+        race_detail = "Data race detected"
+        race_file = "unknown"
+        race_line = 0
+        race_frame_pattern = re.compile(r"^\s+((?:[a-zA-Z]:)?[^\s:]+\.go):(\d+)")
+        race_idx = next((idx for idx, ln in enumerate(lines) if "WARNING: DATA RACE" in ln), -1)
+        if race_idx >= 0:
+            for ln in lines[race_idx + 1 :]:
+                stripped = ln.strip()
+                if not stripped:
+                    continue
+                if stripped.startswith(("Write at ", "Read at ", "Previous write at ", "Previous read at ")):
+                    race_detail = stripped
+                    break
+            for ln in lines[race_idx + 1 :]:
+                m_rf = race_frame_pattern.match(ln)
+                if m_rf:
+                    cand_file, cand_line = m_rf.groups()
+                    norm_cand = cand_file.replace("\\", "/")
+                    if not norm_cand.startswith("/usr") and "go/src" not in norm_cand:
+                        race_file = cand_file
+                        race_line = int(cand_line)
+                        break
+        errors = [
+            e for e in errors
+            if not (e.get("file") == "unknown" and e.get("line") == 0 and str(e.get("message", "")).endswith(": Test failed"))
+        ]
+        errors.insert(0, {
+            "file": race_file,
+            "line": race_line,
+            "message": f"WARNING: DATA RACE ({race_detail})",
+        })
+
     if "panic:" in combined:
         panic_pattern = re.compile(r"panic:\s+(.+)")
         m_panic = panic_pattern.search(combined)
@@ -121,14 +161,25 @@ def parse_go_test(stdout, stderr):
         
     return errors
 
+def build_go_build_command(extra_args):
+    build_args = _strip_leading_passthrough_sep(extra_args)
+    return ["go", "build"] + build_args if build_args else ["go", "build", "./..."]
+
+
+def build_go_lint_command(extra_args):
+    lint_args = _strip_leading_passthrough_sep(extra_args)
+    return ["golangci-lint", "run"] + lint_args
+
+
 def build_go_test_command(extra_args, with_coverage=False, project_root=None):
     cleaned = []
     use_cov = bool(with_coverage) or os.environ.get("NGPOWERS_WITH_COVERAGE") == "1"
-    for arg in extra_args:
+    for arg in _strip_leading_passthrough_sep(extra_args):
         if arg == "--with-coverage":
             use_cov = True
         else:
             cleaned.append(arg)
+    cleaned = _strip_leading_passthrough_sep(cleaned)
 
     has_coverprofile = any(a.startswith("-coverprofile") for a in cleaned)
     cov_args = []
@@ -155,11 +206,11 @@ def main():
     extra_args = sys.argv[2:]
     
     if mode == "build":
-        cmd = ["go", "build"] + extra_args if extra_args else ["go", "build", "./..."]
+        cmd = build_go_build_command(extra_args)
         code, out, err = run_command(cmd)
         errors = parse_go_build(out, err)
     elif mode == "lint":
-        cmd = ["golangci-lint", "run"] + extra_args
+        cmd = build_go_lint_command(extra_args)
         code, out, err = run_command(cmd)
         errors = parse_go_lint(out, err)
     elif mode == "test":
@@ -174,7 +225,7 @@ def main():
             record_triage_test_outcome(os.getcwd(), "go:test", "passed" if ok else "failed", tier="unit", duration_ms=dur_ms)
             if not ok:
                 for e_item in errors[:10]:
-                    m_tn = re.match(r"Test\s+(\w+)\s+failed:", str(e_item.get("message") or ""))
+                    m_tn = re.match(r"Test\s+(\S+)\s+failed:", str(e_item.get("message") or ""))
                     if m_tn:
                         record_triage_test_outcome(os.getcwd(), f"go:{m_tn.group(1)}", "failed", tier="unit", duration_ms=dur_ms)
         except Exception:
