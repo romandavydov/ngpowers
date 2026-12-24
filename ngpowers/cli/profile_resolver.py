@@ -211,7 +211,7 @@ def resolve_agent_roster(
         enabled_stacks & {"frontend", "typescript", "javascript", "react", "nextjs", "playwright-e2e", "ts", "js"}
     )
     has_backend = bool(
-        enabled_stacks & {"go", "golang", "rust", "csharp", "c#", "dotnet", "python", "sql", "java"}
+        enabled_stacks & {"go", "golang", "rust", "csharp", "c#", "dotnet", "python", "sql", "messaging", "cache", "java"}
     ) or not has_frontend
 
     candidates = []

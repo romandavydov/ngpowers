@@ -185,7 +185,7 @@ api_key = "hardcoded_secret_value_but_suppressed"  # ngpowers-ignore
         # Human checklists/recommendations belong in scratch/sec/security and must NOT enter the repository under docs/security
         self.assertFalse((root / "docs" / "security").exists(), "Human checklists must stay in scratch/sec/security, not docs/security")
 
-        stacks = ("go", "js-ts-react", "qa", "devops", "rust", "csharp", "python")
+        stacks = ("go", "js-ts-react", "qa", "devops", "rust", "csharp", "python", "sql", "messaging", "caching")
         anonymize_re = re.compile(
             r"AcmeCorp|ExampleBank|InternalPortal|internal\.example|"
             r"\bACME-\d+\b|\bINTERNAL-\d+\b|SampleApp",
@@ -265,6 +265,9 @@ api_key = "hardcoded_secret_value_but_suppressed"  # ngpowers-ignore
             "ngpowers-webapp-testing",
             "ngpowers-playwright-e2e",
             "ngpowers-code-review",
+            "ngpowers-sql",
+            "ngpowers-messaging",
+            "ngpowers-caching",
         )
         tmpl_link_re = re.compile(r"\]\(([^)]*templates/security/[^)]+\.md)\)")
         for skill_name in integrated_skills:

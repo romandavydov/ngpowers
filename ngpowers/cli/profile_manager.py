@@ -296,6 +296,86 @@ def _record_testing_candidate(
     })
 
 
+_MAX_MANIFEST_SCAN_BYTES = 256 * 1024
+_NPM_MESSAGING_PKGS = frozenset({
+    "kafkajs",
+    "nats",
+    "amqplib",
+    "amqp-connection-manager",
+    "@confluentinc/kafka-javascript",
+})
+_NPM_CACHE_PKGS = frozenset({
+    "redis",
+    "ioredis",
+    "@redis/client",
+    "valkey",
+    "bullmq",
+})
+_MESSAGING_DEP_RE = re.compile(
+    r"(?:"
+    r"nats-io/nats\.go|segmentio/kafka-go|twmb/franz-go|(?:IBM|Shopify)/sarama|"
+    r"confluent-kafka-go|rabbitmq/amqp091-go|"
+    r"Confluent\.Kafka|NATS\.Client|NATS\.Net|MassTransit|RabbitMQ\.Client|"
+    r"(?:^|[\s\"'\[,])(?:async-nats|rdkafka|lapin|confluent-kafka|aiokafka|kafka-python|nats-py|aio-pika|pika)(?=$|[\s\"'=\]\[<>~!,;@:])"
+    r")",
+    re.MULTILINE | re.IGNORECASE,
+)
+_CACHE_DEP_RE = re.compile(
+    r"(?:"
+    r"redis/go-redis|go-redis/redis|valkey-io/valkey-go|rueidis|gomodule/redigo|"
+    r"StackExchange\.Redis|Caching\.StackExchangeRedis|"
+    r"(?:^|[\s\"'\[,])(?:deadpool-redis|coredis|aioredis|redis|valkey|fred)(?=$|[\s\"'=\]\[<>~!,;@:])"
+    r")",
+    re.MULTILINE | re.IGNORECASE,
+)
+_COMPOSE_IMAGE_LINE_RE = re.compile(r"^\s*image\s*:\s*['\"]?([^\s'\"]+)", re.MULTILINE | re.IGNORECASE)
+_COMPOSE_MESSAGING_RE = re.compile(r"\b(?:kafka|redpanda|nats|rabbitmq)\b", re.IGNORECASE)
+_COMPOSE_CACHE_RE = re.compile(r"\b(?:redis|valkey|dragonfly)\b", re.IGNORECASE)
+
+
+def _is_compose_filename(low_name: str) -> bool:
+    return (
+        (low_name.startswith("docker-compose") or low_name.startswith("compose"))
+        and low_name.endswith((".yml", ".yaml"))
+    )
+
+
+def _detect_infra_stacks_from_file(
+    filepath: str,
+    low_name: str,
+    stacks: set,
+    pkg_dep_keys: Optional[set] = None,
+) -> None:
+    """Best-effort detection of messaging and cache stacks from manifests and compose files."""
+    if low_name == "package.json":
+        if pkg_dep_keys:
+            if pkg_dep_keys & _NPM_MESSAGING_PKGS:
+                stacks.add("messaging")
+            if pkg_dep_keys & _NPM_CACHE_PKGS:
+                stacks.add("cache")
+        return
+
+    try:
+        with open(filepath, "r", encoding="utf-8", errors="ignore") as mf:
+            content = mf.read(_MAX_MANIFEST_SCAN_BYTES)
+    except OSError:
+        return
+
+    if _is_compose_filename(low_name):
+        for img_match in _COMPOSE_IMAGE_LINE_RE.finditer(content):
+            img_val = img_match.group(1)
+            if _COMPOSE_MESSAGING_RE.search(img_val):
+                stacks.add("messaging")
+            if _COMPOSE_CACHE_RE.search(img_val):
+                stacks.add("cache")
+        return
+
+    if _MESSAGING_DEP_RE.search(content):
+        stacks.add("messaging")
+    if _CACHE_DEP_RE.search(content):
+        stacks.add("cache")
+
+
 def _scan_tree_for_profile(
     scan_root: str,
     rel_prefix: str,
@@ -365,10 +445,14 @@ def _scan_tree_for_profile(
 
             if low in ("go.mod", "go.work"):
                 stacks.add("go")
+                _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks)
             elif low == "cargo.toml":
                 stacks.add("rust")
+                _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks)
             elif low.endswith(".csproj") or low.endswith(".sln") or low.endswith(".slnx"):
                 stacks.add("csharp")
+                if low.endswith(".csproj"):
+                    _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks)
             elif low == "package.json":
                 stacks.add("frontend")
                 try:
@@ -392,10 +476,14 @@ def _scan_tree_for_profile(
                                     stacks.add("playwright-e2e")
                             if dep_k in ("supertest", "pactum", "frisby"):
                                 dir_api_fws.add(dep_k)
+                        _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks, pkg_dep_keys=dep_keys)
                 except Exception:
                     pass
             elif low in ("pyproject.toml", "requirements.txt"):
                 stacks.add("python")
+                _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks)
+            elif _is_compose_filename(low):
+                _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks)
             elif low.endswith(".sql"):
                 stacks.add("sql")
             elif low.endswith(".spec.md") or low == "service_spec.md":

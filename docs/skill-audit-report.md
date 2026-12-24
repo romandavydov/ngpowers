@@ -1,17 +1,18 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 18:09:46 UTC
-- **Skills Audited:** 55
-- **Summary:** PASS `55` | WARN `0` | FAIL `0` | Average Score **100/100**
+- **Generated:** 2026-12-24 18:25:06 UTC
+- **Skills Audited:** 57
+- **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `19`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1129 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 18 | 27599 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 8358 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 1290 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 18 | 31817 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 9868 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `snyk-agent-scan` | Not Installed | `-` | 0 | 0 ms | `python -m pip install --upgrade snyk-agent-scan` |
 
 ## 2. Skill Scorecard
 
@@ -20,18 +21,19 @@
 | `ngpowers-agent-installer` | **PASS** | 100 | 100 | 100 | 100 | 100 | 90 | 187 | 0 |
 | `ngpowers-agent-team` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 168 | 0 |
 | `ngpowers-api-specs-builder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 165 | 0 |
-| `ngpowers-architecture-resilience-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 199 | 0 |
+| `ngpowers-architecture-resilience-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 171 | 0 |
 | `ngpowers-artifact-reverse-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 192 | 0 |
 | `ngpowers-audit` | **PASS** | 100 | 100 | 100 | 100 | 100 | 75 | 190 | 0 |
 | `ngpowers-board` | **PASS** | 100 | 100 | 100 | 100 | 100 | 51 | 174 | 0 |
 | `ngpowers-bootstrap` | **PASS** | 100 | 100 | 100 | 100 | 100 | 68 | 181 | 0 |
 | `ngpowers-bundle-optimizer` | **PASS** | 100 | 100 | 100 | 100 | 100 | 129 | 216 | 0 |
 | `ngpowers-business-alignment` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 160 | 0 |
+| `ngpowers-caching` | **PASS** | 100 | 100 | 100 | 100 | 100 | 54 | 159 | 0 |
 | `ngpowers-changelog-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 151 | 0 |
 | `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 179 | 0 |
 | `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 112 | 177 | 0 |
 | `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 163 | 0 |
-| `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 171 | 0 |
+| `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 179 | 0 |
 | `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 96 | 186 | 0 |
 | `ngpowers-design` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 208 | 0 |
 | `ngpowers-diagnostics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 165 | 0 |
@@ -45,7 +47,8 @@
 | `ngpowers-go-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 200 | 0 |
 | `ngpowers-grill-me` | **PASS** | 100 | 100 | 100 | 100 | 100 | 41 | 182 | 0 |
 | `ngpowers-js-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 69 | 220 | 0 |
-| `ngpowers-learn` | **PASS** | 100 | 100 | 100 | 100 | 100 | 57 | 180 | 0 |
+| `ngpowers-learn` | **PASS** | 100 | 100 | 100 | 100 | 100 | 88 | 168 | 0 |
+| `ngpowers-messaging` | **PASS** | 100 | 100 | 100 | 100 | 100 | 52 | 167 | 0 |
 | `ngpowers-mutation-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 84 | 170 | 0 |
 | `ngpowers-pgo-performance` | **PASS** | 100 | 100 | 100 | 100 | 100 | 61 | 192 | 0 |
 | `ngpowers-plan` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 220 | 0 |
@@ -66,11 +69,11 @@
 | `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 163 | 0 |
 | `ngpowers-security-ciso` | **PASS** | 100 | 100 | 100 | 100 | 100 | 88 | 180 | 0 |
 | `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 40 | 159 | 0 |
-| `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 180 | 0 |
+| `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 199 | 0 |
 | `ngpowers-ui-ux-brandbook-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 169 | 0 |
 | `ngpowers-update` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 187 | 0 |
 | `ngpowers-verify` | **PASS** | 100 | 100 | 100 | 100 | 100 | 125 | 174 | 0 |
-| `ngpowers-webapp-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 61 | 202 | 0 |
+| `ngpowers-webapp-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 191 | 0 |
 | `ngpowers-worktrees` | **PASS** | 100 | 100 | 100 | 100 | 100 | 129 | 175 | 0 |
 
 ## 3. Detailed Findings

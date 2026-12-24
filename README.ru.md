@@ -92,7 +92,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 | :--- | :--- | :--- |
 | **Turn-0 накладные MCP** | Сырые схемы MCP-тулов грузятся в каждый промпт | **`0` MCP-тулов** (`mcp_mode: off` по умолчанию); опционально `resources` (`5` URI) или `bridge` (`1` тул `ngpowers_cli` `<= 1500 B`) |
 | **Крупные файлы и логи** | Файлы `>300` строк и логи сборок забивают контекст | **`-70–85%` токенов** за счёт AST `ngpowers repo-skeletonizer`, `code-map`, `context-slice` и `triage-*` дайджестов |
-| **Слой инструкций** | Длинные промпты и раздутый штат агентов | **`-41%` токенов** за счёт EN Agent Layer (`55` `SKILL.md` + `RULES.md`) и `agent_roster: lean` (`<= 5` субагентов) |
+| **Слой инструкций** | Длинные промпты и раздутый штат агентов | **`-41%` токенов** за счёт EN Agent Layer (`57` `SKILL.md` + `RULES.md`) и `agent_roster: lean` (`<= 5` субагентов) |
 | **Синхронизация спецификаций** | Статичные `docs/` тихо устаревают после коммитов | **Zero Spec Drift** через слияние `.delta.md` (`sync-delta-spec`), `detect-spec-drift` и `check-doc-slop --parity` |
 | **Тесты и безопасность** | Пропущенные ассерты, слабые проверки, тихие ошибки | **Test Honesty (`<0.5s`)**, `traceability`, diff-`mutate`, Risk-Adaptive CISO (до ASVS `L3`) и `Circuit Breaker` (`5` попыток) |
 | **Эксплуатация** | Хаотичный дебаг и небезопасные правки прода | **AI-PSLC** (`R0–R5` ACP-гейты), `<40`-строчный `ops-triage`, YAML-ранбуки и `Kill-Switch` |
@@ -111,7 +111,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 | **Командный SDD 2.0** | `pdlc-standard` | Фазы `0–4`, живые `.delta.md`-спецификации, параллельные волны и полные гейты | [Сайт](https://ngpowers.dev/docs/tracks/team-sdd-2/) · [Кейс 02](docs/cases/02-full-pdlc-feature-lifecycle.ru.md) |
 | **Ops и CISO-контроль** | `pslc-supervised` | `R2` HITL-одобрения, YAML-ранбуки, ops-триаж и модель угроз CISO | [Сайт](https://ngpowers.dev/docs/tracks/ops-ciso-guardrails/) · [Кейс 05](docs/cases/05-pslc-only-ops-triage-and-runbooks.ru.md) |
 
-### Все 10 пресетов (`55` навыков, MCP 2.0 `off` по умолчанию)
+### Все 10 пресетов (`57` навыков, MCP 2.0 `off` по умолчанию)
 
 | Пресет | Контур | Глубина / ACP | Навыки | MCP 2.0 (`off` \| `resources` \| `bridge`) | Для чего лучше |
 | :--- | :---: | :---: | :---: | :---: | :--- |

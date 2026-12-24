@@ -68,6 +68,26 @@ _SECURITY_CARD_MAP: Dict[str, str] = {
     "javascript": "js-ts-react.md",
     "react": "js-ts-react.md",
     "nextjs": "js-ts-react.md",
+    "sql": "sql.md",
+    "postgres": "sql.md",
+    "postgresql": "sql.md",
+    "mysql": "sql.md",
+    "mariadb": "sql.md",
+    "sqlite": "sql.md",
+    "clickhouse": "sql.md",
+    "timescaledb": "sql.md",
+    "scylladb": "sql.md",
+    "typesense": "sql.md",
+    "messaging": "messaging.md",
+    "kafka": "messaging.md",
+    "nats": "messaging.md",
+    "jetstream": "messaging.md",
+    "rabbitmq": "messaging.md",
+    "cache": "caching.md",
+    "caching": "caching.md",
+    "redis": "caching.md",
+    "valkey": "caching.md",
+    "nats-kv": "caching.md",
 }
 
 _STACK_SKILL_MAP: Dict[str, str] = {
@@ -85,6 +105,16 @@ _STACK_SKILL_MAP: Dict[str, str] = {
     "python": "ngpowers-python",
     "py": "ngpowers-python",
     "sql": "ngpowers-sql",
+    "messaging": "ngpowers-messaging",
+    "kafka": "ngpowers-messaging",
+    "nats": "ngpowers-messaging",
+    "jetstream": "ngpowers-messaging",
+    "rabbitmq": "ngpowers-messaging",
+    "cache": "ngpowers-caching",
+    "caching": "ngpowers-caching",
+    "redis": "ngpowers-caching",
+    "valkey": "ngpowers-caching",
+    "nats-kv": "ngpowers-caching",
 }
 
 _TRIAGE_CMD_MAP: Dict[str, str] = {

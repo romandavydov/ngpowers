@@ -273,6 +273,18 @@ skills:
     min_depth: standard
     stack: sql
     addon: null
+  ngpowers-messaging:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: messaging
+    addon: null
+  ngpowers-caching:
+    pack: stacks
+    subscope: delivery
+    min_depth: lite
+    stack: cache
+    addon: null
 
   ngpowers-pslc-service-readiness:
     pack: pslc

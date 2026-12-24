@@ -40,7 +40,7 @@ ngpowers security-surface --full --output-dir .ngpowers/security --json
 - **Risk-Adaptive CISO (`security.risk_adaptive: true`):** Inspect `summary.risk_profile` and `summary.recommended_strictness` in `coverage_ledger.json`. High-risk diffs (touching `auth`/`crypto`/`iam`/`sql`/`k8s`/`trading`/`execution`/`payment` paths, `high_risk` attack surface units, or `removed_security_controls`) require full **`maximum` (ASVS L3 6-phase)**; routine UI/CSS/refactor/docs diffs may use `recommended_strictness` (`balanced`/`minimal`) with `--strictness adaptive` (fail-closed back to `maximum` whenever high-risk paths or removed controls exist).
 - Inspect `.ngpowers/security/attack_surface.json` and `.ngpowers/security/coverage_ledger.json`.
 - **Mandatory Differential Check:** Review every entry in `removed_security_controls` (deleted auth, role, owner, tenant, validation, timeout, or `if err != nil` lines in `git diff`).
-- Load the matching stack invariant cards from [`templates/security/INDEX.md`](../../templates/security/INDEX.md) (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`).
+- Load the matching stack invariant cards from [`templates/security/INDEX.md`](../../templates/security/INDEX.md) (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `sql.md`, `messaging.md`, `caching.md`, `devops.md`, `qa.md`).
 
 ### Phase 2: Coverage-Led Semantic Hunting (4 Adversarial Hunters)
 Audit **100% of `high_risk` and `medium_risk` units** in `coverage_ledger.json` (in `maximum`; `100% high_risk` in `balanced`) across all 4 attack classes — spawn parallel subagents when supported, or execute all 4 lenses sequentially in `org_mode=solo`. Detailed playbooks: [`references/hunting_playbooks.md`](references/hunting_playbooks.md).
@@ -85,4 +85,4 @@ ngpowers validate-security-audit \
 - 4-Hunter Playbooks (IDOR, Multi-Step Taint, Business Logic/Race, Differential): [`references/hunting_playbooks.md`](references/hunting_playbooks.md)
 - Skeptic FP-Check, Variant Analysis & `security_audit.json` Schema: [`references/fp_check_and_variants.md`](references/fp_check_and_variants.md)
 - OWASP ASVS 5.0 (L3 Default) & Agentic/MCP/Skill Supply-Chain Security: [`references/asvs_and_agentic_security.md`](references/asvs_and_agentic_security.md)
-- Stack-Specific Invariants (7 stacks, 96+ rules): [`templates/security/INDEX.md`](../../templates/security/INDEX.md)
+- Stack-Specific Invariants (10 stacks, 135+ rules): [`templates/security/INDEX.md`](../../templates/security/INDEX.md)

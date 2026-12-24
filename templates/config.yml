@@ -22,7 +22,7 @@ profile:
   agent_roster: "lean" # lean (<= 4 stack-relevant subagent profiles) | full (all 9 roles)
   include_admin_skills: false # true mounts 5 meta/admin skills (bootstrap, skill-creator, update, etc.)
   language: "en" # en (default) | ru | custom locale code — controls artifact language, CLI generators, and default template pack
-  stacks: [] # Enabled stack skill packs, e.g. ["go", "rust", "csharp", "frontend", "python", "sql"]
+  stacks: [] # Enabled stack skill packs, e.g. ["go", "rust", "csharp", "frontend", "python", "sql", "messaging", "cache"]
   addons: [] # Optional orthogonal addons, e.g. ["events"]
   ides: [] # Target IDE integrations mounted by installer (antigravity, cursor, claude, vscode, opencode)
 

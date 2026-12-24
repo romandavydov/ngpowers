@@ -1,6 +1,6 @@
 ---
 name: ngpowers-db-migration-verifier
-description: 'Validate database migrations, indexes, and SQL queries for Zero-Downtime DDL, reversibility, and EXPLAIN plans. Triggers: db migration, zero-downtime ddl, explain analyze.'
+description: 'Validate DB migrations, indexes, and SQL queries for Zero-Downtime DDL, rollbacks, and EXPLAIN plans. Triggers: db migration, zero-downtime ddl, explain analyze, миграции.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -9,6 +9,8 @@ metadata:
 # DB Migration Verifier
 
 Guide for `agent-dba` to audit SQL migrations and query performance, preventing table locks, data loss, and indexing defects across relational and time-series databases (PostgreSQL, MySQL, SQLite, TimescaleDB, ClickHouse).
+
+*Boundary:* For authoring SQL queries, physical schemas, and dialect-specific data types, follow `ngpowers-sql` *(when enabled by profile)*.
 
 ## 1. Zero-Downtime DDL & Migration Safety
 

@@ -33,7 +33,7 @@ flowchart TD
 
 ## 2. Matrix of All 10 Presets
 
-| Preset | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Skills (of 55) | MCP 2.0 Mode | Case Link |
+| Preset | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Skills (of 57) | MCP 2.0 Mode | Case Link |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **11** | `off` / `resources` / `bridge` | [Case 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 | **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `off` / `resources` / `bridge` | [Case 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
@@ -46,7 +46,7 @@ flowchart TD
 | **`e2e-standard`** | `e2e` | `standard` / `all` | `R2` | **31** | `off` / `resources` / `bridge` | [Case 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Case 7: AI PO](cases/07-ai-product-owner-continuous-discovery.md) |
 | **`e2e-strict`** | `e2e` | `strict` / `all` | `R3` | **32** | `off` / `resources` / `bridge` | [Case 6: Full E2E](cases/06-full-e2e-pdlc-pslc-bridge.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 
-> The remaining skills up to `55` belong to the `admin`/meta pack (`+5` skills when `include_admin_skills: true`, default `false` to preserve Turn-0 budget), language/domain packs (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-playwright-e2e`), and orthogonal addons (`events`: `ngpowers-events-setup`, `ngpowers-events-ops`; `board`: `ngpowers-board`), activated via `.ngpowers/profile.yml` or repository auto-detection.
+> The remaining skills up to `57` belong to the `admin`/meta pack (`+5` skills when `include_admin_skills: true`, default `false` to preserve Turn-0 budget), language/domain packs (`ngpowers-go*`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-python`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-messaging`, `ngpowers-caching`, `ngpowers-playwright-e2e`), and orthogonal addons (`events`: `ngpowers-events-setup`, `ngpowers-events-ops`; `board`: `ngpowers-board`), activated via `.ngpowers/profile.yml` or repository auto-detection.
 
 ---
 

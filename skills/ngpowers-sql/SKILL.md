@@ -1,56 +1,65 @@
 ---
 name: ngpowers-sql
-description: 'SQL query, schema design, indexing, and migration standard for PostgreSQL, MySQL/MariaDB, SQLite, and ClickHouse. Triggers: sql, postgres, sqlite, миграции, запросы.'
+description: 'SQL, CQL & search schemas/indexing (PostgreSQL, TimescaleDB, MySQL, SQLite, ClickHouse, ScyllaDB, Typesense). Triggers: sql, postgres, mysql, sqlite, clickhouse, scylladb, typesense, схема бд.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
 ---
 
-# SQL Development & Schema Design (`ngpowers-sql`)
+# SQL, CQL & Search Schema Design (`ngpowers-sql`)
 
-## Overview
+Engineering standard for safe queries, physical schemas, data types, and indexes across **PostgreSQL**, **TimescaleDB**, **MySQL / MariaDB**, **SQLite**, **ClickHouse**, **ScyllaDB (CQL)**, and **Typesense**.
 
-Universal engineering standards for safe, high-performance SQL queries, relational/analytical schemas, and migrations across **PostgreSQL**, **MySQL / MariaDB**, **SQLite**, and **ClickHouse**.
+## Preconditions (Read-Before-Assume)
 
-Before writing SQL, MUST inspect the target DBMS, existing migrations (`db/migrations/`, `migrations/`, `schema.sql`), and repository formatting conventions.
+Before authoring queries, DDL, or collection schemas, **MUST** inspect:
+1. Target engine **and major version** (from configs, `docker-compose`, drivers, or repository docs).
+2. Existing migrations/schemas (`migrations/`, `db/migrations/`, `schema.sql`, CQL/JSON schemas), ORM/query builder, and repository casing (`UPPERCASE` SQL keywords default; match repo style if `lowercase`).
 
----
+## Engine Routing (Progressive Disclosure)
 
-## 1. Universal SQL Query Rules
+Read **ONLY** the reference file matching the target engine before writing engine-specific DDL or queries:
 
-- **Explicit column lists instead of `SELECT *`:** Production queries MUST enumerate required columns (`SELECT id, email, status, created_at FROM users ...`). Prevents struct-scan breakage on schema evolution, reduces network payload, and enables Index-Only Scans.
-- **100% parameterization (SQLi defense):** MUST NOT concatenate user input via string interpolation (`fmt.Sprintf`, `f"..."`). Use positional or named placeholders (`$1, $2` in PostgreSQL, `?` in MySQL/SQLite, `@param` in SQL Server/Dapper). Dynamic `ORDER BY` columns MUST be validated against a strict allow-list.
-- **Readability & CTEs:** Prefer CTEs (`WITH ... AS (...)`) over deeply nested subqueries. Follow repository casing (default: `UPPERCASE` SQL keywords, `snake_case` table/column identifiers; follow `lowercase` if established in the repo).
-- **Mandatory pagination & limits:** Every list query MUST enforce an upper `LIMIT`. For large tables, prefer **Keyset / Cursor pagination** (`WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT $3`) over deep `OFFSET` (which degrades linearly).
+| Target Engine | Reference Guide | Load When |
+|---|---|---|
+| **PostgreSQL** (`14-19`) | [references/postgresql.md](references/postgresql.md) | `IDENTITY`, `uuidv7()`, RLS, partial/`INCLUDE` indexes, `REPACK` |
+| **TimescaleDB** (PG ext) | [references/timescaledb.md](references/timescaledb.md) | Hypertables, `chunk_time_interval`, columnstore, C-Aggs, retention |
+| **MySQL 8.4/9.x / MariaDB 11.8+** | [references/mysql-mariadb.md](references/mysql-mariadb.md) | `AUTO_INCREMENT`, `BINARY(16)` UUIDv7, `utf8mb4`, `ALGORITHM=INSTANT` |
+| **SQLite** (`3.37-3.55+`) | [references/sqlite.md](references/sqlite.md) | `WAL`, `synchronous`, per-connection pragmas, `STRICT`, `ALTER TABLE` |
+| **ClickHouse** (`26.8 LTS+`) | [references/clickhouse.md](references/clickhouse.md) | `MergeTree`, `{name:Type}`, `async_insert`, native `JSON`, lightweight deletes |
+| **ScyllaDB** (CQL) | [references/scylladb.md](references/scylladb.md) | Tablets, partition/clustering keys, tombstones, TTL, prepared statements |
+| **Typesense** (Search API) | [references/typesense.md](references/typesense.md) | Explicit schemas, `filter_by`, scoped API keys, aliases, JSONL import |
 
----
+## 1. Universal Query & Security Rules
 
-## 2. Schema Design, Data Types & Indexing
+- **Explicit column lists:** MUST enumerate required columns in production queries (`MUST NOT` use `SELECT *`). Prevents scan breakage on schema evolution, reduces payload, and enables covering/columnar reads.
+- **100% parameterization (injection defense):** MUST NOT interpolate or concatenate user values via string formatting (`f"..."`, `fmt.Sprintf`, template literals) - including inside ORM raw escapes (`.raw()`, `.SqlQuery()`, `sequelize.query()`). Use engine placeholders: `$1, $2` (PostgreSQL/TimescaleDB), `?` (MySQL/MariaDB/SQLite), `{name:Type}` (ClickHouse), prepared statements (ScyllaDB CQL), or validated `filter_by` builders (Typesense).
+- **Dynamic identifier allow-list:** Value placeholders cannot bind identifiers. **ALL** dynamic `table`, `column`, `schema`, `ORDER BY` column, and `ASC`/`DESC` tokens MUST be validated against a strict hardcoded allow-list (in ClickHouse, bind validated identifiers with `{col:Identifier}`).
+- **Bounded pagination:** Every list query MUST enforce an upper `LIMIT`. For large relational tables, prefer **Keyset / Cursor pagination** (`WHERE (created_at, id) < (...) ORDER BY created_at DESC, id DESC LIMIT ...`) backed by a matching composite index `(created_at, id)` over deep `OFFSET`.
+- **Readability & batching:** Prefer CTEs (`WITH ...`) over deeply nested subqueries where readability improves (verify execution plans on hot paths). Avoid N+1 query loops - batch via `IN` / `ANY($1)` / `JOIN`.
 
-### Primary Keys, Money & Time
-- **Primary keys (`PRIMARY KEY`):**
-  - **PostgreSQL / MySQL:** Use `BIGINT GENERATED ALWAYS AS IDENTITY` (`BIGSERIAL`) or time-ordered **`UUIDv7`** (avoid random `UUIDv4` in write-heavy clustered B-Tree indexes due to page fragmentation).
-  - **SQLite:** Use `INTEGER PRIMARY KEY` (`ROWID` alias) or compact text IDs with `STRICT` tables.
-- **Monetary & financial values:** MUST NOT use `FLOAT` / `REAL` / `DOUBLE PRECISION`. Use `NUMERIC(precision, scale)` / `DECIMAL` or integer `BIGINT` minor units (cents, ticks).
-- **Timestamps:** Store strictly in UTC:
-  - **PostgreSQL:** `TIMESTAMPTZ NOT NULL DEFAULT NOW()`.
-  - **SQLite:** ISO-8601 UTC strings (`strftime('%Y-%m-%dT%H:%M:%fZ')`) or `INTEGER` Unix epoch (ms).
+## 2. Universal Schema & Data Integrity
 
-### Indexing & Data Integrity
-- **Foreign key indexes:** Every `FOREIGN KEY` column MUST be indexed; otherwise parent `DELETE` / `UPDATE` integrity checks trigger full child `Seq Scan`s.
-- **Composite & partial indexes:** Design composite indexes strictly by leftmost-prefix order matching actual `WHERE` predicates and `ORDER BY`. In PostgreSQL/SQLite, use partial indexes (`CREATE INDEX ... WHERE status = 'pending'`) for active row subsets.
-- **Database-level constraints:** Enforce `NOT NULL`, `UNIQUE`, `FOREIGN KEY`, and `CHECK` (e.g., `CHECK (amount >= 0)`) directly in the schema so application bugs cannot persist invalid state.
+- **Primary keys:** Match engine mechanics via the reference guide - PG: `BIGINT GENERATED ALWAYS AS IDENTITY` or PG 18+ `uuidv7()`; MySQL/MariaDB: `BIGINT AUTO_INCREMENT` or `BINARY(16)` app-generated UUIDv7; SQLite: `INTEGER PRIMARY KEY`; ClickHouse: `MergeTree ORDER BY`; ScyllaDB: high-cardinality compound partition/clustering key; Typesense: explicit string `id` + alias swap.
+- **Monetary values:** MUST NOT use `FLOAT` / `REAL` / `DOUBLE PRECISION`. Use `NUMERIC(precision, scale)` / `DECIMAL` or `BIGINT` minor units paired with an ISO-4217 currency code.
+- **Timestamps:** Store strictly in UTC (`TIMESTAMPTZ` in PG/TimescaleDB, `DATETIME(6)` / `TIMESTAMP` in MySQL/MariaDB, ISO-8601 UTC or epoch ms in SQLite, `DateTime64(3, 'UTC')` in ClickHouse).
+- **Constraints & FK indexes:** On relational OLTP engines, index every referencing `FOREIGN KEY` column and enforce `NOT NULL`, `UNIQUE`, and `CHECK` (e.g., `CHECK (amount >= 0)`) at the schema layer.
 
----
+## 3. Security & Execution Guardrails
 
-## 3. DBMS-Specific Rules
+- **Security card:** MUST follow [SQL/DB security invariants](../../templates/security/sql.md) for SQL/CQL/Search code and migrations.
+- **Least privilege:** Bind analytical, read-only, and agentic queries to restricted `SELECT`-only roles, read replicas, or server-minted scoped search keys.
+- **No unapproved destructive ops:** MUST NOT execute destructive DDL/DML (`DROP`, `TRUNCATE`, unguarded `DELETE`/`UPDATE`) against staging/production without explicit human approval and verified backups.
+- **Timeouts & pooling:** Set explicit lock/statement timeouts (`lock_timeout`, `statement_timeout`, or engine equivalent) on migrations and long-running queries; always access databases through bounded connection pools.
 
-- **PostgreSQL:**
-  - Use `FOR UPDATE SKIP LOCKED` for concurrent job-queue workers.
-  - Use `INSERT INTO ... ON CONFLICT (...) DO NOTHING / DO UPDATE` for idempotent writes.
-  - Partition high-volume tables by time/range (`PARTITION BY RANGE`).
-- **SQLite:**
-  - Enable `PRAGMA journal_mode = WAL;`, `PRAGMA busy_timeout = 5000;`, and `PRAGMA foreign_keys = ON;`.
-  - Declare tables with `STRICT` (SQLite 3.37+) for type enforcement.
-- **ClickHouse / Columnar OLAP:**
-  - Order `ORDER BY (tenant_id, toDate(ts), ...)` from low to high cardinality; MUST NOT run single-row `INSERT`s (always batch inserts).
+## 4. Verification, Boundaries & Failure Handling (Fail-Closed)
+
+- **Scope Boundaries:**
+  - For live migration audits, Zero-Downtime DDL, `Down` rollback verification, lock analysis, and `EXPLAIN ANALYZE` gates, delegate to `ngpowers-db-migration-verifier` *(when enabled by profile)*.
+  - For conceptual domain models, FSMs, and system architecture, follow `ngpowers-design` *(when enabled by profile)*.
+- **Verification:** Run `ngpowers triage-db <dir>` on SQL migration files *(checks destructive DDL, `TRUNCATE`, `VACUUM FULL`, non-concurrent `CREATE INDEX`, `NOT NULL` without `DEFAULT`/`NOT VALID`, and unindexed foreign keys; also run any project-configured linter such as `squawk`, `atlas migrate lint`, or `sqlfluff`)*.
+- **Failure Handling (Fail-Closed):**
+  - If target engine or major version cannot be determined from the repository, **STOP** and ask before emitting engine-specific DDL.
+  - If no live database engine is available, **MUST NOT** fabricate `EXPLAIN` plans, timings, or row counts - explicitly report the verification gap.
+  - If existing ORM/schema conventions conflict with a requested change, stop and clarify before modifying shared schema contracts.
+- **Output Contract:** State (1) target engine and version, (2) SQL/CQL/schema changes with required indexes/constraints, (3) verification command output or exact blocker, and (4) lock/rollback notes whenever DDL or collection schemas are changed.

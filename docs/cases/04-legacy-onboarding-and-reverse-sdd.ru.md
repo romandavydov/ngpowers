@@ -77,7 +77,7 @@ ngpowers owasp-scan --dir . --strict --json
 ngpowers triage-db db/migrations
 ```
 
-Рекомендации и проверочные инварианты по разбору найденных в CISO-скане проблем на Go/TS/Python/Rust/C# собраны в [индексе агентных инвариантов безопасности](../../templates/security/INDEX.md).
+Рекомендации и проверочные инварианты по разбору найденных в CISO-скане проблем на Go/TS/Python/Rust/C#/SQL/Messaging/Caching собраны в [индексе агентных инвариантов безопасности](../../templates/security/INDEX.md).
 
 ---
 

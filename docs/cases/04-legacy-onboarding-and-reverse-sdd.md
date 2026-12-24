@@ -77,7 +77,7 @@ ngpowers owasp-scan --dir . --strict --json
 ngpowers triage-db db/migrations
 ```
 
-Language-specific security remediation checklists (Go/TS/Python/Rust/C#) live in [Agent Security Invariants Index](../../templates/security/INDEX.md).
+Language-specific security remediation checklists (Go/TS/Python/Rust/C#/SQL/Messaging/Caching) live in [Agent Security Invariants Index](../../templates/security/INDEX.md).
 
 ---
 

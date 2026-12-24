@@ -61,7 +61,10 @@ class TestTelemetryRemote(unittest.TestCase):
         self.cache_dir = self.tmp / "cache"
         self.proj_dir = self.tmp / "secret_repo_xyz"
         (self.proj_dir / ".ngpowers").mkdir(parents=True, exist_ok=True)
-        (self.proj_dir / ".ngpowers" / "config.yml").write_text("version: '2.0'\n", encoding="utf-8")
+        (self.proj_dir / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\nnetwork:\n  connect_timeout_sec: 5\n  read_timeout_sec: 5\n",
+            encoding="utf-8",
+        )
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._old_cache = os.environ.get("NGPOWERS_CACHE_DIR")
         self._old_disable = os.environ.get("NGPOWERS_DISABLE_TELEMETRY")
@@ -369,6 +372,9 @@ class TestTelemetryRemote(unittest.TestCase):
                 if not dev_state["alive"]:
                     self.connection.close()
                     return
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > 0:
+                    self.rfile.read(length)
                 if not dev_state["post_ok"]:
                     self.send_response(503)
                     self.send_header("Content-Length", "0")
@@ -387,6 +393,9 @@ class TestTelemetryRemote(unittest.TestCase):
                 if not ru_state["alive"]:
                     self.connection.close()
                     return
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > 0:
+                    self.rfile.read(length)
                 ru_state["posts"] += 1
                 self.send_response(202)
                 self.send_header("Content-Length", "0")
@@ -408,8 +417,8 @@ class TestTelemetryRemote(unittest.TestCase):
             self.assertTrue(enqueue_cli_event("doctor", project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, spawn_worker=False))
             now_before = time.time()
             res1 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=client)
-            self.assertEqual(res1["status"], "flushed")
-            self.assertEqual(res1["mirror_used"], "ru")
+            self.assertEqual(res1["status"], "flushed", res1)
+            self.assertEqual(res1["mirror_used"], "ru", res1)
             store = MirrorStateStore(str(self.cache_dir))
             st = store.load()
             self.assertEqual(st["active_mirror"], "ru")
@@ -424,15 +433,15 @@ class TestTelemetryRemote(unittest.TestCase):
             dev_state["alive"] = True
             self.assertTrue(enqueue_cli_event("init", project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, spawn_worker=False))
             res2 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=client)
-            self.assertEqual(res2["status"], "deferred")
+            self.assertEqual(res2["status"], "deferred", res2)
             self.assertGreaterEqual(dev_state["probes"], 1)
             self.assertEqual(store.load()["active_mirror"], "dev")
 
             # 3. Next flush routes straight back to recovered .dev.
             dev_state["post_ok"] = True
             res3 = flush_telemetry_queue(project_root=str(self.proj_dir), cache_dir=str(self.cache_dir), env=env, client=client)
-            self.assertEqual(res3["status"], "flushed")
-            self.assertEqual(res3["mirror_used"], "dev")
+            self.assertEqual(res3["status"], "flushed", res3)
+            self.assertEqual(res3["mirror_used"], "dev", res3)
             self.assertGreaterEqual(dev_state["posts"], 1)
         finally:
             dev_srv.shutdown()

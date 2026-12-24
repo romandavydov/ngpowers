@@ -73,6 +73,10 @@ suppressions:
   rule_id: EXT-CS-PIPELINE_TAINT_FLOW
   path: references/asvs_and_agentic_security.md
   reason: Security audit checklist warns against remote shell pipe patterns.
+- skill: ngpowers-sql
+  rule_id: EXT-SP-EA3
+  path: SKILL.md
+  reason: ngpowers-sql intentionally documents scope delegation and triage-db verification.
 - skill: ngpowers-update
   rule_id: EXT-SP-PE1
   path: SKILL.md

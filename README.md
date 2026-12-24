@@ -92,7 +92,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 | :--- | :--- | :--- |
 | **Turn-0 MCP Overhead** | Raw MCP tool schemas loaded into every prompt | **`0` MCP tools** (`mcp_mode: off` default); opt-in `resources` (`5` URIs) or `bridge` (`1` `ngpowers_cli` tool `<= 1500 B`) |
 | **Large Files & Logs** | `>300`-line files and build logs flood context | **`-70–85%` tokens** via AST `ngpowers repo-skeletonizer`, `code-map`, `context-slice`, and `triage-*` digests |
-| **Instruction Layer** | Verbose prompts and bloated agent rosters | **`-41%` tokens** via EN Agent Layer (`55` `SKILL.md` + `RULES.md`) and `agent_roster: lean` (`<= 5` subagents) |
+| **Instruction Layer** | Verbose prompts and bloated agent rosters | **`-41%` tokens** via EN Agent Layer (`57` `SKILL.md` + `RULES.md`) and `agent_roster: lean` (`<= 5` subagents) |
 | **Spec Sync** | Static `docs/` silently drift behind commits | **Zero Spec Drift** via `.delta.md` merges (`sync-delta-spec`), `detect-spec-drift`, and `check-doc-slop --parity` |
 | **Tests & Security** | Skipped assertions, weak checks, silent errors | **Test Honesty (`<0.5s`)**, `traceability`, diff-`mutate`, Risk-Adaptive CISO (up to ASVS `L3`), and `Circuit Breaker` (`5` attempts) |
 | **Runtime Operations** | Ad-hoc debugging and unsafe production edits | **AI-PSLC** (`R0–R5` ACP gates), `<40`-line `ops-triage`, executable YAML runbooks, and `Kill-Switch` |
@@ -111,7 +111,7 @@ Start with the track matching your team today and grow smoothly without rewritin
 | **Team SDD 2.0** | `pdlc-standard` | Phases `0–4`, living `.delta.md` specs, parallel waves, full verify gates | [Web](https://ngpowers.dev/docs/tracks/team-sdd-2/) · [Case 02](docs/cases/02-full-pdlc-feature-lifecycle.md) |
 | **Ops & CISO Guardrails** | `pslc-supervised` | `R2` HITL approvals, YAML runbooks, ops triage, CISO threat modeling | [Web](https://ngpowers.dev/docs/tracks/ops-ciso-guardrails/) · [Case 05](docs/cases/05-pslc-only-ops-triage-and-runbooks.md) |
 
-### All 10 Presets (`55` skills, MCP 2.0 `off` by default)
+### All 10 Presets (`57` skills, MCP 2.0 `off` by default)
 
 | Preset | Contour | Depth / ACP | Skills | MCP 2.0 (`off` \| `resources` \| `bridge`) | Best For |
 | :--- | :---: | :---: | :---: | :---: | :--- |

@@ -38,7 +38,7 @@ Notes:
 | `e2e-standard` | `e2e` | `standard` / `all` | `R2` | `small_team` | `31` / `36` |
 | `e2e-strict` | `e2e` | `strict` / `all` | `R3` | `small_team` | `32` / `37` |
 
-Additional skills up to the full catalog (`55`) come from detected language/domain stacks (`go`, `rust`, `csharp`, `python`, `frontend`, `sql`, `playwright-e2e`) and optional addons (`events`, `board`).
+Additional skills up to the full catalog (`57`) come from detected language/domain stacks (`go`, `rust`, `csharp`, `python`, `frontend`, `sql`, `messaging`, `cache`, `playwright-e2e`) and optional addons (`events`, `board`).
 
 ## 3. CLI Flags (`ngpowers/cli/installer.py`)
 

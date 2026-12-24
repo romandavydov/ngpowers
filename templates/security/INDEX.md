@@ -11,6 +11,9 @@ Load ONLY the stack file matching the modified files or PR scope during coding, 
 | **Rust** (`*.rs`, `Cargo.toml`) | [rust.md](./rust.md) | `ngpowers triage-security cargo-audit`, `cargo-deny`, `owasp-scan` |
 | **C# / .NET** (`*.cs`, `*.csproj`) | [csharp.md](./csharp.md) | `ngpowers triage-security dotnet-vuln`, `owasp-scan` |
 | **Python / AI / MCP** (`*.py`, `pyproject.toml`) | [python.md](./python.md) | `ngpowers triage-security bandit`, `pip-audit`, `owasp-scan` |
+| **SQL / DB / Search** (`*.sql`, `migrations/`, CQL, Typesense) | [sql.md](./sql.md) | `ngpowers triage-db`, `ngpowers triage-security owasp-scan` |
+| **Messaging / Event-Driven** (Kafka, NATS JetStream, Outbox, DLQ) | [messaging.md](./messaging.md) | `ngpowers triage-security owasp-scan`, `ngpowers code-review` |
+| **Caching / Hot-Data KV** (Redis, Valkey, NATS KV, locks) | [caching.md](./caching.md) | `ngpowers triage-security owasp-scan`, `ngpowers code-review` |
 
 ## Universal Gate (All Stacks)
 - Run `ngpowers owasp-scan` (or `ngpowers triage-security owasp-scan`) before finishing Verify / Code Review.

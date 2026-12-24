@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-24T18:19:22.888948+00:00",
+  "generated_at": "2026-12-24T18:24:49.347422+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
       "SKILL.md": "6a00b30475a8593d2cbb1fb0300329f9517f9d80fe9de355f3db8301a95978c1",
-      "references/cli-and-ides.md": "44efb4ba61122f66f7330c98493194f07882caadf01f73faa6404117ec17e3b7"
+      "references/cli-and-ides.md": "32f9a32ccbc42962f08fc578cf52a47eb96a42fbef32ded9d8f1534495406fe6"
     },
     "ngpowers-agent-team": {
       "SKILL.md": "716ae63371c2941453364249b842297738eaa4c9a146d91598d72cac858c130f",
@@ -14,7 +14,7 @@
       "SKILL.md": "d354494b133b6d4462df0dd4a8330c575b8b0ff8a183c27099c26dda2c79489d"
     },
     "ngpowers-architecture-resilience-audit": {
-      "SKILL.md": "5dde08bbeb3498aae8545575193fcfc1ae5a39a5cf9a67def35d09d56f41e384"
+      "SKILL.md": "f135dcfda6132be169ab8660724ac35595a0c23e1058f243fe361a9b18f1be51"
     },
     "ngpowers-artifact-reverse-generator": {
       "SKILL.md": "895841c2c119e676a462d95eff61bfaf1be0235b17129efa59171ee8d2f63777"
@@ -42,11 +42,16 @@
     "ngpowers-business-alignment": {
       "SKILL.md": "cb078c2d66d5dd9e43888e8d7fcbb7695550189b6df763b1945c29e15c1cce8c"
     },
+    "ngpowers-caching": {
+      "SKILL.md": "2bf28b8c8718fe92ea9df8f02fb39ac35b3bc202cc9b2e0fb09c47a098707b4f",
+      "references/nats-kv.md": "3fef79dff5b8c59429283c95983e9beb042039cc399a1e7629c89e4279931355",
+      "references/redis-valkey.md": "dc44a744591ed73110c67837934e3958c0e19b3e6f4e345fd8a2c6cbcd6d5e68"
+    },
     "ngpowers-changelog-generator": {
       "SKILL.md": "73ae00a8d2174a8e2717450e4d9382e98ca7c14abe0ed6bcd2ecee74c6e39eb4"
     },
     "ngpowers-code-review": {
-      "SKILL.md": "2ae8d65ab9fb2907ea634d9e02fd3464a24269b663e8189f28fd7883a3f4cfbe"
+      "SKILL.md": "1a490ab16cf1322b0868d91e3373970c82476722e2ce323d9194ee2c02830723"
     },
     "ngpowers-coder": {
       "SKILL.md": "e0f76f0efb9f0696655e6ccae948ba1d28699b5d5be9ce49b41c5703d307aa59"
@@ -58,7 +63,7 @@
       "references/testing-and-domain-invariants.md": "da6d86cffe6b403eceab5fb4066a049bd596d2af7acde1b78f2b2fad566e0cf3"
     },
     "ngpowers-db-migration-verifier": {
-      "SKILL.md": "08f4b3b27423d23346a188e0f7c37a817e131cd6371c72d7bf5c5eeae8168fda"
+      "SKILL.md": "7d86775ebad1ed4a976fde32632e73f6fe1b41f8de6b498317db086e35b8fbcf"
     },
     "ngpowers-decompose": {
       "SKILL.md": "b92df03ef174c704e18652e60437e02d372499cb8d2c362298481426deb2c5cf",
@@ -111,6 +116,11 @@
     "ngpowers-learn": {
       "SKILL.md": "05a4f04a75d548d565d0542f252a71f782c668797332717d7957bc6d3997fdf2",
       "references/proposal_template.md": "27f123b78097e51ce64380c9f6048c8d6ba7accc5740cb96da6370f1afa58546"
+    },
+    "ngpowers-messaging": {
+      "SKILL.md": "e75fea32db96007cc0ad91be881e3797c7ba2bb9a5741277bfc7649768698949",
+      "references/kafka.md": "b023ab47b5b8507635928b9e380cadeab43d81525992343a5514a7251dab03c5",
+      "references/nats-jetstream.md": "8f8f6cf7af74601d89d4b4a29c8af684a0b9e862d693664cc4f0a4417d547567"
     },
     "ngpowers-mutation-testing": {
       "SKILL.md": "a9b93dfbdff00f2e0bb89dae74cdf4102a1a107492a10f48b98753da6ea54071",
@@ -179,7 +189,7 @@
       "SKILL.md": "3ccd92364d19833f269e8189b2f896b06b33e08c94eb2f8314768b152515c296"
     },
     "ngpowers-security-ciso": {
-      "SKILL.md": "f6c767884deddc4fa71e587868f02a505ac60334d1a9254add5decb6d667183d",
+      "SKILL.md": "273465d8f7705ee79dc622f2db4613246b4e88c31cdc033645041859e73c0715",
       "references/asvs_and_agentic_security.md": "309f65abbe264220a2b3ba53cd04191179156b8155b1171483d04bfa30ed0167",
       "references/fp_check_and_variants.md": "b43a203513e7d5e0fd4a4cb6350aa3d86bd71a3af9365cf5678dfdeab3f7080b",
       "references/hunting_playbooks.md": "053975c49bc46a4388384faf54a18e967d4dbf033c6cc87e3d9e8f8acbb175c9"
@@ -189,7 +199,14 @@
       "references/authoring-checklist.md": "2e38f7d10d246c8f9cd4ecb0f3588520487457295fb04239a0e7c87ffbea7388"
     },
     "ngpowers-sql": {
-      "SKILL.md": "3ffd6a2cce1883ae5ebffe2e6355ab8635d91bd025b6a1e2ebb27718cefa8656"
+      "SKILL.md": "a93212ffc2ee122d19eb5aac9dbba462411a4799c3bf660cd28172e537240420",
+      "references/clickhouse.md": "d1072008cca114cc2d80b4fe2ba03ed8a21d1d914babf14e82329eb83f0449c6",
+      "references/mysql-mariadb.md": "b897de6f033211c2b64ef2bc89041631c74fe0944c14a35560fa2a6031083a64",
+      "references/postgresql.md": "b6f6a430e08ebcff0dc4a46ad2e77d1d2c0e9dd9ef5564f142eda5adae6c53b2",
+      "references/scylladb.md": "829cedf058eadb42091ac8038a72595faaf2b5b6eefd05d7a6162532bdb955f9",
+      "references/sqlite.md": "12db991baa808db5267e2d93ec19b4a5d7ff6e7ffb34b47a862c462d8a664973",
+      "references/timescaledb.md": "01c9135c4df2ea1a989c9c3a9303bb4ff0e78759a5d069d62e056e2432c7f0b4",
+      "references/typesense.md": "35d76d273660189508d6ac9a85e32df0084d9f45ecf3f3cfbec870d7dbe963ed"
     },
     "ngpowers-ui-ux-brandbook-testing": {
       "SKILL.md": "3bc9e0768019f934b61005a2ae4562572b818ad41df1a1ffed4559d5f01a75fa"
