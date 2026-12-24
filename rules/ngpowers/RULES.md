@@ -56,7 +56,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 - **Task State (`<component_dir>/.ngpowers/`):** `state.db` and phase checklists.
 - **Monorepo Master Index (`<PROJECT_ROOT>/service_spec.md`):** Global spec index linking directly to each component spec (e.g., `[Catalog Service](services/catalog-svc/service_spec.md)`).
 
-### PSDD Spec Maintenance Protocol
+### SDD 2.0 Spec Maintenance Protocol
 1. **Sync on Archive / Commit:** When adding packages or key architectural modules (Phase 3 Coder / Phase 4 Verify / Git Commit), the agent MUST update `<component_dir>/service_spec.md`.
 2. **Deep Recursive Topology:** Record all functional subpackages (e.g., `internal/repository/postgres/`, `internal/usecase/auth/`, `src/features/auth/ui/`) and key implementation files (`main.go`, `config.go`, Use Cases, Repositories, Handlers, Features, Widgets) with clickable `file:///...` links. Exclude generated code (`*.pb.go`), tests (`*_test.go`), mocks, and trivial DTOs.
 3. **Read-Before-Describe (Ground Truth):** When a component imports a shared workspace package (e.g., `pkg/auth`, `libs/crypto`), NEVER guess protocols or algorithms. Read the actual source files on disk first.

@@ -130,8 +130,10 @@ target_spec: services/identity-svc/specs/session_auth.spec.md
 
 ```yaml
 specs:
-  topology: "co-located"       # "co-located" (в сервисах) или "centralized" (в specs/)
-  granularity: "capability"    # "capability" (модули) или "service_monolith" (один файл)
-  root_dir: "specs"            # Используется при centralized топологии
-  active_docs_dir: "docs/active"
+  topology: "capability"          # "capability" (specs/*.spec.md), "co-located" (service_spec.md) или "centralized" (specs/<service>/)
+  strict_validation: true         # Требовать YAML frontmatter и обязательные разделы в validate-spec
+  enforce_rfc2119_must: false     # Требовать ключевые слова RFC-2119 MUST/SHALL/SHOULD в сценариях
+
+documentation:
+  active_dir: "docs/active"       # Дельта-спеки задач (<TASK-ID>/<capability>.delta.md)
 ```

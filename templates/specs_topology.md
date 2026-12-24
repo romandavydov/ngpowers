@@ -130,8 +130,10 @@ Declare topology in project config:
 
 ```yaml
 specs:
-  topology: "co-located"       # "co-located" (inside services) or "centralized" (under specs/)
-  granularity: "capability"    # "capability" (modules) or "service_monolith" (single file)
-  root_dir: "specs"            # Used when topology is centralized
-  active_docs_dir: "docs/active"
+  topology: "capability"          # "capability" (specs/*.spec.md), "co-located" (service_spec.md), or "centralized" (specs/<service>/)
+  strict_validation: true         # Enforce YAML frontmatter and required sections in validate-spec
+  enforce_rfc2119_must: false     # Require RFC-2119 MUST/SHALL/SHOULD keywords in spec scenarios
+
+documentation:
+  active_dir: "docs/active"       # Task delta specs (<TASK-ID>/<capability>.delta.md)
 ```
