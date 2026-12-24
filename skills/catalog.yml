@@ -198,7 +198,7 @@ skills:
   ngpowers-go-security-scanner:
     pack: stacks
     subscope: delivery
-    min_depth: standard
+    min_depth: lite
     stack: go
     addon: null
   ngpowers-pgo-performance:
@@ -240,7 +240,7 @@ skills:
   ngpowers-js-security-scanner:
     pack: stacks
     subscope: delivery
-    min_depth: standard
+    min_depth: lite
     stack: frontend
     addon: null
   ngpowers-ui-ux-brandbook-testing:

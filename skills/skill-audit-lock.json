@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T18:54:49.789054+00:00",
+  "generated_at": "2026-12-24T19:00:56.723978+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -105,13 +105,14 @@
       "SKILL.md": "64dd7dc635859745874937f8d2d47bd79f50eb32b7f25808f4aed4934ed8bbda"
     },
     "ngpowers-go-security-scanner": {
-      "SKILL.md": "ef1e67fa779c7504a553db562f0f151f0e47a858dd069ada91950473ac415e64"
+      "SKILL.md": "99f1c43ff37509789419aedde8e3f21c10ced719e21ec59319607fb7335407c6"
     },
     "ngpowers-grill-me": {
       "SKILL.md": "f6bdca16dbb61c363eb40b932001344218be4177c699634ad9e06ca13f3d1a40"
     },
     "ngpowers-js-security-scanner": {
-      "SKILL.md": "a32b28ae726118c6c3df1538c55cd25a35b6778a468c6a42c96f35ac22cde5ad"
+      "SKILL.md": "2e96958fcbb2f1daf44394a66648d6ff3afa586f152bab6eccb4d77f3c31b483",
+      "references/js-nextjs-checks.md": "48ad3c2bb91aa34af855656bb24c54708da47b6cd0d263e1ec2cb53f7256d5fc"
     },
     "ngpowers-learn": {
       "SKILL.md": "05a4f04a75d548d565d0542f252a71f782c668797332717d7957bc6d3997fdf2",
@@ -197,7 +198,7 @@
     },
     "ngpowers-skill-creator": {
       "SKILL.md": "9814a8c6c92832c848792e2006bc5b77093894451237e9d663fbb45fa59e9673",
-      "references/authoring-checklist.md": "83ef0e2cbad05261dd11056fd15ffe311e0c217d1be2e9bcf71091bcb649569b"
+      "references/authoring-checklist.md": "2d581939506c468a2b0e9b4632c62c3f0d6fde99c6826b7b44343be365c0c1ea"
     },
     "ngpowers-sql": {
       "SKILL.md": "a93212ffc2ee122d19eb5aac9dbba462411a4799c3bf660cd28172e537240420",

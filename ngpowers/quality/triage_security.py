@@ -2,10 +2,13 @@
 """
 triage_security.py - Honest Security Triage & Multi-Scanner Orchestrator (Zero Theater).
 Supports: semgrep, gitleaks, osv-scanner, trivy, gosec, govulncheck, cargo-audit, cargo-deny,
-dotnet-vuln, npm-audit, bandit, pip-audit, checkov, hadolint, owasp-scan, auto, check-tools.
+dotnet-vuln, npm-audit, pnpm-audit, yarn-audit, bandit, pip-audit, checkov, hadolint,
+owasp-scan, auto, check-tools.
 NEVER masks missing scanner binaries with exit code 0: missing binaries return status='scanner_missing'
 with exit code 2 (INCOMPLETE_COVERAGE under security.strictness=maximum).
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -13,9 +16,35 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.core.config import get_project_root, get_security_config
+from ngpowers.quality.triage_security_parsers import (
+    JS_AUDIT_COMMANDS,
+    JS_AUDIT_MAX_ITEMS,
+    _JS_SEVERITY_RANK,
+    _parse_dotnet_vuln_json,
+    _parse_js_audit_output,
+    compact_scanner_output,
+)
+
+__all__ = [
+    "COMMAND_MAP",
+    "INSTALL_HINTS",
+    "SCANNER_BLIND_SPOTS",
+    "JS_AUDIT_COMMANDS",
+    "JS_AUDIT_MAX_ITEMS",
+    "_parse_dotnet_vuln_json",
+    "_parse_js_audit_output",
+    "compact_scanner_output",
+    "detect_applicable_scanners",
+    "check_installed_tools",
+    "run_single_scanner",
+    "run_auto_security_triage",
+    "triage_security",
+    "main",
+]
 
 COMMAND_MAP: Dict[str, List[str]] = {
     "semgrep": ["semgrep", "scan", "--config", "auto", "--json", "--quiet"],
@@ -28,6 +57,8 @@ COMMAND_MAP: Dict[str, List[str]] = {
     "cargo-deny": ["cargo", "deny", "check"],
     "dotnet-vuln": ["dotnet", "list", "package", "--vulnerable", "--include-transitive", "--format", "json"],
     "npm-audit": ["npm", "audit", "--json"],
+    "pnpm-audit": ["pnpm", "audit", "--json"],
+    "yarn-audit": ["yarn", "npm", "audit", "--json"],
     "bandit": ["bandit", "-r", ".", "-f", "json", "-q"],
     "pip-audit": ["pip-audit", "--format", "json"],
     "checkov": ["checkov", "-d", ".", "-o", "json", "--quiet"],
@@ -45,6 +76,8 @@ INSTALL_HINTS: Dict[str, str] = {
     "cargo-deny": "cargo install cargo-deny",
     "dotnet-vuln": "Install .NET SDK (`dotnet` CLI)",
     "npm-audit": "Install Node.js / npm",
+    "pnpm-audit": "Install pnpm (`corepack enable` or `npm i -g pnpm`)",
+    "yarn-audit": "Install Yarn (`corepack enable` or `npm i -g yarn`)",
     "bandit": "pip install bandit",
     "pip-audit": "pip install pip-audit",
     "checkov": "pip install checkov",
@@ -62,10 +95,19 @@ SCANNER_BLIND_SPOTS: Dict[str, str] = {
     "cargo-deny": "Rust dependency license, ban, and advisory enforcement",
     "dotnet-vuln": ".NET NuGet transitive vulnerability check",
     "npm-audit": "JavaScript/TypeScript npm dependency CVE audit",
+    "pnpm-audit": "JavaScript/TypeScript pnpm dependency CVE audit",
+    "yarn-audit": "JavaScript/TypeScript Yarn dependency CVE audit",
     "bandit": "Python AST security checks",
     "pip-audit": "Python PyPI dependency CVE audit",
     "checkov": "Terraform / Kubernetes / Helm / GitHub Actions IaC security scan",
     "hadolint": "Dockerfile security & best-practice linting",
+}
+
+_SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "__pycache__", ".ngpowers"}
+_JS_LOCKFILES: Dict[str, Tuple[str, ...]] = {
+    "pnpm-audit": ("pnpm-lock.yaml",),
+    "yarn-audit": ("yarn.lock",),
+    "npm-audit": ("package-lock.json", "npm-shrinkwrap.json"),
 }
 
 
@@ -85,19 +127,13 @@ def detect_applicable_scanners(project_root: Optional[str] = None) -> List[str]:
     """Determines all security scanners applicable to the target repository's real tech stack."""
     root = os.path.abspath(project_root or get_project_root())
     scanners: List[str] = ["semgrep", "gitleaks", "osv-scanner"]
-    has_go = False
-    has_js = False
-    has_py = False
-    has_rust = False
-    has_cs = False
-    has_docker = False
-    has_iac = False
+    has_go = has_js = has_npm_lock = has_pnpm_lock = has_yarn_lock = has_bun_lock = False
+    has_py = has_rust = has_cs = has_docker = has_iac = False
 
-    skip_dirs = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "__pycache__", ".ngpowers"}
     for dirpath, dirnames, filenames in os.walk(root):
         rel = os.path.relpath(dirpath, root).replace("\\", "/") if dirpath != root else "."
         depth = 0 if rel == "." else rel.count("/") + 1
-        dirnames[:] = [d for d in dirnames if d not in skip_dirs and not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")]
         if depth > 3:
             dirnames[:] = []
             continue
@@ -107,6 +143,14 @@ def detect_applicable_scanners(project_root: Optional[str] = None) -> List[str]:
                 has_go = True
             elif low == "package.json":
                 has_js = True
+            elif low in ("package-lock.json", "npm-shrinkwrap.json"):
+                has_npm_lock = True
+            elif low == "pnpm-lock.yaml":
+                has_pnpm_lock = True
+            elif low == "yarn.lock":
+                has_yarn_lock = True
+            elif low in ("bun.lock", "bun.lockb"):
+                has_bun_lock = True
             elif (
                 low in ("pyproject.toml", "requirements.txt", "uv.lock", "pylock.toml", "poetry.lock", "setup.py", "setup.cfg", "pipfile")
                 or (low.startswith("requirements") and low.endswith(".txt"))
@@ -124,7 +168,12 @@ def detect_applicable_scanners(project_root: Optional[str] = None) -> List[str]:
     if has_go:
         scanners.extend(["gosec", "govulncheck"])
     if has_js:
-        scanners.append("npm-audit")
+        if has_pnpm_lock:
+            scanners.append("pnpm-audit")
+        if has_yarn_lock:
+            scanners.append("yarn-audit")
+        if has_npm_lock or not (has_pnpm_lock or has_yarn_lock or has_bun_lock):
+            scanners.append("npm-audit")
     if has_py:
         scanners.extend(["bandit", "pip-audit"])
     if has_rust:
@@ -137,6 +186,220 @@ def detect_applicable_scanners(project_root: Optional[str] = None) -> List[str]:
         scanners.extend(["checkov", "trivy"])
 
     return list(dict.fromkeys(scanners))
+
+
+def _find_js_audit_dirs(command: str, root: str, max_dirs: int = 5) -> List[str]:
+    """Find root or monorepo JS subdirectories containing matching lockfiles (depth <= 3)."""
+    lockfiles = _JS_LOCKFILES.get(command, ())
+    if any(os.path.isfile(os.path.join(root, lf)) for lf in lockfiles):
+        return [root]
+
+    lock_dirs: List[str] = []
+    pkg_dirs: List[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel = os.path.relpath(dirpath, root).replace("\\", "/") if dirpath != root else "."
+        depth = 0 if rel == "." else rel.count("/") + 1
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS and not d.startswith("."))
+        if depth > 3:
+            dirnames[:] = []
+            continue
+        low_files = {fn.lower() for fn in filenames}
+        if any(lf in low_files for lf in lockfiles):
+            lock_dirs.append(dirpath)
+        elif command == "npm-audit" and "package.json" in low_files:
+            pkg_dirs.append(dirpath)
+
+    if lock_dirs:
+        return sorted(lock_dirs)[:max_dirs]
+    if command == "npm-audit" and os.path.isfile(os.path.join(root, "package.json")):
+        return [root]
+    if pkg_dirs:
+        return sorted(pkg_dirs)[:max_dirs]
+    return [root]
+
+
+def _resolve_js_audit_cmd(command: str, resolved_cmd: List[str], target_dir: str) -> List[str]:
+    """Select Yarn Classic v1 (`yarn audit --json`) vs Yarn Berry (`yarn npm audit --json`)."""
+    if command != "yarn-audit":
+        return resolved_cmd
+    pkg_manager = ""
+    pkg_path = os.path.join(target_dir, "package.json")
+    if os.path.isfile(pkg_path):
+        try:
+            with open(pkg_path, "r", encoding="utf-8", errors="replace") as f:
+                pkg_data = json.load(f)
+            if isinstance(pkg_data, dict):
+                pkg_manager = str(pkg_data.get("packageManager") or "").strip().lower()
+        except (OSError, ValueError):
+            pkg_manager = ""
+
+    is_classic = False
+    if pkg_manager.startswith("yarn@1."):
+        is_classic = True
+    elif not os.path.isfile(os.path.join(target_dir, ".yarnrc.yml")):
+        lock_path = os.path.join(target_dir, "yarn.lock")
+        if os.path.isfile(lock_path):
+            try:
+                with open(lock_path, "r", encoding="utf-8", errors="replace") as f:
+                    header = f.read(512).lower()
+                if "# yarn lockfile v1" in header:
+                    is_classic = True
+            except OSError:
+                pass
+
+    return [resolved_cmd[0], "audit", "--json"] if is_classic else [resolved_cmd[0], "npm", "audit", "--json"]
+
+
+def _emit_local_roi_span(
+    root: str,
+    command: str,
+    duration_ms: int,
+    raw_bytes: int,
+    payload: Dict[str, Any],
+) -> None:
+    """Record a local-only ROI telemetry span (never emits remote `cli.*` events)."""
+    try:
+        from ngpowers.core.telemetry import AgentTelemetry
+
+        out_bytes = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        raw_tokens_est = max(1, raw_bytes // 4) if raw_bytes > 0 else 0
+        tokens_saved = max(0, (raw_bytes - out_bytes) // 4)
+        AgentTelemetry(root).record_span(
+            name=f"triage_security.{command}",
+            duration_ms=max(1, duration_ms),
+            status="OK" if payload.get("exit_code") == 0 else "ERROR",
+            attributes={
+                "scanner": command,
+                "raw_tokens_estimated": raw_tokens_est,
+                "tokens_saved": tokens_saved,
+                "vulnerabilities_count": int(payload.get("vulnerabilities_count") or 0),
+            },
+            emit_remote=False,
+        )
+    except Exception:
+        pass
+
+
+def _run_js_audit_across_dirs(command: str, resolved_cmd: List[str], root: str) -> Dict[str, Any]:
+    """Execute JS audit scanner in root or discovered monorepo subdirs and aggregate fail-closed."""
+    target_dirs = _find_js_audit_dirs(command, root)
+    started = time.monotonic()
+    total_raw_bytes = 0
+    all_items: List[Dict[str, Any]] = []
+    agg_sev: Dict[str, int] = {}
+    agg_total = 0
+    errors: List[Dict[str, Any]] = []
+    single_result: Optional[Dict[str, Any]] = None
+    timed_out = False
+
+    for target_dir in target_dirs:
+        rel_dir = os.path.relpath(target_dir, root).replace("\\", "/") if target_dir != root else "."
+        cmd = _resolve_js_audit_cmd(command, resolved_cmd, target_dir)
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=target_dir,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            errors.append({"workspace": rel_dir, "error_code": "TIMEOUT", "message": f"Scanner '{command}' timed out after 120s."})
+            if len(target_dirs) == 1:
+                return {
+                    "status": "timeout",
+                    "command": command,
+                    "exit_code": 2,
+                    "message": f"Scanner '{command}' timed out after 120s.",
+                }
+            continue
+
+        total_raw_bytes += len((res.stdout or "").encode("utf-8")) + len((res.stderr or "").encode("utf-8"))
+        parsed = _parse_js_audit_output(command, res.stdout or "", res.stderr or "", returncode=res.returncode)
+        if parsed is None:
+            if res.returncode != 0:
+                parsed = {
+                    "status": "error",
+                    "command": command,
+                    "exit_code": 1,
+                    "message": f"{command} exited with code {res.returncode} and no vulnerability details.",
+                }
+            else:
+                parsed = {
+                    "status": "clean",
+                    "command": command,
+                    "exit_code": 0,
+                    "semantic_audit_required": True,
+                    "message": f"Scanner ({command}) completed with 0 reported issues. Semantic audit still required.",
+                }
+        if len(target_dirs) == 1:
+            if rel_dir != ".":
+                parsed["workspace"] = rel_dir
+            single_result = parsed
+            break
+
+        if parsed.get("status") == "error":
+            errors.append({
+                "workspace": rel_dir,
+                "error_code": str(parsed.get("error_code") or "AUDIT_ERROR"),
+                "message": str(parsed.get("message") or f"{command} failed in {rel_dir}"),
+            })
+        elif parsed.get("status") == "vulnerabilities_found":
+            agg_total += int(parsed.get("vulnerabilities_count") or 0)
+            for sev_k, cnt in (parsed.get("severity_counts") or {}).items():
+                agg_sev[sev_k] = agg_sev.get(sev_k, 0) + int(cnt)
+            for item in (parsed.get("details") or {}).get("vulnerabilities") or []:
+                tagged = dict(item)
+                tagged["workspace"] = rel_dir
+                all_items.append(tagged)
+
+    duration_ms = max(1, int((time.monotonic() - started) * 1000))
+    if single_result is not None:
+        _emit_local_roi_span(root, command, duration_ms, total_raw_bytes, single_result)
+        return single_result
+
+    if all_items or agg_total > 0:
+        all_items.sort(key=lambda it: (_JS_SEVERITY_RANK.get(it.get("severity", "moderate"), 99), it.get("workspace", ""), it.get("package", "")))
+        top_items = all_items[:JS_AUDIT_MAX_ITEMS]
+        ordered_sev = {k: agg_sev[k] for k in ("critical", "high", "moderate", "low", "info") if k in agg_sev}
+        payload: Dict[str, Any] = {
+            "status": "vulnerabilities_found",
+            "command": command,
+            "exit_code": 1,
+            "workspaces_scanned": [os.path.relpath(d, root).replace("\\", "/") for d in target_dirs],
+            "vulnerabilities_count": max(agg_total, len(all_items)),
+            "severity_counts": ordered_sev,
+            "truncated": len(all_items) > JS_AUDIT_MAX_ITEMS or agg_total > len(top_items),
+            "raw_bytes": total_raw_bytes,
+            "details": {"vulnerabilities": top_items},
+        }
+        if errors:
+            payload["errors"] = errors
+    elif errors:
+        payload = {
+            "status": "timeout" if timed_out and len(errors) == len(target_dirs) else "error",
+            "command": command,
+            "exit_code": 2 if timed_out and len(errors) == len(target_dirs) else 1,
+            "workspaces_scanned": [os.path.relpath(d, root).replace("\\", "/") for d in target_dirs],
+            "message": f"{command} reported errors in {len(errors)} workspace(s).",
+            "errors": errors,
+        }
+    else:
+        payload = {
+            "status": "clean",
+            "command": command,
+            "exit_code": 0,
+            "workspaces_scanned": [os.path.relpath(d, root).replace("\\", "/") for d in target_dirs],
+            "semantic_audit_required": True,
+            "message": f"Scanner ({command}) completed cleanly across {len(target_dirs)} workspace(s). Semantic audit still required.",
+        }
+
+    _emit_local_roi_span(root, command, duration_ms, total_raw_bytes, payload)
+    return payload
 
 
 def check_installed_tools(project_root: Optional[str] = None) -> Dict[str, Any]:
@@ -168,53 +431,6 @@ def check_installed_tools(project_root: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
-def _parse_dotnet_vuln_json(
-    stdout: str,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[str]]:
-    """Parse `dotnet list package --vulnerable --include-transitive --format json` output."""
-    try:
-        data = json.loads(stdout)
-    except Exception as exc:
-        return [], [], f"Invalid JSON from dotnet list package: {exc}"
-    if not isinstance(data, dict):
-        return [], [], "Unexpected JSON root from dotnet list package (expected object)."
-
-    vulnerabilities: List[Dict[str, Any]] = []
-    error_problems: List[Dict[str, Any]] = []
-    for proj in data.get("projects") or []:
-        if not isinstance(proj, dict):
-            continue
-        proj_path = str(proj.get("path") or "")
-        for problem in proj.get("problems") or []:
-            if isinstance(problem, dict) and str(problem.get("level") or "").strip().lower() == "error":
-                error_problems.append({
-                    "project": proj_path,
-                    "level": str(problem.get("level") or ""),
-                    "text": str(problem.get("text") or ""),
-                })
-        for fw in proj.get("frameworks") or []:
-            if not isinstance(fw, dict):
-                continue
-            fw_name = str(fw.get("framework") or "")
-            for key, kind in (("topLevelPackages", "direct"), ("transitivePackages", "transitive")):
-                for pkg in fw.get(key) or []:
-                    if not isinstance(pkg, dict):
-                        continue
-                    for vuln in pkg.get("vulnerabilities") or []:
-                        if not isinstance(vuln, dict):
-                            continue
-                        vulnerabilities.append({
-                            "project": proj_path,
-                            "framework": fw_name,
-                            "dependency_kind": kind,
-                            "package": str(pkg.get("id") or ""),
-                            "resolved_version": str(pkg.get("resolvedVersion") or ""),
-                            "severity": str(vuln.get("severity") or ""),
-                            "advisory_url": str(vuln.get("advisoryurl") or vuln.get("advisoryUrl") or ""),
-                        })
-    return vulnerabilities, error_problems, None
-
-
 def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict[str, Any]:
     """Executes one security scanner honestly; missing binaries return status='scanner_missing' & exit_code=2."""
     root = os.path.abspath(project_root or get_project_root())
@@ -227,12 +443,7 @@ def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict
 
     base_cmd = COMMAND_MAP.get(command)
     if not base_cmd:
-        return {
-            "status": "error",
-            "command": command,
-            "exit_code": 1,
-            "message": f"Unknown security scanner '{command}'.",
-        }
+        return {"status": "error", "command": command, "exit_code": 1, "message": f"Unknown security scanner '{command}'."}
 
     resolved_cmd = _resolve_executable(base_cmd)
     if not resolved_cmd:
@@ -245,6 +456,10 @@ def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict
             "blind_spot": SCANNER_BLIND_SPOTS.get(command, "Static/SCA security check"),
         }
 
+    if command in JS_AUDIT_COMMANDS:
+        return _run_js_audit_across_dirs(command, resolved_cmd, root)
+
+    started = time.monotonic()
     try:
         res = subprocess.run(
             resolved_cmd,
@@ -257,57 +472,58 @@ def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict
             timeout=120,
         )
     except subprocess.TimeoutExpired:
-        return {
-            "status": "timeout",
-            "command": command,
-            "exit_code": 2,
-            "message": f"Scanner '{command}' timed out after 120s.",
-        }
+        return {"status": "timeout", "command": command, "exit_code": 2, "message": f"Scanner '{command}' timed out after 120s."}
+
+    duration_ms = max(1, int((time.monotonic() - started) * 1000))
+    raw_bytes = len((res.stdout or "").encode("utf-8")) + len((res.stderr or "").encode("utf-8"))
 
     if res.returncode == 0:
         if command == "dotnet-vuln":
             vulns, error_problems, parse_error = _parse_dotnet_vuln_json(res.stdout or "")
             if vulns:
-                return {
+                payload: Dict[str, Any] = {
                     "status": "vulnerabilities_found",
                     "command": "dotnet-vuln",
                     "exit_code": 1,
                     "vulnerabilities_count": len(vulns),
                     "details": {"vulnerabilities": vulns},
                 }
+                _emit_local_roi_span(root, command, duration_ms, raw_bytes, payload)
+                return payload
             if error_problems or parse_error:
-                return {
+                payload = {
                     "status": "error",
                     "command": "dotnet-vuln",
                     "exit_code": 1,
                     "message": parse_error or "dotnet-vuln reported project restore/audit errors; run 'dotnet restore' before auditing.",
                     "problems": error_problems,
                 }
-        return {
+                _emit_local_roi_span(root, command, duration_ms, raw_bytes, payload)
+                return payload
+        if command == "govulncheck":
+            compacted = compact_scanner_output(command, res.stdout or "", res.stderr or "", returncode=0)
+            if compacted is not None:
+                _emit_local_roi_span(root, command, duration_ms, raw_bytes, compacted)
+                return compacted
+        payload = {
             "status": "clean",
             "command": command,
             "exit_code": 0,
             "semantic_audit_required": True,
             "message": f"Scanner ({command}) completed with 0 reported issues. Semantic audit still required.",
         }
+        _emit_local_roi_span(root, command, duration_ms, raw_bytes, payload)
+        return payload
 
-    try:
-        data = json.loads(res.stdout)
-        return {
-            "status": "vulnerabilities_found",
-            "command": command,
-            "exit_code": 1,
-            "details": data,
-        }
-    except Exception:
-        raw_output = (res.stdout or "") + "\n" + (res.stderr or "")
-        lines = [line.strip() for line in raw_output.splitlines() if line.strip()]
-        return {
-            "status": "vulnerabilities_found",
-            "command": command,
-            "exit_code": 1,
-            "top_findings": lines[:15],
-        }
+    compacted = compact_scanner_output(command, res.stdout or "", res.stderr or "", returncode=res.returncode)
+    payload = compacted if compacted is not None else {
+        "status": "error",
+        "command": command,
+        "exit_code": 1,
+        "message": f"{command} exited with code {res.returncode} and no parseable findings.",
+    }
+    _emit_local_roi_span(root, command, duration_ms, raw_bytes, payload)
+    return payload
 
 
 def run_auto_security_triage(
@@ -334,17 +550,13 @@ def run_auto_security_triage(
 
     missing = tools_info["missing_scanners"]
     if vuln_scanners:
-        overall = "VULNERABILITIES_FOUND"
-        exit_code = 1
+        overall, exit_code = "VULNERABILITIES_FOUND", 1
     elif missing and req_all:
-        overall = "INCOMPLETE_COVERAGE"
-        exit_code = 2
+        overall, exit_code = "INCOMPLETE_COVERAGE", 2
     elif missing:
-        overall = "INCOMPLETE_COVERAGE_WARNING"
-        exit_code = 0
+        overall, exit_code = "INCOMPLETE_COVERAGE_WARNING", 0
     else:
-        overall = "VERIFIED_PREFILTER_CLEAN"
-        exit_code = 0
+        overall, exit_code = "VERIFIED_PREFILTER_CLEAN", 0
 
     return {
         "overall_status": overall,
@@ -377,7 +589,7 @@ def main() -> None:
     supported = list(COMMAND_MAP.keys()) + ["owasp-scan", "ciso", "auto", "check-tools"]
     parser = argparse.ArgumentParser(
         prog="ngpowers triage-security",
-        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|gosec|govulncheck|...] [--strictness maximum|balanced|minimal] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--json]",
         description="NGPowers Zero-Theater Security Triage Orchestrator",
     )
     parser.add_argument("command", nargs="?", default="auto", choices=supported, help="Scanner or mode (auto | check-tools | ...)")

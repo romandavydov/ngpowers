@@ -5,7 +5,7 @@ Load ONLY the stack file matching the modified files or PR scope during coding, 
 | Stack / File Scope | Agent Invariants | Auto-Triage Commands |
 | :--- | :--- | :--- |
 | **Go** (`*.go`, `go.mod`) | [go.md](./go.md) | `ngpowers triage-security gosec`, `govulncheck`, `owasp-scan` |
-| **JS / TS / React / Next.js** (`*.ts`, `*.tsx`, `*.js`, `package.json`) | [js-ts-react.md](./js-ts-react.md) | `ngpowers triage-security npm-audit`, `owasp-scan` |
+| **JS / TS / React / Next.js** (`*.ts`, `*.tsx`, `*.js`, `package.json`) | [js-ts-react.md](./js-ts-react.md) | `ngpowers triage-security auto`, `npm-audit`, `pnpm-audit`, `yarn-audit`, `owasp-scan` |
 | **QA / E2E / API Tests** (`*.spec.ts`, `tests/`, Playwright) | [qa.md](./qa.md) | `ngpowers triage-qa playwright`, `ngpowers test-honesty`, `owasp-scan` |
 | **DevOps / CI / K8s / Terraform** (`.github/workflows/`, `Dockerfile`, `*.tf`) | [devops.md](./devops.md) | `ngpowers triage-security trivy`, `checkov`, `hadolint`, `owasp-scan` |
 | **Rust** (`*.rs`, `Cargo.toml`) | [rust.md](./rust.md) | `ngpowers triage-security cargo-audit`, `cargo-deny`, `owasp-scan` |

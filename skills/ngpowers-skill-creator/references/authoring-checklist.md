@@ -30,6 +30,7 @@ Use this reference to structure new skills without duplicating global workspace 
 - Keep built-in NGPowers skills strictly declarative (`SKILL.md` + `references/`, optional `assets/`); put framework Python in `ngpowers/` (`shell=False`, `GuardrailsMiddleware`). Standalone custom external user skills using `scripts/` **MUST** enforce the same `shell=False` and zero-secret rules.
 - Describe forbidden command patterns conceptually rather than writing literal shell-pipe or package-runner snippets in `MUST NOT` prose, because external scanners (`SkillSpector`, `cisco-skill-scanner`) flag literal matches regardless of negation context.
 - Avoid backticked placeholder paths starting with `references/` or `assets/` for files that do not exist inside the skill directory, because native `ERR-001` validates inline resource paths as real local references.
+- Avoid literal credential dotfile names (e.g., home/rc/env credential files) and static secret env-var names in `SKILL.md`/`references/` prose to prevent external scanner false positives (`SkillSpector EXT-SP-PE3`); refer generically to "project package-manager config" or "static publish tokens".
 
 ## 4. Pre-Save Self-Check
 

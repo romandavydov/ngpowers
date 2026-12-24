@@ -818,8 +818,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="security",
         summary="Orchestrate multi-scanner security triage and tool checks",
         module="ngpowers.quality.triage_security",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--json]",
         examples=(
-            "ngpowers triage-security check-tools",
+            "ngpowers triage-security auto --json",
+            "ngpowers triage-security check-tools --json",
+            "ngpowers triage-security pnpm-audit --json",
             "ngpowers triage-security --help",
         ),
     ),

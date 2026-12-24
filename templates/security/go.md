@@ -1,6 +1,6 @@
 # Security Invariants: Go (Agent Rules 2026)
 
-**Auto-Triage:** `ngpowers triage-security gosec`, `ngpowers triage-security govulncheck`, `ngpowers triage-security owasp-scan`, `go test -race ./...`
+**Auto-Triage:** `ngpowers triage-security auto` (`gosec`, `govulncheck`, `owasp-scan`), `go test -race ./...`
 
 | ID | Anti-Pattern / Sink (Flag in Diff) | Required Secure Pattern | Sev |
 | :--- | :--- | :--- | :--- |
@@ -20,6 +20,6 @@
 | `GO-SEC-14` | Ignoring dependency/stdlib CVEs, untrusted `#cgo`/`.syso`, or raw Go MCP tools (`A03/ASI02`) | Check reachability via `govulncheck ./...` + binary stdlib toolchain (`go version -m` / `govulncheck -mode=binary`, KEV/EPSS); audit untrusted `#cgo`/`.syso` directives; sandbox MCP with `os.Root` + strict `validator/v10` | HIGH |
 
 ## PR / Verify Gate
-- **BLOCKED if** `ngpowers triage-security gosec` or `ngpowers triage-security owasp-scan` reports CRITICAL/HIGH findings.
+- **BLOCKED if** `ngpowers triage-security auto` (`gosec`/`govulncheck`/`owasp-scan`) reports CRITICAL/HIGH findings or `ngpowers validate-security-audit` fails.
 - **BLOCKED if** concurrent structures/channels changed without passing `go test -race ./...`.
 - **BLOCKED if** network/DB code adds `context.Background()`, `InsecureSkipVerify: true`, `_ = err` in auth paths, or unvalidated `filepath.Join`.

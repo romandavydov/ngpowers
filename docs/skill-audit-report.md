@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 18:55:53 UTC
+- **Generated:** 2026-12-24 19:01:36 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
@@ -9,7 +9,7 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1372 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1708 ms | Built-in |
 
 ## 2. Skill Scorecard
 
@@ -41,9 +41,9 @@
 | `ngpowers-git` | **PASS** | 100 | 100 | 100 | 100 | 100 | 143 | 190 | 0 |
 | `ngpowers-go` | **PASS** | 100 | 100 | 100 | 100 | 100 | 121 | 163 | 0 |
 | `ngpowers-go-optimization` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 217 | 0 |
-| `ngpowers-go-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 200 | 0 |
+| `ngpowers-go-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 105 | 194 | 0 |
 | `ngpowers-grill-me` | **PASS** | 100 | 100 | 100 | 100 | 100 | 41 | 182 | 0 |
-| `ngpowers-js-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 69 | 220 | 0 |
+| `ngpowers-js-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 197 | 0 |
 | `ngpowers-learn` | **PASS** | 100 | 100 | 100 | 100 | 100 | 88 | 168 | 0 |
 | `ngpowers-messaging` | **PASS** | 100 | 100 | 100 | 100 | 100 | 52 | 167 | 0 |
 | `ngpowers-mutation-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 84 | 170 | 0 |

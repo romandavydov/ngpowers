@@ -158,6 +158,14 @@ OWASP_RULES: List[Dict[str, Any]] = [
         "exts": [".cs"],
     },
     {
+        "id": "CISO-A01-005",
+        "category": "A01:2026 Broken Access Control (Next.js)",
+        "title": "Permissive Next.js Wildcard Origin or Image RemotePattern (* / **)",
+        "pattern": r'(?:allowedOrigins\s*:\s*\[\s*["\']\*["\']\s*\]|hostname\s*:\s*["\']\*\*["\'])',
+        "severity": "HIGH",
+        "exts": [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"],
+    },
+    {
         "id": "CISO-ASI-003",
         "category": "ASI01/ASI02:2026 Agentic AI & MCP Security",
         "title": "Potential MCP Tool Poisoning / Hidden Prompt Injection Directive",
@@ -360,6 +368,14 @@ OWASP_RULES: List[Dict[str, Any]] = [
         "severity": "HIGH",
         "exts": [".go"],
     },
+    {
+        "id": "CISO-A05-009",
+        "category": "A05:2026 Injection (XSS / Markdown)",
+        "title": "Unsafe Raw HTML Rendering in Markdown / LLM Pipeline (rehype-raw)",
+        "pattern": r'(?:\brehypeRaw\b|["\']rehype-raw["\']|\ballowDangerousHtml\s*:\s*true\b)',
+        "severity": "HIGH",
+        "exts": [".js", ".jsx", ".ts", ".tsx"],
+    },
 
     # A07:2026 Authentication & Identity Failures (JWT / OAuth 2.1)
     {
@@ -375,6 +391,14 @@ OWASP_RULES: List[Dict[str, Any]] = [
         "title": "JWT Unverified Parsing or 'alg: none' Acceptance",
         "pattern": r'(?:jwt\.ParseUnverified\s*\(|verify_signature["\']?\s*[:=]\s*False|["\']?\balg\b["\']?\s*:\s*["\']none["\']|jwt\.UnsafeAllowNoneSignatureType)',
         "severity": "CRITICAL",
+    },
+    {
+        "id": "CISO-A07-003",
+        "category": "A07:2026 Identification & Auth (Web Storage)",
+        "title": "Sensitive Auth Token / Secret Stored in Browser Web Storage",
+        "pattern": r'(?i)\b(?:localStorage|sessionStorage)\.setItem\s*\(\s*["\'][^"\']*(?:token|jwt|auth|secret|api_?key|refresh|session)[^"\']*["\']',
+        "severity": "HIGH",
+        "exts": [".js", ".jsx", ".ts", ".tsx"],
     },
 
     # A08:2026 Software & Data Integrity Failures
