@@ -56,7 +56,7 @@
     },
     {
       "event_type": "gate_check",
-      "commands": ["validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan", "triage-go", "triage-rust", "triage-csharp", "triage-frontend", "triage-db", "triage-qa", "triage-security", "board"],
+      "commands": ["validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan", "triage-go", "triage-rust", "triage-csharp", "triage-python", "triage-frontend", "triage-db", "triage-qa", "triage-security", "board"],
       "description": "Quality, verification, spec-drift, test-honesty, security, triage, or board policy gate check (including pol_prod_001, board_dependencies, acp_kill_switch).",
       "required_fields": ["event_id", "occurred_at", "event_type", "command", "gate_name", "gate_outcome", "os", "python_minor", "app_version", "channel"],
       "optional_fields": ["phase", "mode", "preset", "ide", "project_hash", "duration_ms", "exit_code", "error_category", "error_code", "rework_iteration", "is_dev"],

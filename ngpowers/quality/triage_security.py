@@ -107,7 +107,10 @@ def detect_applicable_scanners(project_root: Optional[str] = None) -> List[str]:
                 has_go = True
             elif low == "package.json":
                 has_js = True
-            elif low in ("pyproject.toml", "requirements.txt", "setup.py"):
+            elif (
+                low in ("pyproject.toml", "requirements.txt", "uv.lock", "pylock.toml", "poetry.lock", "setup.py", "setup.cfg", "pipfile")
+                or (low.startswith("requirements") and low.endswith(".txt"))
+            ):
                 has_py = True
             elif low == "cargo.toml":
                 has_rust = True

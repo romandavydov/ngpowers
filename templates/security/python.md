@@ -1,6 +1,6 @@
 # Security Invariants: Python / AI / MCP (Agent Rules 2026)
 
-**Auto-Triage:** `ngpowers triage-security bandit`, `ngpowers triage-security pip-audit`, `ngpowers triage-security owasp-scan`
+**Auto-Triage:** `ngpowers triage-python lint`, `ngpowers triage-python check`, `ngpowers triage-security bandit`, `ngpowers triage-security pip-audit`, `ngpowers triage-security owasp-scan`
 
 | ID | Anti-Pattern / Sink (Flag in Diff) | Required Secure Pattern | Sev |
 | :--- | :--- | :--- | :--- |
@@ -17,7 +17,7 @@
 | `PY-SEC-11` | `requests.get(url)` without `timeout=`, sync I/O in FastAPI `async def`, `except: pass` (`A10:2025`) | Always set `timeout=`, use `httpx.AsyncClient`/`asyncio.to_thread`, `fail-closed` error handling | HIGH |
 | `PY-SEC-12` | ReDoS regex or non-transactional `await get()` -> `await update()` (`CWE-362/1333`) | Cap input length before `re`, use `google-re2` for complex patterns; atomic `UPDATE ... WHERE` in DB | MED |
 | `PY-SEC-13` | Unconstrained MCP tools or LLM-prompt post-filtering for RAG (`ASI01/02/06`) | Pydantic `extra="forbid"`, `is_relative_to` sandbox, pre-retrieval `tenant_id`/`acl` filter, HITL, `max_iterations` | HIGH |
-| `PY-SEC-14` | `pip install --extra-index-url` (Dependency Confusion) or unpinned packages (`A03:2025`) | `uv.lock` / `--require-hashes`, scoped private proxy, anti-slopsquatting checks, `pip-audit`/`bandit` | HIGH |
+| `PY-SEC-14` | `pip install --extra-index-url` (Dependency Confusion) or unpinned packages (`A03:2025`) | `uv.lock` / `pylock.toml` (PEP 751) / `--require-hashes`, scoped private proxy, anti-slopsquatting checks, `uv audit` / `pip-audit` / `bandit` | HIGH |
 
 ## PR / Verify Gate
 - **BLOCKED if** `ngpowers triage-security bandit`, `pip-audit`, or `owasp-scan` reports CRITICAL/HIGH findings.

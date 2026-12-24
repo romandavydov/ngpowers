@@ -423,7 +423,11 @@ def detect_stacks(workspace: Path, scan_roots: Sequence[Tuple[str, Path]], expli
                     detected.add("rust")
                 elif low == "package.json" or low.endswith((".ts", ".tsx", ".js", ".jsx")):
                     detected.add("frontend")
-                elif low in ("pyproject.toml", "requirements.txt") or low.endswith(".py"):
+                elif (
+                    low in ("pyproject.toml", "requirements.txt", "uv.lock", "pylock.toml", "poetry.lock", "setup.py", "setup.cfg", "pipfile")
+                    or (low.startswith("requirements") and low.endswith(".txt"))
+                    or low.endswith(".py")
+                ):
                     detected.add("python")
                 elif low.endswith((".csproj", ".sln", ".slnx", ".cs")):
                     detected.add("csharp")

@@ -1923,7 +1923,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Mutation engine to use (auto detects rust/go/ts/csharp when targets match and no Python targets match).",
     )
     parser.add_argument("--dry-run", action="store_true", help="Print resolved engine and native command without executing mutations.")
-    parser.add_argument("--runner", choices=("unittest", "pytest"), default="unittest", help="Test runner to invoke.")
+    parser.add_argument(
+        "--runner",
+        choices=("auto", "unittest", "pytest"),
+        default="auto",
+        help="Test runner to invoke (auto detects pytest from project config/markers, else unittest).",
+    )
     parser.add_argument("--min-score", type=float, default=None, help="Minimum required overall mutation score (%%).")
     parser.add_argument("--max-mutants", type=int, default=None, help="Cap mutants per target file (for fast local runs).")
     parser.add_argument("--timeout-factor", type=float, default=3.0, help="Mutant timeout multiplier over baseline.")
@@ -1964,7 +1969,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     baseline_path = baseline_rel if os.path.isabs(baseline_rel) else os.path.join(project_root, baseline_rel)
     timeout_factor = float(cfg.get("timeout_factor", args.timeout_factor))
     min_timeout = float(cfg.get("min_timeout_seconds", args.min_timeout))
-    test_runner = str(cfg.get("test_runner", args.runner))
+    test_runner = str(cfg.get("test_runner", args.runner)).strip().lower()
+    if test_runner == "auto":
+        try:
+            from ngpowers.quality.triage_python import resolve_test_runner as _resolve_py_runner
+
+            test_runner = _resolve_py_runner(project_root, requested="auto")
+        except Exception:
+            test_runner = "unittest"
     baseline_timeout = (
         args.baseline_timeout
         if args.baseline_timeout is not None

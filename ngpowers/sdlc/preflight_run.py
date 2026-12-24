@@ -90,7 +90,7 @@ RELEVANT_EXTENSIONS = frozenset({
 })
 SPECIAL_BASENAMES = frozenset({
     "Dockerfile", "Makefile", "Cargo.toml", "Cargo.lock",
-    "package.json", "pyproject.toml", "go.mod", "go.sum",
+    "package.json", "pyproject.toml", "uv.lock", "pylock.toml", "poetry.lock", "go.mod", "go.sum",
     ".env.example",
 })
 CODE_MAP_HASH_RE = re.compile(r"(?:commit|head|sha)\s*[:=]\s*`?([0-9a-f]{7,40})`?", re.IGNORECASE)
@@ -104,6 +104,9 @@ DEFAULT_SHARED_LOCK_PATTERNS: Tuple[str, ...] = (
     "pnpm-lock.yaml",
     "yarn.lock",
     "pyproject.toml",
+    "uv.lock",
+    "pylock.toml",
+    "poetry.lock",
     "routes.*",
     "main.*",
     "db/migrations/*",

@@ -622,6 +622,7 @@ AUTO_COMPACT_MODULES = frozenset({
     "triage_go",
     "triage_rust",
     "triage_csharp",
+    "triage_python",
     "triage_frontend",
     "triage_db",
     "triage_security",

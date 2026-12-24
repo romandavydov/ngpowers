@@ -419,7 +419,7 @@ class TestFlowV3AndDispatch(unittest.TestCase):
         self.assertIn("ngpowers-python", prep_py["skills_to_load"])
         self.assertIn("ngpowers-coder", prep_py["skills_to_load"])
         self.assertEqual(prep_py["omitted_skills"], [])
-        self.assertIn("pytest", prep_py["verify_commands"])
+        self.assertIn("ngpowers triage-python", prep_py["verify_commands"])
 
         # With pdlc-discovery profile, omitted delivery/stack skills move to omitted_skills
         (py_repo / ".ngpowers" / "profile.yml").write_text(

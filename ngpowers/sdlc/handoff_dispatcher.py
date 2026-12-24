@@ -127,8 +127,8 @@ _TRIAGE_CMD_MAP: Dict[str, str] = {
     "frontend": "ngpowers triage-frontend",
     "typescript": "ngpowers triage-frontend",
     "javascript": "ngpowers triage-frontend",
-    "python": "pytest",
-    "py": "pytest",
+    "python": "ngpowers triage-python",
+    "py": "ngpowers triage-python",
     "sql": "ngpowers triage-db",
 }
 

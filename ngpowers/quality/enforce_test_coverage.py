@@ -428,13 +428,24 @@ def measure_coverage(
                 break
     eff_with_cov = bool(with_coverage) or (os.environ.get("NGPOWERS_WITH_COVERAGE") == "1")
     if has_py_tests and run_python_tests:
+        try:
+            from ngpowers.quality.triage_python import resolve_test_runner as _resolve_py_runner
+
+            py_runner = _resolve_py_runner(project_root, requested="auto")
+        except Exception:
+            py_runner = "unittest"
+        base_runner_args = (
+            ["-m", "pytest", "-q"]
+            if py_runner == "pytest"
+            else ["-m", "unittest", "discover", "-s", test_dir]
+        )
         if eff_with_cov and _has_coverage_module():
             cache_dir = _cache_cov_dir(project_root)
             os.makedirs(cache_dir, exist_ok=True)
             cov_env = os.environ.copy()
             cov_env["COVERAGE_FILE"] = os.path.join(cache_dir, ".coverage")
             py_ok, py_out, _ = run_cmd(
-                [sys.executable, "-m", "coverage", "run", "-m", "unittest", "discover", "-s", test_dir],
+                [sys.executable, "-m", "coverage", "run", *base_runner_args],
                 cwd=project_root,
                 env=cov_env,
             )
@@ -449,7 +460,7 @@ def measure_coverage(
                 results["python_coverage_hint"] = (
                     "Install 'coverage' (pip install coverage) for automatic Python XML/diff-coverage capture."
                 )
-            py_ok, py_out, _ = run_cmd([sys.executable, "-m", "unittest", "discover", "-s", test_dir], cwd=project_root)
+            py_ok, py_out, _ = run_cmd([sys.executable, *base_runner_args], cwd=project_root)
         results["python_tests_passed"] = py_ok
     else:
         py_ok = True

@@ -53,6 +53,7 @@ MACHINE_COMMANDS = frozenset({
     "triage-go",
     "triage-rust",
     "triage-csharp",
+    "triage-python",
     "triage-frontend",
     "triage-qa",
     "triage-db",

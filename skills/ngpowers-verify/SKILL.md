@@ -43,7 +43,7 @@ Execute all 6 steps sequentially without skipping:
 > Each verifier MUST record its verdict via `ngpowers dispatch complete --handoff-id <ID> --status <pass|fail|blocked> --summary "..."`.
 > `ngpowers flow advance` and `ngpowers validate-verify` **block** when required verify handoffs are missing or failed (bypassed only for `org_mode=solo`, `fast_track`, or explicit `--inline-override --reason "..."`).
 
-1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test --with-coverage`, `ngpowers triage-rust lint` / `ngpowers triage-rust test --with-coverage`, `ngpowers triage-csharp test --with-coverage`, `npm test`, etc.).
+1. **Unit/Integration Tests (`ngpowers-qa`):** Run build, linters, and tests across all touched services (`ngpowers triage-go test --with-coverage`, `ngpowers triage-rust lint` / `ngpowers triage-rust test --with-coverage`, `ngpowers triage-csharp test --with-coverage`, `ngpowers triage-python test --with-coverage`, `npm test`, etc.).
 2. **Execution Cadence (`L0–L3`):**
    - `L0 (Inner Loop, Phase 3)`: `fast-lint` + unit/component tests for the edited package only (`<15s`).
    - `L1 (PR Gate, Phase 4 default)`: run `ngpowers impact-analyzer --json` to execute affected unit/component suites, `enforce-coverage`, `test-honesty`, `validate-api --diff`, `mutate --diff --min-score 75`, targeted E2E (`ngpowers triage-qa api-e2e --tier pr` / `ngpowers triage-qa playwright --tier pr --grep "<tags>"` when enabled), and `ngpowers qa-verdict --task <feature_id> --write`.
@@ -51,7 +51,7 @@ Execute all 6 steps sequentially without skipping:
    - `L3 (Release Gate)`: full regression (`--tier release`) before production deploy (`ngpowers-pslc-change-risk` *(when enabled by profile)*) or when `--tier release` is requested.
 3. **Coverage, Honesty & Diff Mutation (`ngpowers-qa`):** Run `ngpowers enforce-coverage`, `ngpowers test-honesty` (diff-first by default; pass `--full` for whole-repo check), `ngpowers validate-api --diff`, `ngpowers mutate --diff --min-score 75`, and aggregate via `ngpowers qa-verdict --task <feature_id> --write`.
 4. **Independent Code Review (`ngpowers-code-reviewer`):** Run `ngpowers code-review` and inspect diff for swallowed errors, dead code, `prd.md` scope violations, and architectural drift (`ngpowers detect-spec-drift`, diff-first by default; pass `--full` for whole-component scan).
-5. **OWASP & CISO Audit (`ngpowers-security`):** Run `ngpowers owasp-scan --diff-only` / `ngpowers security-surface --diff` (Risk-Adaptive CISO selects `maximum` on auth/crypto/iam/sql/k8s/trading diffs and `balanced`/`minimal` on routine UI/docs diffs) and STRIDE check (Rust: `ngpowers triage-security cargo-audit`; C#/.NET: `ngpowers triage-security dotnet-vuln`).
+5. **OWASP & CISO Audit (`ngpowers-security`):** Run `ngpowers owasp-scan --diff-only` / `ngpowers security-surface --diff` (Risk-Adaptive CISO selects `maximum` on auth/crypto/iam/sql/k8s/trading diffs and `balanced`/`minimal` on routine UI/docs diffs) and STRIDE check (Rust: `ngpowers triage-security cargo-audit`; C#/.NET: `ngpowers triage-security dotnet-vuln`; Python: `ngpowers triage-security bandit` / `pip-audit`).
 
 ---
 

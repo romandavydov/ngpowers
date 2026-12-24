@@ -473,7 +473,10 @@ def inspect_testing_tier_path(abs_path: str, tier_key: str) -> Dict[str, Any]:
                     txt = _read_head_text(fpath, max_lines=120)
                     if re.search(r"(?:xunit|nunit|mstest|Microsoft\.AspNetCore\.Mvc\.Testing)", txt, re.IGNORECASE):
                         detected_frameworks.add("xunit")
-            elif low == "pyproject.toml" or (low.startswith("requirements") and low.endswith(".txt")):
+            elif (
+                low in ("pyproject.toml", "uv.lock", "pylock.toml", "poetry.lock", "setup.py", "setup.cfg", "pipfile")
+                or (low.startswith("requirements") and low.endswith(".txt"))
+            ):
                 manifests_found = True
                 txt = _read_head_text(fpath, max_lines=150)
                 if tier_key == "ui_e2e":

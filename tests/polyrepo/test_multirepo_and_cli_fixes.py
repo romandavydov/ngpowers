@@ -91,7 +91,7 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
 
             cp_sec = _run_cli(proj, "triage-security", flag, ng_home=str(self.ng_home))
             self.assertEqual(cp_sec.returncode, 0, f"triage-security {flag} failed: {cp_sec.stderr}")
-            self.assertIn("Usage:", cp_sec.stdout)
+            self.assertIn("usage: ngpowers triage-security", cp_sec.stdout.lower())
             self.assertNotIn("vulnerabilities_found", cp_sec.stdout)
 
             cp_db = _run_cli(proj, "triage-db", flag, ng_home=str(self.ng_home))

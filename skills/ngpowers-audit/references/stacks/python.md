@@ -6,7 +6,7 @@ Apply when `python` is present in `detected_stacks`.
 
 ## 1. Pillar 1: Coverage (`>= 80%`), Determinism & Test Honesty
 
-- **Coverage:** Inspect `pytest --cov` (`coverage.xml` `line-rate >= 80.0%`).
+- **Coverage & Triage:** Run `ngpowers triage-python test --with-coverage`, `ngpowers triage-python lint`, and `ngpowers triage-python check` (inspect `coverage.xml` `line-rate >= 80.0%`).
 - **Test Isolation & Honesty:**
   - Flag `time.sleep(...)` inside `test_*.py` / `*_test.py` (use mock clocks, events, or polling helpers with tight deadlines).
   - Flag empty tests, `assert True`, or `pytest.mark.skip` without tracked issue justification.
@@ -32,4 +32,4 @@ Apply when `python` is present in `detected_stacks`.
 - **Async & Performance (`asyncio`):**
   - Flag blocking `time.sleep()`, synchronous `requests.*`, or blocking file/DB calls inside `async def` coroutines (use `asyncio.sleep`, `httpx.AsyncClient`, or `asyncio.to_thread`).
   - Flag N+1 DB queries in loops and unbounded in-memory caches/queues.
-- **Hygiene:** Verify pinned/locked dependencies (`pyproject.toml` / `requirements*.txt` / `uv.lock`), `.venv`/`__pycache__` excluded in `.gitignore`.
+- **Hygiene:** Verify pinned/locked dependencies (`pyproject.toml` / `uv.lock` / `pylock.toml` / `requirements*.txt` + `uv audit` / `pip-audit`), `.venv`/`__pycache__` excluded in `.gitignore`.

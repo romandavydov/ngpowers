@@ -479,7 +479,10 @@ def _scan_tree_for_profile(
                         _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks, pkg_dep_keys=dep_keys)
                 except Exception:
                     pass
-            elif low in ("pyproject.toml", "requirements.txt"):
+            elif (
+                low in ("pyproject.toml", "requirements.txt", "uv.lock", "pylock.toml", "poetry.lock", "setup.py", "setup.cfg", "pipfile")
+                or (low.startswith("requirements") and low.endswith(".txt"))
+            ):
                 stacks.add("python")
                 _detect_infra_stacks_from_file(os.path.join(dirpath, fn), low, stacks)
             elif _is_compose_filename(low):

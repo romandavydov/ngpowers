@@ -748,7 +748,7 @@ class TestScanner:
                 else:
                     if trimmed.startswith("#") or trimmed.startswith("@"):
                         preceding_comments.append(trimmed)
-                        if len(preceding_comments) > 5:
+                        if len(preceding_comments) > 12:
                             preceding_comments.pop(0)
                     elif trimmed:
                         preceding_comments = []

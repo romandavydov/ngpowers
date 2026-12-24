@@ -752,6 +752,20 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         examples=("ngpowers triage-csharp --help",),
     ),
     CommandSpec(
+        name="triage-python",
+        group="quality",
+        summary="Run token-efficient Python lint, typecheck, and test triage",
+        module="ngpowers.quality.triage_python",
+        aliases=("triage-py",),
+        usage="ngpowers triage-python <check|lint|format|test> [--with-coverage] [--runner auto|pytest|unittest] [extra_args...]",
+        examples=(
+            "ngpowers triage-python lint",
+            "ngpowers triage-python format",
+            "ngpowers triage-python check",
+            "ngpowers triage-python test --with-coverage",
+        ),
+    ),
+    CommandSpec(
         name="triage-frontend",
         group="quality",
         summary="Run token-efficient frontend TypeScript, lint, and test triage",
