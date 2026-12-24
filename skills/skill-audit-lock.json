@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T21:10:30.722635+00:00",
+  "generated_at": "2026-12-24T21:16:40.534846+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -11,7 +11,8 @@
       "references/ide-adapters.md": "c6b860284e3a37e2b0b281f64f9d8c5dcc57f4bc112cb9e4cadc40d832f42ed4"
     },
     "ngpowers-api-specs-builder": {
-      "SKILL.md": "d354494b133b6d4462df0dd4a8330c575b8b0ff8a183c27099c26dda2c79489d"
+      "SKILL.md": "3c02710e894d1761131593713778ff514e481231e865271c480caa62e7a932ac",
+      "references/contract-patterns.md": "ef9d12ac0cb9dd8f6f195431f0f6316fe5b77b33e93a807589352b819c41d5a4"
     },
     "ngpowers-architecture-resilience-audit": {
       "SKILL.md": "e9a578188d2c5f548a64a46f2f9838a7a766bc031a199888e6f1f27a334c0bb0"
@@ -74,7 +75,7 @@
       "references/slicing-and-artifacts.md": "53128d20a38a84d1bb9aeb9006c0107dff3db29c684854aef95bf8d0aa6ea6b3"
     },
     "ngpowers-design": {
-      "SKILL.md": "9a7214757b5bc46ad866ec329bcee815a7871346388bfa18f8bdf6eb662811c9"
+      "SKILL.md": "4f14facc0f48dd15b82c871cbc9d012b2472650cfdd58e19c28da19776b89c63"
     },
     "ngpowers-diagnostics": {
       "SKILL.md": "6dc9f0d1b2fa71f91c12faac8c673bffa86c2d6ca2512546ee3362d5af314fa7"
@@ -103,7 +104,7 @@
     "ngpowers-go": {
       "SKILL.md": "9d8f3aca6a84ba07c7b555a09ce9c364b87d401e849b868cd8a7570be1b50931",
       "references/debugging-and-profiling.md": "97a56dcb7c399893e6b455b70e5d59cfd0ab5eeb016340f784dc670ff4089208",
-      "references/testing-pyramid.md": "1f650c8b84c8ab015d3558ca41f9edaeae9b0f848d143f4d6999f80a5a094c7f"
+      "references/testing-pyramid.md": "51b5b8c547a7aaf9448299f352cb556d45934663c4ef1f87f423754a7beabef1"
     },
     "ngpowers-go-optimization": {
       "SKILL.md": "9129a676862573f9c8f0f8f4684577dc0ba0f934da178f6c978dc2682a2d6c74",

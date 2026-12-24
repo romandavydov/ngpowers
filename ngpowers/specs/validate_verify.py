@@ -354,21 +354,24 @@ def validate_verify(
             if cd_res.get("status") != "skipped":
                 untested_cnt = len(cd_res.get("untested_endpoints") or [])
                 breaking_cnt = len(cd_res.get("breaking_changes") or [])
+                lint_cnt = len(cd_res.get("lint_errors") or [])
                 gate_meta["contract_diff"] = {
                     "passed": bool(cd_res.get("passed", True)),
                     "changed_contracts": list(cd_res.get("changed_contracts") or []),
                     "untested_count": untested_cnt,
                     "breaking_count": breaking_cnt,
+                    "lint_count": lint_cnt,
                 }
                 if not cd_res.get("passed", True):
                     msg = (
                         f"Contract Diff Gate: untested_endpoints={untested_cnt}, "
-                        f"breaking_changes={breaking_cnt}"
+                        f"breaking_changes={breaking_cnt}, lint_errors={lint_cnt}"
                     )
                     is_strict_cd = (
                         cd_mode is True
                         or str(cd_mode).lower() == "strict"
                         or breaking_cnt > 0
+                        or lint_cnt > 0
                         or (str(cd_mode).lower() == "auto" and pdlc_depth == "strict")
                     )
                     if is_strict_cd:

@@ -620,10 +620,14 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="validate-api",
         group="specs",
-        summary="Validate OpenAPI and Protobuf contracts against specs and mocks",
+        summary="Validate OpenAPI, Protobuf, and GraphQL contract diffs, lint, and route coverage",
         module="ngpowers.specs.validate_api_contract",
         aliases=("api-contract", "validate-api-contract"),
-        examples=("ngpowers validate-api --help",),
+        examples=(
+            "ngpowers validate-api --diff --strict --json",
+            "ngpowers validate-api --diff --base main --json",
+            "ngpowers validate-api --json",
+        ),
     ),
     CommandSpec(
         name="validate-delta",

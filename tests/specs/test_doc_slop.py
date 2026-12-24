@@ -93,7 +93,7 @@ class TestDocSlopAndCraft(unittest.TestCase):
             "# Sample Skill\n\n"
             "Run contract checks against local OpenAPI specs before opening a PR.\n\n"
             "## Procedure\n\n"
-            "1. Execute `ngpowers validate-api-contract`.\n"
+            "1. Execute `ngpowers validate-api --diff`.\n"
             "2. Fix schema mismatches in `api/openapi.yaml`.\n"
             "3. Stop and report if the file is missing.\n"
         )

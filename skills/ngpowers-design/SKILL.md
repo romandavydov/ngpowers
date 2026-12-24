@@ -1,6 +1,6 @@
 ---
 name: ngpowers-design
-description: '[Phase 1] Design technical architecture, data models, FSM, API contracts, and prd.md with Ground Truth file links. Triggers: design, architecture, API spec, "спроектируй", "архитектура".'
+description: '[Phase 1] Design technical architecture, data models, FSM, and prd.md with Ground Truth file links. Triggers: design, architecture, "спроектируй", "архитектура".'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -44,7 +44,7 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
          Svc -->|SQL| DB[(PostgreSQL)]
          Svc -->|Events| Queue[Message Broker / Events]
      ```
-   - Specify API schemas, DB tables/indexes, FSM, Threat Model, and QA invariants.
+   - Specify API schemas, DB tables/indexes, FSM, Threat Model, and QA invariants. For machine-readable OpenAPI/Protobuf schemas and breaking-change gates, delegate to `ngpowers-api-specs-builder` *(when enabled)*.
    - Save to `<project_root>/<artifact_dir>/prd.md`.
 
 5. **Quality Gate:**

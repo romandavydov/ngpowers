@@ -230,7 +230,17 @@ def build_qa_verdict(
             advisories.append(msg)
 
     if not contract_passed:
-        blockers.append(f"ContractDiff:{len(contract_res.get('untested_endpoints') or [])}untested")
+        cd_parts = []
+        u_cnt = len(contract_res.get("untested_endpoints") or [])
+        b_cnt = len(contract_res.get("breaking_changes") or [])
+        l_cnt = len(contract_res.get("lint_errors") or [])
+        if u_cnt:
+            cd_parts.append(f"{u_cnt}untested")
+        if b_cnt:
+            cd_parts.append(f"{b_cnt}breaking")
+        if l_cnt:
+            cd_parts.append(f"{l_cnt}lint")
+        blockers.append(f"ContractDiff:{','.join(cd_parts) if cd_parts else '0untested'}")
 
     if open_defects_list:
         blockers.append(f"OpenDefects:{len(open_defects_list)}")

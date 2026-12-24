@@ -23,7 +23,7 @@ Test HTTP routers (`chi`, `gin`, `net/http`) and gRPC servers in memory without 
 ### Tier 3: Real DB/Broker Integration & Schema Contracts
 - Prefer isolated `testcontainers-go` or per-test transactional rollbacks for PostgreSQL/Redis/Kafka queries (`WHERE` clauses, `UNIQUE` conflicts, optimistic locking, `Idempotency-Key` races under `errgroup` / `sync.WaitGroup`).
 - When using `sqlmock`, MUST call `require.NoError(t, mock.ExpectationsWereMet())` (enforced by `ngpowers test-honesty`).
-- Verify OpenAPI/Protobuf compatibility via `ngpowers validate-api-contract` (`oasdiff` / `buf breaking`).
+- Verify OpenAPI/Protobuf compatibility via `ngpowers validate-api --diff` (`oasdiff` / `buf breaking` / `buf lint`).
 
 ### Tier 4: Fuzzing, Property-Based, Concurrency & Mutation Checks
 - **Fuzzing & Property Invariants:** Add native `Fuzz*(f *testing.F)` tests (`go test -fuzz=...`) or `rapid` property tests for codecs, parsers, and financial rounding.

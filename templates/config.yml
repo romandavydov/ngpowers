@@ -153,8 +153,15 @@ updates:
 # --- Phase 4 Verification & Testing Tiers ---
 verify:
   min_test_coverage: 80.0 # Global minimum unit test coverage percentage enforced by enforce-coverage
+  min_diff_coverage: 80.0 # Minimum line coverage percentage for changed diff hunks
   strict_spec_drift: false # true fails validate-verify when code has undocumented modules/endpoints
+  enforce_test_honesty: true # true | advisory | off (blocks fake assertions / skipped tests)
+  enforce_traceability: "auto" # auto | strict | advisory | off (requirement-to-test traceability gate)
+  enforce_diff_coverage: true # true | advisory | off (enforces min_diff_coverage on changed files)
+  enforce_contract_diff: "auto" # auto (strict on breaking changes/lint or strict depth) | strict | off (Contract Diff Gate)
+  require_coverage_report: false # true fails verify if no machine coverage artifact is present
   require_verify_handoffs: "auto" # auto (blocking in standard/strict when flow/dispatch/config active) | blocking | advisory | off
+  default_execution_tier: "pr_gate" # pr_gate | nightly | release (default E2E execution tier)
   testing_tiers:
     unit:
       enabled: true # Tier 1 unit test suite (mandatory by default)
@@ -162,11 +169,17 @@ verify:
     api_e2e:
       enabled: false # Auto-detected or configured via bootstrap if API E2E repository/contour exists
       path: "" # Path to API E2E suite/repo
+      repo_mode: "auto" # auto | internal | external
       command: "" # Command to execute hermetic API E2E tests
+      pr_command: "" # Optional fast PR-tier API E2E command override
+      release_command: "" # Optional full release-tier API E2E command override
     ui_e2e:
       enabled: false # Auto-detected or configured via bootstrap if Playwright UI E2E exists
       path: "" # Path to Playwright UI E2E suite
+      repo_mode: "auto" # auto | internal | external
       command: "" # Command to execute UI E2E tests
+      pr_command: "" # Optional fast PR-tier UI E2E command override
+      release_command: "" # Optional full release-tier UI E2E command override
 
 # --- Anti-Flake & Test Honesty Rules (validate_test_honesty.py) ---
 test_honesty:

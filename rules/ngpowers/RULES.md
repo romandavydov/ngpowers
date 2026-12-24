@@ -119,7 +119,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 ## 10. Fast Track, API Contracts & Hotfix Protocols
 
 1. **Fast Track (Two-Phase 1-Line / Micro Edits):** For typos, UI constants, or config tweaks, run `ngpowers fast-track --action start --desc "<description>" --file <file> --task FAST-<N>`, apply the edit in the spawned worktree, and finish with `ngpowers fast-track --action close --task FAST-<N>` — atomic workflow without full PRD overhead.
-2. **API Contract Gate:** On any REST OpenAPI or gRPC Protobuf change, run `ngpowers validate-api-contract`.
+2. **API Contract Gate:** On any REST OpenAPI or gRPC Protobuf change, run `ngpowers validate-api --diff --strict`.
 3. **Config-Driven Hotfix (Two-Phase):** For critical production bugs, run `ngpowers hotfix --action start --desc "<bug>" --task HOTFIX-<N>`, apply the fix in the spawned worktree, and close with `ngpowers hotfix --action close --task HOTFIX-<N> --root-cause "<cause>" --resolution "<fix>"`, reading branch strategy from `.ngpowers/config.yml` and generating a postmortem in `docs/archive/`.
 
 ---
