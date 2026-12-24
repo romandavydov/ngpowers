@@ -476,13 +476,15 @@ def triage_security(
     strictness: Optional[str] = None,
     semgrep_config: Optional[str] = None,
     offline: bool = False,
+    project_root: Optional[str] = None,
 ) -> None:
     if command == "check-tools":
-        res = check_installed_tools()
+        res = check_installed_tools(project_root=project_root)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         sys.exit(0 if res["all_installed"] else 2)
     if command == "auto":
         res = run_auto_security_triage(
+            project_root=project_root,
             strictness=strictness,
             semgrep_config=semgrep_config,
             offline=offline,
@@ -490,7 +492,12 @@ def triage_security(
         print(json.dumps(res, indent=2, ensure_ascii=False))
         sys.exit(int(res["exit_code"]))
 
-    res = run_single_scanner(command, semgrep_config=semgrep_config, offline=offline)
+    res = run_single_scanner(
+        command,
+        project_root=project_root,
+        semgrep_config=semgrep_config,
+        offline=offline,
+    )
     print(json.dumps(res, indent=2, ensure_ascii=False))
     sys.exit(int(res.get("exit_code", 1)))
 
@@ -499,10 +506,11 @@ def main() -> None:
     supported = list(COMMAND_MAP.keys()) + ["owasp-scan", "ciso", "auto", "check-tools"]
     parser = argparse.ArgumentParser(
         prog="ngpowers triage-security",
-        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--offline] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--dir DIR] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--offline] [--json]",
         description="NGPowers Zero-Theater Security Triage Orchestrator",
     )
     parser.add_argument("command", nargs="?", default="auto", choices=supported, help="Scanner or mode (auto | check-tools | ...)")
+    parser.add_argument("--dir", "--project-root", "--root", dest="project_root", default=None, help="Target project root directory (defaults to active project root)")
     parser.add_argument("--strictness", default=None, choices=["maximum", "balanced", "minimal"])
     parser.add_argument("--semgrep-config", default=None, help="Semgrep rules config (e.g. 'auto' or local YAML path)")
     parser.add_argument("--offline", action="store_true", help="Fail closed when a scanner requires network rules (e.g. semgrep --config auto); pass --offline to osv-scanner")
@@ -513,6 +521,7 @@ def main() -> None:
         strictness=args.strictness,
         semgrep_config=args.semgrep_config,
         offline=args.offline,
+        project_root=args.project_root,
     )
 
 

@@ -305,6 +305,71 @@ class TestCodebaseAudit(unittest.TestCase):
         finally:
             sys.argv = old_argv
 
+    def test_coverage_tree_discovery_and_combined_json_output(self):
+        self._write("go.mod", "module example.local/demo\n")
+        self._write("main.go", "package main\nfunc main() {}\n")
+        self._write("apps/web/package.json", '{"name":"web"}\n')
+        self._write("apps/web/src/app.ts", "export const x = 1;\n")
+        self._write("cs_svc/App.csproj", "<Project></Project>\n")
+        self._write("cs_svc/Svc.cs", "public class Svc {}\n")
+
+        # Coverage artifacts in ignored directories (.ngpowers/cache/coverage and coverage/)
+        self._write(
+            ".ngpowers/cache/coverage/coverage.out",
+            "\n".join([
+                "mode: set",
+                "example.local/demo/internal/svc/a.go:1.1,5.2 8 1",
+                "example.local/demo/internal/svc/b.go:1.1,2.2 2 0",
+            ]),
+        )
+        self._write(
+            ".ngpowers/cache/coverage/11111111-2222-3333-4444-555555555555/coverage.cobertura.xml",
+            '<coverage line-rate="0.9"></coverage>\n',
+        )
+        self._write(
+            "apps/web/coverage/coverage-summary.json",
+            json.dumps({"total": {"lines": {"pct": 88.5}}}),
+        )
+        # Ordinary source files placed inside ignored directories MUST NOT be scanned
+        self._write(".ngpowers/cache/coverage/ignored.go", "package ignored\nfunc f() {}\n")
+        self._write("apps/web/coverage/ignored.ts", "export const bad = eval('1');\n")
+
+        summary = codebase_audit.run_audit(self.ws)
+        by_stack = {c.stack: c.clean_prod_pct for c in summary.coverage_reports}
+        self.assertEqual(by_stack.get("go"), 80.0)
+        self.assertEqual(by_stack.get("csharp"), 90.0)
+        self.assertEqual(by_stack.get("frontend"), 88.5)
+        self.assertFalse(any(".ngpowers/cache/coverage/coverage.out" in h for h in summary.hygiene_issues))
+        self.assertEqual(summary.total_files_scanned, 3)
+        self.assertFalse(any(f.file.endswith("ignored.ts") for f in summary.findings))
+
+        # Combined --output + --json writes Markdown report AND prints valid JSON summary
+        import io
+        from contextlib import redirect_stdout
+
+        report_md = self.ws / "out" / "combined_audit.md"
+        buf = io.StringIO()
+        old_argv = sys.argv
+        try:
+            sys.argv = [
+                "codebase_audit.py",
+                "--project-root",
+                str(self.ws),
+                "--output",
+                str(report_md),
+                "--json",
+            ]
+            with redirect_stdout(buf):
+                rc = codebase_audit.main()
+            self.assertEqual(rc, 0)
+            self.assertTrue(report_md.is_file())
+            self.assertIn("Detected Stacks", report_md.read_text(encoding="utf-8"))
+            parsed = json.loads(buf.getvalue())
+            self.assertEqual(parsed["total_files_scanned"], 3)
+            self.assertEqual(len(parsed["coverage_reports"]), 3)
+        finally:
+            sys.argv = old_argv
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -228,7 +228,7 @@ class TestContextAudit(unittest.TestCase):
         guard_dir = Path(self.tmp.name) / "guarded-skill"
         guard_dir.mkdir(parents=True, exist_ok=True)
         (guard_dir / "SKILL.md").write_text(
-            "---\nname: guarded-skill\ndescription: Concise description.\n---\n# Title\nNever guess inputs.\n",
+            "---\nname: guarded-skill\ndescription: Concise description.\n---\n# Title\nMUST NOT guess missing inputs; stop and report on failure.\n",
             encoding="utf-8",
         )
         valid_g, msg_g, warns_g = quick_validate.inspect_skill(str(guard_dir))

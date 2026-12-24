@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T21:16:40.534846+00:00",
+  "generated_at": "2026-12-24T21:25:44.455246+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -21,13 +21,14 @@
       "SKILL.md": "179b9dac90b1aab77bddf6cf119395f1874bb6948d3ff7e2cb175a789f470ff9"
     },
     "ngpowers-audit": {
-      "SKILL.md": "bdebd35f8fb93eabe80e04478e7ef7a79a9f049720b87de1eaaad1336dc80eb5",
-      "references/scoring-and-gates.md": "1cd8016ee13ec0b3b5caf286bb2fe8093bb7f55df7115c1d8ef39c052c60289f",
-      "references/stacks/csharp.md": "612ceb1890d059f60f073a6ebef3989d3c6861a0d3f004b6e112b23a6bcdcfcd",
-      "references/stacks/go.md": "21f662a37668d97cb9ea8079541d77aa529bac81e814dfbbe5675475995beef7",
-      "references/stacks/python.md": "98f204cb37aa5e982543991e70269c6443f29abca877fea14784eee1353bfa1f",
-      "references/stacks/rust.md": "64027704fe55b609b2b8b94e5c75cfc058ee0eb4c08fb96b100a71b5c41e3557",
-      "references/stacks/ts-js-web.md": "9445ee9e452e8246a379d588b06a0483e516856277b67926d1121db91987681a"
+      "SKILL.md": "a55ea742b2cf70f53d762b7f8f44b275e10b440110da6df02b92b21cbc0b20bf",
+      "references/scoring-and-gates.md": "70ac8c975ad315da9ed9d136d7e548a64344dde54855f6c59399e647987b4e4d",
+      "references/stacks/csharp.md": "886482ef647188012e421f2b8579bec3767638306fc3ada1a9492fcfc62c04c0",
+      "references/stacks/go.md": "b08f2501b88464ae5402e465a17a3fc230b2276e5f5c61c2284e668ea0cd24c0",
+      "references/stacks/python.md": "fd87df7ba971b184dbefda352470e8cf885c3074f2dd63593b39e5b16f507094",
+      "references/stacks/rust.md": "d3ee8a15a1989851deb201f9d0efecf91228eabe0792f42ecbd5e9e2ebc92b61",
+      "references/stacks/sql.md": "7fb49786aa89c4c75702ab261a86d7ff763d6acd7b35a987c75f4c3182f7977e",
+      "references/stacks/ts-js-web.md": "310e5bc2a5906e6452a6258749741ad77e04e645d561d31b2d0920a036946aa8"
     },
     "ngpowers-board": {
       "SKILL.md": "b78ac35412b2630d0285b93b350657314b536bef55d32956d7d101fb76b7c90f",

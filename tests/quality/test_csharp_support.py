@@ -448,7 +448,23 @@ namespace MyOrg.PluginHost.Indicators
         self.assertEqual(cm.exception.code, 0)
         usage_out = buf.getvalue()
         self.assertIn("ngpowers triage-csharp", usage_out)
+        self.assertIn("[--with-coverage]", usage_out)
+        self.assertIn("[--dir DIR]", usage_out)
         self.assertNotIn(".py", usage_out)
+
+    def test_triage_csharp_dir_flag_forwards_cwd(self):
+        target = os.path.join(self.temp_dir, "cs_target")
+        os.makedirs(target, exist_ok=True)
+        buf = __import__("io").StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers triage-csharp", "build", "--dir", target]), \
+             mock.patch.object(triage_csharp, "resolve_execution_plan", return_value=(["dotnet", "build"], "dotnet-sdk")) as mock_plan, \
+             mock.patch.object(triage_csharp, "run_command", return_value=(0, "", "")) as mock_run, \
+             mock.patch("sys.stdout", buf):
+            with self.assertRaises(SystemExit) as cm:
+                triage_csharp.main()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(mock_plan.call_args.kwargs.get("cwd"), os.path.abspath(target))
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), os.path.abspath(target))
 
 
 if __name__ == "__main__":

@@ -18,8 +18,9 @@ Apply when `python` is present in `detected_stacks`.
 
 - **Layering:** Separate CLI/API entrypoints (FastAPI/Flask/CLI) from domain services, repositories, and external adapters.
 - **Error Handling:** Flag bare `except:` and silent `except Exception: pass` blocks that mask root failures or swallow `KeyboardInterrupt`/`SystemExit`.
-- **Typing & Contracts:** Verify Pydantic/dataclass schemas at API/queue boundaries and `mypy`/`pyright` cleanliness where configured.
-- **God-file ceiling:** `.py` prod files optimal `< 300–400` LOC, critical ceiling `> 600` LOC. Split large scripts/services into focused modules.
+- **Typing & Contracts:** Verify Pydantic/dataclass schemas at API/queue boundaries and `ty`/`pyrefly`/`mypy`/`pyright` cleanliness where configured.
+- **Linter & Complexity:** Prefer `ruff check` (`v0.16+` enables 413 default rules; check `C901` for cyclomatic complexity when configured).
+- **God-file ceiling:** `.py` prod files `<= 400` LOC optimal, `> 600` LOC critical; test files `<= 600` optimal, `> 900` critical. Split large scripts/services into focused modules.
 
 ---
 
@@ -28,7 +29,7 @@ Apply when `python` is present in `detected_stacks`.
 - **CISO:**
   - Flag `eval()`, `exec()`, `pickle.loads()` on untrusted data, `yaml.load()` without `SafeLoader`, `subprocess.*(..., shell=True)`, and SQL string formatting (`f"SELECT ... {x}"`).
   - Verify `ssl`/TLS certificate validation is never disabled, explicit timeouts are set on all `requests`/`httpx`/`aiohttp` calls, and zero hardcoded tokens exist.
-  - Run `ngpowers triage-security bandit` / `pip-audit` when installed.
+  - Run `ngpowers triage-security bandit --dir "<target_path>"` and `ngpowers triage-security pip-audit --dir "<target_path>"` when installed.
 - **Async & Performance (`asyncio`):**
   - Flag blocking `time.sleep()`, synchronous `requests.*`, or blocking file/DB calls inside `async def` coroutines (use `asyncio.sleep`, `httpx.AsyncClient`, or `asyncio.to_thread`).
   - Flag N+1 DB queries in loops and unbounded in-memory caches/queues.

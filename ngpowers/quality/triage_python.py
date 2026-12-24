@@ -18,6 +18,8 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from ngpowers.quality.triage_args import extract_work_dir_arg, resolve_work_dir
+
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -27,7 +29,7 @@ if sys.platform == "win32":
 
 USAGE_TEXT = (
     "usage: ngpowers triage-python <check|lint|format|test> "
-    "[--with-coverage] [--runner auto|pytest|unittest] [extra_args...]"
+    "[--dir DIR] [--with-coverage] [--runner auto|pytest|unittest] [extra_args...]"
 )
 
 _SUPPORTED_MODES = ("check", "lint", "format", "test")
@@ -483,21 +485,35 @@ def _emit_failure(mode: str, tool: str, errors: List[Dict[str, Any]]) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+    raw_argv = sys.argv[1:]
+    if not raw_argv:
         print(USAGE_TEXT)
-        sys.exit(0 if len(sys.argv) >= 2 else 1)
+        sys.exit(1)
+    before_sep = raw_argv[: raw_argv.index("--")] if "--" in raw_argv else raw_argv
+    if "-h" in before_sep or "--help" in before_sep:
+        print(USAGE_TEXT)
+        sys.exit(0)
 
-    mode = sys.argv[1].lower()
+    try:
+        raw_dir, remaining = extract_work_dir_arg(raw_argv)
+        cwd = resolve_work_dir(raw_dir)
+    except ValueError as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, indent=2))
+        sys.exit(1)
+
+    if not remaining:
+        print(USAGE_TEXT)
+        sys.exit(1)
+
+    mode = remaining[0].lower()
     if mode not in _SUPPORTED_MODES:
         print(json.dumps({"status": "error", "message": f"Unknown mode '{mode}'. Expected check|lint|format|test."}))
         sys.exit(1)
 
-    with_cov, requested_runner, extra_args = _strip_wrapper_args(sys.argv[2:])
+    with_cov, requested_runner, extra_args = _strip_wrapper_args(remaining[1:])
     if requested_runner not in ("auto", "pytest", "unittest"):
         print(json.dumps({"status": "error", "message": f"Unknown runner '{requested_runner}'. Expected auto|pytest|unittest."}))
         sys.exit(1)
-
-    cwd = os.getcwd()
     if mode == "lint":
         tool = resolve_lint_tool(cwd)
         if not tool:

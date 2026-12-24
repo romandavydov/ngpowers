@@ -488,6 +488,23 @@ mod tests {
         self.assertIn("calc_edge", fn_names)
         self.assertNotIn("ignored", fn_names)
 
+    def test_triage_rust_dir_flag_forwards_cwd(self):
+        import io
+        from contextlib import redirect_stdout
+
+        target = os.path.join(self.temp_dir, "rs_target")
+        os.makedirs(target, exist_ok=True)
+        buf = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers triage-rust", "check", "--dir", target]), \
+             mock.patch.object(triage_rust, "build_cargo_command", return_value=["cargo", "check"]) as mock_cmd, \
+             mock.patch.object(triage_rust, "run_command", return_value=(0, "", "")) as mock_run, \
+             redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as cm:
+                triage_rust.main()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(mock_cmd.call_args.kwargs.get("cwd"), os.path.abspath(target))
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), os.path.abspath(target))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -313,6 +313,46 @@ api_key = "hardcoded_secret_value_but_suppressed"  # ngpowers-ignore
             self.assertEqual(payload["command"], "bandit")
             self.assertIn("install_hint", payload)
 
+    def test_triage_security_cli_forwards_dir_flag(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from pathlib import Path
+
+        target_dir = Path(self.temp_dir) / "target-repo"
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        buf = io.StringIO()
+        with mock.patch.object(
+            triage_security,
+            "check_installed_tools",
+            return_value={"project_root": str(target_dir), "all_installed": True, "missing_scanners": []},
+        ) as mock_check, mock.patch.object(
+            sys, "argv", ["ngpowers triage-security", "check-tools", "--dir", str(target_dir), "--json"]
+        ), redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as cm:
+                triage_security.main()
+        self.assertEqual(cm.exception.code, 0)
+        mock_check.assert_called_once_with(project_root=str(target_dir))
+        self.assertEqual(json.loads(buf.getvalue())["project_root"], str(target_dir))
+
+        buf_auto = io.StringIO()
+        with mock.patch.object(
+            triage_security,
+            "run_auto_security_triage",
+            return_value={"overall_status": "VERIFIED_PREFILTER_CLEAN", "exit_code": 0},
+        ) as mock_auto, mock.patch.object(
+            sys, "argv", ["ngpowers triage-security", "auto", "--project-root", str(target_dir), "--json"]
+        ), redirect_stdout(buf_auto):
+            with self.assertRaises(SystemExit) as cm2:
+                triage_security.main()
+        self.assertEqual(cm2.exception.code, 0)
+        mock_auto.assert_called_once_with(
+            project_root=str(target_dir),
+            strictness=None,
+            semgrep_config=None,
+            offline=False,
+        )
+
     def test_dotnet_vuln_parses_json_vulnerabilities_and_errors(self) -> None:
         self.assertIn("--format", triage_security.COMMAND_MAP["dotnet-vuln"])
         self.assertIn("json", triage_security.COMMAND_MAP["dotnet-vuln"])

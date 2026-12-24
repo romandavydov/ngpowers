@@ -147,7 +147,7 @@ class TestSkillsTools(unittest.TestCase):
         quoted_todo.mkdir(parents=True, exist_ok=True)
         (quoted_todo / "SKILL.md").write_text(
             "---\nname: quoted-todo\ndescription: Valid desc.\n---\n"
-            "# Title\nNever leave `[TODO:` markers in prose.\n\n"
+            "# Title\nMUST NOT leave `[TODO:` markers in prose.\n\n"
             "```markdown\n[TODO: example inside fence]\n```\n",
             encoding="utf-8",
         )

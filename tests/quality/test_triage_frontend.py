@@ -232,6 +232,12 @@ class TestTriageFrontend(unittest.TestCase):
         for mode in ("build", "typecheck", "lint", "test"):
             self.assertIn(mode, res.stdout)
 
+    def test_cli_dir_alias_forwards_cwd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(triage_frontend, "triage_frontend") as mock_fn:
+                triage_frontend.main(["lint", "--dir", tmp])
+            mock_fn.assert_called_once_with("lint", cwd=tmp, pm="auto", extra_args=[])
+
 
 if __name__ == "__main__":
     unittest.main()

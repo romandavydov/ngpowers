@@ -14,6 +14,8 @@ import shutil
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple
 
+from ngpowers.quality.triage_args import extract_work_dir_arg, resolve_work_dir
+
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -403,22 +405,39 @@ def build_cargo_command(mode: str, extra_args: List[str], cwd: Optional[str] = N
 
 
 def main() -> None:
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print("usage: ngpowers triage-rust [check|build|lint|test] [--with-coverage] [extra_args...]")
-        sys.exit(0 if len(sys.argv) >= 2 else 1)
+    usage = "usage: ngpowers triage-rust [check|build|lint|test] [--dir DIR] [--with-coverage] [extra_args...]"
+    raw_argv = sys.argv[1:]
+    if not raw_argv:
+        print(usage)
+        sys.exit(1)
+    before_sep = raw_argv[: raw_argv.index("--")] if "--" in raw_argv else raw_argv
+    if "-h" in before_sep or "--help" in before_sep:
+        print(usage)
+        sys.exit(0)
 
-    mode = sys.argv[1].lower()
-    extra_args = sys.argv[2:]
+    try:
+        raw_dir, remaining = extract_work_dir_arg(raw_argv)
+        work_dir = resolve_work_dir(raw_dir)
+    except ValueError as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, indent=2))
+        sys.exit(1)
+
+    if not remaining:
+        print(usage)
+        sys.exit(1)
+
+    mode = remaining[0].lower()
+    extra_args = remaining[1:]
 
     if mode not in ("check", "build", "lint", "test"):
         print(json.dumps({"status": "error", "message": f"Unknown mode '{mode}'. Expected check|build|lint|test."}))
         sys.exit(1)
 
     with_cov = ("--with-coverage" in extra_args) or (os.environ.get("NGPOWERS_WITH_COVERAGE") == "1")
-    cmd = build_cargo_command(mode, extra_args)
+    cmd = build_cargo_command(mode, extra_args, cwd=work_dir)
     env_overrides = build_env_overrides(mode)
     t0 = time.monotonic()
-    code, out, err = run_command(cmd, env_overrides=env_overrides)
+    code, out, err = run_command(cmd, cwd=work_dir, env_overrides=env_overrides)
     dur_ms = int((time.monotonic() - t0) * 1000)
 
     if code == -2:
@@ -430,7 +449,7 @@ def main() -> None:
         try:
             from ngpowers.core.state_db import record_triage_test_outcome
             record_triage_test_outcome(
-                os.getcwd(),
+                work_dir,
                 "rust:test",
                 "passed" if (code == 0 and not errors) else "failed",
                 tier="unit",

@@ -1195,40 +1195,82 @@ def normalize_route(route: str) -> str:
     return cleaned.rstrip("/") or "/"
 
 
+def _mark_cov_seen(fpath: Path, seen_cov_files: Set[str]) -> bool:
+    """Return True if coverage file has not been processed yet and record it."""
+    key = os.path.normcase(str(fpath.resolve()))
+    if key in seen_cov_files:
+        return False
+    seen_cov_files.add(key)
+    return True
+
+
 def _collect_coverage_in_dir(
     curr_dir: Path,
     filenames: Sequence[str],
     svc: str,
     active_stacks: Set[str],
     summary: AuditSummary,
+    seen_cov_files: Optional[Set[str]] = None,
 ) -> None:
-    if "go" in active_stacks and "coverage.out" in filenames:
-        rep = parse_go_coverage(curr_dir / "coverage.out", svc)
-        if rep:
-            summary.coverage_reports.append(rep)
+    seen = seen_cov_files if seen_cov_files is not None else set()
+    file_set = set(filenames)
 
-    if "lcov.info" in filenames and ({"frontend", "rust"} & active_stacks):
-        stack = "rust" if "rust" in active_stacks and "frontend" not in active_stacks else "frontend"
-        rep = parse_lcov_coverage(curr_dir / "lcov.info", svc, stack)
-        if rep:
-            summary.coverage_reports.append(rep)
+    if "go" in active_stacks and "coverage.out" in file_set:
+        cov_path = curr_dir / "coverage.out"
+        if _mark_cov_seen(cov_path, seen):
+            rep = parse_go_coverage(cov_path, svc)
+            if rep:
+                summary.coverage_reports.append(rep)
 
-    if "coverage-summary.json" in filenames and "frontend" in active_stacks:
-        rep = parse_json_coverage_summary(curr_dir / "coverage-summary.json", svc, "frontend")
-        if rep:
-            summary.coverage_reports.append(rep)
+    if "lcov.info" in file_set and ({"frontend", "rust"} & active_stacks):
+        cov_path = curr_dir / "lcov.info"
+        if _mark_cov_seen(cov_path, seen):
+            stack = "rust" if "rust" in active_stacks and "frontend" not in active_stacks else "frontend"
+            rep = parse_lcov_coverage(cov_path, svc, stack)
+            if rep:
+                summary.coverage_reports.append(rep)
+
+    if "coverage-summary.json" in file_set and "frontend" in active_stacks:
+        cov_path = curr_dir / "coverage-summary.json"
+        if _mark_cov_seen(cov_path, seen):
+            rep = parse_json_coverage_summary(cov_path, svc, "frontend")
+            if rep:
+                summary.coverage_reports.append(rep)
 
     for xml_name in ("coverage.xml", "cobertura.xml", "coverage.cobertura.xml"):
-        if xml_name in filenames:
+        if xml_name in file_set:
+            cov_path = curr_dir / xml_name
+            if not _mark_cov_seen(cov_path, seen):
+                continue
             stack = (
                 "csharp"
                 if "csharp" in active_stacks and xml_name.endswith("cobertura.xml")
                 else ("python" if "python" in active_stacks else next(iter(active_stacks & {"rust", "csharp"}), "python"))
             )
-            rep = parse_xml_coverage(curr_dir / xml_name, svc, stack)
+            rep = parse_xml_coverage(cov_path, svc, stack)
             if rep:
                 summary.coverage_reports.append(rep)
                 break
+
+
+def _collect_coverage_tree(
+    cov_root: Path,
+    svc: str,
+    active_stacks: Set[str],
+    summary: AuditSummary,
+    seen_cov_files: Set[str],
+    max_depth: int = 3,
+) -> None:
+    """Scan a dedicated coverage directory without descending into source/hygiene checks."""
+    if not cov_root.is_dir():
+        return
+    cov_root_resolved = cov_root.resolve()
+    for dirpath, dirnames, filenames in os.walk(cov_root_resolved):
+        curr_dir = Path(dirpath)
+        rel_depth = 0 if curr_dir == cov_root_resolved else len(curr_dir.relative_to(cov_root_resolved).parts)
+        if rel_depth >= max_depth:
+            dirnames[:] = []
+        _collect_coverage_in_dir(curr_dir, filenames, svc, active_stacks, summary, seen_cov_files)
 
 
 def run_audit(workspace: Path, explicit_stacks: Optional[str] = None) -> AuditSummary:
@@ -1243,14 +1285,35 @@ def run_audit(workspace: Path, explicit_stacks: Optional[str] = None) -> AuditSu
         detected_stacks=detected,
     )
     ctx = _ScanContext(summary=summary, active_stacks=active_stacks)
+    seen_cov_files: Set[str] = set()
+    seen_cache_roots: Set[str] = set()
+
+    for root_label, root_dir in scan_roots:
+        cache_cov = root_dir / ".ngpowers" / "cache" / "coverage"
+        if cache_cov.is_dir():
+            cache_key = os.path.normcase(str(cache_cov.resolve()))
+            if cache_key not in seen_cache_roots:
+                seen_cache_roots.add(cache_key)
+                _collect_coverage_tree(cache_cov, root_label, active_stacks, summary, seen_cov_files, max_depth=3)
+
+    ws_cache_cov = workspace / ".ngpowers" / "cache" / "coverage"
+    if ws_cache_cov.is_dir():
+        ws_cache_key = os.path.normcase(str(ws_cache_cov.resolve()))
+        if ws_cache_key not in seen_cache_roots:
+            seen_cache_roots.add(ws_cache_key)
+            _collect_coverage_tree(ws_cache_cov, workspace.name, active_stacks, summary, seen_cov_files, max_depth=3)
 
     for root_label, root_dir in scan_roots:
         for dirpath, dirnames, filenames in os.walk(root_dir):
-            dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
             curr_dir = Path(dirpath)
             svc_hint = detect_service_name(workspace, root_label, root_dir, curr_dir / "placeholder")
 
-            _collect_coverage_in_dir(curr_dir, filenames, svc_hint, active_stacks, summary)
+            if "coverage" in dirnames:
+                _collect_coverage_tree(curr_dir / "coverage", svc_hint, active_stacks, summary, seen_cov_files, max_depth=3)
+
+            dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
+
+            _collect_coverage_in_dir(curr_dir, filenames, svc_hint, active_stacks, summary, seen_cov_files)
             if "rust" in active_stacks:
                 _collect_rust_cfg_test_modules(curr_dir, filenames, ctx.rust_cfg_test_modules)
 
@@ -1456,15 +1519,15 @@ def main() -> int:
     ws = Path(target).resolve()
     summary = run_audit(ws, explicit_stacks=args.stacks)
 
+    report_md = render_markdown(summary)
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(report_md, encoding="utf-8")
     if args.json:
         print(json.dumps(asdict(summary), indent=2, ensure_ascii=False))
     else:
-        report_md = render_markdown(summary)
         print(report_md)
-        if args.output:
-            out_path = Path(args.output)
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(report_md, encoding="utf-8")
     return 0
 
 

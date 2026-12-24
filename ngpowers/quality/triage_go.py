@@ -6,6 +6,8 @@ import subprocess
 import json
 import re
 
+from ngpowers.quality.triage_args import extract_work_dir_arg, resolve_work_dir
+
 def run_command(cmd, cwd=None):
     try:
         env = os.environ.copy()
@@ -195,39 +197,53 @@ def build_go_test_command(extra_args, with_coverage=False, project_root=None):
 
 
 def main():
-    if len(sys.argv) >= 2 and sys.argv[1] in ("-h", "--help"):
-        print("Usage: ngpowers triage-go [build|lint|test] [--with-coverage] [-- extra_args...]")
-        sys.exit(0)
-    if len(sys.argv) < 2:
-        print("Usage: ngpowers triage-go [build|lint|test] [--with-coverage] [-- extra_args...]")
+    usage = "usage: ngpowers triage-go [build|lint|test] [--dir DIR] [--with-coverage] [-- extra_args...]"
+    raw_argv = sys.argv[1:]
+    if not raw_argv:
+        print(usage)
         sys.exit(1)
-        
-    mode = sys.argv[1].lower()
-    extra_args = sys.argv[2:]
-    
+    before_sep = raw_argv[: raw_argv.index("--")] if "--" in raw_argv else raw_argv
+    if "-h" in before_sep or "--help" in before_sep:
+        print(usage)
+        sys.exit(0)
+
+    try:
+        raw_dir, remaining = extract_work_dir_arg(raw_argv)
+        work_dir = resolve_work_dir(raw_dir)
+    except ValueError as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, indent=2))
+        sys.exit(1)
+
+    if not remaining:
+        print(usage)
+        sys.exit(1)
+
+    mode = remaining[0].lower()
+    extra_args = remaining[1:]
+
     if mode == "build":
         cmd = build_go_build_command(extra_args)
-        code, out, err = run_command(cmd)
+        code, out, err = run_command(cmd, cwd=work_dir)
         errors = parse_go_build(out, err)
     elif mode == "lint":
         cmd = build_go_lint_command(extra_args)
-        code, out, err = run_command(cmd)
+        code, out, err = run_command(cmd, cwd=work_dir)
         errors = parse_go_lint(out, err)
     elif mode == "test":
-        cmd = build_go_test_command(extra_args)
+        cmd = build_go_test_command(extra_args, project_root=work_dir)
         t0 = time.monotonic()
-        code, out, err = run_command(cmd)
+        code, out, err = run_command(cmd, cwd=work_dir)
         dur_ms = int((time.monotonic() - t0) * 1000)
         errors = parse_go_test(out, err)
         try:
             from ngpowers.core.state_db import record_triage_test_outcome
             ok = (code == 0 and not errors)
-            record_triage_test_outcome(os.getcwd(), "go:test", "passed" if ok else "failed", tier="unit", duration_ms=dur_ms)
+            record_triage_test_outcome(work_dir, "go:test", "passed" if ok else "failed", tier="unit", duration_ms=dur_ms)
             if not ok:
                 for e_item in errors[:10]:
                     m_tn = re.match(r"Test\s+(\S+)\s+failed:", str(e_item.get("message") or ""))
                     if m_tn:
-                        record_triage_test_outcome(os.getcwd(), f"go:{m_tn.group(1)}", "failed", tier="unit", duration_ms=dur_ms)
+                        record_triage_test_outcome(work_dir, f"go:{m_tn.group(1)}", "failed", tier="unit", duration_ms=dur_ms)
         except Exception:
             pass
     else:

@@ -257,6 +257,48 @@ class TestPhase6QaDx(unittest.TestCase):
         lint_cmd = triage_go.build_go_lint_command(["--", "--timeout=2m"])
         self.assertEqual(lint_cmd, ["golangci-lint", "run", "--timeout=2m"])
 
+    def test_triage_args_and_go_dir_forwarding(self):
+        import io
+        from contextlib import redirect_stdout
+        from ngpowers.quality import triage_args
+
+        target = self.tmp / "go_target"
+        target.mkdir(parents=True, exist_ok=True)
+
+        wdir, rem = triage_args.extract_work_dir_arg(["test", "--dir", str(target), "--", "--dir", "keep-after-sep"])
+        self.assertEqual(wdir, str(target))
+        self.assertEqual(rem, ["test", "--", "--dir", "keep-after-sep"])
+
+        wdir_eq, rem_eq = triage_args.extract_work_dir_arg([f"--project-root={target}", "build"])
+        self.assertEqual(wdir_eq, str(target))
+        self.assertEqual(rem_eq, ["build"])
+
+        with self.assertRaises(ValueError):
+            triage_args.extract_work_dir_arg(["test", "--dir"])
+        with self.assertRaises(ValueError):
+            triage_args.resolve_work_dir(str(self.tmp / "does_not_exist_xyz"))
+
+        buf = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers triage-go", "test", "--dir", str(target), "--with-coverage"]), \
+             mock.patch.object(triage_go, "run_command", return_value=(0, "", "")) as mock_run, \
+             redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as cm:
+                triage_go.main()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(target.resolve()))
+        passed_cmd = mock_run.call_args.args[0]
+        self.assertTrue(any(str(target.resolve()).replace("\\", "/") in a for a in passed_cmd))
+
+        # Invalid directory fails closed with JSON error + exit 1
+        err_buf = io.StringIO()
+        missing = str(self.tmp / "missing_go_dir")
+        with mock.patch.object(sys, "argv", ["ngpowers triage-go", "build", "--dir", missing]), \
+             redirect_stdout(err_buf):
+            with self.assertRaises(SystemExit) as cm_err:
+                triage_go.main()
+        self.assertEqual(cm_err.exception.code, 1)
+        self.assertEqual(json.loads(err_buf.getvalue())["status"], "error")
+
     def test_mutation_runner_exclude_functions_and_cache(self):
         src = (
             "def _bootstrap_ngpowers():\n"

@@ -337,6 +337,20 @@ class TestPythonSupport(unittest.TestCase):
         self.assertEqual(mock_discover.call_args.kwargs.get("test_runner"), "unittest")
         self.assertEqual(mock_run.call_args.kwargs.get("test_runner"), "unittest")
 
+    def test_triage_python_dir_flag_forwards_cwd(self) -> None:
+        target = Path(self.temp_dir) / "py_target"
+        target.mkdir(parents=True, exist_ok=True)
+        buf = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers triage-python", "lint", "--dir", str(target)]), \
+             mock.patch.object(triage_python, "resolve_lint_tool", return_value="ruff") as mock_tool, \
+             mock.patch.object(triage_python, "run_command", return_value=(0, "[]", "")) as mock_run, \
+             redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as cm:
+                triage_python.main()
+        self.assertEqual(cm.exception.code, 0)
+        mock_tool.assert_called_once_with(str(target.resolve()))
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(target.resolve()))
+
 
 if __name__ == "__main__":
     unittest.main()

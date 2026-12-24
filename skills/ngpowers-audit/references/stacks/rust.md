@@ -7,7 +7,7 @@ Apply when `rust` is present in `detected_stacks`.
 ## 1. Pillar 1: Test Coverage, Determinism & Panic-Free Production
 
 - **No Production Panics:** Outside `#[cfg(test)]` and `tests/`, flag `.unwrap()`, `.expect()`, `panic!()`, `todo!()`, `unimplemented!()`, and unchecked `.partial_cmp()` unless proven infallible with an inline invariant comment.
-- **Coverage (`>= 80.0%`):** Inspect `cargo llvm-cov --lcov` / `tarpaulin` XML (`lcov.info` / `cobertura.xml`) when configured.
+- **Coverage (`>= 80.0%`):** Run `ngpowers triage-rust test --with-coverage` (captures `.ngpowers/cache/coverage/lcov.info` via `cargo-llvm-cov`, auto-discovered by `ngpowers audit`). Inspect `tarpaulin` XML (`cobertura.xml`) when configured.
 - **Determinism:** Unit tests MUST NOT depend on live external networks, shared global files, or wall-clock `std::thread::sleep` timing races.
 - **Triage:** Run `ngpowers triage-rust test` and `ngpowers triage-rust lint` (`cargo clippy --all-targets -- -D warnings`).
 
@@ -24,9 +24,9 @@ Apply when `rust` is present in `detected_stacks`.
 
 ## 3. Pillar 3 & 4: God-Files, Safety & CISO (`templates/security/rust.md`)
 
-- **God-file ceiling:** Production `.rs` files optimal `< 400` LOC, critical ceiling `> 600` LOC. Split large modules into cohesive submodules by domain responsibility.
+- **God-file ceiling:** Production `.rs` files `<= 400` LOC optimal, `> 600` LOC critical; tests `<= 600` optimal, `> 900` critical. Split large modules into cohesive submodules by domain responsibility.
 - **Memory & `unsafe` Audit:** Every `unsafe` block MUST carry a `// SAFETY:` invariant proof; verify FFI boundaries and integer arithmetic (`checked_*` / `saturating_*` on financial/index math).
-- **Supply Chain & SAST:** Run `ngpowers triage-security cargo-audit` / `cargo deny check`. Audit auth/session guards, constant-time secret comparisons (`subtle` / `ring`), TLS certificate validation, and bounded HTTP/WS payload sizes.
+- **Supply Chain & SAST:** Run `ngpowers triage-security cargo-audit --dir "<target_path>"` and `ngpowers triage-security cargo-deny --dir "<target_path>"`. When configured in the repository, also review `cargo vet` supply-chain delta audits (optional; do not fail if unconfigured). Audit auth/session guards, constant-time secret comparisons (`subtle` / `ring`), TLS certificate validation, and bounded HTTP/WS payload sizes.
 
 ---
 

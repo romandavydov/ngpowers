@@ -14,6 +14,8 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ngpowers.quality.triage_args import extract_work_dir_arg
+
 _SUPPORTED_MODES: Tuple[str, ...] = ("build", "typecheck", "lint", "test")
 _SUPPORTED_PMS: Tuple[str, ...] = ("auto", "npm", "pnpm", "yarn", "bun")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -353,7 +355,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         help="Frontend check mode to execute (default: build)",
     )
     parser.add_argument(
-        "--cwd",
+        "--cwd", "--dir", "--project-root", "--root",
+        dest="cwd",
         default=None,
         help="Working directory for monorepo packages (defaults to current directory)",
     )
@@ -368,11 +371,17 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         nargs=argparse.REMAINDER,
         help="Extra arguments forwarded to the underlying command (optionally after '--')",
     )
-    args = parser.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        pre_cwd, cleaned_argv = extract_work_dir_arg(raw_argv)
+    except ValueError as exc:
+        _emit_json_and_exit({"status": "error", "message": str(exc)}, 1)
+        return
+    args = parser.parse_args(cleaned_argv)
     passthrough = list(args.extra_args or [])
     if passthrough and passthrough[0] == "--":
         passthrough = passthrough[1:]
-    triage_frontend(args.command, cwd=args.cwd, pm=args.pm, extra_args=passthrough)
+    triage_frontend(args.command, cwd=pre_cwd if pre_cwd is not None else args.cwd, pm=args.pm, extra_args=passthrough)
 
 
 if __name__ == "__main__":
