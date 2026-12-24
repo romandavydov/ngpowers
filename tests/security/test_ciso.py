@@ -1261,6 +1261,52 @@ pub fn prod_after_types() -> &'static str {
         self.assertEqual(len(sg_res["details"]["findings"]), 10)
         self.assertEqual(sg_res["details"]["findings"][0]["severity"], "high")
 
+    def test_govulncheck_multiline_concatenated_json_and_reachability(self) -> None:
+        self.assertIn("G101-G7xx", triage_security.SCANNER_BLIND_SPOTS["gosec"])
+        self.assertIn("taint", triage_security.SCANNER_BLIND_SPOTS["gosec"].lower())
+
+        stream_objs = [
+            {"config": {"protocol_version": "v1.0.0", "scanner_name": "govulncheck"}},
+            {"progress": {"message": "Scanning your code and 12 packages..."}},
+            {"osv": {"id": "GO-2026-1001", "summary": "Symbol-reachable issue"}},
+            {"osv": {"id": "GO-2026-1002", "summary": "Package-imported issue"}},
+            {"osv": {"id": "GO-2026-1003", "summary": "Module-required issue"}},
+            {"finding": {"osv": "GO-2026-1003", "trace": [{"module": "example.com/dep"}]}},
+            {"finding": {"osv": "GO-2026-1002", "trace": [{"module": "example.com/pkgmod", "package": "example.com/pkgmod/sub"}]}},
+            {
+                "finding": {
+                    "osv": "GO-2026-1001",
+                    "trace": [
+                        {
+                            "module": "stdlib",
+                            "package": "os",
+                            "function": "Root.Chmod",
+                            "position": {"filename": "internal/store/files.go", "line": 27},
+                        }
+                    ],
+                }
+            },
+        ]
+        multiline_stdout = "\n".join(json.dumps(obj, indent=2) for obj in stream_objs)
+        compacted = triage_security.compact_scanner_output("govulncheck", multiline_stdout, "", returncode=0)
+        self.assertIsNotNone(compacted)
+        self.assertEqual(compacted["vulnerabilities_count"], 3)
+        self.assertEqual(compacted["severity_counts"], {"high": 1, "medium": 1, "low": 1})
+        findings = compacted["details"]["findings"]
+        self.assertEqual([f["severity"] for f in findings], ["high", "medium", "low"])
+        self.assertEqual([f["reachability"] for f in findings], ["symbol", "package", "module"])
+        self.assertEqual(findings[0]["rule_id"], "GO-2026-1001")
+        self.assertEqual(findings[0]["line"], 27)
+        self.assertEqual(findings[1]["file"], "example.com/pkgmod/sub")
+        self.assertEqual(findings[2]["file"], "example.com/dep")
+
+        with mock.patch.object(triage_security, "_resolve_executable", return_value=["govulncheck", "-json", "./..."]), \
+             mock.patch.object(triage_security.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=multiline_stdout, stderr="")):
+            res = triage_security.run_single_scanner("govulncheck", project_root=self.temp_dir)
+        self.assertEqual(res["status"], "vulnerabilities_found")
+        self.assertEqual(res["exit_code"], 1)
+        self.assertEqual(res["vulnerabilities_count"], 3)
+
     def test_new_js_nextjs_owasp_scan_rules_and_clean_counterparts(self) -> None:
         vuln_dir = Path(self.temp_dir) / "js_owasp_vuln"
         vuln_dir.mkdir(parents=True, exist_ok=True)

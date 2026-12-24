@@ -1,6 +1,6 @@
 ---
 name: ngpowers-go-security-scanner
-description: 'Audits Go services and modules via gosec, govulncheck, race detector, and CISO triage for vulns, races, and unsafe code. Triggers: gosec, govulncheck, безопасность go, аудит go.'
+description: 'Go SAST/SCA scanner: gosec, govulncheck, -race triage, and OWASP checks for Go services (no general CISO). Triggers: gosec, govulncheck, безопасность go, аудит go.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -27,6 +27,7 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inl
 ## Deep-Dive References (Progressive Disclosure)
 
 - **Go agent security invariants (`GO-SEC-01`..`GO-SEC-14`):** [`templates/security/go.md`](../../templates/security/go.md) *(MUST load before auditing Go source)*
+- **Go scanner rules (`G701–G707`), `govulncheck` reachability & Go 1.25–1.27 CVE baselines:** [`references/go-scanners-and-triage.md`](references/go-scanners-and-triage.md) *(load when triaging `gosec`/`govulncheck` findings, checking `os.Root` patch floors, or reviewing `#nosec`/`GODEBUG` TLS settings)*
 - **6-Phase Adversarial CISO Pipeline & `security_audit.json` schema:** [`skills/ngpowers-security-ciso/SKILL.md`](../ngpowers-security-ciso/SKILL.md) *(load for full 4-Hunter, Skeptic FP-Check, Variant Analysis, and Anti-Rubber-Stamp gate schema)*
 
 ---
@@ -37,9 +38,11 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inl
    ```bash
    ngpowers triage-security check-tools --json
    ```
-2. **Run honest multi-scanner triage** (wrappers emit compact JSON with top-10 severity-sorted findings or `{"status": "clean"}`, never silently masking missing tools):
+2. **Run honest multi-scanner triage** (wrappers emit compact JSON with top-10 severity-sorted findings or `{"status": "clean"}`, never silently masking missing tools; `--strictness maximum|balanced|minimal` applies to `auto`, and `govulncheck` emits no CVSS so severity derives from reachability `symbol > package > module` across both single-line NDJSON and multi-line concatenated JSON streams):
    ```bash
    ngpowers triage-security auto --json
+   # Optional override for non-default gates:
+   ngpowers triage-security auto --strictness maximum --json
    # Targeted reruns when needed:
    ngpowers triage-security gosec --json
    ngpowers triage-security govulncheck --json
@@ -54,8 +57,8 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, or inl
    ngpowers security-surface --full --output-dir .ngpowers/security --json
    ```
 4. **Race & semantic review (Verify-Before-Claim):**
-   - Run `go test -race ./...` when concurrent structures, goroutines, or channels change.
-   - Review 100% of `high_risk`/`medium_risk` units in `.ngpowers/security/coverage_ledger.json` and `removed_security_controls` against [`templates/security/go.md`](../../templates/security/go.md): G104 unhandled errors / fail-closed auth, G204 `exec.Command` without shell and with `--`, G304 / `os.OpenRoot` (`os.Root`), goroutine leaks, SQL/LDAP interpolation, data races, `net.Dialer.Control` SSRF post-DNS IP checks, TLS 1.3 + `X25519MLKEM768`, and `govulncheck -mode=binary` / `#cgo` / `.syso` supply-chain checks.
+   - Run `ngpowers triage-go test -- -race -shuffle=on ./...` (fall back to `go test -race ./...` only if needed) whenever concurrent structures, goroutines, or channels change; `ngpowers triage-go lint` covers `gosec` only if enabled in `.golangci.yml` v2.
+   - Review 100% of `high_risk`/`medium_risk` units in `.ngpowers/security/coverage_ledger.json` and `removed_security_controls` against [`templates/security/go.md`](../../templates/security/go.md) and [`references/go-scanners-and-triage.md`](references/go-scanners-and-triage.md): `G104` unhandled errors / fail-closed auth, `G204` `exec.Command` without shell and with `--`, `G304` / `os.OpenRoot` (`os.Root` on Go `1.25.12+/1.26.5+/1.27.2+`), `G701–G707` taint flows, Go 1.27 removed legacy TLS/X.509 `GODEBUG` flags (`tlsrsakex`, `tls3des`, `tls10server`, `x509negativeserial`), `#nosec` / `//nolint:gosec` / `// Code generated` suppressions, goroutine leaks, SQL/LDAP interpolation, data races, `net.Dialer.Control` SSRF post-DNS IP checks, TLS 1.3 + `X25519MLKEM768`, and `govulncheck -mode=binary` / stdlib DB lag cross-check against `go.mod`/Dockerfile plus `#cgo`/`.syso` supply-chain checks.
    - Verify every candidate against real `file:line` source (never copy raw scanner noise). Assign `confirmed | needs_validation | rejected`, record `attack_path` (`Source -> Transform -> Missing Guard -> Sink`), and run repo-wide Variant Analysis (`variant_search_done: true`) for every `confirmed` issue.
 5. **Enforce Anti-Rubber-Stamp gate & persist findings:**
    ```bash
@@ -101,5 +104,5 @@ Write full machine-readable results to `.ngpowers/security/security_audit.json` 
 | :--- | :--- | :--- | :--- | :--- | :---: |
 | `<CRIT/HIGH/MED/LOW>` | `<confirmed/needs_validation>` | `<CWE-XXX / AXX>` | `<path:line>` | `<Source -> Sink; fix>` | `<done/n/a>` |
 
-* **Decision**: `[ ] PASSED` | `[ ] BLOCKED` | `[ ] INCOMPLETE_COVERAGE`
+* **Decision**: <PASSED | BLOCKED | INCOMPLETE_COVERAGE>
 ```

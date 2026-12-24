@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:19:31.192690+00:00",
+  "generated_at": "2026-12-24T19:25:13.618944+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -108,7 +108,8 @@
       "references/memory-and-gc.md": "cc37b5d61cb7111aff44ec404bf6f4cc34c6f2d3bb2bb5760dc0e3a799b99605"
     },
     "ngpowers-go-security-scanner": {
-      "SKILL.md": "99f1c43ff37509789419aedde8e3f21c10ced719e21ec59319607fb7335407c6"
+      "SKILL.md": "dce865d8696f62eb1f62141d837acded7f41728c4551f4f95692e38bf0c9ff51",
+      "references/go-scanners-and-triage.md": "d28467903f884a830ae9abea1e124018700f1e79e39d5027ad9e12c6c3a83747"
     },
     "ngpowers-grill-me": {
       "SKILL.md": "385d2a4e78baebe7a6ba844e7af38c5b668d8ded8c891bae6536348fc6a3abb7"

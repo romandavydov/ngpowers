@@ -89,7 +89,7 @@ SCANNER_BLIND_SPOTS: Dict[str, str] = {
     "gitleaks": "Entropy-based secret & credential detection across files and git history",
     "osv-scanner": "Cross-ecosystem SCA dependency CVE lookup (OSV/CISA KEV)",
     "trivy": "Filesystem/container CVE, secret, and IaC misconfiguration scan",
-    "gosec": "Go-specific AST security rules (G101-G602)",
+    "gosec": "Go-specific AST & taint security rules (G101-G7xx)",
     "govulncheck": "Go call-graph CVE reachability analysis",
     "cargo-audit": "RustSec crate vulnerability audit",
     "cargo-deny": "Rust dependency license, ban, and advisory enforcement",
@@ -589,7 +589,7 @@ def main() -> None:
     supported = list(COMMAND_MAP.keys()) + ["owasp-scan", "ciso", "auto", "check-tools"]
     parser = argparse.ArgumentParser(
         prog="ngpowers triage-security",
-        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--strictness maximum|balanced|minimal] [--json]",
         description="NGPowers Zero-Theater Security Triage Orchestrator",
     )
     parser.add_argument("command", nargs="?", default="auto", choices=supported, help="Scanner or mode (auto | check-tools | ...)")

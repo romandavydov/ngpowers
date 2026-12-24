@@ -54,7 +54,7 @@ def _normalize_std_severity(raw: Any) -> str:
 
 
 def _parse_json_objects(stdout: str) -> List[Dict[str, Any]]:
-    """Parse a JSON object/array or NDJSON stream into a list of dicts."""
+    """Parse a JSON object/array, NDJSON stream, or concatenated multi-line JSON objects into dicts."""
     text = (stdout or "").strip()
     if not text:
         return []
@@ -66,18 +66,41 @@ def _parse_json_objects(stdout: str) -> List[Dict[str, Any]]:
             return [item for item in parsed if isinstance(item, dict)]
         return []
     except Exception:
-        objs: List[Dict[str, Any]] = []
-        for line in text.splitlines():
-            s = line.strip()
-            if not (s.startswith("{") and s.endswith("}")):
-                continue
-            try:
-                item = json.loads(s)
-            except Exception:
-                continue
-            if isinstance(item, dict):
-                objs.append(item)
-        return objs
+        pass
+
+    decoder = json.JSONDecoder()
+    objs: List[Dict[str, Any]] = []
+    idx = 0
+    length = len(text)
+    while idx < length:
+        while idx < length and text[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        if text[idx] not in "{[":
+            next_obj = text.find("{", idx)
+            next_arr = text.find("[", idx)
+            candidates = [pos for pos in (next_obj, next_arr) if pos != -1]
+            if not candidates:
+                break
+            idx = min(candidates)
+            continue
+        try:
+            item, end_idx = decoder.raw_decode(text, idx)
+        except json.JSONDecodeError:
+            next_obj = text.find("{", idx + 1)
+            next_arr = text.find("[", idx + 1)
+            candidates = [pos for pos in (next_obj, next_arr) if pos != -1]
+            if not candidates:
+                break
+            idx = min(candidates)
+            continue
+        if isinstance(item, dict):
+            objs.append(item)
+        elif isinstance(item, list):
+            objs.extend(entry for entry in item if isinstance(entry, dict))
+        idx = end_idx
+    return objs
 
 
 def _parse_dotnet_vuln_json(
@@ -329,6 +352,28 @@ def _extract_gosec_findings(objs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return items
 
 
+def _govulncheck_reachability(trace: Any) -> str:
+    """Classify govulncheck finding reachability tier: symbol > package > module."""
+    if not isinstance(trace, list) or not trace:
+        return "module"
+    has_package = False
+    for frame in trace:
+        if not isinstance(frame, dict):
+            continue
+        if frame.get("function") or (isinstance(frame.get("position"), dict) and frame["position"].get("filename")):
+            return "symbol"
+        if frame.get("package"):
+            has_package = True
+    return "package" if has_package else "module"
+
+
+_GOVULNCHECK_TIER_SEVERITY: Dict[str, str] = {
+    "symbol": "high",
+    "package": "medium",
+    "module": "low",
+}
+
+
 def _extract_govulncheck_findings(objs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     osv_map: Dict[str, Dict[str, Any]] = {}
     raw_findings: List[Dict[str, Any]] = []
@@ -343,19 +388,23 @@ def _extract_govulncheck_findings(objs: List[Dict[str, Any]]) -> List[Dict[str, 
         osv_id = str(fnd.get("osv") or "")
         osv_info = osv_map.get(osv_id, {})
         trace = fnd.get("trace") or []
+        reachability = _govulncheck_reachability(trace)
         file_path = ""
         line_num = 0
         pkg_name = ""
         if isinstance(trace, list) and trace and isinstance(trace[0], dict):
-            pkg_name = str(trace[0].get("module") or trace[0].get("package") or "")
+            pkg_name = str(trace[0].get("package") or trace[0].get("module") or "")
             pos = trace[0].get("position")
             if isinstance(pos, dict):
                 file_path = str(pos.get("filename") or "")
                 line_num = _safe_int(pos.get("line"))
+        raw_sev = (osv_info.get("database_specific") or {}).get("severity")
+        severity = _normalize_std_severity(raw_sev) if raw_sev else _GOVULNCHECK_TIER_SEVERITY[reachability]
         summary = str(osv_info.get("summary") or osv_info.get("details") or "Reachable Go vulnerability")[:240]
         items.append({
             "rule_id": osv_id,
-            "severity": _normalize_std_severity((osv_info.get("database_specific") or {}).get("severity") or "high"),
+            "severity": severity,
+            "reachability": reachability,
             "file": file_path or pkg_name,
             "line": line_num,
             "message": summary,

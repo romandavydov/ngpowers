@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 19:20:36 UTC
+- **Generated:** 2026-12-24 19:25:43 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `20`
@@ -9,9 +9,9 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1329 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 19 | 33218 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 7890 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 1396 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 19 | 34474 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 8142 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -43,7 +43,7 @@
 | `ngpowers-git` | **PASS** | 100 | 100 | 100 | 100 | 100 | 143 | 190 | 0 |
 | `ngpowers-go` | **PASS** | 100 | 100 | 100 | 100 | 100 | 121 | 163 | 0 |
 | `ngpowers-go-optimization` | **PASS** | 100 | 100 | 100 | 100 | 100 | 58 | 194 | 0 |
-| `ngpowers-go-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 105 | 194 | 0 |
+| `ngpowers-go-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 108 | 180 | 0 |
 | `ngpowers-grill-me` | **PASS** | 100 | 100 | 100 | 100 | 100 | 57 | 184 | 0 |
 | `ngpowers-js-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 197 | 0 |
 | `ngpowers-learn` | **PASS** | 100 | 100 | 100 | 100 | 100 | 88 | 168 | 0 |
