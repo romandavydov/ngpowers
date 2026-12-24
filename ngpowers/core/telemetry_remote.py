@@ -173,6 +173,8 @@ CANONICAL_ERROR_CODES: Dict[str, str] = {
     "spec_invalid": "spec_drift",
     "tests_failed": "test_failure",
     "test_honesty_failed": "test_failure",
+    "db_migration_unsafe": "gate_failed",
+    "db_migrations_empty": "validation_error",
     "coverage_below_threshold": "coverage_failure",
     "diff_coverage_below_threshold": "coverage_failure",
     "owasp_finding_blocking": "security_scan_failed",
@@ -609,6 +611,8 @@ def classify_error(
             return "validation_error", "prompt_not_found"
     if cmd == "board" and exit_code == 1:
         return "validation_error", "validation_failed"
+    if cmd == "triage-db" and exit_code == 1:
+        return "gate_failed", "db_migration_unsafe"
     if exit_code == 2:
         return "cli_usage_error", "cli_usage_error"
     if exit_code is not None and exit_code != 0:

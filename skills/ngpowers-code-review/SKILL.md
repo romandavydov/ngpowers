@@ -22,6 +22,7 @@ Standard procedure for independent code review of a `git diff`, modified files, 
      - Enforce SOLID, KISS, and DRY.
      - MUST flag swallowed errors (silent `try/catch`, ignored error returns, commented-out tests).
      - Enforce stack conventions when enabled by profile (Go: `ngpowers-go`, TS/Next.js: `ngpowers-frontend`, SQL: `ngpowers-sql`, Messaging: `ngpowers-messaging`, Caching: `ngpowers-caching`).
+     - When the diff contains SQL or ORM database migrations, apply `ngpowers-db-migration-verifier` *(when enabled by profile)* and run `ngpowers triage-db`.
    - **B. CISO Security Audit:**
      - Apply [ngpowers-security-ciso](../ngpowers-security-ciso/SKILL.md) and load the stack-specific security card from [security index](../../templates/security/INDEX.md).
      - Verify zero hardcoded secrets, tokens, or keys.

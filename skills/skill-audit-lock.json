@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:25:13.618944+00:00",
+  "generated_at": "2026-12-24T19:30:24.185936+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -51,7 +51,7 @@
       "SKILL.md": "73ae00a8d2174a8e2717450e4d9382e98ca7c14abe0ed6bcd2ecee74c6e39eb4"
     },
     "ngpowers-code-review": {
-      "SKILL.md": "1a490ab16cf1322b0868d91e3373970c82476722e2ce323d9194ee2c02830723"
+      "SKILL.md": "4eb9428a0d370c0d8d8cd8246619752f500c9a0b118faa8150f0168b9e9c9472"
     },
     "ngpowers-coder": {
       "SKILL.md": "cec05634007b3cf029eb68e513a9106202335b10a10ac4295468db8d8ae14842"
@@ -63,7 +63,8 @@
       "references/testing-and-domain-invariants.md": "3f623195a6258b428bdc5c676c9fadcc59421c9790c8ba8ab69aa15277cf1e4a"
     },
     "ngpowers-db-migration-verifier": {
-      "SKILL.md": "ed4a1174a25a6ae22f1b8ea73aff45b39b1abd09bf636744005a6a6c8918513c"
+      "SKILL.md": "06c133a517ba3bb8bd2a49b240b5950b964d6149a12cf66e21b778331d943a01",
+      "references/dbms-zero-downtime.md": "132d68629abc60738c34052abe96a0d1b683c5014e4b1ce21699038b2c61631c"
     },
     "ngpowers-decompose": {
       "SKILL.md": "b92df03ef174c704e18652e60437e02d372499cb8d2c362298481426deb2c5cf",

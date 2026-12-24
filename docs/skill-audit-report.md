@@ -1,17 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 19:25:43 UTC
+- **Generated:** 2026-12-24 19:30:57 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
-- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `20`
+- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `19`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1396 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 19 | 34474 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 8142 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 1281 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 18 | 35907 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 8563 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -29,10 +29,10 @@
 | `ngpowers-business-alignment` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 160 | 0 |
 | `ngpowers-caching` | **PASS** | 100 | 100 | 100 | 100 | 100 | 54 | 159 | 0 |
 | `ngpowers-changelog-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 151 | 0 |
-| `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 179 | 0 |
+| `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 179 | 0 |
 | `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 113 | 177 | 0 |
 | `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 172 | 0 |
-| `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 179 | 0 |
+| `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 183 | 0 |
 | `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 96 | 186 | 0 |
 | `ngpowers-design` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 208 | 0 |
 | `ngpowers-diagnostics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 165 | 0 |

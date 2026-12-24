@@ -777,7 +777,12 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="quality",
         summary="Run database migration, schema, and SQL hygiene triage",
         module="ngpowers.quality.triage_db",
-        examples=("ngpowers triage-db --help",),
+        usage="ngpowers triage-db [target_dir] [--dialect auto|postgres|mysql|sqlite|clickhouse] [--fail-on-empty] [--json]",
+        examples=(
+            "ngpowers triage-db .",
+            "ngpowers triage-db db/migrations --dialect postgres --fail-on-empty",
+            "ngpowers triage-db --help",
+        ),
     ),
     CommandSpec(
         name="triage-qa",

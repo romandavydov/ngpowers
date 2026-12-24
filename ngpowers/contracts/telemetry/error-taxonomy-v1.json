@@ -49,6 +49,8 @@
     "spec_invalid": "spec_drift",
     "tests_failed": "test_failure",
     "test_honesty_failed": "test_failure",
+    "db_migration_unsafe": "gate_failed",
+    "db_migrations_empty": "validation_error",
     "coverage_below_threshold": "coverage_failure",
     "diff_coverage_below_threshold": "coverage_failure",
     "owasp_finding_blocking": "security_scan_failed",

@@ -3,10 +3,6 @@
 # Native deterministic rules (SPEC-*, ERR-*, HON-*, SEC-*) must remain unsuppressed.
 
 suppressions:
-- skill: ngpowers-db-migration-verifier
-  rule_id: EXT-SP-EA3
-  path: SKILL.md
-  reason: DB migration verifier intentionally describes schema diffing workflow.
 - skill: ngpowers-doc-craft
   rule_id: EXT-SP-AE1
   path: SKILL.md

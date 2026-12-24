@@ -73,8 +73,8 @@ ngpowers test-honesty --root . --json
 # 3. Статический CISO-сканер секретов, SQLi/XSS, InsecureSkipVerify, слабого JWT
 ngpowers owasp-scan --dir . --strict --json
 
-# 4. Проверка SQL-миграций на блокирующие DDL-операции и неидемпотентность
-ngpowers triage-db db/migrations
+# 4. Проверка SQL-миграций на блокирующие DDL и неиндексированные FK (--fail-on-empty защищает от ложнозелёного прохода)
+ngpowers triage-db db/migrations --fail-on-empty
 ```
 
 Рекомендации и проверочные инварианты по разбору найденных в CISO-скане проблем на Go/TS/Python/Rust/C#/SQL/Messaging/Caching собраны в [индексе агентных инвариантов безопасности](../../templates/security/INDEX.md).

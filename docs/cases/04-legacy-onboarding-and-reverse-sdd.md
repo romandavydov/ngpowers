@@ -73,8 +73,8 @@ ngpowers test-honesty --root . --json
 # 3. Static CISO scanner for secrets, SQLi/XSS, InsecureSkipVerify, weak JWT
 ngpowers owasp-scan --dir . --strict --json
 
-# 4. Inspect SQL migrations for blocking DDL and missing idempotency
-ngpowers triage-db db/migrations
+# 4. Inspect SQL migrations for blocking DDL and missing FK indexes (--fail-on-empty prevents false-green)
+ngpowers triage-db db/migrations --fail-on-empty
 ```
 
 Language-specific security remediation checklists (Go/TS/Python/Rust/C#/SQL/Messaging/Caching) live in [Agent Security Invariants Index](../../templates/security/INDEX.md).

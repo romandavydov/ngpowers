@@ -96,7 +96,7 @@ class TestMultirepoAndCLIFixes(unittest.TestCase):
 
             cp_db = _run_cli(proj, "triage-db", flag, ng_home=str(self.ng_home))
             self.assertEqual(cp_db.returncode, 0, f"triage-db {flag} failed: {cp_db.stderr}")
-            self.assertIn("Usage:", cp_db.stdout)
+            self.assertIn("usage: ngpowers triage-db", cp_db.stdout.lower())
             self.assertNotIn("No SQL migration files found", cp_db.stdout)
 
     def test_update_preserves_user_testing_tiers_and_detects_multirepo_components(self):
