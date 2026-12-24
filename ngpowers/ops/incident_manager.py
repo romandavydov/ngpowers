@@ -459,12 +459,6 @@ def close_incident(
             project_root=root,
             db_path=resolved_db,
         )
-        # Preserve closed status & timestamps after emit_ops_feedback upsert
-        db.run_query(
-            "UPDATE incidents SET status = 'closed', closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP) WHERE incident_id = ?;",
-            (incident_id,),
-            commit=True,
-        )
 
     probs = detect_recurring_problems(service_id=inc["service_id"], project_root=root, db_path=resolved_db)
     append_audit_event("incident_closed", {"incident_id": incident_id, "service_id": inc["service_id"]}, project_root=root)

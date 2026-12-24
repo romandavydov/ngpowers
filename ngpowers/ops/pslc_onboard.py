@@ -20,7 +20,7 @@ import sys
 from typing import Any, Dict, List, Optional
 import yaml
 
-from ngpowers.ops.knowledge_mesh import list_stale_nodes, sync_seed_file
+from ngpowers.ops.knowledge_mesh import DEFAULT_REVIEW_SLA_DAYS, list_stale_nodes, sync_seed_file
 from ngpowers.core.config import (
     bootstrap_framework_paths,
     get_components,
@@ -496,7 +496,7 @@ def seed_deterministic_knowledge(
                 "summary": desc,
                 "file_path": f".ngpowers/runbooks/custom/{fn}",
                 "tags": tags,
-                "review_sla_days": 60,
+                "review_sla_days": DEFAULT_REVIEW_SLA_DAYS,
             })
 
     # 2. Service passports (.ngpowers/services/*.yml) -> protected processes & DR invariants
@@ -530,7 +530,7 @@ def seed_deterministic_knowledge(
                 "summary": " | ".join(summary_parts),
                 "file_path": f".ngpowers/services/{fn}",
                 "tags": sorted({"passport", "protected", "architecture", sid.lower()} | {p.lower() for p in prot[:5]}),
-                "review_sla_days": 60,
+                "review_sla_days": DEFAULT_REVIEW_SLA_DAYS,
             })
 
     # 3. Custom policies (.ngpowers/policies/*.yml)
@@ -555,7 +555,7 @@ def seed_deterministic_knowledge(
                 "summary": "; ".join(titles[:5]) or f"Custom operational policies from {fn}",
                 "file_path": f".ngpowers/policies/{fn}",
                 "tags": ["policy", "governance", "ops"],
-                "review_sla_days": 60,
+                "review_sla_days": DEFAULT_REVIEW_SLA_DAYS,
             })
 
     # 4. Existing project operational docs & non-framework instructions (capped to avoid noise)
@@ -593,7 +593,7 @@ def seed_deterministic_knowledge(
             "summary": summary,
             "file_path": rel_doc,
             "tags": sorted(set(tags)),
-            "review_sla_days": 60,
+            "review_sla_days": DEFAULT_REVIEW_SLA_DAYS,
         })
 
     # Merge preserving user edits on already existing node_ids
@@ -980,11 +980,13 @@ def main() -> None:
     parser.add_argument("--compose-file", default="", help="Docker Compose manifest path")
     parser.add_argument("--owner", default="", help="Default accountable owner for generated passports")
     parser.add_argument("--services", nargs="*", default=[], help="Explicit service IDs to onboard")
-    parser.add_argument("--apply", action="store_true", help="Write configs, passports, custom runbooks, and Knowledge seed")
+    parser.add_argument("--apply", action="store_true", help="Write configs, passports, custom runbooks, and Knowledge seed (required for 'onboard'; 'seed-knowledge' writes by default unless '--dry-run' is passed)")
     parser.add_argument("--dry-run", action="store_true", help="Preview onboarding plan without modifying disk")
     parser.add_argument("--strict", action="store_true", help="Exit non-zero if PSLC doctor finds any gaps")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
+    if args.apply and args.dry_run:
+        parser.error("--apply and --dry-run are mutually exclusive")
 
     root = os.path.abspath(args.target_dir or get_project_root())
 

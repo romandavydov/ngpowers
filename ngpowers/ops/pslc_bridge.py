@@ -8,6 +8,7 @@ Supports both `local_db` and cross-repo `file_exchange` / `spec_store` transport
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -86,6 +87,13 @@ def _exchange_dir(project_root: str, override_dir: Optional[str] = None) -> str:
     return ex_dir
 
 
+def _validate_bridge_id(value: str, field_name: str) -> str:
+    clean = (value or "").strip()
+    if not clean or "/" in clean or "\\" in clean or ".." in clean:
+        raise ValueError(f"Invalid {field_name}: '{value}' (must be non-empty and free of path traversal characters)")
+    return clean
+
+
 def publish_ops_readiness(
     task_id: str,
     service_id: str,
@@ -98,6 +106,7 @@ def publish_ops_readiness(
     runbook_refs: Optional[List[str]] = None,
     rollback_plan_ref: str = "",
     owner: str = "",
+    passport_id: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
     exchange_dir: Optional[str] = None,
@@ -105,6 +114,8 @@ def publish_ops_readiness(
     _emit_exchange: bool = True,
 ) -> Dict[str, Any]:
     """Forward Bridge Contract: registers service catalog readiness (preserving existing passport fields) and release ChangePassport."""
+    task_id = _validate_bridge_id(task_id, "task_id")
+    service_id = _validate_bridge_id(service_id, "service_id")
     root = os.path.abspath(project_root or get_project_root())
     db = StateDB(resolve_db_path(db_path, project_root=root))
 
@@ -179,19 +190,26 @@ def publish_ops_readiness(
             commit=True,
         )
 
-    passport_id = f"CP-{task_id}-{uuid.uuid4().hex[:6].upper()}"
-    db.run_query(
-        """
-        INSERT INTO change_passports (passport_id, task_id, service_id, commit_sha, changed_files_json, delta_spec_path, blast_radius_json)
-        VALUES (?, ?, ?, ?, ?, ?, '{}');
-        """,
-        (passport_id, task_id, service_id, eff_sha, json.dumps(changed_files or []), delta_spec_path),
-        commit=True,
+    eff_passport_id = passport_id.strip() or f"CP-{task_id}-{uuid.uuid4().hex[:6].upper()}"
+    dup_row = db.run_query(
+        "SELECT 1 FROM change_passports WHERE passport_id = ?;",
+        (eff_passport_id,),
+        fetch_all=False,
     )
+    is_duplicate = bool(dup_row)
+    if not is_duplicate:
+        db.run_query(
+            """
+            INSERT OR IGNORE INTO change_passports (passport_id, task_id, service_id, commit_sha, changed_files_json, delta_spec_path, blast_radius_json)
+            VALUES (?, ?, ?, ?, ?, ?, '{}');
+            """,
+            (eff_passport_id, task_id, service_id, eff_sha, json.dumps(changed_files or []), delta_spec_path),
+            commit=True,
+        )
 
     pkg = {
         "contract": "OpsReadinessPackage",
-        "passport_id": passport_id,
+        "passport_id": eff_passport_id,
         "task_id": task_id,
         "service_id": service_id,
         "owner": eff_owner,
@@ -204,6 +222,8 @@ def publish_ops_readiness(
         "changed_files": changed_files or [],
         "delta_spec_path": delta_spec_path,
     }
+    if is_duplicate:
+        pkg["duplicate"] = True
 
     transport = str(load_profile(root).get("bridge_transport", "local_db")).lower()
     if _emit_exchange and (exchange_dir or transport in ("file_exchange", "spec_store")):
@@ -215,6 +235,11 @@ def publish_ops_readiness(
     return pkg
 
 
+def _fallback_exchange_id(prefix: str, payload: Dict[str, Any]) -> str:
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:10].upper()
+    return f"{prefix}-{digest}"
+
+
 def emit_ops_feedback(
     incident_id: str,
     service_id: str,
@@ -223,12 +248,15 @@ def emit_ops_feedback(
     affected_files: Optional[List[str]] = None,
     root_cause: str = "",
     review_sla_days: int = 14,
+    event_id: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
     exchange_dir: Optional[str] = None,
     _emit_exchange: bool = True,
 ) -> Dict[str, Any]:
     """Backward Bridge Contract: turns Incident/Hotfix into Knowledge Mesh node + [ADDED] SCN-OPS-* Delta SDD."""
+    incident_id = _validate_bridge_id(incident_id, "incident_id")
+    service_id = _validate_bridge_id(service_id, "service_id")
     root = os.path.abspath(project_root or get_project_root())
     db = StateDB(resolve_db_path(db_path, project_root=root))
     cat = category if category in FEEDBACK_CATEGORIES else "reliability_risk"
@@ -245,7 +273,9 @@ def emit_ops_feedback(
         """
         INSERT INTO incidents (incident_id, service_id, severity, title, root_cause, suspected_passport_id, status)
         VALUES (?, ?, 'high', ?, ?, ?, 'resolved')
-        ON CONFLICT(incident_id) DO UPDATE SET root_cause = excluded.root_cause, status = 'resolved', resolved_at = CURRENT_TIMESTAMP;
+        ON CONFLICT(incident_id) DO UPDATE SET
+            root_cause = CASE WHEN excluded.root_cause != '' THEN excluded.root_cause ELSE incidents.root_cause END,
+            suspected_passport_id = CASE WHEN incidents.suspected_passport_id = '' AND excluded.suspected_passport_id != '' THEN excluded.suspected_passport_id ELSE incidents.suspected_passport_id END;
         """,
         (incident_id, service_id, summary or f"Incident {incident_id}", root_cause, suspected_passport),
         commit=True,
@@ -253,7 +283,7 @@ def emit_ops_feedback(
 
     clean_inc = re.sub(r"[^A-Za-z0-9_-]", "-", incident_id).upper()
     scenario_id = f"SCN-OPS-{clean_inc}"
-    event_id = f"FB-{uuid.uuid4().hex[:8].upper()}"
+    eff_event_id = event_id.strip() or f"FB-{uuid.uuid4().hex[:8].upper()}"
 
     # Generate draft Delta SDD for PDLC regression lock-in
     ops_task_dir = os.path.join(get_docs_path("active", root), f"OPS-{clean_inc}")
@@ -290,10 +320,10 @@ def emit_ops_feedback(
 
     db.run_query(
         """
-        INSERT INTO ops_feedback_events (event_id, incident_id, service_id, category, affected_files_json, generated_delta_path, scenario_id, summary, status)
+        INSERT OR IGNORE INTO ops_feedback_events (event_id, incident_id, service_id, category, affected_files_json, generated_delta_path, scenario_id, summary, status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open');
         """,
-        (event_id, incident_id, service_id, cat, json.dumps(affected_files or []), delta_rel, scenario_id, summary),
+        (eff_event_id, incident_id, service_id, cat, json.dumps(affected_files or []), delta_rel, scenario_id, summary),
         commit=True,
     )
 
@@ -335,7 +365,7 @@ def emit_ops_feedback(
 
     fb_pkg = {
         "contract": "OpsFeedbackEvent",
-        "event_id": event_id,
+        "event_id": eff_event_id,
         "incident_id": incident_id,
         "service_id": service_id,
         "category": cat,
@@ -344,6 +374,8 @@ def emit_ops_feedback(
         "knowledge_mesh_node": km_node_id,
         "affected_files": affected_files or [],
         "summary": summary,
+        "root_cause": root_cause,
+        "review_sla_days": int(review_sla_days),
     }
 
     # Feed PSLC reliability incident directly into Product Discovery signal stream
@@ -367,7 +399,7 @@ def emit_ops_feedback(
 
     transport = str(load_profile(root).get("bridge_transport", "local_db")).lower()
     if _emit_exchange and (exchange_dir or transport in ("file_exchange", "spec_store")):
-        ex_file = os.path.join(_exchange_dir(root, override_dir=exchange_dir), f"ops_feedback_{event_id}.json")
+        ex_file = os.path.join(_exchange_dir(root, override_dir=exchange_dir), f"ops_feedback_{eff_event_id}.json")
         with open(ex_file, "w", encoding="utf-8") as f:
             json.dump(fb_pkg, f, indent=2, ensure_ascii=False)
         fb_pkg["exchange_file"] = os.path.relpath(ex_file, root).replace("\\", "/")
@@ -419,26 +451,51 @@ def ingest_exchange_packages(
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
     exchange_dir: Optional[str] = None,
+    archive_consumed: bool = False,
 ) -> Dict[str, Any]:
-    """Consumes cross-repo exchange JSON artifacts into local state.db."""
+    """Idempotently consumes cross-repo exchange JSON artifacts into local state.db."""
     root = os.path.abspath(project_root or get_project_root())
     ex_dir = _exchange_dir(root, override_dir=exchange_dir)
     db = StateDB(resolve_db_path(db_path, project_root=root))
-    imported = []
+    imported: List[str] = []
+    skipped_duplicates: List[str] = []
+    archived_files: List[str] = []
+    errors: List[Dict[str, str]] = []
+
+    def _archive(full_path: str, fname: str) -> None:
+        if not archive_consumed:
+            return
+        consumed_dir = os.path.join(ex_dir, "consumed")
+        os.makedirs(consumed_dir, exist_ok=True)
+        os.replace(full_path, os.path.join(consumed_dir, fname))
+        archived_files.append(fname)
 
     if os.path.isdir(ex_dir):
         for fn in sorted(os.listdir(ex_dir)):
             if not fn.endswith(".json"):
                 continue
             full = os.path.join(ex_dir, fn)
+            if not os.path.isfile(full):
+                continue
             try:
                 with open(full, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                if not isinstance(data, dict):
+                    raise ValueError("Exchange artifact must be a JSON object")
                 ctype = data.get("contract")
                 if ctype == "OpsReadinessPackage":
+                    task_id = str(data.get("task_id") or "").strip()
+                    service_id = str(data.get("service_id") or "").strip()
+                    if not task_id or not service_id:
+                        raise ValueError("OpsReadinessPackage requires non-empty task_id and service_id")
+                    pid = str(data.get("passport_id") or "").strip() or _fallback_exchange_id("CP-EX", data)
+                    if db.run_query("SELECT 1 FROM change_passports WHERE passport_id = ?;", (pid,), fetch_all=False):
+                        skipped_duplicates.append(fn)
+                        _archive(full, fn)
+                        continue
                     publish_ops_readiness(
-                        task_id=data["task_id"],
-                        service_id=data["service_id"],
+                        task_id=task_id,
+                        service_id=service_id,
                         commit_sha=data.get("commit_sha", ""),
                         changed_files=data.get("changed_files", []),
                         delta_spec_path=data.get("delta_spec_path", ""),
@@ -448,26 +505,51 @@ def ingest_exchange_packages(
                         runbook_refs=data.get("runbook_refs", []),
                         rollback_plan_ref=data.get("rollback_plan_ref", ""),
                         owner=data.get("owner", ""),
+                        passport_id=pid,
                         project_root=root,
                         db_path=db.db_path,
                         _emit_exchange=False,
                     )
                     imported.append(fn)
+                    _archive(full, fn)
                 elif ctype == "OpsFeedbackEvent":
+                    incident_id = str(data.get("incident_id") or "").strip()
+                    service_id = str(data.get("service_id") or "").strip()
+                    if not incident_id or not service_id:
+                        raise ValueError("OpsFeedbackEvent requires non-empty incident_id and service_id")
+                    eid = str(data.get("event_id") or "").strip() or _fallback_exchange_id("FB-EX", data)
+                    if db.run_query("SELECT 1 FROM ops_feedback_events WHERE event_id = ?;", (eid,), fetch_all=False):
+                        skipped_duplicates.append(fn)
+                        _archive(full, fn)
+                        continue
                     emit_ops_feedback(
-                        incident_id=data["incident_id"],
-                        service_id=data["service_id"],
+                        incident_id=incident_id,
+                        service_id=service_id,
                         category=data.get("category", "reliability_risk"),
                         summary=data.get("summary", ""),
                         affected_files=data.get("affected_files", []),
+                        root_cause=str(data.get("root_cause") or ""),
+                        review_sla_days=int(data.get("review_sla_days") or 14),
+                        event_id=eid,
                         project_root=root,
                         db_path=db.db_path,
                         _emit_exchange=False,
                     )
                     imported.append(fn)
-            except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+                    _archive(full, fn)
+                else:
+                    raise ValueError(f"Unknown or missing contract: '{ctype}'")
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+                errors.append({"file": fn, "error": str(exc)})
                 print(f"Warning: Skipping malformed exchange file {fn}: {exc}", file=sys.stderr)
-    return {"imported_files": imported, "count": len(imported)}
+    return {
+        "status": "error" if errors else "ok",
+        "imported_files": imported,
+        "count": len(imported),
+        "skipped_duplicates": skipped_duplicates,
+        "archived_files": archived_files,
+        "errors": errors,
+    }
 
 
 def record_release_deployment(
@@ -515,6 +597,9 @@ def main() -> None:
     parser.add_argument("--incident", default="", help="Incident ID")
     parser.add_argument("--category", default="reliability_risk", choices=sorted(FEEDBACK_CATEGORIES))
     parser.add_argument("--summary", default="", help="Feedback summary")
+    parser.add_argument("--root-cause", default="", help="Root cause summary for emit-feedback")
+    parser.add_argument("--sla-days", type=int, default=14, help="Review SLA in days for emit-feedback Knowledge Mesh node")
+    parser.add_argument("--archive-consumed", action="store_true", help="Move ingested exchange JSON files into exchange/consumed/")
     parser.add_argument("--files", nargs="*", default=[], help="Changed or affected files")
     parser.add_argument("--protected", nargs="*", default=None, help="Protected process names")
     parser.add_argument("--runbooks", nargs="*", default=None, help="Linked runbook IDs")
@@ -532,9 +617,11 @@ def main() -> None:
 
     ex_dir_arg = args.exchange_dir or None
     if args.action == "publish-readiness":
+        if not args.task.strip() or not args.service.strip():
+            parser.error("publish-readiness requires --task and --service")
         res = publish_ops_readiness(
-            task_id=args.task or "TASK-MANUAL",
-            service_id=args.service or "generic-service",
+            task_id=args.task,
+            service_id=args.service,
             commit_sha=args.commit_sha,
             changed_files=args.files,
             delta_spec_path=args.delta_spec,
@@ -547,20 +634,30 @@ def main() -> None:
             exchange_dir=ex_dir_arg,
         )
     elif args.action == "emit-feedback":
+        if not args.incident.strip() or not args.service.strip():
+            parser.error("emit-feedback requires --incident and --service")
         res = emit_ops_feedback(
-            incident_id=args.incident or f"INC-{uuid.uuid4().hex[:6].upper()}",
-            service_id=args.service or "generic-service",
+            incident_id=args.incident,
+            service_id=args.service,
             category=args.category,
             summary=args.summary,
             affected_files=args.files,
+            root_cause=args.root_cause,
+            review_sla_days=args.sla_days,
             project_root=args.project_root,
             exchange_dir=ex_dir_arg,
         )
     elif args.action == "ingest":
-        res = ingest_exchange_packages(project_root=args.project_root, exchange_dir=ex_dir_arg)
+        res = ingest_exchange_packages(
+            project_root=args.project_root,
+            exchange_dir=ex_dir_arg,
+            archive_consumed=args.archive_consumed,
+        )
     elif args.action == "record-deploy":
+        if not args.service.strip():
+            parser.error("record-deploy requires --service")
         res = record_release_deployment(
-            service_id=args.service or "generic-service",
+            service_id=args.service,
             task_id=args.task,
             environment=args.env,
             status=args.status,
@@ -571,6 +668,8 @@ def main() -> None:
         res = get_service_ops_warnings(service_id=args.service, project_root=args.project_root)
 
     print(json.dumps(res, indent=2, ensure_ascii=False))
+    if isinstance(res, dict) and res.get("status") == "error":
+        sys.exit(1)
 
 
 if __name__ == "__main__":

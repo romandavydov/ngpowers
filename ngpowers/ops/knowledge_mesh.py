@@ -23,6 +23,8 @@ from ngpowers.core.state_db import StateDB, resolve_db_path
 
 bootstrap_framework_paths()
 
+DEFAULT_REVIEW_SLA_DAYS = 30
+
 NODE_TYPES = {
     "runbook",
     "postmortem",
@@ -35,6 +37,14 @@ NODE_TYPES = {
 from ngpowers.core.utils import parse_iso_dt as _parse_dt
 
 TOKEN_RE = re.compile(r"[^\W_][\w.-]{1,}", re.UNICODE)
+
+
+def _safe_json_loads(raw: Any, default: Any) -> Any:
+    try:
+        parsed = json.loads(raw) if raw else default
+        return parsed if isinstance(parsed, type(default)) else default
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return default
 
 
 def _tokenize(text: str) -> List[str]:
@@ -75,7 +85,7 @@ def add_node(
     summary: str = "",
     tags: Optional[List[str]] = None,
     lineage: Optional[Dict[str, Any]] = None,
-    review_sla_days: int = 30,
+    review_sla_days: int = DEFAULT_REVIEW_SLA_DAYS,
     node_id: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
@@ -87,7 +97,6 @@ def add_node(
     ntype = node_type if node_type in NODE_TYPES else "ops_guide"
     nid = node_id.strip() or f"KM-{uuid.uuid4().hex[:8].upper()}"
     clean_tags = sorted({str(t).strip().lower() for t in (tags or []) if str(t).strip()})
-    lineage_obj = lineage if isinstance(lineage, dict) else {}
     eff_sla = max(1, int(review_sla_days))
     clean_title = title.strip() or nid
 
@@ -109,24 +118,17 @@ def add_node(
         eff_file_path = file_path if file_path != "" else ex_file_path
         eff_summary = summary if summary != "" else ex_summary
 
-        try:
-            ex_lineage = json.loads(existing[3] or "{}")
-            if not isinstance(ex_lineage, dict):
-                ex_lineage = {}
-        except Exception:
-            ex_lineage = {}
-        try:
-            raw_tags = json.loads(existing[7] or "[]")
-            ex_tags = sorted({str(t).strip().lower() for t in raw_tags if str(t).strip()}) if isinstance(raw_tags, list) else []
-        except Exception:
-            ex_tags = []
+        ex_lineage = _safe_json_loads(existing[3], {})
+        raw_tags = _safe_json_loads(existing[7], [])
+        ex_tags = sorted({str(t).strip().lower() for t in raw_tags if str(t).strip()})
+        lineage_obj = lineage if isinstance(lineage, dict) else ex_lineage
 
         ex_hash = _node_content_hash(
             existing[0] or "ops_guide",
             ex_service,
             existing[2] or "",
             ex_lineage,
-            int(existing[4] or 30),
+            int(existing[4] or DEFAULT_REVIEW_SLA_DAYS),
             ex_file_path,
             ex_tags,
             ex_summary,
@@ -159,6 +161,7 @@ def add_node(
         eff_service = service_id
         eff_file_path = file_path
         eff_summary = summary
+        lineage_obj = lineage if isinstance(lineage, dict) else {}
 
     db.run_query(
         """
@@ -252,9 +255,9 @@ def query_nodes(
         nid, ntype, svc, title, lineage_raw, sla_days, reviewed_at, status, fpath, tags_raw, summary, rev_by = r
         if service_id and svc and svc != service_id:
             continue
-        tags = json.loads(tags_raw or "[]")
-        lineage = json.loads(lineage_raw or "{}")
-        haystack = " ".join([title or "", summary or "", " ".join(tags), json.dumps(lineage), fpath or ""])
+        tags = _safe_json_loads(tags_raw, [])
+        lineage = _safe_json_loads(lineage_raw, {})
+        haystack = " ".join([title or "", summary or "", " ".join(str(t) for t in tags), json.dumps(lineage), fpath or ""])
         h_tokens = set(_tokenize(haystack))
 
         score = 0
@@ -402,11 +405,13 @@ def get_lineage(
     if not row:
         return {"status": "error", "message": f"Knowledge node not found: {node_id}"}
 
-    lineage = json.loads(row[4] or "{}")
+    lineage = _safe_json_loads(row[4], {})
     inc_id = lineage.get("incident_id", "")
     passport_id = lineage.get("suspected_passport", "")
 
     incident_info = None
+    problem_info = None
+    feedback_info = None
     if inc_id:
         inc_row = db.run_query(
             "SELECT incident_id, severity, status, root_cause, problem_id, postmortem_path FROM incidents WHERE incident_id = ?;",
@@ -421,6 +426,37 @@ def get_lineage(
                 "root_cause": inc_row[3],
                 "problem_id": inc_row[4],
                 "postmortem_path": inc_row[5],
+            }
+            if inc_row[4]:
+                prob_row = db.run_query(
+                    "SELECT problem_id, title, status, recurrence_count, linked_pdlc_task_id, workaround_runbook_id "
+                    "FROM problems WHERE problem_id = ?;",
+                    (inc_row[4],),
+                    fetch_all=False,
+                )
+                if prob_row:
+                    problem_info = {
+                        "problem_id": prob_row[0],
+                        "title": prob_row[1],
+                        "status": prob_row[2],
+                        "recurrence_count": prob_row[3],
+                        "linked_pdlc_task_id": prob_row[4],
+                        "workaround_runbook_id": prob_row[5],
+                    }
+
+        fb_row = db.run_query(
+            "SELECT event_id, category, scenario_id, generated_delta_path, status "
+            "FROM ops_feedback_events WHERE incident_id = ? ORDER BY created_at DESC LIMIT 1;",
+            (inc_id,),
+            fetch_all=False,
+        )
+        if fb_row:
+            feedback_info = {
+                "event_id": fb_row[0],
+                "category": fb_row[1],
+                "scenario_id": fb_row[2],
+                "generated_delta_path": fb_row[3],
+                "status": fb_row[4],
             }
 
     passport_info = None
@@ -438,6 +474,9 @@ def get_lineage(
                 "delta_spec_path": p_row[3],
             }
 
+    scenario_id = lineage.get("scenario_id") or (feedback_info["scenario_id"] if feedback_info else "")
+    delta_spec = lineage.get("delta_spec") or (feedback_info["generated_delta_path"] if feedback_info else "")
+
     return {
         "status": "ok",
         "node_id": row[0],
@@ -450,7 +489,11 @@ def get_lineage(
         "review_sla_days": row[8],
         "lineage": lineage,
         "incident": incident_info,
+        "problem": problem_info,
         "change_passport": passport_info,
+        "ops_feedback": feedback_info,
+        "scenario_id": scenario_id,
+        "delta_spec": delta_spec,
     }
 
 
@@ -502,13 +545,24 @@ def sync_seed_file(
     synced_ids: List[str] = []
     changed_count = 0
     unchanged_count = 0
+    errors: List[Dict[str, str]] = []
     for fpath in files_to_load:
+        rel_fp = os.path.relpath(fpath, root).replace("\\", "/")
         try:
             with open(fpath, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f) or {}
-        except Exception:
+                raw = yaml.safe_load(f)
+        except (OSError, yaml.YAMLError, ValueError, TypeError) as exc:
+            errors.append({"file": rel_fp, "error": str(exc)})
             continue
-        items = raw.get("nodes", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+        if raw is None:
+            continue
+        if not isinstance(raw, (dict, list)):
+            errors.append({"file": rel_fp, "error": "Seed YAML root must be a mapping with 'nodes' or a list"})
+            continue
+        items = raw.get("nodes", []) if isinstance(raw, dict) else raw
+        if not isinstance(items, list):
+            errors.append({"file": rel_fp, "error": "'nodes' must be a list"})
+            continue
         for item in items:
             if not isinstance(item, dict) or not str(item.get("title", "")).strip():
                 continue
@@ -526,8 +580,8 @@ def sync_seed_file(
                 file_path=str(item.get("file_path") or item.get("path") or ""),
                 summary=str(item.get("summary") or ""),
                 tags=list(item.get("tags") or []),
-                lineage=item.get("lineage") if isinstance(item.get("lineage"), dict) else {},
-                review_sla_days=int(item.get("review_sla_days") or item.get("sla_days") or 60),
+                lineage=item.get("lineage") if isinstance(item.get("lineage"), dict) else None,
+                review_sla_days=int(item.get("review_sla_days") or item.get("sla_days") or DEFAULT_REVIEW_SLA_DAYS),
                 node_id=raw_nid,
                 project_root=root,
                 db_path=resolved_db,
@@ -539,12 +593,13 @@ def sync_seed_file(
                 unchanged_count += 1
 
     return {
-        "status": "synced",
+        "status": "error" if errors else "synced",
         "files_processed": len(files_to_load),
         "synced_count": len(synced_ids),
         "changed_count": changed_count,
         "unchanged_count": unchanged_count,
         "node_ids": synced_ids,
+        "errors": errors,
     }
 
 
@@ -560,7 +615,8 @@ def main() -> None:
     parser.add_argument("--summary", default="", help="Short summary")
     parser.add_argument("--path", dest="file_path", default="", help="Artifact/document file path")
     parser.add_argument("--tags", nargs="*", default=[], help="Searchable tags")
-    parser.add_argument("--sla-days", type=int, default=30, help="Review SLA in days")
+    parser.add_argument("--lineage", default="", help="Optional JSON object with lineage metadata for add")
+    parser.add_argument("--sla-days", type=int, default=DEFAULT_REVIEW_SLA_DAYS, help="Review SLA in days")
     parser.add_argument("--query", default="", help="Search query text")
     parser.add_argument("--limit", type=int, default=10, help="Max results")
     parser.add_argument("--reviewer", default="", help="Reviewer identity")
@@ -572,6 +628,15 @@ def main() -> None:
     if args.action == "add":
         if not args.title.strip():
             parser.error("add requires --title")
+        parsed_lineage: Optional[Dict[str, Any]] = None
+        if args.lineage.strip():
+            try:
+                loaded_lineage = json.loads(args.lineage)
+            except json.JSONDecodeError:
+                parser.error("--lineage must be a valid JSON object")
+            if not isinstance(loaded_lineage, dict):
+                parser.error("--lineage must be a valid JSON object")
+            parsed_lineage = loaded_lineage
         res = add_node(
             title=args.title,
             node_type=args.node_type,
@@ -579,6 +644,7 @@ def main() -> None:
             file_path=args.file_path,
             summary=args.summary,
             tags=args.tags,
+            lineage=parsed_lineage,
             review_sla_days=args.sla_days,
             node_id=args.id,
             project_root=args.project_root,
