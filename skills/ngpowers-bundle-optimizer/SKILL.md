@@ -1,129 +1,77 @@
 ---
 name: ngpowers-bundle-optimizer
-description: 'Audits and optimizes JS/CSS build chunks (Vite/Rollup, Webpack, Rspack, Next.js Turbopack) via code splitting, tree-shaking, and manualChunks (2026 standards). Triggers: bundle, vite, webpack, бандл, чанки.'
+description: 'Audit and shrink React/Next.js JS/CSS bundles (Vite/Rolldown, Webpack, Rspack, Turbopack). Use for slow load or bloat. Triggers: bundle, code splitting, бандл, чанки.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
 ---
 
-# Bundle Optimizer (`ngpowers-bundle-optimizer` — React SPA & Next.js 2026)
+# Bundle Optimizer (`ngpowers-bundle-optimizer`)
 
-Guides auditing and shrinking client JS/CSS bundles in **pure React SPAs (Vite / Rollup / Webpack / Rspack)** and **Next.js 15/16+ (App Router / Turbopack)** via code-splitting, tree-shaking, and chunk isolation.
+Audit and shrink JS/CSS bundles in **React SPAs** (Vite 8+/Rolldown, legacy Vite/Rollup, Webpack 5, Rspack 2) and **Next.js 15/16+** (App Router/Turbopack).
 
----
+## 1. Preconditions & Failure Handling (Fail-Closed)
 
-## 1. Bundle Audit & Bundler Detection
+1. Inspect `package.json`, workspace root, lockfile, and bundler config (`vite|webpack|rspack|next.config.*`) first.
+2. MUST NOT run `npm install` or `npx -y`. Invoke local analyzers via `npm exec --no -- <bin>`.
+3. If `node_modules`, analyzer binary, or `stats.json` is missing/corrupt, or the build fails: **STOP**, report the exact error, and propose an explicit command for user approval. MUST NOT guess bundle sizes.
+4. **Verify Before Claim:** Run a real production build before and after edits (`ngpowers triage-frontend build`, or the project build script when stats flags are needed) and report measured deltas.
 
-Identify the bundler from `package.json` and config files (`vite.config.ts`, `webpack.config.js`, `rspack.config.js`, `next.config.ts`):
+## 2. Bundler Analysis & Default Budgets
 
-- **Analysis tools by stack:**
-  - **Pure React (Vite / Rollup):** `rollup-plugin-visualizer` (`stats.html`) or `vite-bundle-visualizer`:
-    ```bash
-    npm exec --no -- vite-bundle-visualizer
-    ```
-    Inspect generated `dist/assets/*.js` and import graphs.
-  - **Pure React (Webpack / Rspack / CRA):** `webpack-bundle-analyzer` or `@rsdoctor/rspack-plugin`:
-    ```bash
-    npm exec --no -- webpack-bundle-analyzer build/bundle-stats.json
-    ```
-  - **Next.js (Webpack / Turbopack):** `@next/bundle-analyzer` or inspect `.next/static/chunks` and `.next/build-manifest.json`:
-    ```bash
-    ANALYZE=true npm run build
-    ```
-- **Audit targets:**
-  - Heaviest chunks and accidental static imports of large libraries (`xlsx`, `recharts`, `chart.js`, `three`, `monaco-editor`, `pdfjs-dist`, `html-to-image`, `cropperjs`, full `lodash`, `moment`, un-shaken `lucide-react` / `@mui/icons-material`).
-  - Duplicate versions of the same dependency bundled together.
-- **2026 Performance Budgets:**
-  - **Initial / First Load JS:** Target <= 150 KB gzip (<= 450 KB raw).
-  - **Route Chunk:** <= 50 KB gzip for public routes. Export tools, charts, 3D/Canvas engines, code editors, image croppers, and hidden modals MUST NOT enter initial route chunks.
+Read [references/bundler-configs.md](references/bundler-configs.md) for config templates, legacy bundlers (Vite <=7, Webpack 5/CRA, Next.js Webpack), heavy-library watchlist, or lazy/preload adapters.
 
----
+- **Vite 8+ (Rolldown):** `@vitejs/devtools-rolldown` or `bundleAnalyzerPlugin` (`rolldown/experimental`, `format: 'md'|'json'`).
+- **Next.js 16.4+ (Turbopack):** `next build --analyze` or `next analyze` (16.1–16.3: `next experimental-analyze`).
+- **Rspack 2.0+:** Rsdoctor 2.0 (`@rsdoctor/rspack-plugin`), Agent CLI (`rsdoctor-data.json`), `rsdoctor-action` CI diff. *(Dropped Webpack and Rspack 1.x.)*
+- **Audit targets:** heaviest initial JS/CSS chunks, accidental static imports, duplicate dependency versions, and circular deps (`npm exec --no -- madge --circular src`).
+- **Default Budgets** *(override via CI / `size-limit` / CWV)*: initial JS `<= 150 KB` gzip (`<= 125 KB` br / `<= 450 KB` raw); route JS `<= 50 KB` gzip. Keep exports, charts, 3D, editors, croppers, and hidden modals out of initial chunks.
 
-## 2. Universal Optimization Patterns (React SPA & Next.js)
+## 3. JS & CSS Optimization Rules
 
-### A. On-Demand Action Import (Dynamic `import()` in Event Handlers)
-- **Rule:** If a heavy library runs only on user action (Excel export `xlsx`, PNG/PDF via `html-to-image` / `jspdf`, ZIP via `jszip`), static top-level imports (`import * as XLSX from 'xlsx'`) are **FORBIDDEN**.
-- **Standard (0 KB in initial bundle):**
-  ```tsx
-  const handleExportExcel = async () => {
-    const XLSX = await import('xlsx');
-    // perform export...
-  };
+- **On-Demand Import:** Load action-only libs (Excel/PDF/PNG/ZIP) via `await import(...)` in handlers, never top-level. *CVE:* npm `xlsx@0.18.5` is unmaintained — prefer `exceljs` or `cdn.sheetjs.com`; delegate CVEs to `ngpowers-js-security-scanner` *(when enabled by profile)*.
+- **Code Splitting:** Lazy-load heavy routes, charts, editors, croppers, inactive tabs, and modals (`React.lazy` + `<Suspense>` / `next/dynamic` `{ ssr: false }`). Gate feature-flagged code (`bundle-conditional`) and prefetch on `onMouseEnter`/`onFocus`.
+- **Third-Party & Paths:** Defer non-critical third-party scripts/analytics until after hydration (`bundle-defer-third-party`). Keep dynamic imports statically analyzable (`bundle-analyzable-paths`); avoid broad globs.
+- **Barrels & `sideEffects`:** Do not mix primitives and heavy widgets in `index.ts` barrels; import directly. Keep `"sideEffects"` conservative (`["*.css", "*.scss", "./src/polyfills.ts"]`); verify CSS, fonts, polyfills, and i18n before `false`.
+- **CSS & Fonts:** Check CSS chunk sizes/duplicates; in Tailwind v4 + Lightning CSS monorepos, scan shared UI sources via `@source` in the app. Prune unused `@fontsource` weights/subsets and keep CSS splitting enabled.
+- **Chunk Resilience:** Break circular deps before splitting vendors; guard stale Vite chunk 404s via loop-safe `vite:preloadError`.
 
-  const handleShareCardImage = async () => {
-    const { toPng } = await import('html-to-image');
-    // generate PNG...
-  };
-  ```
+## 4. Bundler Config Rules
 
-### B. Lazy-Loading Routes, Heavy Widgets & Hidden Panels (Code Splitting)
-- **Rule:** Charts (`recharts`, `lightweight-charts`, `echarts`), photo croppers (`cropperjs`), rich/code editors, route pages, heavy modals, inactive tabs (`TabsContent`), and admin panels MUST load lazily.
-- **1. Pure React (Vite / Webpack / React Router) — `React.lazy` + `<Suspense>`:**
-  ```tsx
-  import { lazy, Suspense } from 'react';
+- **Vite 8+ (Rolldown):** `build.rolldownOptions.output.codeSplitting.groups` with strict `/[\\/]node_modules[\\/]<pkg>[\\/]/` regexes (MUST NOT use deprecated `manualChunks`/`advancedChunks`). Keep `@radix-ui` and `lucide-react` separate.
+- **Webpack 5 / Rspack 2:** `optimization.splitChunks.cacheGroups` (`usedExports: true`, `chunks: 'async'` for charts) and `resolve.dedupe`.
+- **Next.js 15/16+ (RSC):** Push `'use client'` to interactive leaves; MUST NOT pass oversized unused i18n JSON or server SDKs via client props. Add only non-default barrel packages to `experimental.optimizePackageImports` (`lucide-react`, `recharts`, `date-fns`, `lodash-es`, `@mui/material` are built in).
+- **Source Maps:** Preserve production observability (prefer `sourcemap: 'hidden'` over `false`).
 
-  // Lazy chunk for page or heavy chart component
-  const HeavyAnalyticsChart = lazy(() => import('@/components/HeavyAnalyticsChart'));
-  const AdminDashboardPage = lazy(() => import('@/pages/AdminDashboardPage'));
+## 5. Scope Boundaries
 
-  export function AnalyticsSection() {
-    return (
-      <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted" />}>
-        <HeavyAnalyticsChart />
-      </Suspense>
-    );
-  }
-  ```
-  *Named export adapter for `React.lazy`:*
-  ```tsx
-  const UserModal = lazy(() =>
-    import('@/components/UserModal').then((m) => ({ default: m.UserModal }))
-  );
-  ```
-- **2. Next.js — `next/dynamic`:**
-  ```tsx
-  import dynamic from 'next/dynamic';
+- Scope: JS/CSS bundle composition, splitting, and build verification.
+- Delegate architecture, state, `loading.tsx`, a11y to `ngpowers-frontend` *(when enabled by profile)*.
+- Delegate `npm audit`, CVE triage, XSS, and auth storage to `ngpowers-js-security-scanner` *(when enabled by profile)*.
+- MUST NOT install packages, disable source maps, or remove polyfills without user approval.
 
-  const HeavyAnalyticsChart = dynamic(
-    () => import('@/components/HeavyAnalyticsChart'),
-    { ssr: false, loading: () => <div className="h-64 animate-pulse rounded-xl bg-muted" /> }
-  );
-  ```
+## 6. Bundle Metrics Report Template
 
-### C. Eliminating Barrel Files (`index.ts`) & Tree-Shaking
-- **Barrel-file hazard (Vite & Webpack):** A local `src/components/index.ts` re-exporting 50 components (one importing `recharts` or `xlsx`) pulls the entire heavy graph into pages importing only `import { Button } from '@/components'`.
-- **Fix:** Avoid monolithic barrel `index.ts` files mixing lightweight primitives and heavy widgets. Import heavy modules via direct paths (`@/components/charts/HeavyChart`) and declare `"sideEffects": false` (or `["*.css"]`) in `package.json`.
-
----
-
-## 3. Bundler-Specific Optimizations
-
-Full config templates live in [`references/bundler-configs.md`](references/bundler-configs.md):
-
-- **Pure React on Vite / Rollup (`vite.config.ts`):** Configure `build.rollupOptions.output.manualChunks` to isolate `vendor-react`, `vendor-charts`, and `vendor-ui` chunks, and prefetch lazy chunks on `onMouseEnter` / `onFocus`:
-  ```tsx
-  const loadChartChunk = () => import('@/components/HeavyAnalyticsChart');
-  // <button onMouseEnter={loadChartChunk} onClick={() => setOpen(true)}>Open chart</button>
-  ```
-- **Pure React on Webpack / Rspack:** Configure `optimization.splitChunks.cacheGroups` (`usedExports: true`) to separate framework and async chart vendors.
-- **Next.js 15/16+ (`next.config.ts` & RSC Boundaries):** Enable `experimental.optimizePackageImports` for icon/UI/chart libraries, push `'use client'` boundaries down to interactive leaves, and MUST NOT pass oversized unused JSON dictionaries (`next-intl` / `i18n`) or server SDKs through client props.
-
----
-
-## 4. Bundle Metrics Report Template
+*(Omit machine-specific absolute user paths.)*
 
 ```markdown
 ### Bundle Metrics Report
+* **App & Bundler**: [<path> | Vite/Rolldown | Vite/Rollup | Webpack 5 | Rspack 2 | Next.js]
+* **Verification Command**: `<ngpowers triage-frontend build | analyze cmd>`
+* **Status**: [Passed / Needs Splitting / Blocked — missing stats]
 
-* **App & Bundler**: [<app_path> | Vite / Webpack / Rspack / Next.js]
-* **Bundle Budget Status**: [Passed / Needs Chunk Splitting]
+| Metric | Before (raw / gzip / br) | After (raw / gzip / br) | Delta |
+| --- | --- | --- | --- |
+| Initial JS | `<r>/<g>/<b>` | `<r>/<g>/<b>` | `<d>` |
+| Initial CSS | `<r>/<g>/<b>` | `<r>/<g>/<b>` | `<d>` |
 
-#### Top Heavy Chunks & Root Causes
-1. `<chunk_name>` (`<size> KB raw / <gzip> KB gzip`) — Cause: `<library / monolithic component / barrel index.ts>` -> Fix: `<On-Demand import() / React.lazy / next/dynamic / manualChunks>`
+#### Top 5 Heavy Chunks
+1. `<chunk>` (`<raw>/<gzip>`) — Cause: `<cause>` -> Fix: `<fix>`
 
-#### Optimization Checklist
-- [ ] Action-only libraries (`xlsx`, `html-to-image`, `jspdf`, etc.) moved to on-click `await import()`
-- [ ] Heavy charts (`recharts`), editors, croppers (`cropperjs`), and hidden modals wrapped in `React.lazy` + `<Suspense>` (or `next/dynamic`)
-- [ ] Monolithic barrel files (`index.ts`) mixing light primitives and heavy widgets removed
-- [ ] Vendor chunk splitting configured (`manualChunks` in Vite / `splitChunks` in Webpack / `optimizePackageImports` & `'use client'` boundaries in Next.js)
+#### Checklist
+- [ ] Action-only libs on-click `await import()`; CVEs flagged
+- [ ] Charts, editors, modals lazy-loaded; third-party scripts deferred
+- [ ] Barrels split; `"sideEffects"` verified against CSS/polyfills/i18n
+- [ ] CSS duplicates, Tailwind v4 `@source`, and font subsets checked
+- [ ] Circular deps and `vite:preloadError` guard checked
 ```

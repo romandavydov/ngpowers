@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:47:21.993792+00:00",
+  "generated_at": "2026-12-24T19:52:09.938763+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -36,8 +36,8 @@
       "references/bootstrap-deep-scan.md": "03dc5627235e46406ca6d451742c5a0465270504aa28965e8a708360a169afea"
     },
     "ngpowers-bundle-optimizer": {
-      "SKILL.md": "f7be76c51f07f30f26c8f90959079ef45038e1cb91a9a797dde7aa083ddfe96d",
-      "references/bundler-configs.md": "7126a28a39489de816df89303a30d6f409665cef5e948146f5486bcac8b0524d"
+      "SKILL.md": "386d973109ff1693435966ce9fcd696ee3098bdd4fb184bbd7308abbc88166ee",
+      "references/bundler-configs.md": "d49d477dae4bff3d97ddfff9d8d3bc676f1eed2eb49bf3e35339ed50c4a09675"
     },
     "ngpowers-business-alignment": {
       "SKILL.md": "cb078c2d66d5dd9e43888e8d7fcbb7695550189b6df763b1945c29e15c1cce8c"
