@@ -33,7 +33,15 @@ TOOL_DIAG_RE = re.compile(
     re.IGNORECASE,
 )
 XUNIT_FAIL_RE = re.compile(r"^\s*Failed\s+(?P<test>[A-Za-z0-9_.<>]+)(?:\s+\[.*?\])?$")
+XUNIT_V3_FAIL_RE = re.compile(
+    r"^\s*(?:\[xUnit\.net[^\]]*\]\s+)?(?P<test>[A-Za-z0-9_.<>+]+(?:\([^)]*\))?)\s+\[FAIL\]\s*$"
+)
+XUNIT_V3_PREFIX_RE = re.compile(r"^\s*\[xUnit\.net[^\]]*\]\s*")
+MTP_TESTERROR_RE = re.compile(
+    r"^(?P<file>.+?)\((?P<line>\d+)(?:,\d+)?\)\s*:\s*error\s+TESTERROR\s*:\s*(?P<msg>.+?)$"
+)
 STACK_LOC_RE = re.compile(r"\bin\s+(?P<file>(?:[A-Za-z]:)?[^\r\n:]+\.cs):line\s+(?P<line>\d+)")
+MTP_STACK_LOC_RE = re.compile(r"(?P<file>(?:[A-Za-z]:)?[^\r\n:\(\)\s]+\.cs)\((?P<line>\d+)(?:,\d+)?\)\s*:")
 
 
 def run_command(cmd: List[str], cwd: Optional[str] = None, timeout: int = 300) -> Tuple[int, str, str]:
@@ -78,17 +86,66 @@ def find_msbuild_exe() -> Optional[str]:
 
     prog_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
     prog = os.environ.get("ProgramFiles", r"C:\Program Files")
-    candidates = [
-        os.path.join(prog, "Microsoft Visual Studio", "2022", ed, "MSBuild", "Current", "Bin", "MSBuild.exe")
-        for ed in ("BuildTools", "Community", "Professional", "Enterprise")
-    ] + [
-        os.path.join(prog_x86, "Microsoft Visual Studio", "2022", ed, "MSBuild", "Current", "Bin", "MSBuild.exe")
-        for ed in ("BuildTools", "Community", "Professional", "Enterprise")
-    ]
-    for cand in candidates:
-        if os.path.isfile(cand):
-            return cand
+
+    for base in (prog_x86, prog):
+        vswhere = os.path.join(base, "Microsoft Visual Studio", "Installer", "vswhere.exe")
+        if os.path.isfile(vswhere):
+            code, out, _ = run_command(
+                [
+                    vswhere,
+                    "-latest",
+                    "-prerelease",
+                    "-products",
+                    "*",
+                    "-requires",
+                    "Microsoft.Component.MSBuild",
+                    "-find",
+                    r"MSBuild\**\Bin\MSBuild.exe",
+                ],
+                timeout=10,
+            )
+            if code == 0 and out:
+                for line in out.splitlines():
+                    cand = line.strip()
+                    if cand and os.path.isfile(cand):
+                        return cand
+
+    editions = ("BuildTools", "Community", "Professional", "Enterprise")
+    bin_subpaths = (
+        ("MSBuild", "Current", "Bin", "amd64", "MSBuild.exe"),
+        ("MSBuild", "Current", "Bin", "MSBuild.exe"),
+    )
+    for year in ("2026", "18", "2022"):
+        for base in (prog, prog_x86):
+            for ed in editions:
+                for sub in bin_subpaths:
+                    cand = os.path.join(base, "Microsoft Visual Studio", year, ed, *sub)
+                    if os.path.isfile(cand):
+                        return cand
     return None
+
+
+def detect_mtp_runner(work_dir: str) -> bool:
+    """Return True if a nearby global.json configures Microsoft.Testing.Platform for `dotnet test`."""
+    cur = os.path.abspath(work_dir)
+    for _ in range(7):
+        gj_path = os.path.join(cur, "global.json")
+        if os.path.isfile(gj_path):
+            try:
+                with open(gj_path, "r", encoding="utf-8", errors="replace") as fh:
+                    data = json.load(fh)
+                if isinstance(data, dict):
+                    test_cfg = data.get("test")
+                    if isinstance(test_cfg, dict):
+                        runner = str(test_cfg.get("runner") or "").strip().lower()
+                        return runner == "microsoft.testing.platform"
+            except Exception:
+                return False
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return False
 
 
 def find_project_build_script(search_root: str, extra_args: List[str]) -> Optional[str]:
@@ -146,6 +203,36 @@ def resolve_execution_plan(
                 "dotnet-sdk",
             )
         if mode == "test":
+            if detect_mtp_runner(work_dir):
+                dotnet_args: List[str] = []
+                mtp_args: List[str] = []
+                seen_sep = False
+                mtp_with_cov = os.environ.get("NGPOWERS_WITH_COVERAGE") == "1"
+                for a in extra_args:
+                    if a == "--" and not seen_sep:
+                        seen_sep = True
+                        continue
+                    if a == "--with-coverage":
+                        mtp_with_cov = True
+                        continue
+                    if seen_sep:
+                        mtp_args.append(a)
+                    else:
+                        dotnet_args.append(a)
+                if mtp_with_cov:
+                    cov_dir = os.path.join(work_dir, ".ngpowers", "cache", "coverage")
+                    os.makedirs(cov_dir, exist_ok=True)
+                    if "--coverage" not in mtp_args:
+                        mtp_args.append("--coverage")
+                    if "--coverage-output-format" not in mtp_args:
+                        mtp_args.extend(["--coverage-output-format", "cobertura"])
+                    if "--results-directory" not in mtp_args:
+                        mtp_args.extend(["--results-directory", cov_dir])
+                cmd = [dotnet, "test", "-nologo"] + dotnet_args
+                if mtp_args:
+                    cmd.extend(["--"] + mtp_args)
+                return (cmd, "dotnet-sdk-mtp")
+
             cov_flags: List[str] = []
             if with_cov:
                 cov_dir = os.path.join(work_dir, ".ngpowers", "cache", "coverage")
@@ -218,7 +305,7 @@ def parse_csharp_diagnostics(stdout: str, stderr: str, include_warnings: bool = 
 
 
 def parse_csharp_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
-    """Extracts C# compile errors, xUnit/NUnit/MSTest test failures, or VerifyHarness exceptions."""
+    """Extracts C# compile errors, xUnit v2/v3, MTP TESTERROR, NUnit/MSTest failures, or VerifyHarness exceptions."""
     compile_errors = parse_csharp_diagnostics(stdout, stderr, include_warnings=False)
     if compile_errors:
         return compile_errors
@@ -227,11 +314,34 @@ def parse_csharp_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
     combined = (stdout or "") + "\n" + (stderr or "")
     lines = combined.splitlines()
 
+    # 0. Microsoft.Testing.Platform (MTP) structured TESTERROR lines (deduplicated)
+    seen_mtp = set()
+    mtp_errors: List[Dict[str, Any]] = []
+    for raw_line in lines:
+        m_mtp = MTP_TESTERROR_RE.match(raw_line.strip())
+        if m_mtp:
+            file_path = m_mtp.group("file").strip().replace("\\", "/")
+            line_num = int(m_mtp.group("line"))
+            msg = m_mtp.group("msg").strip()
+            dedup = (file_path, line_num, msg)
+            if dedup not in seen_mtp:
+                seen_mtp.add(dedup)
+                mtp_errors.append(
+                    {
+                        "file": file_path,
+                        "line": line_num,
+                        "code": "test_failure",
+                        "message": msg,
+                    }
+                )
+    if mtp_errors:
+        return mtp_errors
+
     i = 0
     while i < len(lines):
         stripped = lines[i].strip()
 
-        # 1. Standard dotnet test (xUnit / NUnit / MSTest) failure block
+        # 1. Standard dotnet test (xUnit v2 / NUnit / MSTest) failure block
         m_fail = XUNIT_FAIL_RE.match(lines[i])
         if m_fail:
             test_name = m_fail.group("test")
@@ -251,6 +361,49 @@ def parse_csharp_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
                     line_num = int(m_loc.group("line"))
                 j += 1
 
+            errors.append(
+                {
+                    "file": file_path,
+                    "line": line_num,
+                    "code": "test_failure",
+                    "message": f"Test `{test_name}` failed: {err_msg}",
+                }
+            )
+            i = j
+            continue
+
+        # 1b. xUnit v3 / MTP console failure block (`[xUnit.net ...] TestName [FAIL]`)
+        m_v3 = XUNIT_V3_FAIL_RE.match(lines[i])
+        if m_v3:
+            test_name = m_v3.group("test")
+            err_msg = "Test assertion failed"
+            msg_parts: List[str] = []
+            file_path = "unknown"
+            line_num = 0
+            j = i + 1
+            in_stack = False
+            while j < min(i + 25, len(lines)):
+                cur_raw = lines[j]
+                cur_stripped = cur_raw.strip()
+                if not cur_stripped:
+                    j += 1
+                    continue
+                if XUNIT_V3_FAIL_RE.match(cur_raw) or cur_stripped.startswith("Failed!") or "test failed with" in cur_stripped:
+                    break
+                cur_clean = XUNIT_V3_PREFIX_RE.sub("", cur_raw).strip()
+                if cur_clean.startswith("Stack Trace:"):
+                    in_stack = True
+                    j += 1
+                    continue
+                m_loc = STACK_LOC_RE.search(cur_clean) or MTP_STACK_LOC_RE.search(cur_clean)
+                if m_loc and file_path == "unknown":
+                    file_path = m_loc.group("file").strip().replace("\\", "/")
+                    line_num = int(m_loc.group("line"))
+                if not in_stack and cur_clean and len(msg_parts) < 3:
+                    msg_parts.append(cur_clean)
+                j += 1
+            if msg_parts:
+                err_msg = " ".join(msg_parts)
             errors.append(
                 {
                     "file": file_path,
@@ -294,7 +447,7 @@ def parse_csharp_test_output(stdout: str, stderr: str) -> List[Dict[str, Any]]:
 
 def main() -> None:
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print("Usage: python triage_csharp.py [check|build|lint|test] [extra_args...]")
+        print("Usage: ngpowers triage-csharp [check|build|lint|test] [extra_args...]")
         sys.exit(0 if len(sys.argv) >= 2 else 1)
 
     mode = sys.argv[1].lower()

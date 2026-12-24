@@ -2,7 +2,7 @@
 # ngpowers: skip-scanner-rules
 """
 Unit and integration tests for NGPowers C# / .NET ecosystem support:
-- skills/ngpowers-csharp (SKILL.md, references/, scripts/triage_csharp.py)
+- skills/ngpowers-csharp (SKILL.md, references/) and ngpowers/quality/triage_csharp.py
 - CSharpSkeletonizer in repo_skeletonizer.py
 - C# FastLinter (verbatim/raw string & preprocessor awareness) in fast_lint.py
 - C# Devil's Advocate SAST rules in run_code_review.py
@@ -16,6 +16,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -290,6 +291,164 @@ namespace MyOrg.PluginHost.Indicators
         self.assertIn("SymbolNormalizer", classes)
         self.assertIn("Normalize", funcs)
         self.assertNotIn("IgnoredBin", classes)
+
+    def test_triage_csharp_mtp_detection_and_command_plan(self):
+        mtp_root = os.path.join(self.temp_dir, "mtp_repo")
+        sub_proj = os.path.join(mtp_root, "tests", "Demo.Tests")
+        os.makedirs(sub_proj, exist_ok=True)
+        with open(os.path.join(mtp_root, "global.json"), "w", encoding="utf-8") as f:
+            f.write('{"test": {"runner": "Microsoft.Testing.Platform"}}\n')
+
+        self.assertTrue(triage_csharp.detect_mtp_runner(sub_proj))
+        with mock.patch.object(triage_csharp, "has_dotnet_sdk", return_value=True), \
+             mock.patch("shutil.which", return_value="dotnet"):
+            plan = triage_csharp.resolve_execution_plan("test", ["--with-coverage"], cwd=sub_proj)
+        self.assertIsNotNone(plan)
+        cmd, backend = plan
+        self.assertEqual(backend, "dotnet-sdk-mtp")
+        self.assertNotIn("--collect:XPlat Code Coverage", cmd)
+        self.assertNotIn("--verbosity", cmd)
+        sep_idx = cmd.index("--")
+        mtp_tail = cmd[sep_idx + 1 :]
+        self.assertIn("--coverage", mtp_tail)
+        self.assertIn("--coverage-output-format", mtp_tail)
+        self.assertIn("cobertura", mtp_tail)
+        self.assertIn("--results-directory", mtp_tail)
+
+        vstest_root = os.path.join(self.temp_dir, "vstest_repo")
+        os.makedirs(vstest_root, exist_ok=True)
+        self.assertFalse(triage_csharp.detect_mtp_runner(vstest_root))
+        with mock.patch.object(triage_csharp, "has_dotnet_sdk", return_value=True), \
+             mock.patch("shutil.which", return_value="dotnet"):
+            v_plan = triage_csharp.resolve_execution_plan("test", ["--with-coverage"], cwd=vstest_root)
+        self.assertIsNotNone(v_plan)
+        v_cmd, v_backend = v_plan
+        self.assertEqual(v_backend, "dotnet-sdk")
+        self.assertIn("--collect:XPlat Code Coverage", v_cmd)
+        self.assertIn("--verbosity", v_cmd)
+
+    def test_triage_csharp_find_msbuild_vswhere_and_vs2026_fallback(self):
+        fake_vs2026 = os.path.join(
+            self.temp_dir,
+            "Microsoft Visual Studio",
+            "2026",
+            "BuildTools",
+            "MSBuild",
+            "Current",
+            "Bin",
+            "amd64",
+            "MSBuild.exe",
+        )
+        os.makedirs(os.path.dirname(fake_vs2026), exist_ok=True)
+        with open(fake_vs2026, "w", encoding="utf-8") as f:
+            f.write("")
+
+        fake_vswhere = os.path.join(
+            self.temp_dir,
+            "Microsoft Visual Studio",
+            "Installer",
+            "vswhere.exe",
+        )
+        os.makedirs(os.path.dirname(fake_vswhere), exist_ok=True)
+        with open(fake_vswhere, "w", encoding="utf-8") as f:
+            f.write("")
+
+        # Path 1: vswhere.exe discovers MSBuild.exe
+        with mock.patch.object(triage_csharp.sys, "platform", "win32"), \
+             mock.patch("shutil.which", return_value=None), \
+             mock.patch.dict(os.environ, {"ProgramFiles": self.temp_dir, "ProgramFiles(x86)": self.temp_dir}), \
+             mock.patch.object(triage_csharp, "run_command", return_value=(0, fake_vs2026 + "\n", "")):
+            found_vswhere = triage_csharp.find_msbuild_exe()
+        self.assertEqual(found_vswhere, fake_vs2026)
+
+        # Path 2: vswhere unavailable -> static VS 2026 fallback
+        os.remove(fake_vswhere)
+        with mock.patch.object(triage_csharp.sys, "platform", "win32"), \
+             mock.patch("shutil.which", return_value=None), \
+             mock.patch.dict(os.environ, {"ProgramFiles": self.temp_dir, "ProgramFiles(x86)": self.temp_dir}):
+            found_fallback = triage_csharp.find_msbuild_exe()
+        self.assertEqual(found_fallback, fake_vs2026)
+
+    def test_fast_lint_csharp_raw_and_interpolated_raw_strings(self):
+        linter = FastLinter(project_root=self.temp_dir)
+
+        valid_raw = os.path.join(self.temp_dir, "RawStrings.cs")
+        with open(valid_raw, "w", encoding="utf-8") as f:
+            f.write(
+                "namespace Demo;\n"
+                "public sealed class RawExamples\n"
+                "{\n"
+                '    public static string Simple => """\n'
+                '        { "unclosed": "(["\n'
+                '        """;\n'
+                '    public static string Nested => """"\n'
+                '        inner """ {unbalanced\n'
+                '        """";\n'
+                '    public static string Interp(string v) => $$"""\n'
+                '        {"key": "{{v}}", "raw": "{unclosed"}\n'
+                '        """;\n'
+                "}\n"
+            )
+        res_ok = linter.lint_file(valid_raw)
+        self.assertEqual(res_ok["status"], "ok", msg=f"Unexpected C# raw lint errors: {res_ok['errors']}")
+
+        broken_after_raw = os.path.join(self.temp_dir, "BrokenAfterRaw.cs")
+        with open(broken_after_raw, "w", encoding="utf-8") as f:
+            f.write(
+                "namespace Demo;\n"
+                "public sealed class BrokenAfterRaw\n"
+                "{\n"
+                '    public static string Json(string v) => $$"""{"k": "{{v}}"}""";\n'
+                "    public void Run() { var x = (1 + 2; }\n"
+                "}\n"
+            )
+        res_err = linter.lint_file(broken_after_raw)
+        self.assertEqual(res_err["status"], "syntax_error")
+        self.assertGreater(len(res_err["errors"]), 0)
+
+    def test_triage_csharp_mtp_failure_parser_and_clean_usage(self):
+        mtp_combined = (
+            "[xUnit.net 00:00:00.35] MyFirstUnitTests.UnitTest1.FailingTest [FAIL]\n"
+            "[xUnit.net 00:00:00.35] Assert.Equal() Failure: Values differ\n"
+            "[xUnit.net 00:00:00.35] Expected: 5\n"
+            "[xUnit.net 00:00:00.35] Actual: 4\n"
+            "[xUnit.net 00:00:00.35] Stack Trace:\n"
+            "[xUnit.net 00:00:00.35] UnitTest1.cs(14,0): at MyFirstUnitTests.UnitTest1.FailingTest()\n"
+            "\n"
+            "MyFirstUnitTests test failed with 1 error(s) (0.7s)\n"
+            "UnitTest1.cs(14): error TESTERROR: MyFirstUnitTests.UnitTest1.FailingTest (2ms): "
+            "Error Message: Assert.Equal() Failure: Values differ\n"
+        )
+        errs_mtp = triage_csharp.parse_csharp_test_output(mtp_combined, "")
+        self.assertEqual(len(errs_mtp), 1)
+        self.assertEqual(errs_mtp[0]["file"], "UnitTest1.cs")
+        self.assertEqual(errs_mtp[0]["line"], 14)
+        self.assertEqual(errs_mtp[0]["code"], "test_failure")
+        self.assertIn("FailingTest", errs_mtp[0]["message"])
+
+        xunit_v3_only = (
+            "[xUnit.net 00:00:00.12] Demo.Tests.OrderTests.RejectsNegative [FAIL]\n"
+            "[xUnit.net 00:00:00.12] Assert.Throws() Failure: No exception was thrown\n"
+            "[xUnit.net 00:00:00.12] Stack Trace:\n"
+            "[xUnit.net 00:00:00.12] OrderTests.cs(42,0): at Demo.Tests.OrderTests.RejectsNegative()\n"
+        )
+        errs_v3 = triage_csharp.parse_csharp_test_output(xunit_v3_only, "")
+        self.assertEqual(len(errs_v3), 1)
+        self.assertEqual(errs_v3[0]["file"], "OrderTests.cs")
+        self.assertEqual(errs_v3[0]["line"], 42)
+        self.assertEqual(errs_v3[0]["code"], "test_failure")
+        self.assertIn("RejectsNegative", errs_v3[0]["message"])
+        self.assertIn("No exception was thrown", errs_v3[0]["message"])
+
+        buf = __import__("io").StringIO()
+        with mock.patch.object(sys, "argv", ["triage-csharp", "--help"]), \
+             mock.patch("sys.stdout", buf):
+            with self.assertRaises(SystemExit) as cm:
+                triage_csharp.main()
+        self.assertEqual(cm.exception.code, 0)
+        usage_out = buf.getvalue()
+        self.assertIn("ngpowers triage-csharp", usage_out)
+        self.assertNotIn(".py", usage_out)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ngpowers.core.config import get_project_root, get_security_config
 
@@ -26,7 +26,7 @@ COMMAND_MAP: Dict[str, List[str]] = {
     "govulncheck": ["govulncheck", "-json", "./..."],
     "cargo-audit": ["cargo", "audit", "--json"],
     "cargo-deny": ["cargo", "deny", "check"],
-    "dotnet-vuln": ["dotnet", "list", "package", "--vulnerable", "--include-transitive"],
+    "dotnet-vuln": ["dotnet", "list", "package", "--vulnerable", "--include-transitive", "--format", "json"],
     "npm-audit": ["npm", "audit", "--json"],
     "bandit": ["bandit", "-r", ".", "-f", "json", "-q"],
     "pip-audit": ["pip-audit", "--format", "json"],
@@ -165,6 +165,53 @@ def check_installed_tools(project_root: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
+def _parse_dotnet_vuln_json(
+    stdout: str,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[str]]:
+    """Parse `dotnet list package --vulnerable --include-transitive --format json` output."""
+    try:
+        data = json.loads(stdout)
+    except Exception as exc:
+        return [], [], f"Invalid JSON from dotnet list package: {exc}"
+    if not isinstance(data, dict):
+        return [], [], "Unexpected JSON root from dotnet list package (expected object)."
+
+    vulnerabilities: List[Dict[str, Any]] = []
+    error_problems: List[Dict[str, Any]] = []
+    for proj in data.get("projects") or []:
+        if not isinstance(proj, dict):
+            continue
+        proj_path = str(proj.get("path") or "")
+        for problem in proj.get("problems") or []:
+            if isinstance(problem, dict) and str(problem.get("level") or "").strip().lower() == "error":
+                error_problems.append({
+                    "project": proj_path,
+                    "level": str(problem.get("level") or ""),
+                    "text": str(problem.get("text") or ""),
+                })
+        for fw in proj.get("frameworks") or []:
+            if not isinstance(fw, dict):
+                continue
+            fw_name = str(fw.get("framework") or "")
+            for key, kind in (("topLevelPackages", "direct"), ("transitivePackages", "transitive")):
+                for pkg in fw.get(key) or []:
+                    if not isinstance(pkg, dict):
+                        continue
+                    for vuln in pkg.get("vulnerabilities") or []:
+                        if not isinstance(vuln, dict):
+                            continue
+                        vulnerabilities.append({
+                            "project": proj_path,
+                            "framework": fw_name,
+                            "dependency_kind": kind,
+                            "package": str(pkg.get("id") or ""),
+                            "resolved_version": str(pkg.get("resolvedVersion") or ""),
+                            "severity": str(vuln.get("severity") or ""),
+                            "advisory_url": str(vuln.get("advisoryurl") or vuln.get("advisoryUrl") or ""),
+                        })
+    return vulnerabilities, error_problems, None
+
+
 def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict[str, Any]:
     """Executes one security scanner honestly; missing binaries return status='scanner_missing' & exit_code=2."""
     root = os.path.abspath(project_root or get_project_root())
@@ -215,6 +262,24 @@ def run_single_scanner(command: str, project_root: Optional[str] = None) -> Dict
         }
 
     if res.returncode == 0:
+        if command == "dotnet-vuln":
+            vulns, error_problems, parse_error = _parse_dotnet_vuln_json(res.stdout or "")
+            if vulns:
+                return {
+                    "status": "vulnerabilities_found",
+                    "command": "dotnet-vuln",
+                    "exit_code": 1,
+                    "vulnerabilities_count": len(vulns),
+                    "details": {"vulnerabilities": vulns},
+                }
+            if error_problems or parse_error:
+                return {
+                    "status": "error",
+                    "command": "dotnet-vuln",
+                    "exit_code": 1,
+                    "message": parse_error or "dotnet-vuln reported project restore/audit errors; run 'dotnet restore' before auditing.",
+                    "problems": error_problems,
+                }
         return {
             "status": "clean",
             "command": command,

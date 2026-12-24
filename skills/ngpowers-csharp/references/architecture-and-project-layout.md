@@ -1,12 +1,12 @@
 # Clean Architecture, Class Decomposition & C# Project Layout
 
-Reference for modular libraries, microservices, and desktop plugins/apps in C# (.NET 8/9/10).
+Reference for modular libraries, microservices, and desktop plugins/apps in C# (**.NET 10 LTS / .NET 11 STS**; `.NET 8` and `.NET 9` reached End of Support on 2026-11-10).
 
 ---
 
-## 1. Unified Build Standards (`Directory.Build.props` & CPM)
+## 1. Unified Build Standards (`Directory.Build.props`, CPM, `NuGetAudit` & `.slnx`)
 
-Place `Directory.Build.props` at the solution root so all projects inherit strict nullability, deterministic builds, and Roslyn analyzers:
+Place `Directory.Build.props` at the solution root so all projects inherit strict nullability, deterministic builds, Roslyn analyzers, and NuGet vulnerability auditing:
 
 ```xml
 <Project>
@@ -16,13 +16,23 @@ Place `Directory.Build.props` at the solution root so all projects inherit stric
     <Deterministic>true</Deterministic>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <!-- Treat nullable and analyzer warnings as errors in CI and new projects -->
-    <WarningsAsErrors>nullable;CS4014;VSTHRD110</WarningsAsErrors>
+    <!-- NuGetAuditMode=all is default on net10.0+; set explicitly for multi-targeted repos -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>moderate</NuGetAuditLevel>
+    <!-- Treat nullable, unawaited async, and NuGet CVE advisories as errors -->
+    <WarningsAsErrors>$(WarningsAsErrors);nullable;CS4014;NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
   </PropertyGroup>
 </Project>
 ```
 
-For multi-`.csproj` solutions, manage NuGet versions centrally via `Directory.Packages.props` (`<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>`) to prevent transitive assembly version conflicts (`FileLoadException` at runtime).
+> **Note on `VSTHRD110`:** Adding `VSTHRD110` to `<WarningsAsErrors>` is a **silent no-op** unless the `Microsoft.VisualStudio.Threading.Analyzers` NuGet package is installed (`PrivateAssets="all"`). When installed, add `VSTHRD110` to `WarningsAsErrors` (or set `dotnet_diagnostic.VSTHRD110.severity = error` in `.editorconfig`).
+
+> **Auditing CVEs:** When `NU1901–NU1904` fires, trace the introducing direct dependency with `dotnet nuget why <PackageName>` and upgrade it. Suppress unpatchable advisories explicitly via `<NuGetAuditSuppress Include="https://github.com/advisories/GHSA-..." />` with an inline justification comment.
+
+For multi-`.csproj` solutions:
+- Use the XML-based **`.slnx`** solution format (default in `dotnet new sln` and Visual Studio 2026) for cleaner Git diffs without GUID churn.
+- Manage NuGet versions centrally via `Directory.Packages.props` (`<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>`) to prevent transitive assembly version conflicts (`FileLoadException` at runtime).
 
 ### Rules for Plugins & Host Extensions
 - Mark host-process/SDK `.dll` references with `<Private>false</Private>` (or `<ExcludeAssets>runtime</ExcludeAssets>`) so duplicate `HostSdk.*.dll` assemblies are never copied into the plugin output directory.
@@ -115,3 +125,12 @@ Each domain adapter (`OrdersStreamAdapter`, `TelemetryStreamAdapter`) stays at *
   - MUST extract default assignments and collection initialization into an idempotent `InitializeDefaults()` method invoked from **both the constructor and `[OnDeserializing]`**.
 - **`System.Text.Json` Source Generation or `Utf8JsonReader`:**
   - Avoid reflection-based deserialization of large `Dictionary<string, JsonElement>` payloads on hot paths. Use typed `sealed record` with `JsonSerializerContext` or streaming `Utf8JsonReader` over `ReadOnlySpan<byte>` (zero intermediate string allocations).
+
+---
+
+## 5. DI Lifetimes & ASP.NET Core Composition
+
+- **Primary constructors for DI:** Use `public sealed class OrderHandler(IOrderRepository repo, ILogger<OrderHandler> logger)` to eliminate boilerplate fields while keeping dependencies explicit.
+- **No captive dependencies:** **MUST NOT** inject `Scoped` services (e.g., EF Core `DbContext`) into `Singleton` services; create an explicit scope via `IServiceScopeFactory.CreateScope()`.
+- **Fail-fast DI validation:** Keep `ValidateScopes` and `ValidateOnBuild` enabled in Development/CI host startup so miswired lifetimes fail immediately at boot instead of under production traffic.
+- **Options refresh semantics:** Prefer `IOptions<T>` for immutable startup settings, `IOptionsSnapshot<T>` for per-request reload in `Scoped` services, and `IOptionsMonitor<T>` for live reload inside `Singleton` workers.

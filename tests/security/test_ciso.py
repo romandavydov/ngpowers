@@ -313,6 +313,63 @@ api_key = "hardcoded_secret_value_but_suppressed"  # ngpowers-ignore
             self.assertEqual(payload["command"], "bandit")
             self.assertIn("install_hint", payload)
 
+    def test_dotnet_vuln_parses_json_vulnerabilities_and_errors(self) -> None:
+        self.assertIn("--format", triage_security.COMMAND_MAP["dotnet-vuln"])
+        self.assertIn("json", triage_security.COMMAND_MAP["dotnet-vuln"])
+
+        vuln_json = json.dumps({
+            "version": 1,
+            "projects": [{
+                "path": "src/Orders.Api/Orders.Api.csproj",
+                "frameworks": [{
+                    "framework": "net10.0",
+                    "topLevelPackages": [],
+                    "transitivePackages": [{
+                        "id": "Newtonsoft.Json",
+                        "resolvedVersion": "12.0.1",
+                        "vulnerabilities": [{
+                            "severity": "High",
+                            "advisoryurl": "https://github.com/advisories/GHSA-5crp-9r3c-p9vr",
+                        }],
+                    }],
+                }],
+            }],
+        })
+        error_json = json.dumps({
+            "version": 1,
+            "projects": [{
+                "path": "src/Orders.Api/Orders.Api.csproj",
+                "problems": [{"level": "error", "text": "No assets file was found."}],
+                "frameworks": [],
+            }],
+        })
+        clean_json = json.dumps({
+            "version": 1,
+            "projects": [{
+                "path": "src/Orders.Api/Orders.Api.csproj",
+                "frameworks": [{"framework": "net10.0", "topLevelPackages": [], "transitivePackages": []}],
+            }],
+        })
+
+        with mock.patch.object(triage_security, "_resolve_executable", return_value=["dotnet", "list", "package", "--vulnerable", "--include-transitive", "--format", "json"]):
+            with mock.patch.object(triage_security.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=vuln_json, stderr="")):
+                res_vuln = triage_security.run_single_scanner("dotnet-vuln", project_root=self.temp_dir)
+            self.assertEqual(res_vuln["status"], "vulnerabilities_found")
+            self.assertEqual(res_vuln["exit_code"], 1)
+            self.assertEqual(res_vuln["vulnerabilities_count"], 1)
+            self.assertEqual(res_vuln["details"]["vulnerabilities"][0]["dependency_kind"], "transitive")
+            self.assertEqual(res_vuln["details"]["vulnerabilities"][0]["package"], "Newtonsoft.Json")
+
+            with mock.patch.object(triage_security.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=error_json, stderr="")):
+                res_err = triage_security.run_single_scanner("dotnet-vuln", project_root=self.temp_dir)
+            self.assertEqual(res_err["status"], "error")
+            self.assertEqual(res_err["exit_code"], 1)
+
+            with mock.patch.object(triage_security.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=clean_json, stderr="")):
+                res_clean = triage_security.run_single_scanner("dotnet-vuln", project_root=self.temp_dir)
+            self.assertEqual(res_clean["status"], "clean")
+            self.assertEqual(res_clean["exit_code"], 0)
+
     def test_polyglot_sast_rules_2026_detected_and_safe_code_ignored(self) -> None:
         # Vulnerable samples covering all 14 polyglot SAST rules added in Layer 3
         self._write_file(

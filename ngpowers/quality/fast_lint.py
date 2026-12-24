@@ -265,7 +265,8 @@ class FastLinter:
             stack = []
             matching = {')': '(', '}': '{', ']': '['}
             in_block_comment = False
-            in_string = None  # "'", '"', '`', '@"', or '"""'
+            in_string = None  # "'", '"', '`', '@"', or 'raw'
+            raw_quote_len = 0
 
             for line_idx, line in enumerate(lines, start=1):
                 i = 0
@@ -286,10 +287,17 @@ class FastLinter:
                         i += 1
                         continue
 
-                    if in_string == '"""':
-                        if line[i : i + 3] == '"""':
-                            in_string = None
-                            i += 3
+                    if in_string == "raw":
+                        if ch == '"':
+                            q = 0
+                            while i + q < n and line[i + q] == '"':
+                                q += 1
+                            if q >= raw_quote_len:
+                                i += raw_quote_len
+                                in_string = None
+                                raw_quote_len = 0
+                                continue
+                            i += q
                             continue
                         i += 1
                         continue
@@ -322,12 +330,20 @@ class FastLinter:
                         i += 2
                         continue
 
-                    # C# raw string literals (""") and verbatim strings (@"...", $@"...", @$"...")
+                    # C# raw string literals (""", $""", $$""", """"...) and verbatim strings (@"...", $@"...", @$"...")
                     if is_csharp:
-                        if line[i : i + 3] == '"""':
-                            in_string = '"""'
-                            i += 3
-                            continue
+                        if ch in ("$", '"'):
+                            j = i
+                            while j < n and line[j] == "$":
+                                j += 1
+                            q = 0
+                            while j + q < n and line[j + q] == '"':
+                                q += 1
+                            if q >= 3:
+                                in_string = "raw"
+                                raw_quote_len = q
+                                i = j + q
+                                continue
                         if ch == "@" and nxt == '"':
                             in_string = '@"'
                             i += 2

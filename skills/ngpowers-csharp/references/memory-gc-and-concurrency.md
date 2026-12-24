@@ -10,7 +10,7 @@ In high-frequency handlers and `60–144 FPS` render loops, even 50 KB of per-it
 
 ### Allocation Replacement Matrix
 
-| Anti-Pattern (GC Pressure) | Preferred Pattern (.NET 8/9/10) |
+| Anti-Pattern (GC Pressure) | Preferred Pattern (.NET 10 LTS / .NET 11 STS) |
 | :--- | :--- |
 | `items.Where(x => ...).OrderBy(...).ToList()` in hot loop | `foreach` over `CollectionsMarshal.AsSpan(list)` writing into a reusable `List<T>` (`_buffer.Clear()`) |
 | `new byte[8192]` + `new MemoryStream()` per WS/TCP frame | `ArrayPool<byte>.Shared.Rent(16384)` in `try/finally` + reusable `ArrayBufferWriter<byte>` |
@@ -19,39 +19,63 @@ In high-frequency handlers and `60–144 FPS` render loops, even 50 KB of per-it
 | Creating UI resources (brushes, fonts, styles) per frame | Cache in a palette struct; recreate only when theme/settings change |
 | `Dictionary<string, Config>` for immutable registry | `FrozenDictionary<string, Config>` (30–50% faster lookup, zero post-startup allocations) |
 
-### LOH-Safe Multi-Frame `ClientWebSocket` Reading
-Growing a `MemoryStream` past 85 KB allocates directly on the **Large Object Heap (LOH)**, collected only during expensive Gen2 GC. Pool chunks and reuse the buffer writer:
+### LOH-Safe, Bounded Multi-Frame `ClientWebSocket` Reading
+Growing a `MemoryStream` past 85 KB allocates directly on the **Large Object Heap (LOH)**, collected only during expensive Gen2 GC. Pool chunks, reuse a bounded buffer writer, enforce a hard `MaxMessageBytes` cap (prevents DoS/OOM and permanent LOH retention), and clear pooled buffers when handling sensitive payloads (tokens/PII):
 
 ```csharp
+const int MaxMessageBytes = 1024 * 1024; // Adjust to protocol limit
+const int RetainBufferCap = 256 * 1024;
+bool containsSecrets = false; // Set true if frames may carry tokens/PII
+
 byte[] rentChunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
 var payloadBuffer = new ArrayBufferWriter<byte>(initialCapacity: 64 * 1024);
 try
 {
     while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
     {
+        if (payloadBuffer.Capacity > RetainBufferCap)
+        {
+            payloadBuffer = new ArrayBufferWriter<byte>(initialCapacity: 64 * 1024);
+        }
         payloadBuffer.Clear();
+
         ValueWebSocketReceiveResult result;
         do
         {
-            Memory<byte> dest = rentChunk.AsMemory();
-            result = await ws.ReceiveAsync(dest, ct).ConfigureAwait(false);
+            result = await ws.ReceiveAsync(rentChunk.AsMemory(), ct).ConfigureAwait(false);
             if (result.MessageType == WebSocketMessageType.Close)
             {
+                return;
+            }
+            if (payloadBuffer.WrittenCount + result.Count > MaxMessageBytes)
+            {
+                await ws.CloseAsync(
+                    WebSocketCloseStatus.MessageTooBig,
+                    "Frame exceeded maximum allowed size.",
+                    ct).ConfigureAwait(false);
                 return;
             }
             payloadBuffer.Write(rentChunk.AsSpan(0, result.Count));
         }
         while (!result.EndOfMessage);
 
-        if (result.MessageType == WebSocketMessageType.Text && payloadBuffer.WrittenCount > 0)
+        if (payloadBuffer.WrittenCount == 0)
+        {
+            continue;
+        }
+        if (result.MessageType == WebSocketMessageType.Text)
         {
             ProcessUtf8JsonFrame(payloadBuffer.WrittenSpan);
+        }
+        else if (result.MessageType == WebSocketMessageType.Binary)
+        {
+            ProcessBinaryFrame(payloadBuffer.WrittenSpan);
         }
     }
 }
 finally
 {
-    ArrayPool<byte>.Shared.Return(rentChunk);
+    ArrayPool<byte>.Shared.Return(rentChunk, clearArray: containsSecrets);
 }
 ```
 
@@ -98,7 +122,7 @@ Readers (HTTP cache handlers or UI render threads) MUST NOT block on `lock` whil
 
 ### Hard Synchronization & `Task` Rules
 1. **No Sync-over-Async:** `.Result`, `.Wait()`, and `.GetAwaiter().GetResult()` are **forbidden**. Synchronous hooks MUST read the current in-memory cache and signal background work non-blockingly (`ChannelWriter.TryWrite` or `Interlocked.CompareExchange(ref _syncRunning, 1, 0) == 0`).
-2. **No `async void`:** Launch background loops via a guarded `Task` method (`private async Task RunLoopSafeAsync(long generation, CancellationToken ct)`):
+2. **No `async void`:** Launch background loops via a guarded `Task` method (`private async Task RunLoopSafeAsync(long generation, CancellationToken ct)`), publishing status atomically via `Volatile.Write` and logging the full exception via `ILogger`:
    ```csharp
    _ = RunLoopSafeAsync(sessionGen, cts.Token);
 
@@ -114,11 +138,13 @@ Readers (HTTP cache handlers or UI render threads) MUST NOT block on `lock` whil
        }
        catch (Exception ex)
        {
-           _lastStatus = $"[!] Background worker error: {ex.GetType().Name}";
+           _logger.LogError(ex, "Background worker failed (gen {Generation})", gen);
+           Volatile.Write(ref _lastStatus, $"[!] Background worker error: {ex.GetType().Name}");
        }
    }
    ```
-3. **`ConfigureAwait(false)` in libraries and services:** Append `.ConfigureAwait(false)` on all `await` calls inside transport/library layers so continuations do not marshal back to a UI `SynchronizationContext`.
-4. **Shared `HttpClient` & thread-safe `ClientWebSocket.SendAsync`:**
+3. **`System.Threading.Lock` runtime boundary:** `System.Threading.Lock` is a **.NET 9+ runtime type** (not available in the `net8.0` BCL even with a newer C# compiler). When multi-targeting legacy `net8.0`, guard it with `#if NET9_0_OR_GREATER` or use `private readonly object`.
+4. **`ConfigureAwait(false)` in libraries and services:** Append `.ConfigureAwait(false)` on all `await` calls inside transport/library layers so continuations do not marshal back to a UI `SynchronizationContext`.
+5. **Shared `HttpClient` & thread-safe `ClientWebSocket.SendAsync`:**
    - Use `IHttpClientFactory` or a `static` `HttpClient` backed by `SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }`.
    - `ClientWebSocket.SendAsync` is **not** thread-safe for concurrent sends (`InvalidOperationException: There is already one outstanding 'SendAsync' call`) — MUST serialize sends with `SemaphoreSlim(1, 1)` inside `try/finally`.

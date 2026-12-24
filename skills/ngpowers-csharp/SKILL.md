@@ -1,6 +1,6 @@
 ---
 name: ngpowers-csharp
-description: 'C# / .NET standard (.NET 8/9/10, Clean Architecture, GC/memory control, Span/ArrayPool, concurrency, testing) for .cs/.csproj/.sln files. Triggers: csharp, dotnet.'
+description: 'C#/.NET standard (.NET 10 LTS/11, C# 14/15, Clean Architecture, Span/GC, concurrency, xUnit v3) for .cs/.csproj/.slnx. Triggers: csharp, dotnet, сишарп, дотнет.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -8,100 +8,82 @@ metadata:
 
 # C# & .NET Development (`ngpowers-csharp`)
 
-Engineering standard for server services (ASP.NET Core / Minimal API / gRPC / Worker Services), SDK libraries, high-performance clients (WPF / WinUI / Avalonia / DirectX), and plugins on **C# (.NET 8/9/10, C# 12–14)** in NGPowers. Synthesizes `dotnet/skills` (Microsoft), `Aaronontheweb/dotnet-skills`, `Jeffallan/claude-skills` (`csharp-developer`), `managedcode/dotnet-skills`, and `github/awesome-copilot` (`dotnet-best-practices`).
+Engineering standard for server services (ASP.NET Core / Minimal API / gRPC / Worker Services), SDK libraries, high-performance clients (WPF / WinUI / Avalonia / DirectX), and plugins on **.NET 10 LTS** (supported to 2028-11-14) and **.NET 11 STS** (**C# 14–15**). `.NET 8` and `.NET 9` reached End of Support on 2026-11-10 — treat them strictly as legacy maintenance targets.
 
-> [!IMPORTANT]
-> Before adding packages or choosing frameworks, you MUST inspect existing `.csproj`, `Directory.Build.props`, and `Directory.Packages.props` and follow repository conventions.
+## Preconditions
+
+Before adding packages, changing TFMs, or choosing test runners, you **MUST** inspect existing `.csproj`, `.slnx`/`.sln`, `Directory.Build.props`, `Directory.Packages.props`, and `global.json` and follow repository conventions.
 
 ## Deep-Dive References (Progressive Disclosure)
 
-Load via `read_file` on demand:
-- **Clean Architecture, God-class decomposition (`partial`, generic services), `.csproj` / `Directory.Build.props`, DLL design:** [`references/architecture-and-project-layout.md`](./references/architecture-and-project-layout.md)
-- **Memory, Zero-Allocation (`Span<T>`, `ArrayPool<T>`), `readonly record struct`, concurrency (`Volatile`, `Channel<T>`, `ClientWebSocket`):** [`references/memory-gc-and-concurrency.md`](./references/memory-gc-and-concurrency.md)
-- **Testing pyramid (`xUnit`, serialization round-trip) and numeric/domain invariants (`decimal`, `double.IsFinite`):** [`references/testing-and-domain-invariants.md`](./references/testing-and-domain-invariants.md)
-- **C# / .NET Security (2026 standard: STJ, EF Core `FromSql`, AuthZ, ReDoS, NuGet Supply Chain):** [`templates/security/csharp.md`](../../templates/security/csharp.md)
+Load on demand when touching the matching concern:
+- **Clean Architecture, `.csproj` / `Directory.Build.props` / `.slnx`, `NuGetAudit`, DI lifetimes, `partial` decomposition, DLL design:** [`references/architecture-and-project-layout.md`](./references/architecture-and-project-layout.md) *(when scaffolding projects, adding DI registrations, or splitting large classes)*
+- **Memory, Zero-Allocation (`Span<T>`, `ArrayPool<T>`), bounded WS buffers, `readonly record struct`, concurrency (`Volatile`, `Channel<T>`, `Lock`):** [`references/memory-gc-and-concurrency.md`](./references/memory-gc-and-concurrency.md) *(when editing hot paths, caches, or async/socket loops)*
+- **Testing pyramid (`xUnit v3`, MTP `global.json`, serialization round-trip) and numeric/domain invariants (`decimal`, `double.IsFinite`, `TimeProvider`):** [`references/testing-and-domain-invariants.md`](./references/testing-and-domain-invariants.md) *(when writing tests, math, parsing, or time logic)*
+- **C# / .NET Security (STJ, EF Core `FromSql`, AuthZ, ReDoS, NuGet Supply Chain):** [`templates/security/csharp.md`](../../templates/security/csharp.md) *(when reviewing APIs, SQL, XML/JSON, crypto, or dependencies)*
 
 ---
 
-## 1. Baseline Tech Profile (.NET 8/9/10)
+## 1. Baseline Tech Profile (.NET 10 LTS / .NET 11 STS)
 
-For new or extended projects, enforce modern .NET defaults:
-- **Language & Compiler:** `<LangVersion>latest</LangVersion>`, `<Nullable>enable</Nullable>`, `<Deterministic>true</Deterministic>`, Roslyn analyzers (`<AnalysisLevel>latest-recommended</AnalysisLevel>`).
-- **Models & Immutability:** `readonly record struct` for small value types (< 32–48 bytes), `sealed record` for DTOs/events, `FrozenDictionary<K,V>` / `FrozenSet<T>` for static or rarely mutated lookups.
-- **Networking & Transport:** `IHttpClientFactory` or a single long-lived `SocketsHttpHandler` (`PooledConnectionLifetime = TimeSpan.FromMinutes(5)`); `ClientWebSocket` or gRPC reading buffers via `ArrayPool<byte>.Shared`.
-- **Serialization:** `System.Text.Json` (prefer Source Generation `[JsonSerializable]` or `Utf8JsonReader` for speed and predictable allocations); use `DataContractSerializer` / `XmlSerializer` only when mandated by an external contract or host.
-- **Concurrency:** Bounded `System.Threading.Channels.Channel<T>`, `Interlocked` / `Volatile` for lock-free snapshot reads, C# 13 `System.Threading.Lock` (or private `object`) for short synchronous critical sections.
-- **Testing:** `xUnit` (`[Fact]`, `[Theory]`), `NUnit`, or `MSTest` (`dotnet test`), or a standalone console runner when building via standalone Roslyn `csc.exe`.
-
----
-
-## 2. Clean Architecture & Ban on Monolithic Files
-
-Even for a single `.dll` library or compact service, code MUST enforce SRP / Clean Architecture layers:
-
-1. **`Models/` / `Domain/` (Pure models & invariants):**
-   - `readonly record struct`, `sealed record`, enums, dedup keys, math, business rules.
-   - **HARD INVARIANT:** MUST NOT depend on `HttpClient`, `ClientWebSocket`, ORM/DB, filesystem, or UI frameworks (WPF/WinForms/DirectX).
-2. **`Services/` / `Infrastructure/` (Transport, DB, sync, cache):**
-   - Network clients, DB repositories, session management, caches, telemetry.
-   - **No duplicated services:** When 2+ similar services handle different data streams, shared `HttpClient` + `ClientWebSocket` + backoff + auth-gate logic MUST be extracted into a reusable generic engine (`RealtimeStreamEngine<TSnapshot>` / `WebSocketSessionRunner`). Each domain adapter contains only parsing and aggregation (150–250 lines instead of 1200).
-3. **`Application/` / `Presentation/` (Use cases & view prep):**
-   - Use cases, command/query handlers, validators; for clients — pure coordinate projectors (`ViewportProjector`), layout engines (`LayoutEngine`), renderers.
-4. **`Endpoints/` / `Controllers/` / `Adapters/` (Thin boundary):**
-   - Minimal API endpoints, ASP.NET Core controllers, gRPC services, WPF `ViewModel`, or host plugin entry classes MUST act only as composition and delegation points.
-
-### File Size Limits & Decomposition
-- **Target file size:** **200–350 lines** (hard ceiling: **450 lines**). Files of 1000+ lines are **strictly forbidden**.
-- **1 file = 1 public type:** Filename MUST match the type name (`TimeSyncEngine.cs` -> `TimeSyncEngine`).
-- **`partial class` for wide host/UI serialization contracts:** When a host or designer (`DataContractSerializer`, `PropertyGrid`, WPF/WinForms) requires dozens of properties on a single class:
-  1. Group repeated settings into nested objects or presets;
-  2. Split vertically by concern:
-     - `<Component>.cs` — lifecycle and state fields (< 200 lines);
-     - `<Component>.Settings.cs` — serializable properties, `InitializeDefaults()`, `[OnDeserializing]`;
-     - `<Component>.Rendering.cs` (or `<Component>.Handlers.cs`) — delegated business or render methods.
-- **`sealed` by default (`CA1852`):** Mark non-inheritable classes `sealed`, and library internals `internal` (expose to tests via `[assembly: InternalsVisibleTo("...")]`).
+- **Compiler, Build & Solutions:** `<LangVersion>latest</LangVersion>`, `<Nullable>enable</Nullable>`, `<Deterministic>true</Deterministic>`, `<AnalysisLevel>latest-recommended</AnalysisLevel>`, `.slnx` XML solution format (default in `dotnet new sln`), Central Package Management (`Directory.Packages.props`), and `NuGetAudit` (`NuGetAuditMode=all` default on `.NET 10+`; elevate `NU1901–NU1904` via `WarningsAsErrors`).
+- **Modern C# 14/15:** Use `extension(...)` blocks, `field` backing accessor, null-conditional assignment (`?.=`), `nameof(List<>)`, and implicit `Span<T>` conversions on `net10.0+`; on `net11.0` / C# 15 also leverage `union` types, closed hierarchies, collection expression `with(...)`, and extension indexers. Avoid `<LangVersion>preview</LangVersion>` in production.
+- **Models & Immutability:** `readonly record struct` for small value types (`<= 24–32` bytes), `sealed record` for DTOs/events, `FrozenDictionary<K,V>` / `FrozenSet<T>` for static or rarely mutated lookups.
+- **Networking & Serialization:** `IHttpClientFactory` or a single long-lived `SocketsHttpHandler` (`PooledConnectionLifetime = TimeSpan.FromMinutes(5)`); `ArrayPool<byte>.Shared` + bounded `ArrayBufferWriter<byte>`. Prefer `System.Text.Json` Source Generation (`[JsonSerializable]`) or `Utf8JsonReader`; use `DataContractSerializer` / `XmlSerializer` only when mandated by an external contract or host.
+- **Concurrency:** Bounded `Channel<T>`, `Interlocked` / `Volatile` for lock-free snapshot reads, `System.Threading.Lock` (**requires .NET 9+ runtime** — guard with `#if NET9_0_OR_GREATER` or use `private readonly object` when maintaining legacy `net8.0`).
+- **Testing & Assertions:** `xUnit v3`, `NUnit`, or `MSTest` on `Microsoft.Testing.Platform` (`global.json` `"test": { "runner": "Microsoft.Testing.Platform" }` on `.NET 10/11` SDKs), or a standalone console runner on SDK-less `csc.exe` hosts. **MUST NOT** add `FluentAssertions >= 8` to commercial repositories without explicit license confirmation — prefer `xUnit Assert`, `AwesomeAssertions`, or `Shouldly`.
 
 ---
 
-## 3. Memory, GC & Hot-Path Performance
+## 2. Clean Architecture & File Size Limits
 
-Minimize GC pauses (Gen0/Gen1/LOH) on hot paths (high-frequency HTTP/gRPC/WebSocket handlers, stream parsers, 60–144 FPS UI render loops):
-- **No LINQ or closures on hot paths:** MUST NOT chain `.Where(...).Select(...).OrderBy(...).ToList()` in latency-critical loops. Use `for` / `foreach` over `ReadOnlySpan<T>` (`CollectionsMarshal.AsSpan(list)`).
-- **Reuse buffers instead of per-request/frame `new`:**
-  - Reuse working collections via `.Clear()` (preserving `Capacity`) or `ObjectPool<T>`.
-  - Rent network/file read buffers via `ArrayPool<byte>.Shared.Rent(...)` in `try/finally` and assemble multi-frame payloads in a reusable `ArrayBufferWriter<byte>` (avoiding Large Object Heap allocations >= 85 KB).
-- **Prevent hidden boxing & string churn:**
-  - Value types (`readonly struct` / `readonly record struct`) MUST implement `IEquatable<T>`. MUST NOT pass structs via untyped `object` or interfaces without generic constraint `where T : struct`.
-  - In UI/graphics code, cache brushes, fonts, and resources; recreate only when data version or settings change.
+Enforce unidirectional layers even inside a single `.dll`:
+1. **`Models/` / `Domain/`:** Pure types (`readonly record struct`, `sealed record`, enums, invariants). **MUST NOT** depend on `HttpClient`, `ClientWebSocket`, ORM/DB, filesystem, or UI frameworks.
+2. **`Services/` / `Infrastructure/`:** Transport, DB, sync, cache. Extract shared HTTP/WS + backoff + auth-gate logic into a generic engine (`RealtimeStreamClient<TSnapshot>`) rather than duplicating across 2+ services.
+3. **`Application/` / `Presentation/`:** Use cases, validators, pure projectors, layout engines, renderers.
+4. **`Endpoints/` / `Controllers/` / `Adapters/`:** Thin composition and delegation boundaries.
 
----
-
-## 4. Thread Safety, Async/Await & Reliability
-
-- **No thread blocking or Sync-over-Async:**
-  - MUST NOT call `.Result`, `.Wait()`, or `.GetAwaiter().GetResult()` on a `Task` (causes server thread-pool starvation and UI `SynchronizationContext` deadlocks).
-  - Synchronous UI/render hooks MUST NOT perform network or disk I/O — read an immutable in-memory snapshot in `O(1)`.
-- **No `async void`:** Unhandled exceptions crash the process. All async methods MUST return `Task` / `ValueTask` and wrap background loops in `try / catch (OperationCanceledException) / catch (Exception)`.
-- **Lock-Free Snapshot Reads (Copy-on-Write Snapshot Swap):**
-  - Background worker builds a new immutable dictionary/list, publishes via `Volatile.Write(ref _snapshot, newSnapshot)`, and increments `Interlocked.Increment(ref _dataVersion)`. Readers call `Volatile.Read(ref _snapshot)` without locks.
-- **`CancellationToken` propagation & resource disposal:**
-  - Every `async` method MUST accept `CancellationToken ct = default` as the last parameter.
-  - Every `SemaphoreSlim.WaitAsync(ct)` MUST call `Release()` inside `finally`. Classes owning `CancellationTokenSource`, sockets, `SemaphoreSlim`, or timers MUST implement `IDisposable` / `IAsyncDisposable`.
-- **No empty `catch {}` or invalid numbers:**
-  - MUST NOT silently swallow exceptions (`catch { }` forbidden — record diagnostic status or structured log).
-  - Use `decimal` or integer minor units (`long`) for money, balances, and prices. Guard `double`/`float` outputs with `double.IsFinite(value)` before passing to external APIs or rendering (prevents `NaN`/`Infinity`).
+- **File size:** Target **200–350 lines** (hard ceiling **450**). Files of 1000+ lines are forbidden.
+- **1 file = 1 public type** matching filename. Split wide host/serialization contracts vertically via `partial class` (`<Component>.cs`, `<Component>.Settings.cs`, `<Component>.Presentation.cs`).
+- **`sealed` & `internal` by default (`CA1852`):** Expose `public` only for contract entry points; expose internals to tests via `[assembly: InternalsVisibleTo("...")]`.
 
 ---
 
-## 5. Triage, Verification & Token Efficiency in NGPowers
+## 3. Memory, GC, Concurrency & Reliability Invariants
 
-Use NGPowers wrappers instead of raw MSBuild/Roslyn output to protect the context window:
-- **Reading large `.cs` files (> 300 lines):** Run `ngpowers repo-skeletonizer <path>` first, then read target lines with `read_file`.
-- **Fast syntax gate after edit:** `ngpowers fast-lint <path_to_file.cs>`
-- **Build & typecheck (`dotnet build` / MSBuild):** `ngpowers triage-csharp check` *(or `build`)*
+- **Hot-path allocations:** **MUST NOT** chain LINQ (`.Where().Select().OrderBy().ToList()`) or capturing closures in hot loops; iterate `ReadOnlySpan<T>` (`CollectionsMarshal.AsSpan(list)`). Reuse collections via `.Clear()` or `ObjectPool<T>`, and rent read buffers via `ArrayPool<byte>.Shared` in `try/finally` (`clearArray: true` when handling tokens/PII) with a hard max-message cap on `ArrayBufferWriter<byte>` (details in `references/memory-gc-and-concurrency.md`).
+- **Boxing & strings:** Value types **MUST** implement `IEquatable<T>` and avoid untyped `object`/interface storage. Cache UI brushes/fonts. Pass `CultureInfo.InvariantCulture` to technical `TryParse`/`ToString` (`CA1305`).
+- **No blocking / no `async void`:** **MUST NOT** call `.Result`, `.Wait()`, `.GetAwaiter().GetResult()`, or declare `async void`. Return `Task`/`ValueTask`, accept `CancellationToken ct = default` last, release `SemaphoreSlim` in `finally`, and dispose owned timers/sockets/`CancellationTokenSource`.
+- **Snapshot isolation:** Publish immutable snapshots via `Volatile.Write` + `Interlocked.Increment`; read lock-free via `Volatile.Read`.
+- **Errors & numerics:** **MUST NOT** use empty `catch {}`. Log failures with structured `ILogger`. Use `decimal` or integer minor units (`long`) for money (`checked`); guard `double`/`float` outputs with `double.IsFinite`.
+
+---
+
+## 4. Verification & NGPowers Triage
+
+Prefer NGPowers wrappers over raw MSBuild/Roslyn logs to protect the context window:
+- **Large `.cs` files (> 300 lines):** `ngpowers code-map` *(or alias `ngpowers repo-skeletonizer <path>`)* before targeted line reads.
+- **Delimiter sanity check after edit (brace/quote balance only, NOT full Roslyn parse):** `ngpowers fast-lint <path_to_file.cs>`
+- **Build & typecheck:** `ngpowers triage-csharp check` *(or `build`; uses `dotnet`, VS 2026/2022 `vswhere`/`MSBuild.exe`, or project script)*
 - **Strict analyzer lint (`-warnaserror`):** `ngpowers triage-csharp lint`
-- **Test run (`dotnet test`):** `ngpowers triage-csharp test`
-- **NuGet CVE audit:** `ngpowers triage-security dotnet-vuln`
+- **Test run (auto-detects VSTest vs MTP `global.json`):** `ngpowers triage-csharp test`
+- **Test honesty gate:** `ngpowers test-honesty`
+- **Mutation testing (Stryker.NET):** `ngpowers mutate` *(profile-scoped: `ngpowers-mutation-testing`, when enabled)*
+- **Polyglot C# static audit:** `ngpowers audit`
+- **NuGet CVE audit:** `ngpowers triage-security dotnet-vuln` *(parses JSON advisories; fails on CVEs or restore errors)* + `NuGetAudit` (`NU1901–NU1904`).
 
-**Analyzer warning suppression:**
-- Global `#pragma warning disable` without matching `#pragma warning restore` and a justification comment is forbidden. Fix root causes of Roslyn warnings (`CS86xx`, `CAxxxx`).
+**Suppressions:** Global `#pragma warning disable` without matching `#pragma warning restore` and justification is forbidden. `VSTHRD110` requires installing `Microsoft.VisualStudio.Threading.Analyzers` to take effect.
+
+---
+
+## 5. Failure Handling (Fail-Closed), Output Contract & Scope Boundaries
+
+- **Fail-Closed:** If `triage-csharp` returns `tool_not_installed`, `triage-security dotnet-vuln` exits `2` (`scanner_missing`) or reports restore/audit errors, or `dotnet test` fails due to an MTP/VSTest runner mismatch, **MUST** stop and report the exact blocker and missing coverage — **NEVER** claim checks passed or fabricate stubs/mocks.
+- **Output Contract:** Before concluding C# edits, report: target TFM and detected test runner mode (VSTest vs MTP), modified files, and exact exit status/summary for each executed check (`triage-csharp`, `test-honesty`, `dotnet-vuln`).
+- **Scope Boundaries & Delegation:** This skill owns `.cs`/`.csproj`/`.slnx`/`.props` engineering standards only. Defer:
+  - Phase 3 Git/worktree/checklist execution → `ngpowers-coder`
+  - Full-repo 7-pillar read-only audit → `ngpowers-audit` *(when enabled)*
+  - PR/diff adversarial review → `ngpowers-code-review` *(when enabled)*
+  - Deep ASVS/STRIDE security audit → `ngpowers-security-ciso`
+  - SQL queries, indexes, and EF Core Zero-Downtime DDL migrations → `ngpowers-sql` / `ngpowers-db-migration-verifier` *(when enabled)*
+  - Stryker.NET diff-first runs and baseline ratchets → `ngpowers-mutation-testing` *(when enabled)*

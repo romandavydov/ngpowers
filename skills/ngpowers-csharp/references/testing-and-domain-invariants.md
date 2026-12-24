@@ -8,11 +8,21 @@ Reference for structuring tests for C# libraries, services, and desktop apps, pl
 
 ### Tier 1: Pure Core Unit Tests (`Models/`, `Application/`, `Common/`)
 Because business rules, filtering, search algorithms, ID normalization, and `Utf8JsonReader` parsing are isolated from UI frameworks, DBs, and `HttpClient`, cover them with fast deterministic unit tests:
-- Standard `.NET SDK` projects: `tests/<Name>.Tests.csproj` using **`xUnit`** (`[Fact]`, `[Theory]`, `[InlineData]`), `NUnit`, or `MSTest`.
+- Standard `.NET 10/11 SDK` projects: `tests/<Name>.Tests.csproj` using **`xUnit v3`** (`[Fact]`, `[Theory]`, `[InlineData]`), `NUnit`, or `MSTest` on **`Microsoft.Testing.Platform` (MTP)**.
+  - Configure MTP explicitly in `global.json` so `dotnet test` uses the native executable runner (`OutputType=Exe`) instead of failing with a VSTest mismatch error on `.NET 10+` SDKs:
+    ```json
+    {
+      "test": {
+        "runner": "Microsoft.Testing.Platform"
+      }
+    }
+    ```
+  - Pass MTP-native arguments after `--` (e.g., `dotnet test -- --report-trx --list-tests`). `ngpowers triage-csharp test` detects `global.json` MTP mode automatically.
+- **Assertion library license hygiene:** `FluentAssertions >= 8` requires a paid commercial license. **MUST NOT** introduce `FluentAssertions v8+` in commercial repositories without license confirmation — prefer built-in `xUnit Assert`, `AwesomeAssertions` (drop-in OSS fork), or `Shouldly` (BSD-3), or explicitly pin `[7.0.0]` on legacy commercial suites.
 - Standalone Roslyn `csc.exe` projects (no `.NET SDK` installed): modular console test runner under `tests/`, split by domain (`tests/TimeSyncTests.cs`, `tests/NormalizationTests.cs`, `tests/SerializationTests.cs`).
 
 ### Tier 2: Serialization Contract Tests (`System.Text.Json` / `DataContractSerializer` Round-Trip)
-Missing serialization attributes or uninitialized fields when loading older schema versions cause runtime `NullReferenceException`. Core DTOs and config classes MUST pass automated round-trip tests, including deserializing a minimal/legacy payload missing new fields:
+Missing serialization attributes or uninitialized fields when loading older schema versions cause runtime `NullReferenceException` or silent zero/false defaults. Core DTOs and config classes MUST pass automated round-trip tests that assert actual initialized defaults (never just `Assert.NotNull`):
 
 ```csharp
 // @scenario: SCN-CFG-SERIALIZE-001
@@ -28,7 +38,11 @@ public void VerifyDataContractRoundTrip_PreservesDefaultsOnLegacyXml()
     string minimalXml = "<ModuleSettings xmlns=\"http://schemas.datacontract.org/2004/07/MyApp.Config\" />";
     using var minimalStream = new MemoryStream(Encoding.UTF8.GetBytes(minimalXml));
     var restored = (ModuleSettings)serializer.ReadObject(minimalStream)!;
-    Assert.NotNull(restored);
+
+    // Assert real default invariants populated by InitializeDefaults() / [OnDeserializing]
+    Assert.True(restored.EnableRetries);
+    Assert.Equal(original.TimeoutSeconds, restored.TimeoutSeconds);
+    Assert.False(string.IsNullOrWhiteSpace(restored.EndpointName));
 }
 ```
 
@@ -37,7 +51,7 @@ Test HTTP clients via a custom `HttpMessageHandler` (`StubHttpMessageHandler`) o
 - Immediate reconnect stop and cache purge on `401` / `403`;
 - Idempotency, event deduplication, and concurrent request safety (`Parallel.ForEachAsync` / `Task.WhenAll`).
 
-### Tier 4: NGPowers Spec Traceability (`@scenario`)
+### Tier 4: NGPowers Spec Traceability (`@scenario`), Honesty & Mutation Testing
 Link tests to `service_spec.md` / `*.spec.md` scenarios via comment annotations above `[Fact]` or the test method:
 ```csharp
 // @scenario: SCN-ORDER-IDEMPOTENCY-01
@@ -48,6 +62,7 @@ public void ProcessEvent_DeduplicatesRepeatedSequenceId()
     // Arrange -> Act -> Assert
 }
 ```
+Verify suite strength with `ngpowers test-honesty` (catches skipped tests without `@allow-skip`, swallowed asserts, and tautologies) and `ngpowers mutate` (runs `dotnet stryker`; profile-scoped `ngpowers-mutation-testing`, when enabled).
 
 ---
 
@@ -76,4 +91,4 @@ On `ru-RU` or `de-DE` locales, the default decimal separator is a comma (`,`).
 
 ### UTC & Deterministic Time (`DateTimeOffset` / `TimeProvider`)
 - Store all timestamps in **UTC** (`DateTimeOffset` or Unix milliseconds `long`). `DateTime` with `DateTimeKind.Unspecified` is **forbidden**.
-- On .NET 8+, inject `TimeProvider` (`TimeProvider.System` in production, `FakeTimeProvider` in unit tests) instead of calling `DateTime.UtcNow` directly so timeouts and TTLs stay deterministic.
+- Inject `TimeProvider` (`TimeProvider.System` in production; `FakeTimeProvider` from the **`Microsoft.Extensions.TimeProvider.Testing`** NuGet package in unit tests) instead of calling `DateTime.UtcNow` directly so timeouts and TTLs stay deterministic.

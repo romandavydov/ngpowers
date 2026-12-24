@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T18:37:38.780286+00:00",
+  "generated_at": "2026-12-24T18:44:29.490597+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -57,10 +57,10 @@
       "SKILL.md": "e0f76f0efb9f0696655e6ccae948ba1d28699b5d5be9ce49b41c5703d307aa59"
     },
     "ngpowers-csharp": {
-      "SKILL.md": "90f8155e9f61fb39827abb6229f0305f7f7da51ffda9844b59ba1a165da12043",
-      "references/architecture-and-project-layout.md": "5332735b54777deb9f105e926b40cdaee7ad4853b542d0c6c10ea47fe4f73ce7",
-      "references/memory-gc-and-concurrency.md": "474d3c875868e9180ee31d12756a190e90b901c436bf313497a8dabfc2186179",
-      "references/testing-and-domain-invariants.md": "da6d86cffe6b403eceab5fb4066a049bd596d2af7acde1b78f2b2fad566e0cf3"
+      "SKILL.md": "6153f6d05a6693761b1144f0b863961b670fc5a45f4795227a7e69caf7d66bb5",
+      "references/architecture-and-project-layout.md": "ffe300b61e928bb71ad2184daaa99fcffbf1cbf8d46707a4fdb6e76b61d35c30",
+      "references/memory-gc-and-concurrency.md": "04aa4b20f2f9d2d9e671baa22d77b9f36b603d6a85cfa04e81b1cbabe449a8b8",
+      "references/testing-and-domain-invariants.md": "3f623195a6258b428bdc5c676c9fadcc59421c9790c8ba8ab69aa15277cf1e4a"
     },
     "ngpowers-db-migration-verifier": {
       "SKILL.md": "ed4a1174a25a6ae22f1b8ea73aff45b39b1abd09bf636744005a6a6c8918513c"
