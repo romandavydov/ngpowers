@@ -1,15 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 22:25:10 UTC
+- **Generated:** 2026-12-24 22:36:40 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
-- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
+- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `20`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1442 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1927 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 20 | 60199 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 0 | 11624 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -63,7 +65,7 @@
 | `ngpowers-python` | **PASS** | 100 | 100 | 100 | 100 | 100 | 77 | 183 | 0 |
 | `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 219 | 0 |
 | `ngpowers-rust` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 161 | 0 |
-| `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 55 | 163 | 0 |
+| `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 90 | 180 | 0 |
 | `ngpowers-security-ciso` | **PASS** | 100 | 100 | 100 | 100 | 100 | 123 | 182 | 0 |
 | `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 159 | 0 |
 | `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 199 | 0 |

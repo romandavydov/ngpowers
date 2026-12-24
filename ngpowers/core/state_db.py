@@ -808,6 +808,9 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         resolved_defects = [d for d in defects if d["status"] == "resolved"]
 
         is_passed = (len(open_vulns) == 0) and (len(open_defects) == 0)
+        task_status = str(task_info.get("status") or "").strip().lower()
+        cur_phase = int(task_info.get("current_phase") or 0)
+        is_phase_verified = (task_status == "completed") or (cur_phase >= 4)
 
         return {
             "status": "success",
@@ -815,8 +818,12 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
                 "task_id": task_id,
                 "branch_name": task_info.get("branch_name"),
                 "current_phase": task_info.get("current_phase"),
+                "task_status": task_info.get("status", ""),
                 "artifact_dir": art_dir,
                 "gate_verdict": "PASSED" if is_passed else "BLOCKED",
+                "gate_scope": "defects_and_vulns_only",
+                "is_phase_verified": is_phase_verified,
+                "lifecycle_readiness": "VERIFIED" if is_phase_verified else "INCOMPLETE_PHASE",
                 "ciso_vulnerabilities": {
                     "open_count": len(open_vulns),
                     "mitigated_count": len(mitigated_vulns),
@@ -2164,7 +2171,7 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
             fetch_all=False,
         )[0]
         completed_tasks = self.run_query(
-            f"SELECT COUNT(*) FROM tasks WHERE (current_phase = 4 OR status = 'completed') "
+            f"SELECT COUNT(*) FROM tasks WHERE LOWER(COALESCE(status, '')) = 'completed' "
             f"AND LOWER(COALESCE(status, 'active')) NOT IN ({planning_placeholders});",
             PLANNING_TASK_STATUSES,
             fetch_all=False,
@@ -2202,7 +2209,8 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
                 "completed_tasks": completed_tasks,
                 "planned_items": planned_items,
                 "epics_count": epics_count,
-                "completion_rate_percent": round((completed_tasks / total_tasks * 100) if total_tasks > 0 else 100.0, 1),
+                "has_task_data": total_tasks > 0,
+                "completion_rate_percent": round((completed_tasks / total_tasks * 100), 1) if total_tasks > 0 else None,
                 "open_defects": open_defects,
                 "resolved_defects": resolved_defects,
                 "open_vulnerabilities": open_vulnerabilities,
@@ -2719,6 +2727,8 @@ def main():
             res = db.advance_event_cursor(args.consumer, args.event_id)
             
         print(json.dumps(res, indent=2, ensure_ascii=False))
+        if isinstance(res, dict) and res.get("status") == "error":
+            sys.exit(1)
     except Exception as e:
         print(json.dumps({"status": "error", "message": str(e)}), file=sys.stderr)
         sys.exit(1)

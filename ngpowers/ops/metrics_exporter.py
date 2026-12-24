@@ -27,7 +27,7 @@ from ngpowers.core.config import (
     load_config,
     load_profile,
 )
-from ngpowers.core.state_db import StateDB, resolve_db_path
+from ngpowers.core.state_db import PLANNING_TASK_STATUSES, StateDB, resolve_db_path
 from ngpowers.core.utils import parse_iso_dt as _parse_iso_dt
 
 bootstrap_framework_paths()
@@ -40,6 +40,7 @@ def record_deployment(
     status: str = "succeeded",
     commit_sha: str = "",
     release_version: str = "",
+    trigger_type: str = "deploy",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -52,6 +53,7 @@ def record_deployment(
         status=status,
         commit_sha=commit_sha,
         release_version=release_version,
+        trigger_type=trigger_type,
         emit_audit=False,
         project_root=project_root,
         db_path=db_path,
@@ -62,6 +64,7 @@ def record_deployment(
         "service_id": rec["service_id"],
         "environment": rec["environment"],
         "status": rec["status"],
+        "trigger_type": rec.get("trigger_type", trigger_type),
     }
 
 
@@ -114,17 +117,57 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
     root = os.path.abspath(project_root or get_project_root())
     resolved_db = resolve_db_path(db_path, project_root=root)
     with StateDB(resolved_db) as db:
-        task_rows = db.run_query(
+        planning_set = {str(s).lower() for s in PLANNING_TASK_STATUSES}
+        all_task_rows = db.run_query(
             "SELECT task_id, status, track, sdd_spec_id, created_at, deployed_at, updated_at FROM tasks;",
             fetch_all=True,
         ) or []
-        dep_cols = {str(r[1]) for r in (db.run_query("PRAGMA table_info(deployments);", fetch_all=True) or []) if len(r) > 1}
-        if "trigger_type" in dep_cols:
-            dep_rows = db.run_query("SELECT status, deployed_at, trigger_type FROM deployments;", fetch_all=True) or []
+        task_rows = [
+            r for r in all_task_rows
+            if str(r[1] or "active").strip().lower() not in planning_set
+        ]
+        planned_tasks = len(all_task_rows) - len(task_rows)
+
+        dep_info = db.run_query("PRAGMA table_info(deployments);", fetch_all=True) or []
+        dep_col_idx = {str(r[1]): i for i, r in enumerate(dep_info) if len(r) > 1}
+        req_dep_cols = (
+            "status",
+            "deployed_at",
+            "trigger_type",
+            "rolled_back_at",
+            "rollback_reason",
+            "service_id",
+            "environment",
+        )
+        if all(c in dep_col_idx for c in req_dep_cols):
+            dep_rows = db.run_query(
+                "SELECT status, deployed_at, trigger_type, rolled_back_at, rollback_reason, service_id, environment FROM deployments;",
+                fetch_all=True,
+            ) or []
         else:
-            raw_deps = db.run_query("SELECT status, deployed_at FROM deployments;", fetch_all=True) or []
-            dep_rows = [(r[0], r[1], "deploy") for r in raw_deps]
-        inc_rows = db.run_query("SELECT created_at, resolved_at FROM incidents;", fetch_all=True) or []
+            raw_deps = db.run_query("SELECT * FROM deployments;", fetch_all=True) or []
+            dep_rows = [
+                (
+                    r[dep_col_idx["status"]] if "status" in dep_col_idx else "",
+                    r[dep_col_idx["deployed_at"]] if "deployed_at" in dep_col_idx else None,
+                    r[dep_col_idx["trigger_type"]] if "trigger_type" in dep_col_idx else "deploy",
+                    r[dep_col_idx["rolled_back_at"]] if "rolled_back_at" in dep_col_idx else None,
+                    r[dep_col_idx["rollback_reason"]] if "rollback_reason" in dep_col_idx else "",
+                    r[dep_col_idx["service_id"]] if "service_id" in dep_col_idx else "",
+                    r[dep_col_idx["environment"]] if "environment" in dep_col_idx else "prod",
+                )
+                for r in raw_deps
+            ]
+
+        inc_cols = {str(r[1]) for r in (db.run_query("PRAGMA table_info(incidents);", fetch_all=True) or []) if len(r) > 1}
+        if "suspected_passport_id" in inc_cols:
+            inc_rows = db.run_query(
+                "SELECT created_at, resolved_at, suspected_passport_id FROM incidents;",
+                fetch_all=True,
+            ) or []
+        else:
+            raw_incs = db.run_query("SELECT created_at, resolved_at FROM incidents;", fetch_all=True) or []
+            inc_rows = [(r[0], r[1], "") for r in raw_incs]
         comp_rows = db.run_query(
             "SELECT component, engineer, competency_level FROM competency_matrix;",
             fetch_all=True,
@@ -159,7 +202,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
         out_rows = db.run_query("SELECT task_id, verdict FROM outcome_reviews;", fetch_all=True) or []
 
     total_tasks = len(task_rows)
-    completed_tasks = sum(1 for r in task_rows if r[1] == "completed")
+    completed_tasks = sum(1 for r in task_rows if str(r[1] or "").strip().lower() == "completed")
     sdd_covered = sum(1 for r in task_rows if (r[3] or "").strip() or (r[2] or "full") != "fast_track")
     sdd_ratio = round((sdd_covered / total_tasks) * 100.0, 1) if total_tasks > 0 else 100.0
 
@@ -173,20 +216,64 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             lead_hours_list.append((end_dt - start_dt).total_seconds() / 3600.0)
     avg_lead_time_hrs = round(sum(lead_hours_list) / len(lead_hours_list), 2) if lead_hours_list else 0.0
 
+    failed_statuses = ("failed", "rolled_back", "degraded", "timed_out")
+    rework_triggers = ("rollback", "hotfix", "remediation")
     active_deploys = [r for r in dep_rows if str(r[0]).lower() != "canceled"]
     non_rollback_deploys = [r for r in active_deploys if str(r[2] or "deploy").lower() != "rollback"]
     total_deploys = len(non_rollback_deploys) if non_rollback_deploys else len(active_deploys)
     failed_deploys = sum(
-        1 for r in active_deploys if str(r[0]).lower() in ("failed", "rolled_back", "degraded", "timed_out")
+        1 for r in active_deploys if str(r[0]).lower() in failed_statuses
+    )
+    rework_deploys = sum(
+        1
+        for r in active_deploys
+        if str(r[2] or "deploy").lower() in rework_triggers
+        or str(r[0]).lower() == "rolled_back"
+        or bool(str(r[4] or "").strip())
+    )
+    deployment_rework_rate_pct = (
+        round(min(100.0, (rework_deploys / len(active_deploys)) * 100.0), 1)
+        if active_deploys else 0.0
     )
 
     mttr_list: List[float] = []
+    fdrt_list: List[float] = []
     for r in inc_rows:
         s_dt = _parse_iso_dt(r[0])
         e_dt = _parse_iso_dt(r[1])
         if s_dt and e_dt and e_dt >= s_dt:
-            mttr_list.append((e_dt - s_dt).total_seconds() / 3600.0)
+            hrs = (e_dt - s_dt).total_seconds() / 3600.0
+            mttr_list.append(hrs)
+            if str(r[2] or "").strip():
+                fdrt_list.append(hrs)
     avg_mttr_hrs = round(sum(mttr_list) / len(mttr_list), 2) if mttr_list else 0.0
+
+    succeeded_by_target: Dict[tuple[str, str], List[datetime]] = {}
+    for r in active_deploys:
+        if str(r[0]).lower() == "succeeded":
+            s_dt = _parse_iso_dt(r[1])
+            if s_dt:
+                key = (str(r[5] or ""), str(r[6] or "prod"))
+                succeeded_by_target.setdefault(key, []).append(s_dt)
+    for dt_list in succeeded_by_target.values():
+        dt_list.sort()
+
+    for r in active_deploys:
+        if str(r[0]).lower() not in failed_statuses:
+            continue
+        fail_dt = _parse_iso_dt(r[1])
+        if not fail_dt:
+            continue
+        rb_dt = _parse_iso_dt(r[3]) if r[3] else None
+        if rb_dt and rb_dt > fail_dt:
+            fdrt_list.append((rb_dt - fail_dt).total_seconds() / 3600.0)
+            continue
+        key = (str(r[5] or ""), str(r[6] or "prod"))
+        for succ_dt in succeeded_by_target.get(key, ()):
+            if succ_dt >= fail_dt:
+                fdrt_list.append((succ_dt - fail_dt).total_seconds() / 3600.0)
+                break
+    avg_fdrt_hrs = round(sum(fdrt_list) / len(fdrt_list), 2) if fdrt_list else 0.0
 
     cfr_numerator = failed_deploys + len(inc_rows)
     cfr_pct = round(min(100.0, (cfr_numerator / total_deploys) * 100.0), 1) if total_deploys > 0 else 0.0
@@ -421,13 +508,22 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "deployment_frequency_per_week": deploy_freq_wk,
             "change_failure_rate_pct": cfr_pct,
             "mttr_hours": avg_mttr_hrs,
+            "deployment_rework_rate_pct": deployment_rework_rate_pct,
+            "failed_deployment_recovery_time_hours": avg_fdrt_hrs,
             "total_deployments": total_deploys,
+            "rework_deployments": rework_deploys,
             "total_incidents": len(inc_rows),
+            "has_lead_time_data": bool(lead_hours_list),
+            "has_deployment_data": bool(active_deploys),
+            "has_incident_data": bool(mttr_list),
+            "has_failed_deploy_recovery_data": bool(fdrt_list),
         },
         "sdd": {
             "total_tasks": total_tasks,
             "completed_tasks": completed_tasks,
+            "planned_tasks": planned_tasks,
             "sdd_task_ratio_pct": sdd_ratio,
+            "has_task_data": total_tasks > 0,
         },
         "competency": {
             "org_mode": org_mode,
@@ -507,6 +603,8 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
         _gauge("ngpowers.dora.deployment_frequency_per_week", "{deploy}/wk", dora["deployment_frequency_per_week"]),
         _gauge("ngpowers.dora.change_failure_rate_pct", "%", dora["change_failure_rate_pct"]),
         _gauge("ngpowers.dora.mttr_hours", "h", dora["mttr_hours"]),
+        _gauge("ngpowers.dora.deployment_rework_rate_pct", "%", dora.get("deployment_rework_rate_pct", 0.0)),
+        _gauge("ngpowers.dora.failed_deployment_recovery_time_hours", "h", dora.get("failed_deployment_recovery_time_hours", 0.0)),
         _gauge("ngpowers.sdd.task_ratio_pct", "%", sdd["sdd_task_ratio_pct"]),
         _gauge("ngpowers.competency.spof_count", "{component}", metrics["competency"]["spof_count"]),
         _gauge("ngpowers.pslc.acp_autonomous_allow_pct", "%", pslc.get("acp_autonomous_allow_pct", 0.0)),
@@ -570,6 +668,18 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
         f"<li>{html_lib.escape(str(item))}</li>"
         for item in (ch.get("pruning_suggestions") or [])
     ) or "<li>No context pruning suggestions.</li>"
+    has_lt = bool(d.get("has_lead_time_data", True))
+    has_dep = bool(d.get("has_deployment_data", True))
+    has_inc = bool(d.get("has_incident_data", True))
+    has_fdrt = bool(d.get("has_failed_deploy_recovery_data", True))
+    has_task = bool(s.get("has_task_data", True))
+    lt_disp = str(d["lead_time_hours"]) if has_lt else "N/A"
+    df_disp = str(d["deployment_frequency_per_week"]) if has_dep else "N/A"
+    cfr_disp = f"{d['change_failure_rate_pct']}%" if has_dep else "N/A"
+    mttr_disp = str(d["mttr_hours"]) if has_inc else "N/A"
+    rework_disp = f"{d.get('deployment_rework_rate_pct', 0.0)}%" if has_dep else "N/A"
+    fdrt_disp = str(d.get("failed_deployment_recovery_time_hours", 0.0)) if has_fdrt else "N/A"
+    sdd_disp = f"{s['sdd_task_ratio_pct']}%" if has_task else "N/A"
     return (
         "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>NGPowers Metrics Report</title>"
         "<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;padding:24px}"
@@ -579,11 +689,13 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
         "<h1>NGPowers DORA, SDD, Bus-Factor &amp; AI-PSLC Report</h1>"
         f"<p>Project: <code>{html_lib.escape(metrics['project_root'])}</code> | Generated: {metrics['generated_at']}</p>"
         "<h2>PDLC &amp; DORA</h2><div class='grid'>"
-        f"<div class='card'><div>Lead Time (hrs)</div><div class='val'>{d['lead_time_hours']}</div></div>"
-        f"<div class='card'><div>Deploy Freq (/wk)</div><div class='val'>{d['deployment_frequency_per_week']}</div></div>"
-        f"<div class='card'><div>CFR (%)</div><div class='val'>{d['change_failure_rate_pct']}%</div></div>"
-        f"<div class='card'><div>MTTR (hrs)</div><div class='val'>{d['mttr_hours']}</div></div>"
-        f"<div class='card'><div>SDD Task Ratio</div><div class='val'>{s['sdd_task_ratio_pct']}%</div></div>"
+        f"<div class='card'><div>Lead Time (hrs)</div><div class='val'>{lt_disp}</div></div>"
+        f"<div class='card'><div>Deploy Freq (/wk)</div><div class='val'>{df_disp}</div></div>"
+        f"<div class='card'><div>CFR (%)</div><div class='val'>{cfr_disp}</div></div>"
+        f"<div class='card'><div>MTTR (hrs)</div><div class='val'>{mttr_disp}</div></div>"
+        f"<div class='card'><div>Deployment Rework Rate (%)</div><div class='val'>{rework_disp}</div></div>"
+        f"<div class='card'><div>Failed Deploy Recovery (hrs)</div><div class='val'>{fdrt_disp}</div></div>"
+        f"<div class='card'><div>SDD Task Ratio</div><div class='val'>{sdd_disp}</div></div>"
         f"<div class='card'><div>SPOF Components</div><div class='val'>{c['spof_count']}</div></div>"
         "</div><h2>AI-PSLC Operational Health</h2><div class='grid'>"
         f"<div class='card'><div>ACP Autonomy</div><div class='val'>{p.get('acp_autonomous_allow_pct', 0)}%</div></div>"
@@ -650,22 +762,49 @@ def main() -> None:
     parser.add_argument("--task", default="", help="Task ID for record-deploy")
     parser.add_argument("--env", default="prod", help="Deployment environment")
     parser.add_argument("--status", default="succeeded", help="Deployment status (succeeded|failed|rolled_back)")
+    parser.add_argument(
+        "--trigger-type",
+        choices=["deploy", "promote", "rollback", "hotfix", "remediation"],
+        default="deploy",
+        help="Deployment trigger type for record-deploy",
+    )
     parser.add_argument("--engineer", default="", help="Engineer identifier for add-competency")
     parser.add_argument("--level", default="primary", help="Competency level")
+    parser.add_argument("--project-root", "--root", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--db", dest="db", default=None, help="Path to SQLite state.db file")
     parser.add_argument("--json", action="store_true", help="Force JSON output")
     args = parser.parse_args()
 
     if args.action == "record-deploy":
-        res = record_deployment(args.service, task_id=args.task, environment=args.env, status=args.status)
+        res = record_deployment(
+            args.service,
+            task_id=args.task,
+            environment=args.env,
+            status=args.status,
+            trigger_type=args.trigger_type,
+            project_root=args.project_root,
+            db_path=args.db,
+        )
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.action == "add-competency":
         if not args.engineer:
             parser.error("add-competency requires --engineer")
-        res = register_competency(args.service, args.engineer, level=args.level)
+        res = register_competency(
+            args.service,
+            args.engineer,
+            level=args.level,
+            project_root=args.project_root,
+            db_path=args.db,
+        )
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
         fmt = "otel" if args.format == "otel" else ("json" if args.json else args.format)
-        rendered = export_metrics(fmt=fmt, output_path=args.output or None)
+        rendered = export_metrics(
+            fmt=fmt,
+            output_path=args.output or None,
+            project_root=args.project_root,
+            db_path=args.db,
+        )
         print(rendered)
 
 

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T22:23:57.348622+00:00",
+  "generated_at": "2026-12-24T22:35:41.952582+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -206,7 +206,7 @@
       "references/testing-and-numeric-invariants.md": "ad951bd219b2d77af5359535b22c6adc08f186eb86f367133145679b064fcbcb"
     },
     "ngpowers-sdlc-analytics": {
-      "SKILL.md": "e9dce53094d59ce53d9d23fc4c4bfd6561d996a2f4610c34843984637969efcb"
+      "SKILL.md": "b869e1bf8ecc2ced0a1dfa6abc99a8174ce6f08da7df0b51e001694911148065"
     },
     "ngpowers-security-ciso": {
       "SKILL.md": "82238f59caa0cd3b436ba16e75fb51b083f46b0382e2a36cae3d1e2eedaf4850",

@@ -150,6 +150,214 @@ class TestWave4MetricsOntologyPortfolio(unittest.TestCase):
         self.assertIn("resourceMetrics", otlp)
         metric_names = {x["name"] for x in otlp["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]}
         self.assertIn("ngpowers.dora.lead_time_hours", metric_names)
+        self.assertIn("ngpowers.dora.deployment_rework_rate_pct", metric_names)
+        self.assertIn("ngpowers.dora.failed_deployment_recovery_time_hours", metric_names)
+
+    def test_feature_report_integrity_warning_and_filename_sanitization(self):
+        db = state_db.StateDB(self.db_path)
+        db.init_task("TASK-P0", "feat/TASK-P0", track="full")
+        db.add_vulnerability("TASK-P0", "medium", "app.py", 10, "False positive test")
+        vid = db.get_vulnerabilities("TASK-P0")[0]["id"]
+        db.mitigate_vulnerability(vid, status="false_positive")
+
+        rep = db.get_feature_report("TASK-P0")["feature_report"]
+        self.assertEqual(rep["gate_verdict"], "PASSED")
+        self.assertEqual(rep["gate_scope"], "defects_and_vulns_only")
+        self.assertFalse(rep["is_phase_verified"])
+        self.assertEqual(rep["lifecycle_readiness"], "INCOMPLETE_PHASE")
+
+        en_out = os.path.join(self.proj, ".ngpowers", "reports", "p0_en.html")
+        db.export_feature_html_report("TASK-P0", output_path=en_out, lang="en")
+        en_html = Path(en_out).read_text(encoding="utf-8")
+        self.assertNotIn("{t[", en_html)
+        self.assertIn("Handoff Timeline", en_html)
+        self.assertIn("1 False Positive", en_html)
+        self.assertIn("warning-banner", en_html)
+        self.assertIn("validate-verify", en_html)
+
+        ru_out = os.path.join(self.proj, ".ngpowers", "reports", "p0_ru.html")
+        db.export_feature_html_report("TASK-P0", output_path=ru_out, lang="ru")
+        ru_html = Path(ru_out).read_text(encoding="utf-8")
+        self.assertNotIn("{t[", ru_html)
+        self.assertIn("Handoff Timeline (Передача ответственности)", ru_html)
+        self.assertIn("1 Ложнополож.", ru_html)
+
+        # Defense-in-depth: filename token sanitizer neutralizes traversal chars,
+        # and export_feature_html_report rejects unsafe task_ids via get_artifact_dir.
+        from ngpowers.core.state_db_reports import _safe_filename_token
+        self.assertEqual(_safe_filename_token("TASK/../../bad"), "TASK_.._.._bad")
+        self.assertEqual(_safe_filename_token("../../.."), "unknown")
+        self.assertEqual(_safe_filename_token("TASK 1:2\\3"), "TASK_1_2_3")
+        db.run_query(
+            "INSERT INTO tasks (task_id, branch_name, current_phase, status) VALUES (?, ?, ?, ?);",
+            ("TASK/../../bad", "feat/bad", 0, "active"),
+            commit=True,
+        )
+        with self.assertRaises(ValueError):
+            db.export_feature_html_report("TASK/../../bad", lang="en")
+        db.close()
+
+    def test_dashboard_offline_empty_data_ru_i18n_and_metrics_warning(self):
+        # Empty DB must show N/A instead of 100%/0% and never reference external CDN
+        db = state_db.StateDB(self.db_path)
+        stats = db.get_analytics_stats()["sdlc_analytics"]
+        self.assertFalse(stats["has_task_data"])
+        self.assertIsNone(stats["completion_rate_percent"])
+
+        empty_dash = os.path.join(self.proj, ".ngpowers", "reports", "empty_dash.html")
+        db.export_html_dashboard(empty_dash, lang="en")
+        empty_html = Path(empty_dash).read_text(encoding="utf-8")
+        self.assertNotIn("cdn.jsdelivr.net", empty_html)
+        self.assertNotIn("chart.js", empty_html.lower())
+        self.assertIn("0 (N/A)", empty_html)
+        self.assertIn("N/A / N/A", empty_html)
+
+        # RU locale translates modal tabs, status badges, and DORA/SDD cards
+        db.init_task("T-RU", "feat/T-RU", track="full", status="planned")
+        ru_dash = os.path.join(self.proj, ".ngpowers", "reports", "ru_dash.html")
+        db.export_html_dashboard(ru_dash, lang="ru")
+        ru_html = Path(ru_dash).read_text(encoding="utf-8")
+        self.assertIn("Передачи (Handoff)", ru_html)
+        self.assertIn("Безопасность CISO", ru_html)
+        self.assertIn("Дефекты QA", ru_html)
+        self.assertIn("Артефакты", ru_html)
+        self.assertIn("Запланировано", ru_html)
+        self.assertIn("Покрытие SDD / SPOF", ru_html)
+        self.assertIn("Частота деплоев / CFR", ru_html)
+
+        # Non-standard DB path works cleanly and metrics error renders visible warning banner
+        alt_db_path = os.path.join(self.tmp.name, "external_state.db")
+        with state_db.StateDB(alt_db_path) as alt_db:
+            alt_out = os.path.join(self.tmp.name, "alt_dash.html")
+            alt_db.export_html_dashboard(alt_out, lang="en")
+            self.assertTrue(os.path.isfile(alt_out))
+
+        from unittest.mock import patch
+        with patch.object(metrics_exporter, "compute_metrics", side_effect=OSError("simulated boom")):
+            warn_out = os.path.join(self.proj, ".ngpowers", "reports", "warn_dash.html")
+            db.export_html_dashboard(warn_out, lang="en")
+            warn_html = Path(warn_out).read_text(encoding="utf-8")
+            self.assertIn("warning-banner", warn_html)
+            self.assertIn("simulated boom", warn_html)
+
+        # Unified completed_tasks: phase=4 with status!='completed' must NOT count as completed
+        db.init_task("T-P4", "feat/T-P4", track="full")
+        db.update_phase("T-P4", 4, status="in_progress")
+        stats_p4 = db.get_analytics_stats()["sdlc_analytics"]
+        self.assertEqual(stats_p4["total_tasks"], 1)
+        self.assertEqual(stats_p4["completed_tasks"], 0)
+        self.assertEqual(stats_p4["completion_rate_percent"], 0.0)
+        db.close()
+
+    def test_state_db_cli_missing_task_exits_nonzero(self):
+        for subcmd in ("report", "export-feature-report"):
+            proc = subprocess.run(
+                [sys.executable, "-m", "ngpowers.core.state_db", "--db", self.db_path, subcmd, "--task", "NOPE-999"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(proc.returncode, 1, f"{subcmd} should fail-closed with exit 1: {proc.stdout}")
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["status"], "error")
+
+    def test_metrics_5_dora_rework_fdrt_empty_flags_and_cli_args(self):
+        empty = metrics_exporter.compute_metrics(project_root=self.proj, db_path=self.db_path)
+        self.assertFalse(empty["dora"]["has_lead_time_data"])
+        self.assertFalse(empty["dora"]["has_deployment_data"])
+        self.assertFalse(empty["dora"]["has_incident_data"])
+        self.assertFalse(empty["dora"]["has_failed_deploy_recovery_data"])
+        self.assertFalse(empty["sdd"]["has_task_data"])
+        empty_html = metrics_exporter.to_html_report(empty)
+        self.assertIn("Deployment Rework Rate (%)", empty_html)
+        self.assertIn("Failed Deploy Recovery (hrs)", empty_html)
+        self.assertIn(">N/A<", empty_html)
+
+        # CLI --project-root, --db, and --trigger-type
+        alt_dir = os.path.join(self.tmp.name, "alt_proj")
+        os.makedirs(alt_dir, exist_ok=True)
+        alt_db = os.path.join(alt_dir, "custom.db")
+        state_db.StateDB(alt_db).close()
+
+        from ngpowers.ops.deployments_repo import record_deployment_unified
+        record_deployment_unified(
+            "orders-svc",
+            environment="prod",
+            status="failed",
+            trigger_type="deploy",
+            deployed_at="2026-12-01 10:00:00",
+            project_root=alt_dir,
+            db_path=alt_db,
+        )
+        record_deployment_unified(
+            "orders-svc",
+            environment="prod",
+            status="succeeded",
+            trigger_type="hotfix",
+            deployed_at="2026-12-01 12:00:00",
+            project_root=alt_dir,
+            db_path=alt_db,
+        )
+        with state_db.StateDB(alt_db) as db:
+            db.run_query(
+                "INSERT INTO incidents (incident_id, service_id, suspected_passport_id, created_at, resolved_at) "
+                "VALUES ('INC-1', 'orders-svc', 'PASS-1', '2026-12-01 10:00:00', '2026-12-01 14:00:00');",
+                commit=True,
+            )
+
+        proc_rec = subprocess.run(
+            [
+                sys.executable, "-m", "ngpowers.ops.metrics_exporter",
+                "record-deploy",
+                "--service", "orders-svc",
+                "--env", "prod",
+                "--status", "rolled_back",
+                "--trigger-type", "rollback",
+                "--project-root", alt_dir,
+                "--db", alt_db,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(proc_rec.returncode, 0, proc_rec.stderr)
+
+        proc_exp = subprocess.run(
+            [
+                sys.executable, "-m", "ngpowers.ops.metrics_exporter",
+                "export", "--format", "json", "--project-root", alt_dir, "--db", alt_db,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(proc_exp.returncode, 0, proc_exp.stderr)
+        m = json.loads(proc_exp.stdout)
+        self.assertTrue(m["dora"]["has_deployment_data"])
+        self.assertTrue(m["dora"]["has_incident_data"])
+        self.assertTrue(m["dora"]["has_failed_deploy_recovery_data"])
+        self.assertEqual(m["dora"]["rework_deployments"], 2)
+        self.assertEqual(m["dora"]["deployment_rework_rate_pct"], 66.7)
+        # FDRT samples: deploy failure->hotfix (2.0h) + deployment-linked incident (4.0h) => avg 3.0h
+        self.assertEqual(m["dora"]["failed_deployment_recovery_time_hours"], 3.0)
+
+    def test_metrics_exporter_matches_state_db_planning_status_filtering(self):
+        with state_db.StateDB(self.db_path) as db:
+            db.init_task("T-PLAN", "feat/plan", status="planned")
+            db.init_task("T-ACT", "feat/act", status="in_progress")
+            db.init_task("T-DONE", "feat/done", status="completed")
+            stats = db.get_analytics_stats()["sdlc_analytics"]
+
+        m = metrics_exporter.compute_metrics(project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(stats["total_tasks"], 2)
+        self.assertEqual(stats["completed_tasks"], 1)
+        self.assertEqual(stats["planned_items"], 1)
+        self.assertEqual(m["sdd"]["total_tasks"], stats["total_tasks"])
+        self.assertEqual(m["sdd"]["completed_tasks"], stats["completed_tasks"])
+        self.assertEqual(m["sdd"]["planned_tasks"], stats["planned_items"])
 
 
 if __name__ == "__main__":

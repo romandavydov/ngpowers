@@ -111,7 +111,7 @@ ngpowers validate-verify --task TASK-42
 ngpowers worktree merge feat/TASK-42 --local-merge
 
 # 6. Export standalone HTML feature report for PR attachment
-ngpowers state export-feature-report --task TASK-42 --output .ngpowers/reports/TASK-42.html
+ngpowers db export-feature-report --task TASK-42 --output .ngpowers/reports/TASK-42.html
 ```
 
 **Measured benefits across this lifecycle:**

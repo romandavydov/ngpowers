@@ -1070,12 +1070,13 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="metrics",
         group="observability",
-        summary="Export DORA, SDD coverage, delegation ROI, and CLI friction metrics",
+        summary="Export 5-metric DORA, SDD, SPOF, delegation ROI, and CLI friction metrics",
         module="ngpowers.ops.metrics_exporter",
+        usage="ngpowers metrics [export|record-deploy|add-competency] [--format json|html|otel] [--output PATH] [--project-root DIR] [--db PATH] [--json]",
         examples=(
             "ngpowers metrics export --json",
-            "ngpowers metrics export --format html --output metrics.html",
-            "ngpowers metrics export --format otel --json",
+            "ngpowers metrics export --format html --output .ngpowers/reports/metrics.html",
+            "ngpowers metrics export --format otel --project-root . --json",
         ),
     ),
     CommandSpec(

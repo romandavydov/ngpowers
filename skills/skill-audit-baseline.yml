@@ -38,6 +38,11 @@ suppressions:
   path: references/deploy-and-rollout-protocol.md
   reason: Guardrail prose explicitly prohibits cluster-admin kubeconfig access; no
     credential files are read.
+- skill: ngpowers-pslc-knowledge
+  rule_id: EXT-SP-AE1
+  path: SKILL.md
+  reason: Runtime project glob path (.ngpowers/knowledge/*.yml) and local references/schemas.md
+    cannot be statically resolved as a single external artifact by skillspector.
 - skill: ngpowers-rust
   rule_id: EXT-SP-AE1
   path: SKILL.md
