@@ -274,8 +274,8 @@ class SelfHealRunner:
                             db = StateDB(resolve_db_path(project_root=self.project_root))
                             db.write_handoff(
                                 task_id,
-                                sender="agent-qa",
-                                recipient="agent-dev",
+                                sender="ngpowers-qa",
+                                recipient="ngpowers-coder",
                                 action="red_phase_verified",
                                 payload_data={
                                     "target": target_path,

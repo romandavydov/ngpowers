@@ -10,7 +10,7 @@
 
 ## Step 1. Multi-Role Decomposition (`/ngpowers-decompose` + `/ngpowers-grill-me`)
 
-1. Reserve contiguous free IDs across `state.db`, `docs/active/`, `docs/epics/`, and `docs/archive/` (`ngpowers state get-next-task-id --count 3 --claim`), then run `/ngpowers-grill-me` and `/ngpowers-decompose`. The agent inspects the spec from 5 roles (PO, BA, Architect, Backend/Frontend Lead, Team Lead) and writes a **two-tier** zero-duplication layout:
+1. Register the epic and atomically reserve linked subtask IDs in `state.db` (`ngpowers db create-item --type epic --title "Subscriptions" --status planned` and `ngpowers db create-children --parent EPIC-10 --items-json '[...]'`), then run `/ngpowers-grill-me` and `/ngpowers-decompose`. The agent inspects the spec from 5 roles (PO, BA, Architect, Backend/Frontend Lead, Team Lead) and writes a **two-tier** zero-duplication layout:
    * `docs/epics/EPIC-10_subscriptions/epic_decomposition.md` — wave dependency matrix (`Wave 0`: SQL + API contract; `Wave 1`: Go backend + React UI; `Wave 2`: E2E).
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-101_billing_api.md`
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-102_portal_ui.md`

@@ -25,6 +25,7 @@ from urllib.parse import unquote
 
 
 from ngpowers.core.config import (
+    extract_task_frontmatter,
     find_epic_subtask_spec_by_task_id,
     find_git_root,
     get_default_config,
@@ -498,14 +499,27 @@ def parse_subtask_spec(
     header_block = "\n".join(lines[:35])
     table_row = epic_table_row or {}
 
-    # Wave resolution
+    fm = extract_task_frontmatter(spec_path)
+
+    # Wave resolution (YAML frontmatter takes precedence over header lines)
     wave: Optional[int] = None
-    for line in lines[:35]:
-        if "волна" in line.lower() or "wave" in line.lower():
-            m_w = WAVE_RE.search(line)
-            if m_w:
-                wave = int(m_w.group(1))
-                break
+    fm_wave_raw = fm.get("wave") if fm else None
+    if fm_wave_raw is not None and not isinstance(fm_wave_raw, bool) and str(fm_wave_raw).strip() != "":
+        fm_wave_str = str(fm_wave_raw).strip()
+        if fm_wave_str.isdigit():
+            wave = int(fm_wave_str)
+        else:
+            m_fm_w = WAVE_RE.search(fm_wave_str)
+            if m_fm_w:
+                wave = int(m_fm_w.group(1))
+    if wave is None:
+        for line in lines[:35]:
+            if "волна" in line.lower() or "wave" in line.lower():
+                segment = re.split(r"\||\bdepends\s*on\b|зависимости", line, maxsplit=1, flags=re.IGNORECASE)[0]
+                m_w = WAVE_RE.search(segment)
+                if m_w:
+                    wave = int(m_w.group(1))
+                    break
     if wave is None:
         wave = table_row.get("wave") if table_row.get("wave") is not None else 0
 
@@ -520,6 +534,12 @@ def parse_subtask_spec(
             depends_on = _extract_dep_ids(m_dep.group(1), self_id=task_id)
             found_dep_line = True
             break
+    if not found_dep_line and fm and fm.get("depends_on"):
+        fm_deps = fm.get("depends_on")
+        raw_dep_text = ", ".join(str(x) for x in fm_deps) if isinstance(fm_deps, list) else str(fm_deps)
+        depends_on = _extract_dep_ids(raw_dep_text, self_id=task_id)
+        if depends_on:
+            found_dep_line = True
     if not found_dep_line and table_row.get("depends_on"):
         depends_on = list(table_row["depends_on"])
 

@@ -488,6 +488,37 @@ class TestRunPreflightAndWaves(unittest.TestCase):
         self.assertNotIn("ngpowers/config.yml", parsed["referenced_files"])
         self.assertIn("sdk/lib.py", parsed["referenced_files"])
 
+    def test_wave_parsing_prefers_frontmatter_and_strips_depends_on(self):
+        tasks_dir = self.epic_dir / "tasks"
+        fm_spec = tasks_dir / "TASK-7_frontmatter_wave.md"
+        fm_spec.write_text(
+            "---\n"
+            "task_id: TASK-7\n"
+            "parent_id: EPIC-1\n"
+            "item_type: task\n"
+            "wave: 2\n"
+            "depends_on:\n"
+            "  - TASK-1\n"
+            "---\n"
+            "# TASK-7 — E2E Smoke\n\n"
+            "Consumes schemas from Wave 0 and Wave 1.\n",
+            encoding="utf-8",
+        )
+        parsed_fm = preflight_run.parse_subtask_spec(str(fm_spec), str(self.tmp), [])
+        self.assertEqual(parsed_fm["wave"], 2)
+        self.assertEqual(parsed_fm["depends_on"], ["TASK-1"])
+
+        hdr_spec = tasks_dir / "TASK-8_header_wave.md"
+        hdr_spec.write_text(
+            "# TASK-8 — Read API\n\n"
+            "* **Wave & Dependencies:** `Wave 1` | **Depends On:** `TASK-100` (Wave 0)\n\n"
+            "Uses contracts from Wave 0.\n",
+            encoding="utf-8",
+        )
+        parsed_hdr = preflight_run.parse_subtask_spec(str(hdr_spec), str(self.tmp), [])
+        self.assertEqual(parsed_hdr["wave"], 1)
+        self.assertEqual(parsed_hdr["depends_on"], ["TASK-100"])
+
 
 if __name__ == "__main__":
     unittest.main()

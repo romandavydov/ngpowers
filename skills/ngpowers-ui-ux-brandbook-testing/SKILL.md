@@ -8,7 +8,7 @@ metadata:
 
 # UI/UX & Design-System Compliance Testing
 
-Verification procedures and checklist for `agent-qa` and `agent-ui-ux-designer` covering visual rendering, responsive layout integrity, accessibility (a11y), and design-system adherence.
+Verification procedures and checklist for `ngpowers-qa` and `ngpowers-frontend-dev` *(when enabled / via `define_subagent`)* covering visual rendering, responsive layout integrity, accessibility (a11y), and design-system adherence.
 
 ## 1. Design System Discovery (Read-Before-Check)
 

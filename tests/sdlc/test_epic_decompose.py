@@ -123,6 +123,37 @@ class TestEpicDecomposeActivation(unittest.TestCase):
         t500_specs = find_epic_subtask_specs("EPIC-50", task_filter="TASK-500", project_root=self.temp_dir)
         self.assertEqual(len(t500_specs), 1)
 
+    def test_wave_filter_ignores_referenced_waves_and_prefers_frontmatter(self):
+        spec_w1_ref = os.path.join(self.epic_tasks_dir, "TASK-502_mentions_w0.md")
+        with open(spec_w1_ref, "w", encoding="utf-8") as f:
+            f.write(
+                "# Subtask Spec: TASK-502 — Read API\n\n"
+                "* **Wave & Dependencies:** `Wave 1` | **Depends On:** `TASK-500` (Wave 0) | **Mode:** `Parallel Subagent`\n\n"
+                "Uses schema created in Wave 0 foundation.\n"
+            )
+
+        spec_w2_fm = os.path.join(self.epic_tasks_dir, "TASK-503_frontmatter_w2.md")
+        with open(spec_w2_fm, "w", encoding="utf-8") as f:
+            f.write(
+                "---\n"
+                "task_id: TASK-503\n"
+                "parent_id: EPIC-50\n"
+                "item_type: task\n"
+                "wave: 2\n"
+                "---\n"
+                "# Subtask Spec: TASK-503 — E2E Suite\n\n"
+                "Depends on Wave 0 foundation and Wave 1 API slices.\n"
+            )
+
+        w0_names = [os.path.basename(p) for p in find_epic_subtask_specs("EPIC-50", wave_filter="0", project_root=self.temp_dir)]
+        self.assertEqual(w0_names, ["TASK-500_foundation.md"])
+
+        w1_names = [os.path.basename(p) for p in find_epic_subtask_specs("EPIC-50", wave_filter="1", project_root=self.temp_dir)]
+        self.assertEqual(w1_names, ["TASK-501_checkout_api.md", "TASK-502_mentions_w0.md"])
+
+        w2_names = [os.path.basename(p) for p in find_epic_subtask_specs("EPIC-50", wave_filter="2", project_root=self.temp_dir)]
+        self.assertEqual(w2_names, ["TASK-503_frontmatter_w2.md"])
+
     def test_on_demand_activation_passes_all_validators(self):
         active_dir = os.path.join(self.temp_dir, "docs", "active")
         self.assertFalse(os.path.exists(active_dir), "docs/active must not exist before opt-in activation")

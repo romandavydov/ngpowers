@@ -1,3 +1,10 @@
+---
+task_id: NGP-3
+parent_id: NGP-1
+item_type: task
+wave: 1
+external_key: ""
+---
 # Subtask Spec: [TASK-ID] — [Vertical PR Slice Title]
 
 > [!NOTE]
@@ -9,7 +16,7 @@
 
 ## 1. Slice Passport & Business Goal (PO & Team Lead Context)
 * **Parent Epic:** `[EPIC-ID]` ([epic_decomposition.md](../epic_decomposition.md))
-* **Wave & Dependencies:** `Wave [0|1|2]` | **Depends On:** `[None | TASK-100]` | **Mode:** `[Sequential | Parallel Subagent]`
+* **Wave & Dependencies:** `Wave [0|1|2]` | **Depends On:** `[None | NGP-2]` | **Mode:** `[Sequential | Parallel Subagent]`
 * **Stack & Type:** `[Foundation | Backend Slice | Frontend Slice | Fullstack Slice]` | **Size:** `[S | M]`
 * **Business Outcome:** [2-3 sentences explaining the concrete user or contract value delivered by this PR]
 
@@ -73,6 +80,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `SCN-01` | `API` | `new` | `tests/api/orders.spec.ts` | Happy Path + FSM |
 | `SCN-02` | `Unit` | `push_down` | `internal/usecase/orders_test.go` | BVA + Negative |
+| `SCN-SEC-01` | `API` | `new` | `tests/security/orders_auth.spec.ts` | Negative Security (`CRITICAL`/`HIGH` STRIDE: IDOR/auth/injection) |
 
 ### [SCN-01] Successful operation (Happy Path)
 - **Type:** API

@@ -827,7 +827,7 @@ def _prune_baseline_file(baseline_file: Optional[Path], stale_entries: Sequence[
     header_block = "\n".join(l for l in header_lines if l.startswith("#")).strip()
     body = yaml.safe_dump({"suppressions": kept}, sort_keys=False, allow_unicode=True)
     new_text = (header_block + "\n\n" + body) if header_block else body
-    baseline_file.write_text(new_text, encoding="utf-8")
+    baseline_file.write_text(new_text, encoding="utf-8", newline="\n")
     return removed
 
 
@@ -957,7 +957,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not out_path.is_absolute():
             out_path = Path(project_root) / out_path
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(rendered, encoding="utf-8")
+        out_path.write_text(rendered, encoding="utf-8", newline="\n")
         s = report.summary
         _safe_print(
             f"[Skill Audit] Report written to {out_path} | Skills={s['total_skills']} PASS={s['pass']} WARN={s['warn']} FAIL={s['fail']} Avg={s['average_score']}/100"

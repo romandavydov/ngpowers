@@ -57,7 +57,7 @@ if __name__ == '__main__':
 
         # Verify handoff logged in state.db
         handoffs = self.db.get_handoffs("TASK-TDD-1")
-        self.assertTrue(any(h.get("action") == "red_phase_verified" for h in handoffs))
+        self.assertTrue(any(h.get("action") == "red_phase_verified" and h.get("sender") == "ngpowers-qa" for h in handoffs))
 
     def test_tautology_error_when_test_passes_in_red_phase(self):
         """A test that unexpectedly passes before code implementation must trigger TAUTOLOGY_ALERT."""

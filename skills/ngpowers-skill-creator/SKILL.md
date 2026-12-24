@@ -18,7 +18,8 @@ Scaffold, author, and validate NGPowers skills using adaptive authoring archetyp
      - **Technical / Operational Skill** (code, CLI, API, audit, analytics, runbooks): include Role/Objective, Deterministic Step-by-Step Procedure (`MUST` / `MUST NOT`), Explicit Output Contract (schema/bounds), Edge Cases & Failure Handling (empty/corrupt input, failed command, missing preconditions), and Scope Boundaries (forbidden actions / off-topic guardrails).
      - **Advisory / Communication / Role Skill** (interviews, reviews, reports, persona guides): include Context & Objective, Audience & Tone, Reasoning Sequence, and Structured Response Format.
 
-2. **Scaffold the Skill Directory (`SKILL.md` + `references/` + `scripts/`):**
+2. **Scaffold the Skill Directory (`SKILL.md` + `references/`, plus `scripts/` for custom external skills only):**
+   *(Built-in NGPowers repository skills under `skills/` MUST remain declarative — `SKILL.md` + `references/` only; place executable Python code inside `ngpowers/` per `AGENTS.md`.)*
    ```bash
    ngpowers init-skill <skill-name> --path skills
    ```

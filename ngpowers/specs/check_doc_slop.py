@@ -219,8 +219,8 @@ PROTECTED_LINE_DASH_RE = re.compile(
     re.IGNORECASE,
 )
 
-WEASEL_ACTIVE_PROFILES = {"purpose", "prd", "spec", "walkthrough", "epic", "readme", "generic"}
-BOLD_WALL_SKIP_PROFILES = {"task", "spec", "adr", "epic"}
+WEASEL_ACTIVE_PROFILES = {"purpose", "prd", "spec", "walkthrough", "epic", "subtask_spec", "readme", "generic"}
+BOLD_WALL_SKIP_PROFILES = {"task", "spec", "adr", "epic", "subtask_spec"}
 
 
 def load_anti_slop_config(project_root: Optional[str] = None) -> Dict[str, Any]:
@@ -330,7 +330,8 @@ def evaluate_doc_size_budget(
 
 def detect_profile(file_path: str) -> str:
     """Infer NGPowers artifact profile from file path/basename."""
-    base = os.path.basename(file_path).lower()
+    norm = file_path.replace("\\", "/").lower()
+    base = os.path.basename(norm)
     if base in ("purpose.md", "intent_lite.md"):
         return "purpose"
     if base == "prd.md":
@@ -341,8 +342,14 @@ def detect_profile(file_path: str) -> str:
         return "walkthrough"
     if base in ("service_spec.md", "frontend_spec.md", "workspace_master_spec.md") or base.endswith(".spec.md"):
         return "spec"
-    if base in ("epic_decomposition.md", "subtask_spec.md"):
+    if base == "epic_decomposition.md":
         return "epic"
+    if base == "subtask_spec.md" or (
+        base.endswith(".md")
+        and ("/epics/" in norm or norm.startswith("epics/"))
+        and "/tasks/" in norm
+    ):
+        return "subtask_spec"
     if base == "postmortem.md":
         return "postmortem"
     if base == "micro_adr.md" or "adr" in base:
@@ -697,6 +704,8 @@ def check_doc_slop(
     profile: str = "auto",
     mode: str = DEFAULT_MODE,
     max_score: int = DEFAULT_MAX_SCORE,
+    project_root: Optional[str] = None,
+    check_size_budget: bool = True,
 ) -> Dict[str, Any]:
     """Analyze a Markdown/text document for AI slop and return structured scoring results."""
     if not file_path or not os.path.isfile(file_path):
@@ -809,7 +818,7 @@ def check_doc_slop(
             f"(grade={grade}, max={max_score}). Top: {top_preview}"
         )
 
-    return {
+    result: Dict[str, Any] = {
         "status": "success" if passed else "blocked",
         "passed": passed,
         "file": file_path,
@@ -825,6 +834,17 @@ def check_doc_slop(
         "findings": findings,
         "warnings": warnings,
     }
+    if check_size_budget and detected_profile in DEFAULT_DOC_SIZE_BUDGETS:
+        budget_meta, budget_warnings, budget_errors = evaluate_doc_size_budget(
+            file_path, detected_profile, project_root=project_root
+        )
+        result.update(budget_meta)
+        result["warnings"].extend(budget_warnings)
+        result["warnings"].extend(budget_errors)
+        if budget_errors:
+            result["passed"] = False
+            result["status"] = "blocked"
+    return result
 
 
 def evaluate_doc_slop(
@@ -842,7 +862,7 @@ def evaluate_doc_slop(
     if mode == "off":
         return {"slop_score": 0, "slop_grade": "off", "slop_mode": "off"}, [], []
 
-    res = check_doc_slop(file_path, profile=profile, mode=mode, max_score=max_score)
+    res = check_doc_slop(file_path, profile=profile, mode=mode, max_score=max_score, check_size_budget=False)
     meta = {
         "slop_score": res.get("slop_score", 0),
         "slop_grade": res.get("grade", "unknown"),
@@ -880,6 +900,11 @@ def _format_human_report(res: Dict[str, Any]) -> str:
             lines.append(f"  ... and {len(res['findings']) - 12} more finding(s)")
     else:
         lines.append("  No AI slop patterns detected.")
+    if res.get("doc_budget_exceeded"):
+        lines.append(
+            f"  [SIZE BUDGET {res.get('doc_budget_mode', 'advisory').upper()}] "
+            f"{res.get('doc_bytes', 0)} B > {res.get('doc_budget_bytes', 0)} B limit for '{res['profile']}'"
+        )
     return "\n".join(lines)
 
 
@@ -929,7 +954,10 @@ def main():
         print(json.dumps(msg, indent=2, ensure_ascii=False) if args.json else msg["message"])
         sys.exit(1)
 
-    results = [check_doc_slop(t, lang=args.lang, profile=args.profile, mode=mode, max_score=max_score) for t in targets]
+    results = [
+        check_doc_slop(t, lang=args.lang, profile=args.profile, mode=mode, max_score=max_score, project_root=args.project_root)
+        for t in targets
+    ]
     all_passed = all(r.get("passed", False) for r in results)
 
     if args.json:

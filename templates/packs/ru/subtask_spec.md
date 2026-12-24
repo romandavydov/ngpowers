@@ -1,3 +1,10 @@
+---
+task_id: NGP-3
+parent_id: NGP-1
+item_type: task
+wave: 1
+external_key: ""
+---
 # Спецификация подзадачи: [TASK-ID] — [Название вертикального PR-среза]
 
 > [!NOTE]
@@ -9,7 +16,7 @@
 
 ## 1. Паспорт и Бизнес-цель среза (PO & Team Lead Context)
 * **Родительский Эпик:** `[EPIC-ID]` ([epic_decomposition.md](../epic_decomposition.md))
-* **Волна и Зависимости:** `Wave [0|1|2]` | **Depends On:** `[Нет | TASK-100]` | **Режим:** `[Sequential | Parallel Subagent]`
+* **Волна и Зависимости:** `Wave [0|1|2]` | **Depends On:** `[Нет | NGP-2]` | **Режим:** `[Sequential | Parallel Subagent]`
 * **Стек и Тип задачи:** `[Foundation | Backend Slice | Frontend Slice | Fullstack Slice]` | **Оценка размера:** `[S | M]`
 * **Бизнес-суть инкремента (Зачем этот PR):** [2–3 предложения: какую законченную часть ценности или контракта доставляет конкретно эта подзадача]
 
@@ -73,6 +80,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `SCN-01` | `API` | `new` | `tests/api/orders.spec.ts` | Happy Path + FSM |
 | `SCN-02` | `Unit` | `push_down` | `internal/usecase/orders_test.go` | BVA + Negative |
+| `SCN-SEC-01` | `API` | `new` | `tests/security/orders_auth.spec.ts` | Negative Security (`CRITICAL`/`HIGH` STRIDE: IDOR/auth/injection) |
 
 ### [SCN-01] Успешный сценарий (Happy Path)
 - **Type:** API

@@ -319,6 +319,54 @@ class TestDocSlopAndCraft(unittest.TestCase):
         self.assertFalse(r_off["doc_budget_exceeded"])
         self.assertEqual(r_off["doc_budget_mode"], "off")
 
+    def test_epic_and_subtask_spec_profiles_and_budgets(self):
+        self.assertEqual(check_doc_slop.detect_profile("docs/epics/NGP-1_demo/epic_decomposition.md"), "epic")
+        self.assertEqual(check_doc_slop.detect_profile("templates/subtask_spec.md"), "subtask_spec")
+        self.assertEqual(check_doc_slop.detect_profile("docs/epics/NGP-1_demo/tasks/NGP-2_api.md"), "subtask_spec")
+        self.assertEqual(check_doc_slop.detect_profile("epics/NGP-1_demo/tasks/NGP-2_api.md"), "subtask_spec")
+
+        proj = Path(self.tmp.name) / "proj_epic_budget"
+        cfg_dir = proj / ".ngpowers"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "config.yml").write_text(
+            "version: '2.0'\ndocumentation:\n  size_budgets:\n    mode: strict\n",
+            encoding="utf-8",
+        )
+        # 15 KB exceeds subtask_spec_max_bytes (12288) but stays within epic_max_bytes (24576)
+        payload = "# Spec\n" + ("x" * 15000)
+        epic_f = self._write("proj_epic_budget/docs/epics/NGP-1_demo/epic_decomposition.md", payload)
+        sub_f = self._write("proj_epic_budget/docs/epics/NGP-1_demo/tasks/NGP-2_api.md", payload)
+
+        meta_e, warn_e, err_e = check_doc_slop.evaluate_doc_size_budget(str(epic_f), "epic", project_root=str(proj))
+        self.assertEqual(meta_e["doc_budget_bytes"], 24576)
+        self.assertFalse(meta_e["doc_budget_exceeded"])
+        self.assertEqual((warn_e, err_e), ([], []))
+
+        meta_s, _warn_s, err_s = check_doc_slop.evaluate_doc_size_budget(str(sub_f), "subtask_spec", project_root=str(proj))
+        self.assertEqual(meta_s["doc_budget_bytes"], 12288)
+        self.assertTrue(meta_s["doc_budget_exceeded"])
+        self.assertTrue(err_s)
+
+        # Direct check_doc_slop() enforces/surfaces size budgets in strict and advisory modes
+        res_epic = check_doc_slop.check_doc_slop(str(epic_f), project_root=str(proj))
+        self.assertTrue(res_epic["passed"])
+        self.assertFalse(res_epic["doc_budget_exceeded"])
+
+        res_sub_strict = check_doc_slop.check_doc_slop(str(sub_f), project_root=str(proj))
+        self.assertFalse(res_sub_strict["passed"])
+        self.assertEqual(res_sub_strict["status"], "blocked")
+        self.assertTrue(res_sub_strict["doc_budget_exceeded"])
+        self.assertTrue(any("size budget" in w.lower() for w in res_sub_strict["warnings"]))
+
+        (cfg_dir / "config.yml").write_text(
+            "version: '2.0'\ndocumentation:\n  size_budgets:\n    mode: advisory\n",
+            encoding="utf-8",
+        )
+        res_sub_adv = check_doc_slop.check_doc_slop(str(sub_f), project_root=str(proj))
+        self.assertTrue(res_sub_adv["passed"])
+        self.assertTrue(res_sub_adv["doc_budget_exceeded"])
+        self.assertTrue(any("size budget" in w.lower() for w in res_sub_adv["warnings"]))
+
 
 if __name__ == "__main__":
     unittest.main()

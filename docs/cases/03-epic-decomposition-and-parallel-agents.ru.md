@@ -10,7 +10,7 @@
 
 ## Шаг 1. Мультиролевая декомпозиция эпика (`/ngpowers-decompose` + `/ngpowers-grill-me`)
 
-1. Перед нарезкой можно атомарно зарезервировать блок свободных ID по `state.db`, `docs/active/`, `docs/epics/` и `docs/archive/` (`ngpowers state get-next-task-id --count 3 --claim`), а затем запустить `/ngpowers-grill-me` и `/ngpowers-decompose`: агент анализирует ТЗ с 5 перспектив (PO, BA, Architect, Backend/Frontend Lead, Team Lead) и создаёт **двухуровневую** структуру без дублирования:
+1. Зарегистрируйте эпик и атомарно зарезервируйте связанные ID подзадач в `state.db` (`ngpowers db create-item --type epic --title "Subscriptions" --status planned` и `ngpowers db create-children --parent EPIC-10 --items-json '[...]'`), а затем запустите `/ngpowers-grill-me` и `/ngpowers-decompose`: агент анализирует ТЗ с 5 перспектив (PO, BA, Architect, Backend/Frontend Lead, Team Lead) и создаёт **двухуровневую** структуру без дублирования:
    * `docs/epics/EPIC-10_subscriptions/epic_decomposition.md` — единая матрица волн (`Wave 0`: SQL + API-контракт; `Wave 1`: Go backend + React UI; `Wave 2`: E2E).
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-101_billing_api.md`
    * `docs/epics/EPIC-10_subscriptions/tasks/TASK-102_portal_ui.md`

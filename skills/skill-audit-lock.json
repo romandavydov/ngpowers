@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T19:23:19.832633+00:00",
+  "generated_at": "2026-12-24T04:52:15.864477+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -61,7 +61,9 @@
       "SKILL.md": "08f4b3b27423d23346a188e0f7c37a817e131cd6371c72d7bf5c5eeae8168fda"
     },
     "ngpowers-decompose": {
-      "SKILL.md": "2fc80a2cc5653330c078d40eb1a946011b490f080e248ed561533a2f72c5561e"
+      "SKILL.md": "b92df03ef174c704e18652e60437e02d372499cb8d2c362298481426deb2c5cf",
+      "references/five-lens-audit.md": "fc21d3a9b66c682cd06b2e477491f6ad3604d0c25021fe80b130a27028edc158",
+      "references/slicing-and-artifacts.md": "53128d20a38a84d1bb9aeb9006c0107dff3db29c684854aef95bf8d0aa6ea6b3"
     },
     "ngpowers-design": {
       "SKILL.md": "9a7214757b5bc46ad866ec329bcee815a7871346388bfa18f8bdf6eb662811c9"
@@ -183,14 +185,14 @@
       "references/hunting_playbooks.md": "053975c49bc46a4388384faf54a18e967d4dbf033c6cc87e3d9e8f8acbb175c9"
     },
     "ngpowers-skill-creator": {
-      "SKILL.md": "4831ed89976daa28074f608ad83509fad8c14822c85c284376e204665b06c0d4",
-      "references/authoring-checklist.md": "73d9bf3acfffb97929bfabf2ae5ad21a890896dfe467c315467e3a3b1c53e624"
+      "SKILL.md": "c0330f2150e893422ad73d6216b2e9c4c55ceed17d8bac5ffd1f474c01bba222",
+      "references/authoring-checklist.md": "e91ae20b1de37cba4d94545f7b41703e2c466a2a7b644524c8a2abe516bd323a"
     },
     "ngpowers-sql": {
       "SKILL.md": "3ffd6a2cce1883ae5ebffe2e6355ab8635d91bd025b6a1e2ebb27718cefa8656"
     },
     "ngpowers-ui-ux-brandbook-testing": {
-      "SKILL.md": "a04f932ed2d46c71dfbdbfa3b7f9357931a5610b50bba3bd244a0a4ff2e8c373"
+      "SKILL.md": "3bc9e0768019f934b61005a2ae4562572b818ad41df1a1ffed4559d5f01a75fa"
     },
     "ngpowers-update": {
       "SKILL.md": "15d74c7e9af9ae0846aa9b8a0eb1e92895df768f6dcee297f89806cf4ea4c8a2"

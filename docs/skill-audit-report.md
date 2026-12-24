@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-23 19:23:34 UTC
+- **Generated:** 2026-12-24 04:52:43 UTC
 - **Skills Audited:** 55
 - **Summary:** PASS `54` | WARN `1` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `2` | LOW `0` | INFO `0` | Suppressed `20`
@@ -9,9 +9,9 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1087 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 21 | 24029 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 7398 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 1561 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 21 | 52299 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 13550 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -32,7 +32,7 @@
 | `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 99 | 203 | 0 |
 | `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 163 | 0 |
 | `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 171 | 0 |
-| `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 178 | 179 | 0 |
+| `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 96 | 186 | 0 |
 | `ngpowers-design` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 208 | 0 |
 | `ngpowers-diagnostics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 165 | 0 |
 | `ngpowers-doc-craft` | **PASS** | 100 | 100 | 100 | 100 | 100 | 51 | 194 | 0 |
@@ -65,7 +65,7 @@
 | `ngpowers-rust` | **PASS** | 100 | 100 | 100 | 100 | 100 | 114 | 165 | 0 |
 | `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 163 | 0 |
 | `ngpowers-security-ciso` | **PASS** | 100 | 100 | 100 | 100 | 100 | 88 | 180 | 0 |
-| `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 39 | 169 | 0 |
+| `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 40 | 169 | 0 |
 | `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 180 | 0 |
 | `ngpowers-ui-ux-brandbook-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 169 | 0 |
 | `ngpowers-update` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 187 | 0 |

@@ -23,7 +23,7 @@ Use this reference to structure new skills cleanly without duplicating global wo
 
 ## 3. Pre-Save Self-Check
 - [ ] `name` is kebab-case; `description` targets `<= 200` bytes (validator warns `> 250` bytes) with zero `<` or `>` characters.
-- [ ] `SKILL.md` is `<= 180` lines; heavy catalogs and examples live in `references/` or `scripts/`.
+- [ ] `SKILL.md` is `<= 180` lines; heavy catalogs and examples live in `references/` (or `scripts/` for standalone custom user skills only; built-in NGPowers skills remain declarative).
 - [ ] Zero duplication of global `AGENTS.md` / `RULES.md` directives (language, generic SOLID/KISS, standard git rules).
 - [ ] Failure modes, missing inputs, and forbidden actions are explicitly specified.
 - [ ] Output format and bounds are unambiguous.

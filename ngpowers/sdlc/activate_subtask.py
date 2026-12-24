@@ -272,6 +272,49 @@ def activate_subtask_spec(
     }
 
 
+def _normalize_wave_filter(raw: object) -> Optional[int]:
+    """Parse a wave number from int/str values like 0, '1', or 'Wave 2'."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if raw >= 0 else None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    m = re.search(r"(?:wave|волна)\s*[:#-]?\s*(\d+)\b", text, re.IGNORECASE)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def _extract_subtask_wave(spec_path: str) -> Optional[int]:
+    """Extract a subtask's own wave from YAML frontmatter or the first 35 header lines."""
+    fm = extract_task_frontmatter(spec_path)
+    if fm and fm.get("wave") is not None and str(fm.get("wave")).strip() != "":
+        fm_wave = _normalize_wave_filter(fm.get("wave"))
+        if fm_wave is not None:
+            return fm_wave
+
+    try:
+        with open(spec_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.read(4096).splitlines()[:35]
+    except OSError:
+        return None
+
+    for line in lines:
+        low = line.lower()
+        if "wave" not in low and "волна" not in low:
+            continue
+        # Strip dependency / trailing columns so "Wave 1 | Depends On: TASK-1 (Wave 0)" yields 1
+        segment = re.split(r"\||\bdepends\s*on\b|зависимости", line, maxsplit=1, flags=re.IGNORECASE)[0]
+        m = re.search(r"(?:wave|волна)\s*[:#-]?\s*(\d+)\b", segment, re.IGNORECASE)
+        if m:
+            return int(m.group(1))
+    return None
+
+
 def find_epic_subtask_specs(
     epic_dir_or_id: str,
     task_filter: Optional[str] = None,
@@ -301,6 +344,7 @@ def find_epic_subtask_specs(
         return []
 
     matched = []
+    target_wave = _normalize_wave_filter(wave_filter) if wave_filter is not None else None
     for fname in sorted(os.listdir(tasks_dir)):
         if not fname.endswith(".md"):
             continue
@@ -308,10 +352,13 @@ def find_epic_subtask_specs(
         if task_filter and task_filter.lower() not in fname.lower():
             continue
         if wave_filter is not None:
-            with open(full_p, "r", encoding="utf-8", errors="ignore") as f:
-                txt = f.read(1000)
-            if not re.search(rf"Wave\s*{re.escape(str(wave_filter))}\b", txt, re.IGNORECASE):
-                continue
+            spec_wave = _extract_subtask_wave(full_p)
+            if target_wave is not None:
+                if spec_wave != target_wave:
+                    continue
+            else:
+                if spec_wave is None or str(spec_wave) != str(wave_filter).strip():
+                    continue
         matched.append(full_p)
 
     return matched

@@ -73,7 +73,7 @@ flowchart LR
 * **Сводный реестр API / Событий:**
   - `POST /api/v1/...` — [Назначение, основные коды ответа]
   - `GET /api/v1/...` — [Назначение, пагинация/фильтры]
-* **Безопасность (AuthN/AuthZ) и Конфигурация:** [Проверка прав доступа, защита от IDOR, лимиты Rate Limit, новые переменные окружения в `config.go` / `.env`]
+* **Безопасность (AuthN/AuthZ, STRIDE) и Конфигурация:** [Проверка прав доступа, защита от IDOR, лимиты Rate Limit, Shift-Left STRIDE угрозы с обязательными негативными сценариями `[SCN-SEC-*]` для рисков `CRITICAL`/`HIGH`, новые переменные окружения через конфиг/`*_env`]
 
 ---
 
@@ -88,10 +88,10 @@ flowchart LR
 ### 4.1. Граф зависимостей выполнения (Mermaid Execution DAG)
 ```mermaid
 flowchart TD
-    T0["TASK-100: Wave 0 — Foundation, DB Schema & API Contracts"]
-    T1["TASK-101: Wave 1 — [Backend] Core Write/Mutation Slice"]
-    T2["TASK-102: Wave 1 — [Backend] Read, Search & Pagination Slice"]
-    T3["TASK-103: Wave 1 — [Frontend] Feature UI, Store & API Integration"]
+    T0["NGP-2: Wave 0 — Foundation, DB Schema & API Contracts"]
+    T1["NGP-3: Wave 1 — [Backend] Core Write/Mutation Slice"]
+    T2["NGP-4: Wave 1 — [Backend] Read, Search & Pagination Slice"]
+    T3["NGP-5: Wave 1 — [Frontend] Feature UI, Store & API Integration"]
     T0 --> T1
     T0 --> T2
     T0 --> T3
@@ -101,10 +101,10 @@ flowchart TD
 
 | Волна | Task ID | Название PR-среза | Стек / Тип | Размер | Затронутые пакеты / директории (Isolation Scope) | Зависит от | Спецификация подзадачи |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- | :--- |
-| **Wave 0** | **[TASK-100]** | Foundation: Contracts, Migrations & Domain | `Foundation` | `S` | `api/`, `db/migrations/`, `internal/domain/` | — | [TASK-100.md](file:///docs/epics/<epic_id>/tasks/TASK-100_foundation.md) |
-| **Wave 1** | **[TASK-101]** | Core Mutation Flow (`POST/PUT`) | `Backend` `[Parallel]` | `M` | `internal/repository/`, `internal/usecase/`, `internal/handlers/` | `TASK-100` | [TASK-101.md](file:///docs/epics/<epic_id>/tasks/TASK-101_core_mutation.md) |
-| **Wave 1** | **[TASK-102]** | Read & Query Flow (`GET/List`) | `Backend` `[Parallel]` | `S` | `internal/repository/`, `internal/usecase/`, `internal/handlers/` | `TASK-100` | [TASK-102.md](file:///docs/epics/<epic_id>/tasks/TASK-102_read_query.md) |
-| **Wave 1** | **[TASK-103]** | UI Widget, State & Forms | `Frontend` `[Parallel]` | `M` | `src/features/`, `src/entities/`, `src/shared/api/` | `TASK-100` | [TASK-103.md](file:///docs/epics/<epic_id>/tasks/TASK-103_frontend_ui.md) |
+| **Wave 0** | **[NGP-2]** | Foundation: Contracts, Migrations & Domain | `Foundation` | `S` | `api/`, `db/migrations/`, `internal/domain/` | — | [NGP-2.md](./tasks/NGP-2_foundation.md) |
+| **Wave 1** | **[NGP-3]** | Core Mutation Flow (`POST/PUT`) | `Backend` `[Parallel]` | `M` | `internal/repository/`, `internal/usecase/`, `internal/handlers/` | `NGP-2` | [NGP-3.md](./tasks/NGP-3_core_mutation.md) |
+| **Wave 1** | **[NGP-4]** | Read & Query Flow (`GET/List`) | `Backend` `[Parallel]` | `S` | `internal/repository/`, `internal/usecase/`, `internal/handlers/` | `NGP-2` | [NGP-4.md](./tasks/NGP-4_read_query.md) |
+| **Wave 1** | **[NGP-5]** | UI Widget, State & Forms | `Frontend` `[Parallel]` | `M` | `src/features/`, `src/entities/`, `src/shared/api/` | `NGP-2` | [NGP-5.md](./tasks/NGP-5_frontend_ui.md) |
 
 ---
 
