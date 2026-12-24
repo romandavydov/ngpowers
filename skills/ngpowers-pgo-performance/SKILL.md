@@ -1,6 +1,6 @@
 ---
 name: ngpowers-pgo-performance
-description: 'Profile-Guided Optimization (PGO) workflow for Go applications using production pprof CPU profiles. Triggers: pgo, pprof, профилирование go, производительность.'
+description: 'Profile-Guided Optimization (PGO) workflow for Go applications using production pprof CPU profiles. Triggers: pgo, pprof, профилирование go, pgo сборка.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

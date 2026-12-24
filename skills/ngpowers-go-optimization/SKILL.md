@@ -1,6 +1,6 @@
 ---
 name: ngpowers-go-optimization
-description: 'Practical Go performance optimization patterns (memory, allocations, concurrency, I/O, networking, compiler flags) based on goperf.dev. Triggers: go perf, go allocations, оптимизация go, аллокации.'
+description: 'Go performance optimization: allocations, sync.Pool, concurrency, I/O, HTTP pooling, GC. Use on measured bottlenecks. Triggers: go perf, go allocs, оптимизация go, аллокации.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -8,56 +8,51 @@ metadata:
 
 # Go Performance Optimization (`ngpowers-go-optimization`)
 
-Production optimization patterns for memory, concurrency, and latency bottlenecks in Go, grounded in [goperf.dev](https://goperf.dev/). Target simple, predictable code that stays fast under traffic spikes — never clever hacks.
+Benchmark-driven optimization workflow for memory, CPU, concurrency, I/O, and latency bottlenecks in Go, grounded in [goperf.dev](https://goperf.dev/) and Go 1.24–1.27 runtime behavior. Keep optimizations minimal, measured, and reversible.
 
-## 1. Memory Management & Allocation Efficiency
-Reducing allocation frequency improves CPU cache locality and lowers GC pressure.
+## Preconditions (Fail-Closed)
 
-- **Object pooling (`sync.Pool`):** Reuse buffers and byte slices across calls:
-  ```go
-  var bufPool = sync.Pool{
-      New: func() any {
-          return new(bytes.Buffer)
-      },
-  }
+- **Check Go version:** MUST inspect `go.mod` first before selecting version-specific APIs (`b.Loop()` requires Go 1.24+, `runtime/trace` FlightRecorder requires Go 1.25+, `encoding/json/v2` requires Go 1.27+).
+- **Verify toolchain & workload:** MUST confirm the `go` toolchain is available and a reproducible benchmark or representative workload exists before editing production code.
+- **Security baseline:** MUST uphold [Go security invariants](../../templates/security/go.md) (`GO-SEC-06`, `GO-SEC-07`, `GO-SEC-10`). Optimizations MUST NOT strip timeouts, SSRF dial checks, or race safety.
 
-  func process(data []byte) {
-      buf := bufPool.Get().(*bytes.Buffer)
-      buf.Reset()
-      defer bufPool.Put(buf)
-      buf.Write(data)
-  }
-  ```
-- **Preallocation:** Always size slices and maps when capacity is known (`make([]T, 0, capacity)`) to prevent repeated growth and copying.
-- **Struct field alignment:** Order fields from largest to smallest (or group by size) to minimize padding bytes and improve cache-line utilization.
-- **Avoid interface boxing:** Eliminate hidden heap allocations from converting concrete types to `interface{}` / `any` on hot paths.
-- **Zero-copy slicing:** Reuse backing buffers via sub-slices (`buf[x:y]`) and streaming readers/writers instead of copying payloads.
-- **Escape analysis (`-gcflags="-m"`):** Inspect heap escapes. Keep short-lived values on the stack by passing by value when pointers force heap allocation.
+## Optimization Procedure
 
-## 2. Concurrency & Synchronization
-Start simple; optimize synchronization only when profiling confirms contention.
+1. **Establish Baseline:** Run `go test -run=^$ -bench=<Target> -benchmem -count=10 ./... > old.txt`. On Go 1.24+, write loops with `for b.Loop()`. If no benchmark exists, write a minimal deterministic `Benchmark*` first.
+2. **Profile & Locate Bottleneck:** Capture targeted profiles (`-cpuprofile`, `-memprofile`, `-blockprofile`, `-mutexprofile`) or inspect escape/inlining via `go build -gcflags="-m" ./...`. MUST NOT optimize without measured evidence pointing to a concrete hotspot.
+3. **Apply Single-Hypothesis Edit:** Make the smallest clear change targeting the top measured bottleneck. Load only the matching reference file below.
+4. **Compare Statistically (`benchstat`):** Re-run `go test -run=^$ -bench=<Target> -benchmem -count=10 ./... > new.txt` and compare with `benchstat old.txt new.txt`. If `benchstat` is unavailable, report min/median/max across all 10 runs and explicitly note that `benchstat` is missing.
+5. **Verify Correctness & Clean Up:** Run `ngpowers triage-go test -- -race -shuffle=on ./...` and `ngpowers triage-go lint`. Delete temporary `.prof`, `old.txt`, and `new.txt` files before finishing.
 
-- **Worker pools:** MUST NOT spawn unbounded goroutines under load. Cap concurrency with fixed-size channel-backed worker pools.
-- **Atomics (`sync/atomic`):** Use atomic operations for simple counters and status flags instead of `sync.Mutex`.
-- **Lazy init (`sync.Once`):** Defer expensive initialization (connections, heavy structs) until first use.
-- **Context propagation:** Pass `context.Context` for deadlines and cancellation to prevent goroutine leaks on client disconnect.
-- **Reduce lock contention:** Shard hot mutex-protected maps into an array of buckets, each with its own mutex.
+## Core Invariants & Guardrails
 
-## 3. I/O Optimization
-Minimize syscall overhead and increase throughput.
+- **`sync.Pool`:** MUST enforce a `maxCap` check before `Put` to prevent OOM retention from oversized payloads; MUST pool `*[]byte` (`SA6002`), never raw `[]byte`; MUST clone data (`bytes.Clone` / `strings.Clone`) if it outlives the pooled buffer scope.
+- **Zero-copy slicing:** MUST NOT keep small sub-slices of large backing arrays past request lifetime (`slices.Clip` shrinks `cap` only and does NOT release the backing array — copy or clone instead).
+- **Concurrency:** MUST NOT spawn unbounded goroutines under load. Prefer `errgroup.Group.SetLimit(n)` or a bounded semaphore over manual channel worker pools unless worker state reuse proves faster in `benchstat`.
+- **I/O & `net/http`:** MUST buffer hot-path I/O (`bufio.Reader` / `bufio.Writer` with checked `Flush()`), reuse singleton `http.Client`, override Go's default `MaxIdleConnsPerHost` (`2`), drain (`io.Copy(io.Discard, resp.Body)`) and close `resp.Body`, and set explicit `http.Server` timeouts including `ReadHeaderTimeout` (`GO-SEC-10`), `ReadTimeout`, `WriteTimeout`, and `IdleTimeout`.
+- **Modern Runtime & `unsafe`:** Account for Go 1.24+ Swiss Tables, Go 1.25+ container-aware `GOMAXPROCS`, and Go 1.26+ default Green Tea GC before adding micro-optimizations. MUST NOT introduce `unsafe.String` / `unsafe.Slice` without >10% measured `benchstat` improvement and explicit safety review.
 
-- **Buffered I/O:** Use `bufio.Reader` and `bufio.Writer`. MUST NOT perform unbuffered I/O on hot paths (each syscall switches to kernel mode).
-- **Batching:** Coalesce small network/DB operations into batched calls to amortize round-trip latency.
+## Load References Conditionally
 
-## 4. High-Performance Networking
-- **Connection pooling:** Reuse connections by tuning `MaxIdleConns` and `MaxIdleConnsPerHost` on `net/http.Transport`.
-- **Explicit timeouts:** MUST NOT use default HTTP clients or servers without setting `ReadTimeout`, `WriteTimeout`, and `IdleTimeout`.
+- Read [`references/memory-and-gc.md`](references/memory-and-gc.md) **only when** tuning allocations, `sync.Pool`, escape analysis, struct layout, `GOGC`/`GOMEMLIMIT`, or Green Tea GC.
+- Read [`references/benchmarking-and-runtime.md`](references/benchmarking-and-runtime.md) **only when** writing `b.Loop()` benchmarks, interpreting `benchstat`, capturing `pprof`/FlightRecorder traces, or assessing Go 1.24–1.27 runtime and JSON changes.
+- Read [`references/concurrency-io-http.md`](references/concurrency-io-http.md) **only when** fixing lock contention, concurrency caps, buffered I/O, or `net/http` pooling and timeouts.
 
-## 5. Compiler-Level Optimization
-- **Build flags:** Use `-m` for escape analysis and `-l` to inspect/tune inlining.
-- **Profile-Guided Optimization (PGO):** Collect production CPU profiles and compile with `-pgo=auto` (see `ngpowers-pgo-performance` when enabled by profile).
+## Failure Handling (Fail-Closed) & Scope Boundaries
 
-## When to Optimize
-> "No folklore. No 'best practices' without concrete numbers."
+- **Missing prerequisites:** If the `go` toolchain is missing or no benchmark/profile exists, STOP, report the missing prerequisite, and propose a minimal `Benchmark*` instead of guessing optimizations.
+- **Mandatory revert:** MUST revert the change if `benchstat` shows no statistically significant gain, if complexity outweighs the win, or if `ngpowers triage-go test -- -race ./...` fails.
+- **Delegate *(when enabled by profile)*:**
+  - `ngpowers-pgo-performance` *(when enabled by profile)* — production 6-minute CPU profile capture, `default.pgo`, and Docker `-pgo` builds.
+  - `ngpowers-go` *(when enabled by profile)* — general Go coding standards and bug/leak triage (`debugging-and-profiling.md` reference).
+  - `ngpowers-architecture-resilience-audit` *(when enabled by profile)* — retries with jitter, circuit breakers, idempotency, and 5-phase graceful shutdown.
+  - `ngpowers-go-security-scanner` *(when enabled by profile)* — `gosec`, `govulncheck`, and OWASP/CISO scans.
 
-Write clear code first, then measure with `pprof` (CPU, heap, block, mutex profiles) and benchmarks (`go test -bench . -benchmem`). Apply optimizations only where measured gains justify the added complexity.
+## Output Contract
+
+Report the result concisely (`<= 180` words of prose outside tables):
+1. Go version read from `go.mod`.
+2. Bottleneck evidence (`pprof` top entry or `-gcflags="-m"` escape site).
+3. `benchstat` table (`Benchmark | ns/op | B/op | allocs/op | Delta`).
+4. `ngpowers triage-go test -- -race -shuffle=on ./...` verdict.
+5. `GO-SEC-*` compliance check and explicit **KEEP** / **REVERT** decision.

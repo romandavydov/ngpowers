@@ -40,7 +40,7 @@ Inspect `pyproject.toml`, `uv.lock`, `pylock.toml`, `poetry.lock`, `requirements
 - **Explicit errors & I/O safety:**
   - MUST NOT use bare `except:` or silent `except Exception: pass` — catch specific exceptions and preserve context (`raise ... from exc`).
   - Pass `encoding="utf-8"` on text I/O (`pathlib.Path.read_text(encoding="utf-8")`, `open(..., encoding="utf-8")`).
-  - Confine user paths with `(base / name).resolve().is_relative_to(base.resolve())`, extract tarballs with `filter="data"` (PEP 706), and invoke `subprocess.run(argv, shell=False)` with a `--` separator before untrusted args.
+  - Confine user paths with `(base / name).resolve().is_relative_to(base.resolve())`, extract tarballs with `filter="data"` (PEP 706), and invoke `subprocess.run` with an explicit `argv` list, `shell=False`, and a `--` separator before untrusted args.
   - Use structured logging (`logging` JSON / `structlog`) instead of `print()` in runtime code.
 
 ---

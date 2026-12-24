@@ -108,6 +108,6 @@ Load only the stack/optimization skills matching the active workspace profile:
 - `ngpowers-rust` — Cargo Workspace architecture, memory (`#[repr(C)]`, RingBuffers), `tokio`, `ngpowers triage-rust`.
 - `ngpowers-csharp` — Clean Architecture C#/.NET, large-file decomposition, Zero-Allocation (`Span<T>`, `ArrayPool<T>`), `ngpowers triage-csharp`.
 - `ngpowers-python` — Python 3.11+ Clean Architecture, `uv`/`pylock.toml`, typing, `asyncio` safety, `pytest` pyramid, `ngpowers triage-python`.
-- `ngpowers-go-optimization` — Go memory (`sync.Pool`) and CPU optimization.
+- `ngpowers-go-optimization` — Benchmark-driven Go hot-path optimization (`benchstat`, allocations, `sync.Pool`, HTTP transport, GC).
 - `ngpowers-bundle-optimizer` — Frontend bundle optimization.
 - `ngpowers-pgo-performance` — Go PGO builds.

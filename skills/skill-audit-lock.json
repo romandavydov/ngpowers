@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:08:24.476394+00:00",
+  "generated_at": "2026-12-24T19:15:00.160100+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -54,7 +54,7 @@
       "SKILL.md": "1a490ab16cf1322b0868d91e3373970c82476722e2ce323d9194ee2c02830723"
     },
     "ngpowers-coder": {
-      "SKILL.md": "13df18b23e99fe7d80390de0233d4c26fabf77ee7afd5fe30729098138b7a29b"
+      "SKILL.md": "cec05634007b3cf029eb68e513a9106202335b10a10ac4295468db8d8ae14842"
     },
     "ngpowers-csharp": {
       "SKILL.md": "6153f6d05a6693761b1144f0b863961b670fc5a45f4795227a7e69caf7d66bb5",
@@ -102,7 +102,10 @@
       "references/testing-pyramid.md": "1f650c8b84c8ab015d3558ca41f9edaeae9b0f848d143f4d6999f80a5a094c7f"
     },
     "ngpowers-go-optimization": {
-      "SKILL.md": "64dd7dc635859745874937f8d2d47bd79f50eb32b7f25808f4aed4934ed8bbda"
+      "SKILL.md": "9129a676862573f9c8f0f8f4684577dc0ba0f934da178f6c978dc2682a2d6c74",
+      "references/benchmarking-and-runtime.md": "b035b3f47e31e960fc738b1b2ef318d391bab1be11fdcb39402598f2d6de1314",
+      "references/concurrency-io-http.md": "96cbd451c21e26a504ed812465e87ab2fe3e4d067a4f7df54826e4eda2b2aa24",
+      "references/memory-and-gc.md": "cc37b5d61cb7111aff44ec404bf6f4cc34c6f2d3bb2bb5760dc0e3a799b99605"
     },
     "ngpowers-go-security-scanner": {
       "SKILL.md": "99f1c43ff37509789419aedde8e3f21c10ced719e21ec59319607fb7335407c6"
@@ -130,7 +133,7 @@
       "references/polyglot-engines-and-contracts.md": "9b53ca5f73c04a3e95795e6f871da3e52df348d05d0ca4427e0062fae993db0b"
     },
     "ngpowers-pgo-performance": {
-      "SKILL.md": "f89bbc07207579b8fdec14045b26918e215fabc30477d7acc121f1728a408a4e",
+      "SKILL.md": "13c0b26cd1014b08fe8eddbb77fcbf49476f39203ed9bb9315d40c4b21aa10a0",
       "examples/Dockerfile": "c7e85cf636e5bd0ca59c655a10c4d95852a25b8c1215b93ec0e0053b44ad55c0"
     },
     "ngpowers-plan": {
@@ -141,7 +144,7 @@
       "references/advanced-patterns.md": "6af07554cd7e31767908de03c37058f9a13a8f9a7176a54ce5514c7d12cd2232"
     },
     "ngpowers-prd-generator": {
-      "SKILL.md": "267155f2cd5fe80a121ab02c321b557d11e09084257314b6888ed22ec545083e"
+      "SKILL.md": "24ed283ba8bce0ef6db2a899afdab1fa0789afff0a9da16653389ab6ce77a252"
     },
     "ngpowers-product-discovery": {
       "SKILL.md": "840d345ed4370afb3473285a43a6b940945cf158c5eeb68a4bc41cb870e1fb50",
@@ -174,7 +177,7 @@
       "references/discovery_catalog.yml": "b9e0c2c0f6c09e3972613a9e950f3c04c29618a8d136b5759c34fe787e1f25e7"
     },
     "ngpowers-python": {
-      "SKILL.md": "9ab7227f8a494ccab3cfb0b1107b4f68e49d15be57375d5164f41b2477fbd71c",
+      "SKILL.md": "b305b03de33283c9053e344d2240671ab3c42c58e66c0cb2c6121ec59e6951af",
       "references/async-typing-and-architecture.md": "941b51f7292d73e5a04580045ed5184dc37ec3172bb143862a85c7024fbd5141",
       "references/testing-pyramid.md": "8fdbee5e5a0f1fb438fa9d301142acea93f07c9308265538188bc4cc522c1243"
     },
