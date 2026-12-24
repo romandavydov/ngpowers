@@ -1,6 +1,6 @@
 # Skill Authoring Archetypes & Quality Checklist
 
-Use this reference to structure new skills cleanly without duplicating global workspace directives.
+Use this reference to structure new skills without duplicating global workspace directives.
 
 ## 1. Archetype A — Technical / Operational Skill
 *(Use for coding standards, CLI tools, API workflows, audits, analytics, and runbooks.)*
@@ -21,10 +21,22 @@ Use this reference to structure new skills cleanly without duplicating global wo
 - **Structured Response Format:** Fixed section layout or decision table for predictable handoffs.
 - **Ambiguity Fallback:** Ask targeted clarifying questions instead of guessing missing constraints.
 
-## 3. Pre-Save Self-Check
-- [ ] `name` is kebab-case; `description` targets `<= 200` bytes (validator warns `> 250` bytes) with zero `<` or `>` characters.
-- [ ] `SKILL.md` is `<= 180` lines; heavy catalogs and examples live in `references/` (built-in NGPowers skills stay declarative with executable logic in `ngpowers/`; `scripts/` is allowed only for standalone custom external user skills).
-- [ ] Zero duplication of global `AGENTS.md` / `RULES.md` directives (language, generic SOLID/KISS, standard git rules).
-- [ ] Failure modes, missing inputs, and forbidden actions are explicitly specified.
-- [ ] Output format and bounds are unambiguous.
-- [ ] Passes `ngpowers quick-validate <skill-dir> --strict`.
+## 3. Authoring Security & Supply-Chain Checks (`SEC-*` / `HON-*`)
+
+- **MUST NOT** embed hidden Unicode (`U+200B`, bidi overrides, Unicode tags) or deceptive HTML comments.
+- **MUST NOT** hardcode secrets, tokens, or machine-specific home paths (use env vars and dynamic root resolution).
+- **MUST NOT** include remote-download-to-shell execution pipes; always pin explicit version constraints (e.g., exact semver rather than floating or latest tags) for Python and Node package installs.
+- Treat user-supplied URLs, logs, and external specs as untrusted data; disclose any required network/API calls in `SKILL.md`.
+- Keep built-in NGPowers skills strictly declarative (`SKILL.md` + `references/`, optional `assets/`); put framework Python in `ngpowers/` (`shell=False`, `GuardrailsMiddleware`). Standalone custom external user skills using `scripts/` **MUST** enforce the same `shell=False` and zero-secret rules.
+- Describe forbidden command patterns conceptually rather than writing literal shell-pipe or package-runner snippets in `MUST NOT` prose, because external scanners (`SkillSpector`, `cisco-skill-scanner`) flag literal matches regardless of negation context.
+- Avoid backticked placeholder paths starting with `references/` or `assets/` for files that do not exist inside the skill directory, because native `ERR-001` validates inline resource paths as real local references.
+
+## 4. Pre-Save Self-Check
+
+- [ ] `name` is kebab-case, `<= 64` chars (`agentskills.io`), and matches the skill directory name exactly.
+- [ ] `description` targets `<= 200 B` UTF-8 (`<= 250 B` NGPowers Turn-0 gate vs `1024 chars` in `agentskills.io`; Cyrillic = `2 B/char`), zero `<` or `>`, optional `compatibility <= 500 chars` when environment constraints apply.
+- [ ] `SKILL.md` is `<= 180` lines; heavy catalogs and examples live in `references/` or `assets/` (built-in NGPowers skills **MUST NOT** contain `scripts/`; `scripts/` only for standalone custom external skills).
+- [ ] Zero duplication of global `AGENTS.md` / `rules/ngpowers/RULES.md` directives (language, generic SOLID/KISS, standard git rules).
+- [ ] Zero unresolved `TODO` placeholders; all relative Markdown links resolve (no orphan `references/` files); conditional cues attached to any profile-scoped role/skill references.
+- [ ] Failure modes, missing inputs, forbidden actions, output bounds, and 3 eval prompts (positive, negative, failure) are specified.
+- [ ] Passes `ngpowers quick-validate <skill-dir> --strict` and `ngpowers skill-audit --root . --skill <name> --scanners auto` (plus `--update-lock` / `--verify-lock` for shipped NGPowers skills).

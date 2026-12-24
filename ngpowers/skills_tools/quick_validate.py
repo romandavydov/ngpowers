@@ -1,18 +1,39 @@
 #!/usr/bin/env python3
-import os
-import sys
+"""Quick structural validator for NGPowers skills."""
 
-# Dynamic framework & project root path resolution
-"""
-Quick validation script for skills - minimal version
-"""
+from __future__ import annotations
 
-import sys
-import os
 import re
+import sys
 from pathlib import Path
+from typing import List, Tuple
+
 import yaml
 
+MAX_SKILL_NAME_LEN = 64
+_KEBAB_NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_TODO_RE = re.compile(r"\[TODO\b", re.IGNORECASE)
+_INLINE_CODE_RE = re.compile(r"``[^\n]*?``|`[^`\n]+`")
+
+
+def _strip_markdown_code(text: str) -> str:
+    """Strip fenced code blocks and inline code spans so prose checks skip quoted examples."""
+    kept: List[str] = []
+    in_fence = False
+    fence_char = ""
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            ch = stripped[:3]
+            if not in_fence:
+                in_fence = True
+                fence_char = ch
+            elif fence_char == ch:
+                in_fence = False
+            continue
+        if not in_fence:
+            kept.append(_INLINE_CODE_RE.sub("", line))
+    return "\n".join(kept)
 
 _GUARDRAIL_RE = re.compile(
     r"\b(?:"
@@ -25,11 +46,11 @@ _GUARDRAIL_RE = re.compile(
 )
 
 
-def inspect_skill(skill_path):
+def inspect_skill(skill_path: str | Path) -> Tuple[bool, str, List[str]]:
     """Validate skill structure and collect non-breaking quality warnings."""
-    skill_path = Path(skill_path)
+    skill_dir = Path(skill_path)
 
-    skill_md = skill_path / "SKILL.md"
+    skill_md = skill_dir / "SKILL.md"
     if not skill_md.exists():
         return False, "SKILL.md not found", []
 
@@ -52,10 +73,14 @@ def inspect_skill(skill_path):
     name = str(metadata.get("name") or "").strip()
     if not name:
         return False, "Missing 'name' in frontmatter", []
-    if not re.match(r"^[a-z0-9-]+$", name):
-        return False, f"Name '{name}' should be hyphen-case (lowercase letters, digits, and hyphens only)", []
-    if name.startswith("-") or name.endswith("-") or "--" in name:
-        return False, f"Name '{name}' cannot start/end with hyphen or contain consecutive hyphens", []
+    if len(name) > MAX_SKILL_NAME_LEN:
+        return False, f"Name '{name}' exceeds max length ({len(name)} > {MAX_SKILL_NAME_LEN} chars)", []
+    if not _KEBAB_NAME_RE.fullmatch(name):
+        return False, f"Name '{name}' should be hyphen-case (lowercase letters, digits, and single hyphens only)", []
+
+    dir_name = skill_dir.resolve().name
+    if name != dir_name:
+        return False, f"Frontmatter name '{name}' does not match directory '{dir_name}'", []
 
     description = str(metadata.get("description") or "").strip()
     if not description:
@@ -63,7 +88,8 @@ def inspect_skill(skill_path):
     if "<" in description or ">" in description:
         return False, "Description cannot contain angle brackets (< or >)", []
 
-    warnings = []
+    body = content[match.end():]
+    warnings: List[str] = []
     desc_bytes = len(description.encode("utf-8"))
     if desc_bytes > 250:
         warnings.append(f"Description is {desc_bytes} bytes (> 250 B); tighten for Turn-0 budget.")
@@ -72,13 +98,16 @@ def inspect_skill(skill_path):
     if line_count > 180:
         warnings.append(f"SKILL.md has {line_count} lines (> 180); move details into references/.")
 
-    if not _GUARDRAIL_RE.search(content[match.end():]):
+    if _TODO_RE.search(description) or _TODO_RE.search(_strip_markdown_code(body)):
+        warnings.append("Unresolved [TODO...] placeholder found in SKILL.md.")
+
+    if not _GUARDRAIL_RE.search(body):
         warnings.append("Missing explicit edge-case or guardrail guidance (e.g., error/fallback/MUST NOT/boundary).")
 
     return True, "Skill is valid!", warnings
 
 
-def validate_skill(skill_path, strict=False):
+def validate_skill(skill_path: str | Path, strict: bool = False) -> Tuple[bool, str]:
     """Validate skill structure and YAML frontmatter."""
     valid, message, warnings = inspect_skill(skill_path)
     if not valid:
@@ -88,7 +117,7 @@ def validate_skill(skill_path, strict=False):
     return True, message
 
 
-if __name__ == "__main__":
+def main() -> None:
     args = [a for a in sys.argv[1:] if a != "--strict"]
     strict_mode = "--strict" in sys.argv[1:]
     if len(args) >= 1 and args[0] in ("-h", "--help"):
@@ -106,3 +135,7 @@ if __name__ == "__main__":
         sys.exit(1)
     print(message)
     sys.exit(0 if valid else 1)
+
+
+if __name__ == "__main__":
+    main()

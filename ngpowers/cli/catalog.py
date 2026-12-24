@@ -1166,18 +1166,32 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="internal",
         summary="Scaffold a new NGPowers skill directory and metadata template",
         module="ngpowers.skills_tools.init_skill",
+        usage="ngpowers init-skill <skill-name> --path DIR [--author AUTHOR]",
+        examples=(
+            "ngpowers init-skill my-new-skill --path skills",
+            "ngpowers init-skill my-api-helper --path ./custom-skills --author 'Platform Team'",
+        ),
     ),
     CommandSpec(
         name="package-skill",
         group="internal",
         summary="Package a validated NGPowers skill for distribution",
         module="ngpowers.skills_tools.package_skill",
+        usage="ngpowers package-skill <skill-dir> [output-dir] [--no-strict]",
+        examples=(
+            "ngpowers package-skill skills/my-skill ./dist",
+            "ngpowers package-skill skills/my-skill ./dist --no-strict",
+        ),
     ),
     CommandSpec(
         name="quick-validate",
         group="internal",
         summary="Run quick structural validation on a skill directory",
         module="ngpowers.skills_tools.quick_validate",
+        usage="ngpowers quick-validate <skill-dir> [--strict]",
+        examples=(
+            "ngpowers quick-validate skills/my-skill --strict",
+        ),
     ),
 )
 

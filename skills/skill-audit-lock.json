@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T18:30:56.545037+00:00",
+  "generated_at": "2026-12-24T18:37:38.780286+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -195,8 +195,8 @@
       "references/hunting_playbooks.md": "053975c49bc46a4388384faf54a18e967d4dbf033c6cc87e3d9e8f8acbb175c9"
     },
     "ngpowers-skill-creator": {
-      "SKILL.md": "2e13299bd6e54de07d99b03bc2bd9cc229c272f1371925902b4bc4b551915004",
-      "references/authoring-checklist.md": "2e38f7d10d246c8f9cd4ecb0f3588520487457295fb04239a0e7c87ffbea7388"
+      "SKILL.md": "9814a8c6c92832c848792e2006bc5b77093894451237e9d663fbb45fa59e9673",
+      "references/authoring-checklist.md": "83ef0e2cbad05261dd11056fd15ffe311e0c217d1be2e9bcf71091bcb649569b"
     },
     "ngpowers-sql": {
       "SKILL.md": "a93212ffc2ee122d19eb5aac9dbba462411a4799c3bf660cd28172e537240420",
