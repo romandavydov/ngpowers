@@ -38,7 +38,7 @@ def _strip_markdown_code(text: str) -> str:
 _GUARDRAIL_RE = re.compile(
     r"\b(?:"
     r"fail(?:s|ed|ing|ure|back|-closed)?|fallbacks?|edge\s+cases?|"
-    r"must\s+not|do\s+not|never|avoid|forbidden|prohibit(?:ed)?|boundar(?:y|ies)|guardrails?|"
+    r"must\s+not|do\s+not|avoid|forbidden|prohibit(?:ed)?|boundar(?:y|ies)|guardrails?|"
     r"stop(?:s|ped|ping)?|(?<!code )block(?:s|ed|ing)?|"
     r"escalat(?:e|es|ed|ing|ion)"
     r")\b",

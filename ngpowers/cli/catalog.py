@@ -977,7 +977,17 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="observability",
         summary="Inspect, query, and manage episodic operational events",
         module="ngpowers.events.cli",
-        examples=("ngpowers events --help",),
+        usage="ngpowers events <status|validate|inbox|proposals|approve|reject|override|review|pick|link|doctor|dashboard|ingest|simulate|compile-ci|init> [options]",
+        examples=(
+            "ngpowers events status --json",
+            "ngpowers events inbox --limit 30 --json",
+            "ngpowers events proposals --status PENDING --json",
+            "ngpowers events override PROP-12345678 --value IN_PROGRESS --reason \"Triage update\"",
+            "ngpowers events pick GRP-12345678 --json",
+            "ngpowers events link GRP-12345678 --commit abc1234 --task TASK-101 --json",
+            "ngpowers events doctor --dry-run --json",
+            "ngpowers events dashboard --static",
+        ),
         common=True,
     ),
     CommandSpec(
@@ -999,7 +1009,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="observability",
         summary="Audit episodic event store health and deduplication status",
         module="ngpowers.events.doctor",
-        examples=("ngpowers event-doctor --help",),
+        usage="ngpowers event-doctor [--dir DIR] [--dry-run] [--skip-release-audit] [--json]",
+        examples=(
+            "ngpowers event-doctor --dry-run --json",
+            "ngpowers event-doctor --json",
+        ),
     ),
     CommandSpec(
         name="observe",

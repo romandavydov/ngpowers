@@ -106,7 +106,7 @@ def is_mutating_script_call(script_path: str, args=None) -> bool:
     first = arg_list[0] if arg_list else ""
     norm_path = str(script_path or "").replace("\\", "/")
     if raw_name == "ngpowers.events.cli" or norm_path.endswith("events/cli.py"):
-        return first in ("approve", "reject", "override", "ingest", "init")
+        return first in ("approve", "reject", "override", "link", "ingest", "init")
     if raw_name == "ngpowers.board.cli" or norm_path.endswith("board/cli.py"):
         mutating_pickup_flags = ("--mark-dispatched", "--start", "--complete", "--fail", "--task-status")
         return first in ("init", "create", "answer", "cancel") or (

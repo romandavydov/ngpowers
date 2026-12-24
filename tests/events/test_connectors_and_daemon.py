@@ -265,6 +265,32 @@ class TestEventDaemonAndCrashRecovery(unittest.TestCase):
         self.assertIn("ngpowers daemon resume", res_notify["message"])
         self.assertEqual(len(spawned), 1)
 
+        # Case 4: read_only=True under auto_respawn_on_ide -> reports needs_respawn without spawning
+        import contextlib
+        import io
+        from unittest import mock
+        from ngpowers.events import cli as event_cli
+
+        cfg["daemon"]["wake_policy"] = "auto_respawn_on_ide"
+        self._write_events_cfg(cfg)
+        ro_res = event_daemon.check_and_apply_wake_policy(
+            self.root,
+            db_path=self.db_path,
+            trigger="cli",
+            read_only=True,
+            spawn_fn=lambda r: (spawned.append(r), 7777)[1],
+        )
+        self.assertEqual(ro_res["action"], "needs_respawn")
+        self.assertEqual(len(spawned), 1)
+        self.assertEqual(store.get_daemon_state()["desired_state"], "RUNNING")
+
+        buf = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers events", "status", "--dir", self.root, "--json"]), \
+             contextlib.redirect_stdout(buf):
+            event_cli.main()
+        st_json = json.loads(buf.getvalue())
+        self.assertEqual(st_json["wake_check"]["action"], "needs_respawn")
+
     def test_reconcile_after_crash_recovers_l2_l3_blocks_blind_l5_deploy_and_dedups_outbox(self):
         cfg = copy.deepcopy(load_config.get_default_config()["events"])
         cfg["enabled"] = True

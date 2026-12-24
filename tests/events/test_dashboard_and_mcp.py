@@ -195,6 +195,110 @@ class TestEventDashboardSecurityAndCLI(unittest.TestCase):
             else:
                 os.environ["PROJECT_ROOT"] = prev_env
 
+    def test_cli_link_review_tty_guard_and_decide_errors(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        self.assertTrue(acp_gate.is_mutating_script_call("ngpowers.events.cli", ["link", "GRP-1", "--commit", "abc1234"]))
+
+        grp = self.store.upsert_error_group("fp-link-1", service_id="orders-api", title="DB timeout", status="AWAITING_REVIEW")
+        inb_id = self.store.create_inbox_entry(grp["group_id"], "rule-1", "L3_solve", status="READY_FOR_IDE")
+
+        # Link by GRP-* with --commit and --task
+        buf = io.StringIO()
+        with mock.patch.object(sys, "argv", [
+            "ngpowers events", "link", grp["group_id"],
+            "--dir", self.root, "--commit", "abc1234", "--task", "TASK-101", "--json",
+        ]), contextlib.redirect_stdout(buf):
+            event_cli.main()
+        res_grp = json.loads(buf.getvalue())
+        self.assertTrue(res_grp["found"])
+        self.assertEqual(res_grp["status"], "linked")
+        self.assertEqual(res_grp["group"]["fix_commit_sha"], "abc1234")
+        self.assertEqual(res_grp["group"]["linked_task_id"], "TASK-101")
+        self.assertEqual(res_grp["group"]["status"], "FIX_MERGED_PENDING_DEPLOY")
+        self.assertTrue(res_grp["group"]["fix_merged_at"])
+
+        # Link by INB-* works too
+        res_inb = event_cli.link_fix_to_group(
+            self.root, inb_id, commit_sha="def5678", status="IN_PROGRESS", db_path=self.db_path
+        )
+        self.assertTrue(res_inb["found"])
+        self.assertEqual(res_inb["group"]["fix_commit_sha"], "def5678")
+        self.assertEqual(res_inb["group"]["status"], "IN_PROGRESS")
+
+        # Fail-closed validation cases exit 1
+        for bad_args in (
+            ["link", grp["group_id"], "--dir", self.root],
+            ["link", "GRP-MISSING00", "--dir", self.root, "--commit", "abc1234"],
+            ["link", grp["group_id"], "--dir", self.root, "--commit", "abc1234", "--status", "BOGUS_STATUS"],
+        ):
+            with mock.patch.object(sys, "argv", ["ngpowers events", *bad_args]), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    event_cli.main()
+                self.assertEqual(ctx.exception.code, 1)
+
+        # events review refuses non-TTY stdin with exit 2
+        rev_buf = io.StringIO()
+        with mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: False)), \
+             mock.patch.object(sys, "argv", ["ngpowers events", "review", "--dir", self.root, "--json"]), \
+             contextlib.redirect_stdout(rev_buf):
+            with self.assertRaises(SystemExit) as ctx:
+                event_cli.main()
+            self.assertEqual(ctx.exception.code, 2)
+        self.assertEqual(json.loads(rev_buf.getvalue())["status"], "non_interactive_tty_required")
+
+        # events approve on an already-decided proposal emits JSON error and exits 1
+        prop = self.store.create_proposal(
+            target_type="error_group",
+            target_id=grp["group_id"],
+            recommended_action="set_status",
+            recommended_value="IGNORED",
+            confidence=0.8,
+            rationale="Duplicate",
+        )
+        self.store.decide_proposal(prop["proposal_id"], "APPROVED", decided_by="dev")
+        err_buf = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers events", "approve", prop["proposal_id"], "--dir", self.root, "--json"]), \
+             contextlib.redirect_stdout(err_buf):
+            with self.assertRaises(SystemExit) as ctx:
+                event_cli.main()
+            self.assertEqual(ctx.exception.code, 1)
+        self.assertEqual(json.loads(err_buf.getvalue())["status"], "error")
+
+        # events override --value + --rule-status updates both error_group and companion dedup_rule
+        self.store.db.run_query(
+            "INSERT INTO dedup_rules (rule_id, name, origin, rule_type, pattern_spec_json, status) "
+            "VALUES ('RULE-CLI-1', 'Mask id', 'agent', 'token_normalizer', '{\"token\":\"id\"}', 'SHADOW');",
+            commit=True,
+        )
+        p_combo = self.store.create_proposal(
+            target_type="error_group",
+            target_id=grp["group_id"],
+            recommended_action="set_status",
+            recommended_value="IGNORED",
+            confidence=0.8,
+            rationale="Combo override",
+            companion_rule_id="RULE-CLI-1",
+        )
+        ov_buf = io.StringIO()
+        with mock.patch.object(sys, "argv", [
+            "ngpowers events", "override", p_combo["proposal_id"],
+            "--value", "IN_PROGRESS",
+            "--rule-status", "ROLLED_BACK",
+            "--reason", "Too broad",
+            "--dir", self.root, "--json",
+        ]), contextlib.redirect_stdout(ov_buf):
+            event_cli.main()
+        self.assertEqual(json.loads(ov_buf.getvalue())["status"], "OVERRIDDEN")
+        self.assertEqual(self.store.get_error_group(grp["group_id"])["status"], "IN_PROGRESS")
+        rule_st = self.store.db.run_query(
+            "SELECT status FROM dedup_rules WHERE rule_id = 'RULE-CLI-1';",
+            fetch_all=False,
+        )[0]
+        self.assertEqual(rule_st, "ROLLED_BACK")
+
 
 if __name__ == "__main__":
     unittest.main()

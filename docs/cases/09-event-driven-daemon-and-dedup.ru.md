@@ -44,9 +44,9 @@ ngpowers events dashboard --static
 ```
 
 В Дашборде или через `ngpowers events review` / `ngpowers events proposals` в CLI (при `mcp_mode: resources|bridge` очередь также доступна по read-only ресурсу `ngpowers://events/inbox`):
-* **Backlog (Inbox):** приоритетная очередь групп (с резервом **30% бюджета LLM строго под P0/CRITICAL**), счётчик сжатия и статус относительно деплоев (`FIX_MERGED_PENDING_DEPLOY`, `DEPLOYED_AWAITING_NATURAL_TRAFFIC`, `FIX_ROLLED_BACK`).
+* **Backlog (Inbox):** приоритетная очередь групп (с резервом **30% бюджета LLM строго под P0/CRITICAL**), счётчик сжатия и статус относительно деплоев (`FIX_MERGED_PENDING_DEPLOY`, `DEPLOYED_AWAITING_NATURAL_TRAFFIC`, `FIX_ROLLED_BACK`). Привязка исправлений через `ngpowers events link <GRP-ID> --commit <SHA>` включает Release-Aware подавление.
 * **Agent Proposals (HITL):** рекомендации от встроенного `builtin_analyzer` — рекомендуемый статус группы, предложенные правила дедупликации в `SHADOW` (прошедшие ReDoS-фильтр и `0 collisions` по истории) и PDLC-задачи. Любое решение (`Approve` / `Override` / `Reject`) записывается в `proposal_feedback`, улучшая будущие рекомендации.
-* **Doctor & Sources:** отчёт всех 6 проверок `ngpowers events doctor` (Post-Deploy Zombie, Stale Pending Deploy, Bucket Entropy против пере-дедупликации, Volume Spike, Flapping, Connector Dead-Man's Switch).
+* **Doctor & Sources:** read-only `ngpowers events doctor --dry-run` (или с сохранением `ngpowers events doctor`) для всех 6 базовых проверок (Post-Deploy Zombie, Stale Pending Deploy, Bucket Entropy против пере-дедупликации, Volume Spike, Flapping, Connector Dead-Man's Switch) и Release-Visibility Auto-Audit.
 
 ---
 

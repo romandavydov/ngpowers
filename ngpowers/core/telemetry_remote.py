@@ -615,6 +615,8 @@ def classify_error(
             return "validation_error", "prompt_not_found"
     if cmd == "board" and exit_code == 1:
         return "validation_error", "validation_failed"
+    if cmd == "events" and exit_code == 1:
+        return "validation_error", "validation_failed"
     if cmd == "triage-db" and exit_code == 1:
         return "gate_failed", "db_migration_unsafe"
     if exit_code == 2:

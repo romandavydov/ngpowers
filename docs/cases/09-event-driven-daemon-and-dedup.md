@@ -44,9 +44,9 @@ ngpowers events dashboard --static
 ```
 
 Inside the Dashboard or via `ngpowers events review` / `ngpowers events proposals` (and `ngpowers://events/inbox` when `mcp_mode: resources|bridge`):
-* **Backlog (Inbox):** prioritized group queue (reserving **30% of LLM budget strictly for P0/CRITICAL**), burst collapse ratio, and deploy lifecycle state (`FIX_MERGED_PENDING_DEPLOY`, `DEPLOYED_AWAITING_NATURAL_TRAFFIC`, `FIX_ROLLED_BACK`).
+* **Backlog (Inbox):** prioritized group queue (reserving **30% of LLM budget strictly for P0/CRITICAL**), burst collapse ratio, and deploy lifecycle state (`FIX_MERGED_PENDING_DEPLOY`, `DEPLOYED_AWAITING_NATURAL_TRAFFIC`, `FIX_ROLLED_BACK`). Link merged fixes via `ngpowers events link <GRP-ID> --commit <SHA>` for Release-Aware suppression.
 * **Agent Proposals (HITL):** recommendations from `builtin_analyzer` — suggested group status, `SHADOW` dedup rules (checked by ReDoS filter and `0 collisions` against history), and PDLC tasks. Every decision (`Approve` / `Override` / `Reject`) records into `proposal_feedback` to calibrate future suggestions.
-* **Doctor & Sources:** status of all 6 `ngpowers events doctor` checks (Post-Deploy Zombie, Stale Pending Deploy, Bucket Entropy against over-dedup, Volume Spike, Flapping, Connector Dead-Man's Switch).
+* **Doctor & Sources:** zero-write `ngpowers events doctor --dry-run` (or persisting `ngpowers events doctor`) covering all 6 core checks (Post-Deploy Zombie, Stale Pending Deploy, Bucket Entropy against over-dedup, Volume Spike, Flapping, Connector Dead-Man's Switch) plus Release-Visibility Auto-Audit.
 
 ---
 

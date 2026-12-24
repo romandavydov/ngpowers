@@ -886,6 +886,7 @@ def check_and_apply_wake_policy(
     trigger: str = "ide",
     now_utc: Optional[datetime] = None,
     spawn_fn: Optional[Callable[[str], int]] = None,
+    read_only: bool = False,
 ) -> Dict[str, Any]:
     """
     Opportunistic self-heal when user opens IDE / Dashboard / CLI after reboot or crash.
@@ -916,6 +917,16 @@ def check_and_apply_wake_policy(
             "message": (
                 f"NGPowers Event Daemon was interrupted ({st['liveness_detail']}). "
                 "Run `ngpowers daemon resume` to recover and process missed events."
+            ),
+        }
+
+    if read_only:
+        return {
+            "action": "needs_respawn",
+            "trigger": trigger,
+            "message": (
+                f"NGPowers Event Daemon was interrupted ({st['liveness_detail']}). "
+                "It will auto-respawn on IDE/MCP startup, or run `ngpowers daemon resume` now."
             ),
         }
 

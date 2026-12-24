@@ -493,6 +493,7 @@ def create_dashboard_server(
                         decided_by="dashboard-human",
                         override_value=str(body.get("override_value", "")),
                         reason=str(body.get("reason", "")),
+                        rule_override=str(body.get("rule_override", "")),
                     )
                     self._send_json(200, {"status": "ok", "proposal": res})
                 except ValueError as exc:

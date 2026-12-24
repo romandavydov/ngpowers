@@ -368,6 +368,123 @@ class TestEventStoreAndMigrations(unittest.TestCase):
         self.assertEqual(len(fb), 1)
         self.assertEqual(fb[0]["decision"], "APPROVED")
 
+    def test_decide_proposal_blocks_redecide_and_validates_override(self):
+        store = event_store.EventStore(project_root=self.root, db_path=self.db_path)
+        grp = store.upsert_error_group("fp-ov-1", service_id="orders-api", title="Timeout", status="AWAITING_REVIEW")
+        store.db.run_query(
+            """
+            INSERT INTO dedup_rules (rule_id, name, origin, rule_type, pattern_spec_json, status)
+            VALUES ('RULE-OV-1', 'Mask req', 'agent', 'token_normalizer', '{"token":"req"}', 'SHADOW');
+            """,
+            commit=True,
+        )
+        p_grp = store.create_proposal(
+            target_type="error_group",
+            target_id=grp["group_id"],
+            recommended_action="set_status",
+            recommended_value="IGNORED",
+            confidence=0.8,
+            rationale="Low severity",
+        )
+        with self.assertRaises(ValueError):
+            store.decide_proposal(p_grp["proposal_id"], "OVERRIDDEN", override_value="")
+        with self.assertRaises(ValueError):
+            store.decide_proposal(p_grp["proposal_id"], "OVERRIDDEN", override_value="NOT_A_REAL_STATUS")
+        # Still PENDING after failed overrides
+        self.assertEqual(store.get_proposal(p_grp["proposal_id"])["status"], "PENDING")
+
+        store.decide_proposal(p_grp["proposal_id"], "OVERRIDDEN", decided_by="dev", override_value="IN_PROGRESS", reason="Fix now")
+        self.assertEqual(store.get_error_group(grp["group_id"])["status"], "IN_PROGRESS")
+
+        # Re-deciding a closed proposal MUST fail without duplicating proposal_feedback
+        with self.assertRaises(ValueError):
+            store.decide_proposal(p_grp["proposal_id"], "APPROVED", decided_by="dev")
+        self.assertEqual(store.get_proposal_precision_stats()["total_reviewed"], 1)
+
+        p_rule = store.create_proposal(
+            target_type="dedup_rule",
+            target_id="RULE-OV-1",
+            recommended_action="activate_dedup_rule",
+            recommended_value="ACTIVE",
+            confidence=0.85,
+            rationale="Candidate rule",
+            companion_rule_id="RULE-OV-1",
+        )
+        with self.assertRaises(ValueError):
+            store.decide_proposal(p_rule["proposal_id"], "OVERRIDDEN", override_value="UNKNOWN_RULE_STATUS")
+        self.assertEqual(store.get_proposal(p_rule["proposal_id"])["status"], "PENDING")
+
+        store.decide_proposal(
+            p_rule["proposal_id"],
+            "OVERRIDDEN",
+            decided_by="dev",
+            override_value="ROLLED_BACK",
+            reason="Too broad",
+        )
+        row = store.db.run_query(
+            "SELECT status, rolled_back_reason FROM dedup_rules WHERE rule_id = 'RULE-OV-1';",
+            fetch_all=False,
+        )
+        self.assertEqual(row[0], "ROLLED_BACK")
+        self.assertEqual(row[1], "Too broad")
+
+        # Explicit rule_override on an error_group proposal with vs without companion_rule_id
+        p_no_rule = store.create_proposal(
+            target_type="error_group",
+            target_id=grp["group_id"],
+            recommended_action="set_status",
+            recommended_value="IGNORED",
+            confidence=0.7,
+            rationale="No companion rule",
+        )
+        with self.assertRaises(ValueError):
+            store.decide_proposal(
+                p_no_rule["proposal_id"],
+                "OVERRIDDEN",
+                override_value="IN_PROGRESS",
+                rule_override="ROLLED_BACK",
+            )
+        self.assertEqual(store.get_proposal(p_no_rule["proposal_id"])["status"], "PENDING")
+
+        store.db.run_query(
+            "INSERT INTO dedup_rules (rule_id, name, origin, rule_type, pattern_spec_json, status) "
+            "VALUES ('RULE-OV-2', 'Mask trace', 'agent', 'token_normalizer', '{\"token\":\"trace\"}', 'SHADOW');",
+            commit=True,
+        )
+        p_both = store.create_proposal(
+            target_type="error_group",
+            target_id=grp["group_id"],
+            recommended_action="set_status",
+            recommended_value="IGNORED",
+            confidence=0.8,
+            rationale="With companion rule",
+            companion_rule_id="RULE-OV-2",
+        )
+        with self.assertRaises(ValueError):
+            store.decide_proposal(
+                p_both["proposal_id"],
+                "OVERRIDDEN",
+                override_value="IN_PROGRESS",
+                rule_override="BAD_RULE_STATUS",
+            )
+        self.assertEqual(store.get_proposal(p_both["proposal_id"])["status"], "PENDING")
+
+        store.decide_proposal(
+            p_both["proposal_id"],
+            "OVERRIDDEN",
+            decided_by="dev",
+            override_value="IN_PROGRESS",
+            rule_override="ROLLED_BACK",
+            reason="Too broad",
+        )
+        self.assertEqual(store.get_error_group(grp["group_id"])["status"], "IN_PROGRESS")
+        row2 = store.db.run_query(
+            "SELECT status, rolled_back_reason FROM dedup_rules WHERE rule_id = 'RULE-OV-2';",
+            fetch_all=False,
+        )
+        self.assertEqual(row2[0], "ROLLED_BACK")
+        self.assertEqual(row2[1], "Too broad")
+
     def test_daemon_runtime_state_outbox_and_retention_gc(self):
         store = event_store.EventStore(project_root=self.root, db_path=self.db_path)
         st = store.update_daemon_state(

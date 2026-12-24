@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T20:50:14.513952+00:00",
+  "generated_at": "2026-12-24T21:05:56.554801+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -87,7 +87,7 @@
       "references/slop-patterns-ru.md": "cf340fe7be60dc94ddd10095d80d35bb20167e98c6a82f2d37566b20eb9f375a"
     },
     "ngpowers-events-ops": {
-      "SKILL.md": "f7c1aecce9c03fe9157b7a2dfeff0653ce7139c92e4f4910322f3b3e1af3066b"
+      "SKILL.md": "c325fd5418c77f4104a8b6bc8b19ace619bb5d7054ca85afbf6a5a04cadb1e80"
     },
     "ngpowers-events-setup": {
       "SKILL.md": "f1f86ef10816eef7e7bd54ec6a931951ecf8adbacfa70c8ad572caaa2ea474fd"
@@ -166,7 +166,7 @@
       "SKILL.md": "8bd29c9e709e4fe0fce6f5ba54da580cb3277ed5e19a97354c0632754c751ddc"
     },
     "ngpowers-pslc-knowledge": {
-      "SKILL.md": "669d437b65e4a4c6cda5a28ac6f6a0d9d0a0e2747945fb5b01e8459b93c40407"
+      "SKILL.md": "345cb4fa3f465e2f687d3ef6be860e355a041d9d49a4078e79e9aa0a12b7c360"
     },
     "ngpowers-pslc-runbooks": {
       "SKILL.md": "daffdcbeb55a3a3f879efb6e3c4c07a0f52ec18ea4d686e7c97db8da702194a4"

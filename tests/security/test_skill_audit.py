@@ -569,6 +569,18 @@ class TestSkillAudit(unittest.TestCase):
             rep_weak = skill_audit.audit_skills([weak_prose], str(root), scanners_spec="native", run_catalog_checks=False)
             self.assertIn("SPEC-006", {f.rule_id for f in rep_weak.skills[0].findings})
 
+            # Bare casual "never" without explicit guardrail marker -> must flag SPEC-006
+            bare_never = _make_skill(
+                root,
+                "ngpowers-bare-never",
+                body=(
+                    "## Workflow\n"
+                    "Never forget to update changelog entries.\n"
+                ),
+            )
+            rep_never = skill_audit.audit_skills([bare_never], str(root), scanners_spec="native", run_catalog_checks=False)
+            self.assertIn("SPEC-006", {f.rule_id for f in rep_never.skills[0].findings})
+
     def test_render_json_includes_explicit_lockfile_status(self):
         import io
         import contextlib

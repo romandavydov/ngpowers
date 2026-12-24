@@ -61,6 +61,14 @@ VALID_GROUP_STATUSES = frozenset({
     "WONTFIX",
 })
 
+VALID_DEDUP_RULE_STATUSES = frozenset({
+    "ACTIVE",
+    "SHADOW",
+    "SUSPECT",
+    "ROLLED_BACK",
+    "REJECTED",
+})
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -757,6 +765,7 @@ class EventStore:
         override_value: str = "",
         reason: str = "",
         service_id: str = "",
+        rule_override: str = "",
     ) -> Dict[str, Any]:
         """
         Applies human decision (APPROVED | OVERRIDDEN | REJECTED), updates companion dedup_rule /
@@ -768,6 +777,41 @@ class EventStore:
         prop = self.get_proposal(proposal_id)
         if not prop:
             raise ValueError(f"Proposal '{proposal_id}' not found.")
+        if str(prop.get("status") or "").upper() != "PENDING":
+            raise ValueError(f"Proposal '{proposal_id}' was already decided (status={prop['status']}).")
+
+        comp_rule = prop.get("companion_rule_id") or (prop["target_id"] if prop["target_type"] == "dedup_rule" else "")
+        ov_rule = ""
+        if norm == "OVERRIDDEN":
+            ov_clean = override_value.strip()
+            if not ov_clean:
+                raise ValueError("Non-empty override_value is required for OVERRIDDEN decision.")
+            ov_tok = ov_clean.split()[0]
+            if prop["target_type"] == "dedup_rule":
+                ov_rule = ov_tok.upper()
+                if ov_rule not in VALID_DEDUP_RULE_STATUSES:
+                    raise ValueError(
+                        f"Invalid dedup_rule override status '{ov_tok}'. "
+                        f"Allowed: {', '.join(sorted(VALID_DEDUP_RULE_STATUSES))}."
+                    )
+            elif prop["target_type"] == "error_group":
+                if ov_tok not in VALID_GROUP_STATUSES:
+                    raise ValueError(
+                        f"Invalid error_group override status '{ov_tok}'. "
+                        f"Allowed: {', '.join(sorted(VALID_GROUP_STATUSES))}."
+                    )
+            elif comp_rule and ov_tok.upper() in VALID_DEDUP_RULE_STATUSES:
+                ov_rule = ov_tok.upper()
+
+            if rule_override.strip():
+                if not comp_rule:
+                    raise ValueError("Cannot apply rule_override: proposal has no companion dedup rule.")
+                ov_rule = rule_override.strip().split()[0].upper()
+                if ov_rule not in VALID_DEDUP_RULE_STATUSES:
+                    raise ValueError(
+                        f"Invalid dedup_rule override status '{rule_override.strip()}'. "
+                        f"Allowed: {', '.join(sorted(VALID_DEDUP_RULE_STATUSES))}."
+                    )
 
         now_s = fmt_dt()
         eff_val = override_value.strip() if norm == "OVERRIDDEN" else (prop["recommended_value"] if norm == "APPROVED" else "")
@@ -782,7 +826,6 @@ class EventStore:
         )
 
         # Apply side effects on companion dedup_rule or error_group
-        comp_rule = prop.get("companion_rule_id") or (prop["target_id"] if prop["target_type"] == "dedup_rule" else "")
         if comp_rule:
             if norm == "APPROVED" and prop["recommended_action"] == "rollback_dedup_rule":
                 self.db.run_query(
@@ -802,6 +845,19 @@ class EventStore:
                     (reason or "Rejected by human reviewer", now_s, comp_rule),
                     commit=True,
                 )
+            elif norm == "OVERRIDDEN" and ov_rule:
+                if ov_rule in ("ACTIVE", "SHADOW", "SUSPECT"):
+                    self.db.run_query(
+                        "UPDATE dedup_rules SET status = ?, updated_at = ? WHERE rule_id = ?;",
+                        (ov_rule, now_s, comp_rule),
+                        commit=True,
+                    )
+                else:
+                    self.db.run_query(
+                        "UPDATE dedup_rules SET status = ?, rolled_back_reason = ?, updated_at = ? WHERE rule_id = ?;",
+                        (ov_rule, reason or f"Overridden to {ov_rule}", now_s, comp_rule),
+                        commit=True,
+                    )
 
         eff_service = service_id
         if prop["target_type"] == "error_group":

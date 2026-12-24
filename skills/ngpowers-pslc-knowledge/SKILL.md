@@ -65,7 +65,12 @@ Every operational artifact (`runbook`, `postmortem`, `incident_feedback`, `known
    ngpowers bridge ingest --json
    ```
 
-## 3. Knowledge Hygiene Rules
-- Keep `knowledge_freshness_pct >= 90%` (`ngpowers metrics export --format json`).
-- Never leave a resolved postmortem or newly promoted dynamic runbook unindexed in Knowledge Mesh.
-- Archive all service knowledge nodes automatically during Day N `ngpowers service decommission`.
+## 3. Guardrails, Failure Handling & Scope Boundaries
+
+- **Freshness & Indexing:** Keep `knowledge_freshness_pct >= 90%` (`ngpowers metrics export --format json`). `MUST NOT` leave a resolved postmortem or newly promoted dynamic runbook unindexed in Knowledge Mesh.
+- **Sunset Hygiene:** Archive all service knowledge nodes automatically during Day N `ngpowers service decommission`.
+- **Fail-Closed Handling:** If `ngpowers knowledge query` or `ngpowers bridge warnings` returns empty, or any CLI command exits non-zero, stop and report the exact gap or error rather than fabricating lineage, runbook steps, or readiness status.
+- **Scope Boundaries:**
+  - Active incident command, mitigation, or postmortem creation -> delegate to `ngpowers-pslc-incident` (when enabled).
+  - Live multi-source telemetry RCA (Golden Signals / RED / USE) -> delegate to `ngpowers-pslc-triage` (when enabled).
+  - Executing YAML operational runbooks with ACP gates -> delegate to `ngpowers-pslc-runbooks` (when enabled).

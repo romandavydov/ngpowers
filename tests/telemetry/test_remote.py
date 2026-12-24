@@ -509,6 +509,12 @@ class TestTelemetryRemote(unittest.TestCase):
         self.assertEqual(q_file.read_text(encoding="utf-8"), mixed_content)
         self.assertEqual(list(self.cache_dir.glob("*.repair.*.tmp")), [])
 
+    def test_classify_error_events_exit_codes(self):
+        from ngpowers.core.telemetry_remote import classify_error
+
+        self.assertEqual(classify_error(command="events", exit_code=1), ("validation_error", "validation_failed"))
+        self.assertEqual(classify_error(command="events", exit_code=2), ("cli_usage_error", "cli_usage_error"))
+
 
 if __name__ == "__main__":
     unittest.main()
