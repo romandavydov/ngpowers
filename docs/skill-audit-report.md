@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 20:15:25 UTC
+- **Generated:** 2026-12-24 20:23:09 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
@@ -9,7 +9,7 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1440 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1375 ms | Built-in |
 
 ## 2. Skill Scorecard
 
@@ -27,7 +27,7 @@
 | `ngpowers-business-alignment` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 160 | 0 |
 | `ngpowers-caching` | **PASS** | 100 | 100 | 100 | 100 | 100 | 54 | 159 | 0 |
 | `ngpowers-changelog-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 83 | 188 | 0 |
-| `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 179 | 0 |
+| `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 178 | 0 |
 | `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 113 | 177 | 0 |
 | `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 172 | 0 |
 | `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 183 | 0 |

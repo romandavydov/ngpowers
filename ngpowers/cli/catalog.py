@@ -652,7 +652,12 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Run adversarial pre-merge code review checks",
         module="ngpowers.quality.run_code_review",
         aliases=("run-code-review",),
-        examples=("ngpowers code-review --help",),
+        usage="ngpowers code-review [--diff-target REF] [--staged] [--task TASK_ID] [--strict] [--fail-on-empty] [--json]",
+        examples=(
+            "ngpowers code-review --diff-target main...HEAD --task TASK-101 --json",
+            "ngpowers code-review --staged --strict",
+            "ngpowers code-review --diff-target main...HEAD --fail-on-empty",
+        ),
     ),
     CommandSpec(
         name="coverage",

@@ -99,7 +99,7 @@ ngpowers test-honesty --root . --json
 ngpowers traceability --specs-dir docs/active/TASK-42_promo_codes --tests-dir tests --json
 
 # 3. Independent diff review, OWASP/secret scan, anti-slop, and diff-mutation testing
-ngpowers code-review --task TASK-42 --json
+ngpowers code-review --task TASK-42 --fail-on-empty --json
 ngpowers owasp-scan --task TASK-42 --strict --json
 ngpowers check-doc-slop --file docs/active/TASK-42_promo_codes/walkthrough.md --mode advisory
 ngpowers mutate --diff --advisory

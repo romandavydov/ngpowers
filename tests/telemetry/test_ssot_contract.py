@@ -1027,6 +1027,18 @@ class TestTelemetrySsotContract(unittest.TestCase):
                 self.assertFalse(emit_discovery_action_event("promote", project_root=str(self.proj_dir), cache_dir=str(opt_cache), spawn_worker=False))
         self.assertEqual(read_queued_events(cache_dir=str(opt_cache)), [])
 
+    def test_code_review_gate_catalog_and_error_classification(self):
+        gate_spans = [s for s in SPAN_CATALOG["spans"] if s["event_type"] == "gate_check"]
+        self.assertEqual(len(gate_spans), 1)
+        gate_cmds = gate_spans[0]["commands"]
+        self.assertIn("code-review", gate_cmds)
+        self.assertIn("detect-drift", gate_cmds)
+        self.assertIn("security-scan", gate_cmds)
+        self.assertEqual(classify_error(command="code-review", exit_code=1), ("gate_failed", "gate_blocked"))
+        self.assertEqual(classify_error(command="run-code-review", exit_code=1), ("gate_failed", "gate_blocked"))
+        self.assertEqual(classify_error(command="detect-drift", exit_code=1), ("spec_drift", "verify_spec_drift"))
+        self.assertEqual(classify_error(command="security-scan", exit_code=1), ("security_scan_failed", "owasp_finding_blocking"))
+
 
 if __name__ == "__main__":
     unittest.main()

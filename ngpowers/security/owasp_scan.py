@@ -929,7 +929,7 @@ class CisoSecurityScanner:
         return True
 
     def scan_file(self, full_path: str, rel_path: str, ext: str) -> List[Dict[str, Any]]:
-        """Scans a single file using both line-by-line and multi-line OWASP 2026 rules."""
+        """Scans a single file using both line-by-line and multi-line OWASP Top 10:2025 & Agentic/MCP 2026 rules."""
         file_findings: List[Dict[str, Any]] = []
         seen_keys: Set[Tuple[int, str]] = set()
 
@@ -1396,7 +1396,7 @@ def scan_owasp_security(
     files: Optional[List[str]] = None,
     exclude_paths: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Public helper function for CISO OWASP 2026 security scan."""
+    """Public helper function for CISO OWASP Top 10:2025 & Agentic/MCP 2026 security scan."""
     scanner = CisoSecurityScanner(
         project_root=project_root,
         include_tests=include_tests,

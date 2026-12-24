@@ -343,7 +343,13 @@ def main():
         try:
             from ngpowers.quality.run_code_review import run_code_review
             review_res = run_code_review(staged=True, project_root=git_repo_root)
-            if review_res.get("high_severity_count", 0) > 0:
+            if review_res.get("status") == "error":
+                if _get_fail_mode(project_root) == "closed":
+                    code_review_ok = False
+                    print(f"[{gate_label}] ERROR (fail-closed): Code review gate failed: {review_res.get('error', 'git diff error')}", file=sys.stderr)
+                else:
+                    print(f"[{gate_label}] Warning: Code review check failed: {review_res.get('error', 'git diff error')}", file=sys.stderr)
+            elif review_res.get("high_severity_count", 0) > 0:
                 code_review_ok = False
                 print(f"\n[{gate_label}] ERROR: Adversarial Code Review failed with high-severity findings on staged diff:", file=sys.stderr)
                 for finding in review_res.get("findings", []):

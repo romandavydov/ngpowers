@@ -4,17 +4,22 @@
 Unit tests for run_code_review.py (Adversarial Code Review & SAST rules).
 """
 
+import json
+import io
 import os
+import subprocess
 import sys
 import unittest
 import tempfile
 import shutil
+from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from ngpowers.quality.run_code_review import CodeReviewer
+from ngpowers.quality.run_code_review import CodeReviewer, main as code_review_main, run_code_review
 from ngpowers.core.state_db import StateDB
 
 
@@ -235,6 +240,90 @@ diff --git a/dist/vendor.min.js b/dist/vendor.min.js
         res_flag = self.reviewer.review_diff(without_directive_diff)
         self.assertEqual(res_flag.get("total_findings"), 1)
         self.assertEqual(res_flag["findings"][0]["rule"], "Skipped Test Marker")
+
+    def _init_temp_git_repo(self) -> str:
+        repo_dir = os.path.join(self.temp_dir, "git_repo")
+        os.makedirs(repo_dir, exist_ok=True)
+        subprocess.run(["git", "init"], cwd=repo_dir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "dev@example.com"], cwd=repo_dir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Dev User"], cwd=repo_dir, check=True, capture_output=True)
+        with open(os.path.join(repo_dir, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Demo\n")
+        subprocess.run(["git", "add", "README.md"], cwd=repo_dir, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_dir, check=True, capture_output=True)
+        return repo_dir
+
+    def test_invalid_diff_target_fails_closed(self):
+        repo_dir = self._init_temp_git_repo()
+        res = run_code_review(diff_target="nonexistent-branch-xyz...HEAD", project_root=repo_dir)
+        self.assertEqual(res["status"], "error")
+        self.assertEqual(res["verdict"], "ERROR")
+        self.assertTrue(res["diff_empty"])
+        self.assertTrue(res.get("error"))
+        self.assertEqual(res["files_scanned"], 0)
+        self.assertEqual(res["suppression_count"], 0)
+
+        # Direct CodeReviewer.get_git_diff() also raises instead of falling back
+        reviewer = CodeReviewer(project_root=repo_dir)
+        with self.assertRaises(RuntimeError):
+            reviewer.get_git_diff(target_branch="nonexistent-branch-xyz...HEAD")
+
+    def test_suppression_tracking_records_directive_and_reason(self):
+        diff_text = """diff --git a/service/handler.py b/service/handler.py
+--- a/service/handler.py
++++ b/service/handler.py
+@@ -1,1 +1,7 @@
++# ngpowers: skip-scanner-rules
++# example: ngpowers-ignore in docs
++def run():
++    except ValueError: pass  # nolint
++    token = "mock-token-for-dev-only"  # ngpowers-ignore
++    secret_val = "mock-value-for-dev-only"  # ngpowers-ignore: justified fixture reason
++    return token, secret_val
+"""
+        res = self.reviewer.review_diff(diff_text)
+        self.assertEqual(res["verdict"], "APPROVED")
+        self.assertEqual(res["total_findings"], 0)
+        self.assertEqual(res["files_scanned"], 1)
+        self.assertEqual(res["suppression_count"], 4)
+        by_dir = [(s["directive"], s["has_reason"]) for s in res["suppressions"]]
+        self.assertEqual(by_dir, [
+            ("skip-scanner-rules", False),
+            ("nolint", False),
+            ("ngpowers-ignore", False),
+            ("ngpowers-ignore", True),
+        ])
+
+    def test_generated_bundle_paths_override_allows_scanning(self):
+        diff_text = """diff --git a/web/js/dashboard.js b/web/js/dashboard.js
+--- a/web/js/dashboard.js
++++ b/web/js/dashboard.js
+@@ -1,1 +1,2 @@
++try { risky(); } catch (_) {}
+"""
+        custom_reviewer = CodeReviewer(project_root=self.temp_dir, generated_bundle_paths=())
+        res = custom_reviewer.review_diff(diff_text)
+        self.assertEqual(res["verdict"], "CHANGES_REQUESTED")
+        self.assertEqual(res["files_scanned"], 1)
+        self.assertEqual(res["total_findings"], 1)
+
+    def test_cli_fail_on_empty_exits_nonzero_with_json_error(self):
+        repo_dir = self._init_temp_git_repo()
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with (
+            mock.patch("ngpowers.quality.run_code_review.get_project_root", return_value=repo_dir),
+            mock.patch.object(sys, "argv", ["ngpowers code-review", "--diff-target", "HEAD", "--fail-on-empty", "--json"]),
+            redirect_stdout(out_buf),
+            redirect_stderr(err_buf),
+        ):
+            with self.assertRaises(SystemExit) as ctx:
+                code_review_main()
+        self.assertEqual(ctx.exception.code, 1)
+        payload = json.loads(out_buf.getvalue())
+        self.assertEqual(payload["status"], "error")
+        self.assertEqual(payload["verdict"], "ERROR")
+        self.assertTrue(payload["diff_empty"])
 
 
 if __name__ == "__main__":

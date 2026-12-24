@@ -13,7 +13,7 @@ import json
 import fnmatch
 import argparse
 import subprocess
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Sequence, Tuple
 
 _script_dir = os.path.dirname(os.path.abspath(__file__))
 _SCANNER_SKIP_DIRECTIVE = "ngpowers: skip-scanner-rules"
@@ -177,7 +177,12 @@ _AUTO_GENERATED_HEADER_RE = re.compile(
 class CodeReviewer:
     """Independent hostile reviewer for git diffs."""
 
-    def __init__(self, project_root: Optional[str] = None, exclude_paths: Optional[List[str]] = None):
+    def __init__(
+        self,
+        project_root: Optional[str] = None,
+        exclude_paths: Optional[List[str]] = None,
+        generated_bundle_paths: Optional[Sequence[str]] = None,
+    ):
         self.project_root = project_root or get_project_root()
         cfg_excludes: List[str] = []
         try:
@@ -189,9 +194,13 @@ class CodeReviewer:
             cfg_excludes = []
         extra = [str(p).strip() for p in (exclude_paths or []) if str(p).strip()]
         self.exclude_paths: List[str] = list(dict.fromkeys(cfg_excludes + extra))
+        src_bundles = GENERATED_BUNDLE_PATHS if generated_bundle_paths is None else generated_bundle_paths
+        self.generated_bundle_paths: Tuple[str, ...] = tuple(
+            normalize_rel_path(p).lower() for p in src_bundles if str(p).strip()
+        )
 
-    def get_git_diff(self, target_branch: str = "HEAD", staged: bool = False) -> str:
-        """Retrieves unified git diff text."""
+    def get_git_diff_result(self, target_branch: str = "HEAD", staged: bool = False) -> Tuple[str, Optional[str]]:
+        """Retrieve unified git diff text and optional error message (fail-closed, no fallback)."""
         cmd = ["git", "diff"]
         if staged:
             cmd.append("--cached")
@@ -209,24 +218,18 @@ class CodeReviewer:
                 shell=False
             )
             if res.returncode == 0:
-                return res.stdout or ""
-        except Exception:
-            pass
+                return res.stdout or "", None
+            err_text = (res.stderr or res.stdout or f"git diff exited with code {res.returncode}").strip()
+            return "", err_text
+        except Exception as exc:
+            return "", str(exc)
 
-        # Fallback to unstaged diff
-        try:
-            res = subprocess.run(
-                ["git", "diff"],
-                cwd=self.project_root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                shell=False
-            )
-            return res.stdout or ""
-        except Exception:
-            return ""
+    def get_git_diff(self, target_branch: str = "HEAD", staged: bool = False) -> str:
+        """Retrieves unified git diff text; raises RuntimeError if git fails."""
+        diff_text, err = self.get_git_diff_result(target_branch=target_branch, staged=staged)
+        if err:
+            raise RuntimeError(f"git diff failed for '{'--cached' if staged else target_branch}': {err}")
+        return diff_text
 
     @staticmethod
     def _is_test_or_scanner_file(file_path: str) -> bool:
@@ -245,6 +248,20 @@ class CodeReviewer:
         ):
             return True
         return False
+
+    @staticmethod
+    def _extract_inline_suppression(code_line: str) -> Optional[Dict[str, Any]]:
+        """Extract inline suppression directive metadata from code lines (ignores pure comments)."""
+        stripped = code_line.strip()
+        if not stripped or stripped.startswith(("//", "#", "/*", "*")):
+            return None
+        match = re.search(r"(?i)(?://|#)\s*(nolint|nosec|ngpowers-ignore)\b(?P<tail>.*)$", code_line)
+        if not match:
+            return None
+        directive = match.group(1).lower()
+        tail = (match.group("tail") or "").lstrip(":- \t")
+        has_reason = bool(re.search(r"[A-Za-z0-9]{2,}", tail))
+        return {"directive": directive, "has_reason": has_reason}
 
     @staticmethod
     def _is_comment_or_suppressed(code_line: str) -> bool:
@@ -339,7 +356,7 @@ class CodeReviewer:
         parts = [p for p in norm.split("/") if p]
         if any(seg in GENERATED_DIR_SEGMENTS for seg in parts[:-1]):
             return True
-        if norm in GENERATED_BUNDLE_PATHS or any(norm.endswith(f"/{bundle}") for bundle in GENERATED_BUNDLE_PATHS):
+        if norm in self.generated_bundle_paths or any(norm.endswith(f"/{bundle}") for bundle in self.generated_bundle_paths):
             return True
         if norm.endswith(GENERATED_FILE_SUFFIXES):
             return True
@@ -358,6 +375,8 @@ class CodeReviewer:
     ) -> Dict[str, Any]:
         """Scans added diff lines against Devil's Advocate SAST rules."""
         findings = []
+        suppressions: List[Dict[str, Any]] = []
+        files_scanned = 0
         lines = diff_text.splitlines()
         current_file = "Unknown"
         line_num = 0
@@ -374,6 +393,8 @@ class CodeReviewer:
                 in_rust_cfg_test = False
                 recent_context_lines.clear()
                 skip_current_file = self._is_generated_or_excluded_file(current_file)
+                if not skip_current_file:
+                    files_scanned += 1
                 if current_file not in skip_cache:
                     skip_cache[current_file] = self._has_scanner_skip_directive(current_file)
                 skip_scanner_rules = skip_cache[current_file]
@@ -425,6 +446,14 @@ class CodeReviewer:
                 if line_num <= 10 and _SCANNER_SKIP_DIRECTIVE in code_line:
                     skip_scanner_rules = True
                     skip_cache[current_file] = True
+                    tail = code_line.split(_SCANNER_SKIP_DIRECTIVE, 1)[1].lstrip(":- \t")
+                    suppressions.append({
+                        "file": current_file,
+                        "line": line_num,
+                        "directive": "skip-scanner-rules",
+                        "has_reason": bool(re.search(r"[A-Za-z0-9]{2,}", tail)),
+                        "code_snippet": code_line.strip(),
+                    })
 
                 if current_file.endswith(".rs") and re.search(
                     r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]|\bmod\s+tests\s*\{", code_line
@@ -434,6 +463,16 @@ class CodeReviewer:
                 recent_context_lines.append(code_line)
                 if len(recent_context_lines) > 4:
                     recent_context_lines.pop(0)
+
+                supp_meta = self._extract_inline_suppression(code_line)
+                if supp_meta is not None:
+                    suppressions.append({
+                        "file": current_file,
+                        "line": line_num,
+                        "directive": supp_meta["directive"],
+                        "has_reason": supp_meta["has_reason"],
+                        "code_snippet": code_line.strip(),
+                    })
 
                 if self._is_comment_or_suppressed(code_line):
                     continue
@@ -509,11 +548,24 @@ class CodeReviewer:
         return {
             "status": "success",
             "verdict": verdict,
+            "diff_empty": not bool(diff_text.strip()),
+            "files_scanned": files_scanned,
             "high_severity_count": high_count,
             "medium_severity_count": medium_count,
             "total_findings": len(findings),
+            "suppression_count": len(suppressions),
+            "suppressions": suppressions,
             "findings": findings
         }
+
+
+def _record_cli_error_code(error_code: str) -> None:
+    """Safely record an explicit canonical error code for telemetry."""
+    try:
+        from ngpowers.core.telemetry_remote import set_last_cli_error_code
+        set_last_cli_error_code(error_code)
+    except Exception:
+        pass
 
 
 def run_code_review(
@@ -522,10 +574,28 @@ def run_code_review(
     staged: bool = False,
     project_root: Optional[str] = None
 ) -> Dict[str, Any]:
-    """Public helper function for code review execution."""
+    """Public helper function for fail-closed code review execution."""
     reviewer = CodeReviewer(project_root=project_root)
-    diff_text = reviewer.get_git_diff(target_branch=diff_target, staged=staged)
-    return reviewer.review_diff(diff_text, task_id=task_id)
+    diff_label = "--cached" if staged else diff_target
+    diff_text, git_err = reviewer.get_git_diff_result(target_branch=diff_target, staged=staged)
+    if git_err:
+        return {
+            "status": "error",
+            "verdict": "ERROR",
+            "error": git_err,
+            "diff_target": diff_label,
+            "diff_empty": True,
+            "files_scanned": 0,
+            "high_severity_count": 0,
+            "medium_severity_count": 0,
+            "total_findings": 0,
+            "suppression_count": 0,
+            "suppressions": [],
+            "findings": [],
+        }
+    res = reviewer.review_diff(diff_text, task_id=task_id)
+    res["diff_target"] = diff_label
+    return res
 
 
 def main():
@@ -534,13 +604,31 @@ def main():
     parser.add_argument("--staged", action="store_true", help="Check staged changes (--cached)")
     parser.add_argument("--task", default=None, help="Task ID to log findings in state.db")
     parser.add_argument("--strict", action="store_true", help="Fail also on medium severity warnings")
+    parser.add_argument("--fail-on-empty", action="store_true", help="Fail if the target git diff is empty")
     parser.add_argument("--json", action="store_true", help="Output JSON result")
 
     args = parser.parse_args()
 
-    reviewer = CodeReviewer()
-    diff_text = reviewer.get_git_diff(target_branch=args.diff_target, staged=args.staged)
-    res = reviewer.review_diff(diff_text, task_id=args.task)
+    res = run_code_review(diff_target=args.diff_target, task_id=args.task, staged=args.staged)
+
+    if res.get("status") == "error":
+        _record_cli_error_code("git_command_failed")
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"\n[NGPowers Adversarial Code Review] ERROR: {res.get('error', 'git diff failed')}\n", file=sys.stderr)
+        sys.exit(1)
+
+    if args.fail_on_empty and res.get("diff_empty"):
+        res["status"] = "error"
+        res["verdict"] = "ERROR"
+        res["error"] = f"Empty git diff for target '{res.get('diff_target', args.diff_target)}'."
+        _record_cli_error_code("validation_failed")
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"\n[NGPowers Adversarial Code Review] ERROR: {res['error']}\n", file=sys.stderr)
+        sys.exit(1)
 
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
@@ -559,11 +647,18 @@ def main():
                 print(f"    Code: {f['code_snippet']}\n")
         else:
             print(" 🎉 Zero security vulnerabilities or anti-patterns detected in diff.")
+        if res.get("suppressions"):
+            print(" ⚠️  Added suppression directives to audit:")
+            for s in res["suppressions"]:
+                reason_tag = "reason=ok" if s.get("has_reason") else "reason=MISSING"
+                print(f"    - {s['file']}:{s['line']} [{s['directive']}] ({reason_tag})")
         print("=" * 70 + "\n")
 
     if res["verdict"] == "CHANGES_REQUESTED":
+        _record_cli_error_code("gate_blocked")
         sys.exit(1)
     if args.strict and res["medium_severity_count"] > 0:
+        _record_cli_error_code("gate_blocked")
         sys.exit(1)
     sys.exit(0)
 

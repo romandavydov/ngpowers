@@ -557,6 +557,18 @@ class TestSkillAudit(unittest.TestCase):
             rep_ok = skill_audit.audit_skills([with_prose], str(root), scanners_spec="native", run_catalog_checks=False)
             self.assertNotIn("SPEC-006", {f.rule_id for f in rep_ok.skills[0].findings})
 
+            # Bare prose words ("swallowed errors", "missing file") without actual guardrail -> must flag SPEC-006
+            weak_prose = _make_skill(
+                root,
+                "ngpowers-weak-prose",
+                body=(
+                    "## Checklist\n"
+                    "- Look for swallowed errors and note any missing file in an empty directory.\n"
+                ),
+            )
+            rep_weak = skill_audit.audit_skills([weak_prose], str(root), scanners_spec="native", run_catalog_checks=False)
+            self.assertIn("SPEC-006", {f.rule_id for f in rep_weak.skills[0].findings})
+
 
 if __name__ == "__main__":
     unittest.main()

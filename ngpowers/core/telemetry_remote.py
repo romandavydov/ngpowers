@@ -585,14 +585,16 @@ def classify_error(
     cmd = str(command or "").strip().lower()
     if cmd == "doctor" and (exit_code is None or exit_code != 0):
         return "environment_error", "env_doctor_failed"
-    if cmd == "detect-spec-drift":
+    if cmd in ("detect-spec-drift", "detect-drift"):
         return "spec_drift", "verify_spec_drift"
     if cmd == "test-honesty":
         return "test_failure", "test_honesty_failed"
     if cmd == "validate-verify":
         return "gate_failed", "verify_failed"
-    if cmd == "owasp-scan":
+    if cmd in ("owasp-scan", "security-scan", "security-owasp-scan"):
         return "security_scan_failed", "owasp_finding_blocking"
+    if cmd in ("code-review", "run-code-review"):
+        return "gate_failed", "gate_blocked"
     if cmd in ("archive", "archive-task"):
         return "internal_error", "archive_failed"
     if cmd == "fast-track":

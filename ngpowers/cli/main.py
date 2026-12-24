@@ -841,6 +841,15 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
             gate_outcome = None
             phase = None
             mode = None
+            _P4_GATE_COMMANDS = (
+                "validate-verify",
+                "detect-drift",
+                "detect-spec-drift",
+                "test-honesty",
+                "security-scan",
+                "owasp-scan",
+                "code-review",
+            )
             if canon_cmd == "init":
                 event_type = "install_init"
                 phase = "p0"
@@ -849,11 +858,11 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
                 phase = "p0"
             elif canon_cmd == "uninstall":
                 event_type = "uninstall"
-            elif canon_cmd in ("validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan") or canon_cmd.startswith("triage-"):
+            elif canon_cmd in _P4_GATE_COMMANDS or canon_cmd.startswith("triage-"):
                 event_type = "gate_check"
                 gate_name = canon_cmd.replace("-", "_")
                 gate_outcome = "pass" if exit_code == 0 else "fail"
-                phase = "p4" if canon_cmd in ("validate-verify", "detect-spec-drift", "test-honesty", "owasp-scan") else "p3"
+                phase = "p4" if canon_cmd in _P4_GATE_COMMANDS else "p3"
             elif canon_cmd in ("observe", "backlog"):
                 phase = "p-1"
             elif canon_cmd in ("ops-triage", "events", "daemon", "incident", "runbook", "service", "drill", "release", "change", "bridge"):
