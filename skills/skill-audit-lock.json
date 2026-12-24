@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T20:45:25.126848+00:00",
+  "generated_at": "2026-12-24T20:50:14.513952+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -93,8 +93,9 @@
       "SKILL.md": "f1f86ef10816eef7e7bd54ec6a931951ecf8adbacfa70c8ad572caaa2ea474fd"
     },
     "ngpowers-frontend": {
-      "SKILL.md": "d49bc8d505c86cc524e3db69cd5080c689cb1cd88d85627316877bbce8f4233a",
-      "references/testing-pyramid.md": "8b0b8181d6542792db3f729350d6f3580efca183a07fffc746ef40cdaceec7b1"
+      "SKILL.md": "6be3031758ddd4f15cd767995c0e65086f9432d1795f8bc76350b291c1fafac5",
+      "references/nextjs-16-patterns.md": "24fc6b9da66b2b35b163c47f89d8121f12277bb61a684105deeac50ecf655f84",
+      "references/testing-pyramid.md": "3d301a79148fc7c85474a1583aa9e4d31305d91737c8efd0a530e4582a973994"
     },
     "ngpowers-git": {
       "SKILL.md": "cc3ab9316093eb15ece56ee0ff4d9af0daa55a0cfbb2bb562c7bba3ccae91993"

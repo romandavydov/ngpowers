@@ -784,9 +784,15 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="triage-frontend",
         group="quality",
-        summary="Run token-efficient frontend TypeScript, lint, and test triage",
+        summary="Run token-efficient frontend build, typecheck, lint, and test triage",
         module="ngpowers.quality.triage_frontend",
-        examples=("ngpowers triage-frontend --help",),
+        usage="ngpowers triage-frontend <build|typecheck|lint|test> [--cwd DIR] [--pm auto|npm|pnpm|yarn|bun] [-- extra_args...]",
+        examples=(
+            "ngpowers triage-frontend build",
+            "ngpowers triage-frontend typecheck --cwd apps/web",
+            "ngpowers triage-frontend lint",
+            "ngpowers triage-frontend test -- --run",
+        ),
     ),
     CommandSpec(
         name="triage-db",
