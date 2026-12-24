@@ -957,7 +957,13 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="ops",
         summary="Assess Day-1 pre-deploy change risk and post-deploy verification",
         module="ngpowers.ops.change_risk",
-        examples=("ngpowers change --help",),
+        usage="ngpowers change <assess|pre-deploy|post-deploy|verify-deploy> --service ID [options]",
+        examples=(
+            "ngpowers change assess --service orders-api --base main --env prod --rollback docs/rollback.md --json",
+            "ngpowers change pre-deploy --service orders-api --env prod --base main --json",
+            'ngpowers change post-deploy --service orders-api --task TASK-101 --env prod --verify-cmd "curl -sf http://localhost:8080/healthz" --json',
+            "ngpowers change verify-deploy --service orders-api --deployment-id DEP-1 --env prod --observed-error-rate 0.05 --json",
+        ),
     ),
     CommandSpec(
         name="service",
@@ -1015,7 +1021,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         examples=(
             "ngpowers release doctor --check-remote --json",
             "ngpowers release status --service orders-api --env prod --json",
-            "ngpowers release promote --service orders-api --env prod --digest sha256:... --hitl-token HITL-... --wait --json",
+            "ngpowers release promote --service orders-api --env prod --base main --digest sha256:... --hitl-token HITL-... --wait --json",
             "ngpowers release promote --services orders-api web-ui --orchestrator cicd --env prod --hitl-token HITL-... --wait --json",
             "ngpowers release watch --service orders-api --run 12345 --json",
             "ngpowers release rollback --service orders-api --env prod --to sha256:... --ref master --hitl-token HITL-... --wait --json",

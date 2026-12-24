@@ -2640,6 +2640,61 @@ class TestReleaseBridgeEpic(unittest.TestCase):
         self.assertTrue(tpl_ci_keys, "Failed to parse pslc.ci keys from templates/config.yml")
         self.assertEqual(tpl_ci_keys - mig_ci_keys, set())
 
+    def test_promote_forwards_changed_files_and_gha_checkout_v6(self):
+        from ngpowers.ops.release_bridge import promote_batch_release
+
+        class FakePromoteProvider:
+            provider_id = "github_actions"
+
+            def trigger_promote(self, **kw):
+                return ReleaseRunRef(provider="github_actions", run_id=f"run-{kw['service']}", service=kw["service"], env=kw["env"])
+
+        fake = FakePromoteProvider()
+        # High-risk file raises risk_score by +15 in both single and batch promote
+        low_single, low_rc = promote_release(
+            service="orders-api",
+            env="stage",
+            changed_files=["README.md"],
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: fake,
+        )
+        hi_single, hi_rc = promote_release(
+            service="orders-api",
+            env="stage",
+            changed_files=["migrations/001_billing.sql"],
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: fake,
+        )
+        self.assertEqual((low_rc, hi_rc), (0, 0))
+        self.assertEqual(hi_single["risk_score"] - low_single["risk_score"], 15)
+        self.assertIn("risk_warnings", hi_single)
+
+        low_batch, low_brc = promote_batch_release(
+            services=["orders-api", "web-ui"],
+            env="stage",
+            changed_files=["README.md"],
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: fake,
+        )
+        hi_batch, hi_brc = promote_batch_release(
+            services=["orders-api", "web-ui"],
+            env="stage",
+            changed_files=["migrations/001_billing.sql"],
+            project_root=str(self.tmp),
+            db_path=self.db_path,
+            provider_factory=lambda *a, **kw: fake,
+        )
+        self.assertEqual((low_brc, hi_brc), (0, 0))
+        self.assertEqual(hi_batch["risk_score"] - low_batch["risk_score"], 15)
+        self.assertIn("risk_warnings", hi_batch)
+
+        wf_text = (ROOT / "templates" / "ci" / "github-actions-pslc.yml").read_text(encoding="utf-8")
+        self.assertIn("uses: actions/checkout@v6", wf_text)
+        self.assertNotIn("uses: actions/checkout@v4", wf_text)
+
 
 if __name__ == "__main__":
     unittest.main()

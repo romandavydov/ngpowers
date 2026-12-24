@@ -68,7 +68,7 @@ jobs:
     # a dedicated self-hosted runner group, and a fail-closed GITHUB_ACTOR allowlist via env:.
     environment: ${{ inputs.target_env }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -103,6 +103,9 @@ jobs:
           ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
           TRIGGER_TYPE: ${{ inputs.trigger_type }}
         run: |
+          # Optional supply-chain gate before promotion (when build attestations are enabled):
+          #   gh attestation verify "oci://$IMAGE@$ARTIFACT_DIGEST" --owner "$GITHUB_REPOSITORY_OWNER"
+          #   or: cosign verify-attestation --type slsaprovenance "$IMAGE@$ARTIFACT_DIGEST"
           echo "Replace with deterministic digest promotion (e.g. crane/skopeo + rollout status) for $SERVICE_ID -> $TARGET_ENV ($ARTIFACT_DIGEST, mode=$TRIGGER_TYPE)"
 
       - name: Emit Zero-Install ReleaseVerdict v1 Artifact

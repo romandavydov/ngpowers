@@ -1,6 +1,6 @@
 # Unified Deployment & Rollout Protocol (CI-Agnostic & Runtime-Agnostic)
 
-Standardized 2-layer release, immutable artifact promotion, and automatic rollback workflow aligned with `pslc.environments.<env>.runtime_mode` (with fallback to `pslc.runtime.mode`: `kubernetes`, `docker_compose`, `docker_swarm`, `systemd` / bare-metal, `release_artifact`). Works uniformly across pull-based GitOps (ArgoCD/Flux) and push-based CI/CD (GitHub Actions, Gitea/Forgejo/GitVerse Actions, GitLab CI, Jenkins, Bitbucket Pipelines, or `custom_cli` for SourceCraft / Azure DevOps / enterprise CI).
+Standardized 2-layer release, immutable artifact promotion, and automatic rollback workflow aligned with `pslc.environments.<env>.runtime_mode` (fallback: `pslc.runtime.mode`: `kubernetes`, `docker_compose`, `docker_swarm`, `systemd` / bare-metal, `release_artifact`). It works uniformly across pull-based GitOps (ArgoCD/Flux) and push-based CI/CD (GitHub Actions, Gitea/Forgejo/GitVerse Actions, GitLab CI, Jenkins, Bitbucket Pipelines, or `custom_cli` for SourceCraft / Azure DevOps / enterprise CI).
 
 ---
 
@@ -40,21 +40,23 @@ Every production or staging rollout follows these 5 stages in exact order:
   - Promote the already-tested digest/artifact (`crane`/`skopeo` for OCI images, SHA-256 verification for binaries/packages) using **isolated fast-lane release runners/queues** so urgent prod releases and rollbacks never queue behind heavy build jobs.
   - Release tags (`vX.Y.Z`) are optional metadata labels applied to already-promoted commits, never triggers for redundant full rebuilds.
 
-### Stage 2 — Artifact Readiness Pre-Flight Gate (CRITICAL INVARIANT)
+### Stage 2 — Artifact Readiness & Provenance Pre-Flight Gate (CRITICAL INVARIANT)
 - **MUST NOT** update GitOps manifests, symlink targets (`current`), or server unit configs until the target artifact digest or checksum is verified present in the registry/artifact store.
-- On missing digest/checksum, **STOP** immediately before mutating target state.
+- When supply-chain attestations are enabled, verify SLSA provenance (`actions/attest@v4`) before promotion via `gh attestation verify` or `cosign verify-attestation` alongside `crane digest` / `skopeo inspect`.
+- On missing digest/checksum or failed attestation verification, **STOP** immediately before mutating target state.
 
 ### Stage 3 — NGPowers Pre-Deploy Risk, Error Budget & ACP Gate
 ```bash
-ngpowers change pre-deploy --service <service_id> --env prod --hitl-token HITL-... --json
+ngpowers change pre-deploy --service <service_id> --base <target_branch> --env prod --hitl-token HITL-... --json
 # Or integrated directly via the CI release bridge:
-ngpowers release promote --service <service_id> --env prod --digest sha256:... --sha <full_sha> --hitl-token HITL-... --wait --json
+ngpowers release promote --service <service_id> --base <target_branch> --env prod --digest sha256:... --sha <full_sha> --hitl-token HITL-... --wait --json
 ```
 - Exit `3` (`RELEASE_FREEZE`): Error budget exhausted; block feature releases (allow only rollbacks, reliability fixes, or security patches).
 - Exit `2` (`HITL`): High/Critical risk or prod policy requires explicit human approval token and verified rollback target.
 
 ### Stage 4 — Deterministic CI Runtime Apply & Bounded Rollout Watch
 Execute the runtime driver from **Layer 2** **inside the CI/CD job** with a bounded timeout (e.g., `180s`), checking process/pod readiness and passive health endpoints (`/healthz`, `/readyz` — strictly `NO SYNTHETIC IN PROD`).
+- Evaluate error rate and tail latency over a bounded soak window against the pre-release baseline; for low-traffic services, treat small request counts as inconclusive rather than forcing tight canary aborts. Automated rollbacks require expand-and-contract DB backward-compatibility.
 
 ### Stage 5 — `ReleaseVerdict v1` Emission, Auto-Ingest & Auto-Rollback
 Every release job emits `ReleaseVerdict v1` (`schema_version: "1.0"`) with **zero mandatory NGPowers install inside CI containers**, using either or both channels:
@@ -98,7 +100,7 @@ Implement the driver matching the target environment's effective `runtime_mode` 
 ## Reference CI Templates (`templates/ci/`)
 - `github-actions-pslc.yml` — Hardened `env:` inputs, protected environment, digest promote, zero-install `release-verdict.json` artifact + log marker.
 - `gitea-gitverse-release.yml` — Gitea / Forgejo / GitVerse Actions workflow emitting `NGP_RELEASE_VERDICT_V1`.
-- `gitlab-ci-pslc.yml` — Fast-lane `.ngpowers_release_promote` + legacy `.ngpowers_pslc_*` gate jobs.
+- `gitlab-ci-pslc.yml` — Preferred fast-lane `.ngpowers_release_promote` (zero-install digest promotion); legacy `.ngpowers_pslc_*` jobs remain only for in-runner `ngpowers` gate setups.
 - `jenkins-release-verdict.Jenkinsfile` — Parameterized promote/rollback pipeline archiving `release-verdict.json`.
 - `bitbucket-pipelines-release.yml` — Custom pipeline emitting `NGP_RELEASE_VERDICT_V1` in step logs.
 - `custom-cli-sourcecraft-azure.yml` — Shell-free `pslc.ci.custom_cli` configs for SourceCraft and Azure DevOps.

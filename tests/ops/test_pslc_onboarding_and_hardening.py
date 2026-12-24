@@ -1042,6 +1042,243 @@ class TestPslcOnboardingAndHardening(unittest.TestCase):
         self.assertEqual(svc_id, "billing-api")
         self.assertIn("billing.delta.md", delta_rel)
 
+    def test_change_risk_uncommitted_warnings_safe_verify_and_hitl_would_block(self) -> None:
+        from unittest import mock
+        from ngpowers.core import acp_gate
+
+        repo = self.tmp / "chg_hardening"
+        (repo / ".ngpowers").mkdir(parents=True)
+        _init_git_repo(repo, branch="main")
+        (repo / ".gitignore").write_text(".ngpowers/\n", encoding="utf-8")
+        (repo / "app.py").write_text("print('ok')\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "init")
+        db_path = str(repo / ".ngpowers" / "state.db")
+
+        # 1. Clean repo without --base/--files + unregistered service -> warnings & service_registered=False
+        clean_res = change_risk.assess_change_risk(
+            service_id="unregistered-svc",
+            target_env="prod",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        self.assertFalse(clean_res["service_registered"])
+        self.assertEqual(clean_res["changed_files_count"], 0)
+        self.assertTrue(any("No --base or --files provided" in w for w in clean_res["diff_warnings"]))
+        self.assertTrue(any("not registered in service_catalog" in w for w in clean_res["diff_warnings"]))
+
+        # 2. Uncommitted migration file detected automatically even without --base
+        (repo / "migrations").mkdir(parents=True)
+        (repo / "migrations" / "002_auth_idx.sql").write_text("CREATE INDEX idx_u ON users(id);\n", encoding="utf-8")
+        dirty_res = change_risk.assess_change_risk(
+            service_id="unregistered-svc",
+            target_env="prod",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        self.assertIn("migrations/002_auth_idx.sql", dirty_res["changed_files"])
+        dirty_factors = {f["factor"] for f in dirty_res["factors"]}
+        self.assertIn("high_risk_file_patterns", dirty_factors)
+
+        # 3. verify_post_deploy rejects shell metacharacters (never shell=True), respects target_env, warns on missing SLO
+        with mock.patch("ngpowers.ops.change_risk.subprocess.run") as mock_run:
+            bad_cmd = change_risk.verify_post_deploy(
+                service_id="unregistered-svc",
+                verify_cmd="echo ok; whoami",
+                observed_error_rate_pct=0.2,
+                observed_p99_ms=150.0,
+                project_root=str(repo),
+                db_path=db_path,
+                target_env="stage",
+            )
+            mock_run.assert_not_called()
+        self.assertFalse(bad_cmd["passed"])
+        self.assertEqual(bad_cmd["error_code"], "validation_failed")
+        self.assertIn("shell=False enforced", " ".join(bad_cmd["violations"]))
+        self.assertIn("--env stage", bad_cmd["recommended_rollback"])
+        self.assertTrue(any("slo.error_rate_pct" in w for w in bad_cmd["warnings"]))
+        self.assertTrue(any("slo.latency_p99_ms" in w for w in bad_cmd["warnings"]))
+
+        # 4. run_pre_deploy_gate clears would_block when a valid approved HITL token is supplied
+        service_lifecycle.upsert_service(
+            "hitl-svc",
+            owner="alice",
+            tier="tier0_critical",
+            criticality="critical",
+            rollback_plan_ref="docs/rollback.md",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        req = acp_gate.evaluate_acp_action(
+            actor_role="agent",
+            action="deploy",
+            target_resource="hitl-svc",
+            target_env="prod",
+            rollback_plan="docs/rollback.md",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        tok = req["approval_token"]
+        acp_gate.approve_hitl_token(tok, approver="alice", project_root=str(repo), db_path=db_path)
+        gate_ok = change_risk.run_pre_deploy_gate(
+            services=["hitl-svc"],
+            base_ref="main",
+            target_env="prod",
+            hitl_token=tok,
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        self.assertEqual(gate_ok["exit_code"], 0)
+        self.assertEqual(gate_ok["recommended_mode"], "HITL_APPROVED")
+        self.assertFalse(gate_ok["would_block"])
+
+    def test_change_risk_porcelain_parsing_ignored_dirs_batch_hitl_and_facades(self) -> None:
+        from ngpowers.core import acp_gate
+        from ngpowers.ops import release_bridge
+
+        # 1. Clean repo WITHOUT .gitignore containing .ngpowers/state.db ignores .ngpowers/
+        repo = self.tmp / "porcelain_edge"
+        (repo / ".ngpowers").mkdir(parents=True)
+        _init_git_repo(repo, branch="main")
+        (repo / "services" / "orders").mkdir(parents=True)
+        (repo / "services" / "orders" / "retry.py").write_text("x = 1\n", encoding="utf-8")
+        (repo / "guard.py").write_text("y = 1\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "initial")
+        db_path = str(repo / ".ngpowers" / "state.db")
+
+        clean_res = change_risk.assess_change_risk(
+            service_id="orders-edge",
+            target_env="prod",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        self.assertEqual(clean_res["changed_files"], [])
+        self.assertEqual(clean_res["changed_files_count"], 0)
+        self.assertTrue(any("No --base or --files provided" in w for w in clean_res["diff_warnings"]))
+
+        # 2. Unstaged modification (" M services/orders/retry.py") strips XY prefix cleanly and matches hotspot
+        pslc_bridge.emit_ops_feedback(
+            incident_id="INC-EDGE-1",
+            service_id="orders-edge",
+            category="reliability_risk",
+            summary="Retry hotspot",
+            affected_files=["services/orders/retry.py"],
+            project_root=str(repo),
+            db_path=db_path,
+            _emit_exchange=False,
+        )
+        (repo / "services" / "orders" / "retry.py").write_text("x = 2\n", encoding="utf-8")
+
+        # 3. Staged rename (git mv) yields target path auth/new_guard.py (no " -> ") and triggers high-risk pattern
+        (repo / "auth").mkdir(parents=True)
+        _git(repo, "mv", "guard.py", "auth/new_guard.py")
+
+        edge_res = change_risk.assess_change_risk(
+            service_id="orders-edge",
+            target_env="prod",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        self.assertIn("services/orders/retry.py", edge_res["changed_files"])
+        self.assertIn("auth/new_guard.py", edge_res["changed_files"])
+        self.assertTrue(all(" -> " not in f for f in edge_res["changed_files"]))
+        self.assertTrue(all(not f.startswith("M ") for f in edge_res["changed_files"]))
+        self.assertIn("services/orders/retry.py", edge_res["matched_hotspots"])
+        edge_factors = {f["factor"] for f in edge_res["factors"]}
+        self.assertIn("incident_hotspot_overlap", edge_factors)
+        self.assertIn("high_risk_file_patterns", edge_factors)
+
+        # 4. Multi-service HITL scope binding rejects single-service token and accepts batch:<s1>+<N-1> token
+        for svc in ("svc-a", "svc-b"):
+            service_lifecycle.upsert_service(
+                svc,
+                owner="alice",
+                tier="tier0_critical",
+                criticality="critical",
+                rollback_plan_ref="docs/rollback.md",
+                project_root=str(repo),
+                db_path=db_path,
+            )
+        single_req = acp_gate.evaluate_acp_action(
+            actor_role="agent",
+            action="deploy",
+            target_resource="svc-a",
+            target_env="prod",
+            rollback_plan="docs/rollback.md",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        single_tok = single_req["approval_token"]
+        acp_gate.approve_hitl_token(single_tok, approver="alice", project_root=str(repo), db_path=db_path)
+
+        rej_gate = change_risk.run_pre_deploy_gate(
+            services=["svc-a", "svc-b"],
+            base_ref="main",
+            target_env="prod",
+            hitl_token=single_tok,
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        self.assertEqual(rej_gate["exit_code"], 2)
+        self.assertTrue(rej_gate["blocked"])
+
+        batch_req = acp_gate.evaluate_acp_action(
+            actor_role="agent",
+            action="deploy",
+            target_resource="batch:svc-a+1",
+            target_env="prod",
+            params={"services": ["svc-a", "svc-b"]},
+            rollback_plan="docs/rollback.md",
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        batch_tok = batch_req["approval_token"]
+        acp_gate.approve_hitl_token(batch_tok, approver="alice", project_root=str(repo), db_path=db_path)
+
+        ok_gate = change_risk.run_pre_deploy_gate(
+            services=["svc-a", "svc-b"],
+            base_ref="main",
+            target_env="prod",
+            hitl_token=batch_tok,
+            project_root=str(repo),
+            db_path=db_path,
+        )
+        self.assertEqual(ok_gate["exit_code"], 0)
+        self.assertEqual(ok_gate["recommended_mode"], "HITL_APPROVED")
+        self.assertFalse(ok_gate["would_block"])
+
+        # 5. Facades re-export expected public symbols
+        for name in (
+            "HIGH_RISK_FILE_PATTERNS",
+            "TIER_WEIGHTS",
+            "_git_changed_files_in_repo",
+            "_detect_git_changed_files_detailed",
+            "_detect_git_changed_files",
+            "_match_hotspots",
+            "assess_change_risk",
+            "run_pre_deploy_gate",
+            "verify_post_deploy",
+            "run_post_deploy_gate",
+        ):
+            self.assertTrue(hasattr(change_risk, name), f"Missing facade symbol change_risk.{name}")
+        for name in (
+            "VALID_BATCH_MODES",
+            "triage_ci_logs",
+            "_load_provider",
+            "watch_release",
+            "_is_valid_run_ref",
+            "_consume_hitl_token",
+            "_execute_release_action",
+            "promote_release",
+            "promote_batch_release",
+            "rollback_release",
+            "release_status",
+            "release_doctor",
+            "release_ingest_file",
+        ):
+            self.assertTrue(hasattr(release_bridge, name), f"Missing facade symbol release_bridge.{name}")
+
 
 if __name__ == "__main__":
     unittest.main()
