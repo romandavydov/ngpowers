@@ -27,6 +27,7 @@ PLANNING_TASK_STATUSES = ("backlog", "proposed", "approved", "planned", "draft")
 NON_EXECUTION_TASK_STATUSES = INACTIVE_TASK_STATUSES + PLANNING_TASK_STATUSES
 
 VALID_ITEM_TYPES = ("initiative", "epic", "task", "bug", "spike")
+VALID_EFFORT_MODES = ("manual", "mixed", "ai_assisted")
 
 VALID_RELATION_TYPES = ("blocks", "depends_on", "relates_to", "duplicates")
 
@@ -244,6 +245,7 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         external_key="",
         spec_path="",
         status="",
+        effort_mode="",
     ):
         task_id = validate_safe_identifier(task_id, "task_id")
         norm_type = str(item_type or "").strip().lower()
@@ -252,6 +254,9 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         norm_status = str(status or "").strip().lower()
         if norm_status and norm_status not in VALID_TASK_STATUSES:
             raise ValueError(f"Invalid task status '{status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}")
+        norm_effort = str(effort_mode or "").strip().lower()
+        if norm_effort and norm_effort not in VALID_EFFORT_MODES:
+            raise ValueError(f"Invalid effort_mode '{effort_mode}'. Expected one of: {', '.join(VALID_EFFORT_MODES)}")
 
         existing_row = self.run_query(
             "SELECT task_id, status FROM tasks WHERE task_id = ? LIMIT 1;",
@@ -261,14 +266,15 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         existed = existing_row is not None
         insert_type = norm_type or "task"
         insert_status = norm_status or "active"
+        insert_effort = norm_effort or "mixed"
         planning_placeholders = ", ".join(f"'{s}'" for s in PLANNING_TASK_STATUSES)
         query = f"""
         INSERT INTO tasks (
             task_id, branch_name, status, track, accountable_human, owner_role, sdd_spec_id,
-            item_type, parent_id, title, service_id, external_key, spec_path,
+            item_type, parent_id, title, service_id, external_key, spec_path, effort_mode,
             created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(task_id) DO UPDATE SET
             branch_name = CASE
                 WHEN LOWER(COALESCE(tasks.branch_name, '')) IN ('', 'main', 'master', 'develop', 'dev', 'trunk', 'head')
@@ -291,14 +297,15 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
             service_id = CASE WHEN excluded.service_id != '' THEN excluded.service_id ELSE tasks.service_id END,
             external_key = CASE WHEN excluded.external_key != '' THEN excluded.external_key ELSE tasks.external_key END,
             spec_path = CASE WHEN excluded.spec_path != '' THEN excluded.spec_path ELSE tasks.spec_path END,
+            effort_mode = CASE WHEN ? != '' THEN ? ELSE COALESCE(NULLIF(tasks.effort_mode, ''), 'mixed') END,
             updated_at = CURRENT_TIMESTAMP;
         """
         self.run_query(
             query,
             (
                 task_id, branch_name, insert_status, track, accountable_human, owner_role, sdd_spec_id,
-                insert_type, parent_id, title, service_id, external_key, spec_path,
-                norm_status, norm_status, norm_type, norm_type,
+                insert_type, parent_id, title, service_id, external_key, spec_path, insert_effort,
+                norm_status, norm_status, norm_type, norm_type, norm_effort, norm_effort,
             ),
             commit=True,
         )
@@ -626,7 +633,7 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
             )
         return task_id
 
-    def update_phase(self, task_id, phase, status=None):
+    def update_phase(self, task_id, phase, status=None, effort_mode=None):
         norm_status = None
         if status is not None:
             norm_status = str(status).strip().lower()
@@ -634,20 +641,43 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
                 raise ValueError(
                     f"Invalid task status '{status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}"
                 )
+        norm_effort = None
+        if effort_mode is not None:
+            norm_effort = str(effort_mode).strip().lower()
+            if norm_effort not in VALID_EFFORT_MODES:
+                raise ValueError(
+                    f"Invalid effort_mode '{effort_mode}'. Expected one of: {', '.join(VALID_EFFORT_MODES)}"
+                )
         task_id = self._require_initialized_task(task_id)
+        updates = ["current_phase = ?"]
+        params = [phase]
         if norm_status is not None:
-            query = "UPDATE tasks SET current_phase = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;"
-            self.run_query(query, (phase, norm_status, task_id), commit=True)
-            self._record_phase_entry(task_id, phase)
-            return {
-                "status": "success",
-                "message": f"Task {task_id} moved to phase {phase} (status={norm_status}).",
-                "phase": phase,
-                "task_status": norm_status,
-            }
-        query = "UPDATE tasks SET current_phase = ?, updated_at = CURRENT_TIMESTAMP WHERE task_id = ?;"
-        self.run_query(query, (phase, task_id), commit=True)
+            updates.append("status = ?")
+            params.append(norm_status)
+        if norm_effort is not None:
+            updates.append("effort_mode = ?")
+            params.append(norm_effort)
+        updates.append("updated_at = CURRENT_TIMESTAMP")
+        params.append(task_id)
+        query = f"UPDATE tasks SET {', '.join(updates)} WHERE task_id = ?;"
+        self.run_query(query, tuple(params), commit=True)
         self._record_phase_entry(task_id, phase)
+        if norm_status is not None or norm_effort is not None:
+            details = []
+            if norm_status is not None:
+                details.append(f"status={norm_status}")
+            if norm_effort is not None:
+                details.append(f"effort_mode={norm_effort}")
+            res = {
+                "status": "success",
+                "message": f"Task {task_id} moved to phase {phase} ({', '.join(details)}).",
+                "phase": phase,
+            }
+            if norm_status is not None:
+                res["task_status"] = norm_status
+            if norm_effort is not None:
+                res["effort_mode"] = norm_effort
+            return res
         return {"status": "success", "message": f"Task {task_id} moved to phase {phase}."}
 
     def write_handoff(self, task_id, sender, recipient, action, payload_data):
@@ -1297,8 +1327,8 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
             print(f"Warning: Could not auto-heal artifact_dir for {task_id}: {exc}", file=sys.stderr)
         return {"status": "success", "artifact_dir": fallback_dir}
 
-    def update_task_state(self, task_id, phase=None, status=None):
-        """Update phase and/or status for a task."""
+    def update_task_state(self, task_id, phase=None, status=None, effort_mode=None):
+        """Update phase, status, and/or effort_mode for a task."""
         updates = []
         params = []
         if phase is not None:
@@ -1307,6 +1337,14 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         if status is not None:
             updates.append("status = ?")
             params.append(status)
+        if effort_mode is not None:
+            norm_effort = str(effort_mode).strip().lower()
+            if norm_effort not in VALID_EFFORT_MODES:
+                raise ValueError(
+                    f"Invalid effort_mode '{effort_mode}'. Expected one of: {', '.join(VALID_EFFORT_MODES)}"
+                )
+            updates.append("effort_mode = ?")
+            params.append(norm_effort)
         if not updates:
             return {"status": "success", "message": "No changes requested"}
         task_id = self._require_initialized_task(task_id)
@@ -1563,6 +1601,7 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         description="",
         constraints_text="",
         acceptance_criteria="",
+        effort_mode="",
     ):
         """Atomically allocate an ID (or validate an explicit one) and insert a unified work item into tasks."""
         norm_type = str(item_type or "task").strip().lower()
@@ -1571,6 +1610,10 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         norm_status = str(status or "planned").strip().lower()
         if norm_status not in VALID_TASK_STATUSES:
             raise ValueError(f"Invalid task status '{status}'. Expected one of: {', '.join(VALID_TASK_STATUSES)}")
+        norm_effort = str(effort_mode or "").strip().lower()
+        if norm_effort and norm_effort not in VALID_EFFORT_MODES:
+            raise ValueError(f"Invalid effort_mode '{effort_mode}'. Expected one of: {', '.join(VALID_EFFORT_MODES)}")
+        eff_effort = norm_effort or "mixed"
         clean_parent = validate_safe_identifier(parent_id, "parent_id") if str(parent_id or "").strip() else ""
         clean_explicit_id = validate_safe_identifier(task_id, "task_id") if str(task_id or "").strip() else ""
 
@@ -1618,9 +1661,9 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
                     accountable_human, owner_role, sdd_spec_id,
                     item_type, parent_id, title, description, constraints_text,
                     acceptance_criteria, service_id, external_key,
-                    wave, spec_path, backlog_item_id, created_at, updated_at
+                    wave, spec_path, backlog_item_id, effort_mode, created_at, updated_at
                 )
-                VALUES (?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+                VALUES (?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
                 """,
                 (
                     allocated_id,
@@ -1640,6 +1683,7 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
                     int(wave) if wave is not None else None,
                     str(spec_path or "").strip(),
                     str(backlog_item_id or "").strip(),
+                    eff_effort,
                 ),
             )
             cur.execute(
@@ -1663,6 +1707,7 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
             "item_type": norm_type,
             "parent_id": clean_parent,
             "item_status": norm_status,
+            "effort_mode": eff_effort,
             "title": str(title or "").strip(),
             "description": str(description or "").strip(),
             "constraints_text": str(constraints_text or "").strip(),
@@ -2374,6 +2419,7 @@ def main():
     p_init.add_argument("--external-key", default="")
     p_init.add_argument("--spec-path", default="")
     p_init.add_argument("--status", default="", choices=["", *VALID_TASK_STATUSES])
+    p_init.add_argument("--effort-mode", dest="effort_mode", default="", choices=["", *VALID_EFFORT_MODES])
 
     p_citem = subparsers.add_parser("create-item", parents=[common_parent])
     p_citem.add_argument("--type", dest="item_type", default="task", choices=list(VALID_ITEM_TYPES))
@@ -2390,6 +2436,7 @@ def main():
     p_citem.add_argument("--owner", default="")
     p_citem.add_argument("--role", default="")
     p_citem.add_argument("--task-id", default="")
+    p_citem.add_argument("--effort-mode", dest="effort_mode", default="", choices=["", *VALID_EFFORT_MODES])
 
     p_cchild = subparsers.add_parser("create-children", parents=[common_parent])
     p_cchild.add_argument("--parent", required=True)
@@ -2424,6 +2471,7 @@ def main():
     p_phase.add_argument("--task", required=True)
     p_phase.add_argument("--phase", type=int, required=True)
     p_phase.add_argument("--status", default=None, choices=list(VALID_TASK_STATUSES), help="Optional task status (e.g. in_progress, plan_done, verify_done, completed)")
+    p_phase.add_argument("--effort-mode", dest="effort_mode", default=None, choices=list(VALID_EFFORT_MODES), help="Optional effort mode (manual|mixed|ai_assisted)")
 
     p_hand = subparsers.add_parser("write-handoff", parents=[common_parent])
     p_hand.add_argument("--task", required=True)
@@ -2568,6 +2616,7 @@ def main():
                 external_key=getattr(args, "external_key", ""),
                 spec_path=getattr(args, "spec_path", ""),
                 status=getattr(args, "status", ""),
+                effort_mode=getattr(args, "effort_mode", ""),
             )
         elif args.command == "create-item":
             res = db.create_item(
@@ -2585,6 +2634,7 @@ def main():
                 accountable_human=args.owner,
                 owner_role=args.role,
                 task_id=args.task_id,
+                effort_mode=getattr(args, "effort_mode", ""),
             )
         elif args.command == "create-children":
             if args.items_file:
@@ -2618,7 +2668,7 @@ def main():
         elif args.command == "cancel-item":
             res = db.cancel_item(args.task, reason=args.reason)
         elif args.command == "update-phase":
-            res = db.update_phase(args.task, args.phase, status=args.status)
+            res = db.update_phase(args.task, args.phase, status=args.status, effort_mode=getattr(args, "effort_mode", None))
         elif args.command == "write-handoff":
             if os.path.exists(args.payload):
                 with open(args.payload, 'r', encoding='utf-8') as f:

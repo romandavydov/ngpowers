@@ -256,6 +256,20 @@ def evaluate_orr(
     if not c7_pass:
         blocking_gaps.append(f"Service has {crit_debt_cnt} unresolved critical incident(s)/problem(s).")
 
+    # Advisory (non-blocking): flag overdue No-AI drills on high-tier services
+    if is_high_tier:
+        try:
+            from ngpowers.ops.drill_tracker import get_compliance_status
+
+            drill_st = get_compliance_status(service_id=service_id, project_root=root, db_path=resolved_db)
+            if drill_st.get("overdue_drill"):
+                warnings.append(
+                    f"High-tier service '{service_id}' has an overdue No-AI emergency drill; "
+                    f"run 'ngpowers drill record --type no_ai_drill --service {service_id} ...'."
+                )
+        except Exception:
+            pass
+
     score = sum(c["weight"] for c in checks if c["passed"])
     passed = len(blocking_gaps) == 0 and score >= (85 if strict else 70)
     orr_status = "passed" if passed else "failed"

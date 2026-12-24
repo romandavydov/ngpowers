@@ -92,9 +92,12 @@ ngpowers knowledge review --id KM-INC-100 --reviewer alice --json
 # Анти-деградация навыков (No-AI учения) и экспорт метрик PSLC + DORA
 ngpowers drill record --type no_ai_drill --engineer alice --service checkout-svc --scenario DRILL-REDIS-FAILOVER --outcome passed --json
 ngpowers drill status --json
+ngpowers drill list --service checkout-svc --limit 10 --json
 ngpowers metrics export --format html --output .ngpowers/reports/pslc_dora.html
 
 # Day N: безопасный вывод сервиса из эксплуатации (блокируется при наличии потребителей или открытых инцидентов)
 ngpowers service deprecate --service checkout-svc --sunset-plan docs/sunset.md --json
 ngpowers service decommission --service checkout-svc --json
 ```
+
+Навык: `ngpowers-pslc-drills` — No-AI учения GameDay, steady-state/abort-контракты и квоты ручных задач.

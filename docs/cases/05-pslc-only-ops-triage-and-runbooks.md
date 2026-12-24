@@ -92,9 +92,12 @@ ngpowers knowledge review --id KM-INC-100 --reviewer alice --json
 # Skill-atrophy prevention (No-AI Drills) and PSLC + DORA metrics export
 ngpowers drill record --type no_ai_drill --engineer alice --service checkout-svc --scenario DRILL-REDIS-FAILOVER --outcome passed --json
 ngpowers drill status --json
+ngpowers drill list --service checkout-svc --limit 10 --json
 ngpowers metrics export --format html --output .ngpowers/reports/pslc_dora.html
 
 # Day N: safe service sunset (blocked if active consumers or open incidents exist)
 ngpowers service deprecate --service checkout-svc --sunset-plan docs/sunset.md --json
 ngpowers service decommission --service checkout-svc --json
 ```
+
+Skill guide: `ngpowers-pslc-drills` — No-AI GameDays, steady-state/abort contracts, and manual task quotas.

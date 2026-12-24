@@ -363,8 +363,11 @@ class TestPSLCv2FullServiceLifecycle(unittest.TestCase):
         metric_names = {m["name"] for m in otlp["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]}
         self.assertIn("ngpowers.pslc.acp_autonomous_allow_pct", metric_names)
         self.assertIn("ngpowers.pslc.orr_ready_services_pct", metric_names)
+        self.assertIn("ngpowers.pslc.manual_task_quota_pct", metric_names)
+        self.assertIn("ngpowers.pslc.no_ai_drill_overdue", metric_names)
         html_out = metrics_exporter.to_html_report(met)
         self.assertIn("AI-PSLC Operational Health", html_out)
+        self.assertIn("Manual Task Quota", html_out)
 
         # Declarative YAML flows for Day 0, Day 1, and Day 2 load and start cleanly
         fe = flow_engine.FlowEngine(project_root=self.proj, db_path=self.db_path)

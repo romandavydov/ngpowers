@@ -739,9 +739,14 @@ def execute_module(target: str, script_args: list, display_cmd: Optional[str] = 
     if not is_help_call and os.path.isdir(os.path.join(project_root, ".ngpowers")):
         if leaf != "acp_gate":
             try:
-                from ngpowers.core.acp_gate import is_kill_switch_active, is_mutating_script_call
+                from ngpowers.core.acp_gate import (
+                    extract_target_env_from_args,
+                    is_kill_switch_active,
+                    is_mutating_script_call,
+                )
                 if is_mutating_script_call(target, forwarded_args):
-                    ks = is_kill_switch_active(project_root=project_root)
+                    target_env = extract_target_env_from_args(forwarded_args)
+                    ks = is_kill_switch_active(target_env=target_env, project_root=project_root)
                     if ks:
                         orig_stderr = sys.stderr
                         orig_stderr.write(

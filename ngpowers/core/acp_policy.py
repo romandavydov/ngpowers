@@ -66,6 +66,19 @@ def _normalize_kill_scope(scope: str) -> str:
     return "global" if norm.lower() in ("global", "all", "*") else norm
 
 
+def extract_target_env_from_args(args) -> str:
+    """Extract normalized --env target environment value from CLI/MCP argv tokens."""
+    tokens = [str(a) for a in (args or [])]
+    for idx, tok in enumerate(tokens):
+        if tok == "--env" and idx + 1 < len(tokens):
+            nxt = tokens[idx + 1].strip()
+            if nxt and not nxt.startswith("-"):
+                return nxt.lower()
+        elif tok.startswith("--env="):
+            return tok.split("=", 1)[1].strip().lower()
+    return ""
+
+
 def is_disallowed_approver(approver: str) -> bool:
     """Return True when the approver identity is a known automated agent placeholder."""
     return (approver or "").strip().lower() in _AGENT_APPROVER_NAMES

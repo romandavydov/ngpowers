@@ -12,7 +12,11 @@ import time
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from ngpowers.cli.catalog import build_command_aliases, normalize_alias_args
-from ngpowers.core.acp_gate import is_kill_switch_active, is_mutating_script_call
+from ngpowers.core.acp_gate import (
+    extract_target_env_from_args,
+    is_kill_switch_active,
+    is_mutating_script_call,
+)
 from ngpowers.core.config import bootstrap_framework_paths, get_framework_version, get_project_root, load_profile
 from ngpowers.core.state_db import StateDB, resolve_db_path
 from ngpowers.core.telemetry import get_telemetry
@@ -258,7 +262,8 @@ def ngpowers_cli(command: str, args: Optional[List[str]] = None) -> str:
 
     if is_mutating:
         try:
-            ks = is_kill_switch_active(project_root=root)
+            target_env = extract_target_env_from_args(raw_args)
+            ks = is_kill_switch_active(target_env=target_env, project_root=root)
             if ks:
                 return f"ACP BLOCKED (Kill-Switch active for scope '{ks['scope']}'): {ks['reason']}"
         except Exception:

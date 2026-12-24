@@ -973,7 +973,13 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="ops",
         summary="Track game-day resilience drills and skill retention checks",
         module="ngpowers.ops.drill_tracker",
-        examples=("ngpowers drill --help",),
+        usage="ngpowers drill <record|status|list> [--type no_ai_drill|manual_task|ai_assisted_task] [--engineer NAME] [--service ID] [--scenario TEXT] [--outcome passed|partial|failed] [--window-days N] [--json]",
+        examples=(
+            "ngpowers drill status --json",
+            "ngpowers drill status --service orders-api --window-days 30 --json",
+            "ngpowers drill record --type no_ai_drill --engineer alice --service orders-api --scenario DRILL-REDIS-FAILOVER --outcome passed --json",
+            "ngpowers drill list --service orders-api --limit 10 --json",
+        ),
     ),
     CommandSpec(
         name="knowledge",

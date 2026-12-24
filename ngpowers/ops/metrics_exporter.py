@@ -548,6 +548,8 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "open_ops_feedback_count": int(open_fb_row[0]) if open_fb_row else 0,
             "manual_task_quota_pct": float(drill_info.get("manual_task_pct", 100.0)),
             "no_ai_drill_overdue": bool(drill_info.get("overdue_drill", False)),
+            "no_ai_drills_passed": int(drill_info.get("no_ai_drills_passed", 0)),
+            "has_drill_task_data": bool(drill_info.get("has_task_data", False)),
         },
         "product": {
             "open_signals_count": int(open_sig_row[0]) if open_sig_row else 0,
@@ -615,6 +617,8 @@ def to_otlp_json(metrics: Dict[str, Any]) -> Dict[str, Any]:
         _gauge("ngpowers.pslc.incident_recurrence_rate_pct", "%", pslc.get("incident_recurrence_rate_pct", 0.0)),
         _gauge("ngpowers.pslc.orr_ready_services_pct", "%", pslc.get("orr_ready_services_pct", 100.0)),
         _gauge("ngpowers.pslc.open_problems_count", "{problem}", pslc.get("open_problems_count", 0)),
+        _gauge("ngpowers.pslc.manual_task_quota_pct", "%", pslc.get("manual_task_quota_pct", 100.0)),
+        _gauge("ngpowers.pslc.no_ai_drill_overdue", "{flag}", 1.0 if pslc.get("no_ai_drill_overdue", False) else 0.0),
         _gauge("ngpowers.delegation.rate_pct", "%", deleg.get("delegation_rate_pct", 100.0)),
         _gauge("ngpowers.delegation.total_handoffs", "{handoff}", deleg.get("total_handoffs", 0)),
         _gauge(
@@ -704,6 +708,8 @@ def to_html_report(metrics: Dict[str, Any]) -> str:
         f"<div class='card'><div>Knowledge Freshness</div><div class='val'>{p.get('knowledge_freshness_pct', 100)}%</div></div>"
         f"<div class='card'><div>ORR Ready Services</div><div class='val'>{p.get('orr_ready_services_pct', 100)}%</div></div>"
         f"<div class='card'><div>Incident Recurrence</div><div class='val'>{p.get('incident_recurrence_rate_pct', 0)}%</div></div>"
+        f"<div class='card'><div>Manual Task Quota</div><div class='val'>{p.get('manual_task_quota_pct', 100.0)}%</div></div>"
+        f"<div class='card'><div>No-AI Drill</div><div class='val'>{'Overdue' if p.get('no_ai_drill_overdue', False) else 'OK'}</div></div>"
         "</div><h2>Context &amp; Harness Health</h2><div class='grid'>"
         f"<div class='card'><div>Turn-0 Overhead</div><div class='val'>{ch.get('turn0_estimated_tokens', 0)} tok</div></div>"
         f"<div class='card'><div>MCP Mode</div><div class='val'>{html_lib.escape(str(ch.get('mcp_mode', 'off')))} ({ch.get('mcp_estimated_tool_count', 0)})</div></div>"

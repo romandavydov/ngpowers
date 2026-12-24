@@ -335,6 +335,57 @@ class TestACPGate(unittest.TestCase):
             else:
                 os.environ["PROJECT_ROOT"] = old_proj
 
+    def test_extract_target_env_and_scoped_stage_kill_switch_on_cli_and_mcp(self):
+        import subprocess
+        from unittest import mock
+        from ngpowers.mcp import server as mcp_server
+
+        self.assertEqual(acp_gate.extract_target_env_from_args(["--env", "stage"]), "stage")
+        self.assertEqual(acp_gate.extract_target_env_from_args(["--env=STAGE"]), "stage")
+        self.assertEqual(acp_gate.extract_target_env_from_args(["--task", "T-1"]), "")
+        self.assertEqual(acp_gate.extract_target_env_from_args(["--env", "--json"]), "")
+
+        acp_gate.revoke_kill_switch(scope="stage", reason="Stage GameDay", project_root=self.proj)
+        env = {**os.environ, "FRAMEWORK_ROOT": str(ROOT), "PROJECT_ROOT": self.proj, "PYTHONPATH": str(ROOT)}
+        old_proj = os.environ.get("PROJECT_ROOT")
+        os.environ["PROJECT_ROOT"] = self.proj
+        try:
+            # CLI blocks mutating command targeting --env stage
+            blk_cli = subprocess.run(
+                [sys.executable, "-m", "ngpowers", "incident", "open", "--service", "orders-api", "--env", "stage", "--title", "test"],
+                cwd=self.proj, env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(blk_cli.returncode, 0)
+            self.assertIn("ACP BLOCKED", blk_cli.stderr)
+
+            # CLI allows mutating command targeting --env local
+            ok_local = subprocess.run(
+                [sys.executable, "-m", "ngpowers", "incident", "open", "--service", "orders-api", "--env", "local", "--title", "local-ok"],
+                cwd=self.proj, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(ok_local.returncode, 0, ok_local.stderr)
+
+            # MCP blocks --env stage, allows --env local and non-env commands
+            with mock.patch.object(mcp_server, "get_project_root", return_value=self.proj):
+                blk_mcp = mcp_server.ngpowers_cli("incident", ["open", "--service", "orders-api", "--env", "stage", "--title", "test"])
+                self.assertIn("ACP BLOCKED", blk_mcp)
+                fake_ok = subprocess.CompletedProcess(args=[], returncode=0, stdout='{"ok": true}', stderr="")
+                with mock.patch.object(mcp_server.subprocess, "run", return_value=fake_ok):
+                    self.assertEqual(
+                        mcp_server.ngpowers_cli("incident", ["open", "--service", "orders-api", "--env", "local", "--title", "ok"]),
+                        '{"ok": true}',
+                    )
+                    self.assertEqual(
+                        mcp_server.ngpowers_cli("checkpoint", ["--task", "T-1"]),
+                        '{"ok": true}',
+                    )
+        finally:
+            acp_gate.restore_kill_switch(scope="stage", project_root=self.proj)
+            if old_proj is None:
+                os.environ.pop("PROJECT_ROOT", None)
+            else:
+                os.environ["PROJECT_ROOT"] = old_proj
+
 
 if __name__ == "__main__":
     unittest.main()
