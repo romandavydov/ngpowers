@@ -295,25 +295,118 @@ def _is_git_backed_component(comp_abs: str, project_root: str) -> bool:
     return False
 
 
-def _path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:
+def _derive_repo_prefix(
+    wt_abs: str,
+    project_root: str,
+    repo_dir: str = "",
+    cfg: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Derive a polyrepo relative prefix (e.g. 'quant-sdk') for a worktree path, or '' for monorepo."""
+    root_abs = os.path.abspath(project_root) if project_root else ""
+    if repo_dir:
+        rd_clean = str(repo_dir).strip()
+        if rd_clean and rd_clean not in (".", "./", ".\\"):
+            if os.path.isabs(rd_clean):
+                if root_abs and _is_within(rd_clean, root_abs):
+                    rel = normalize_rel_path(os.path.relpath(rd_clean, root_abs)).rstrip("/")
+                    if rel and rel != "." and not rel.startswith(".."):
+                        return rel
+            else:
+                rel = normalize_rel_path(rd_clean).rstrip("/")
+                if rel and rel != "." and not rel.startswith(".."):
+                    return rel
+
+    if not wt_abs or not root_abs:
+        return ""
+    wt_norm_abs = os.path.abspath(wt_abs)
+    wt_cfg = (cfg or {}).get("worktrees") if isinstance((cfg or {}).get("worktrees"), dict) else {}
+    ws_rel = str(wt_cfg.get("workspace_dir") or ".ngpowers/workspaces").strip()
+    ws_abs = ws_rel if os.path.isabs(ws_rel) else os.path.join(root_abs, ws_rel)
+    if not _is_within(wt_norm_abs, ws_abs):
+        return ""
+
+    try:
+        rel_in_ws = normalize_rel_path(os.path.relpath(wt_norm_abs, ws_abs)).rstrip("/")
+    except ValueError:
+        return ""
+    ws_parts = [p for p in rel_in_ws.split("/") if p and p != "."]
+    if len(ws_parts) < 2:
+        return ""
+    wt_base = ws_parts[-1]
+
+    root_has_git = _has_git_root(root_abs)
+    try:
+        for comp in resolve_component_paths(root_abs):
+            comp_abs = comp.get("abs_path") or ""
+            comp_name = str(comp.get("name") or "").strip()
+            comp_is_nested_repo = bool(comp_abs) and os.path.exists(os.path.join(comp_abs, ".git"))
+            if root_has_git and not comp_is_nested_repo:
+                continue
+            comp_rel = ""
+            if comp_abs and _is_within(comp_abs, root_abs):
+                comp_rel = normalize_rel_path(os.path.relpath(comp_abs, root_abs)).rstrip("/")
+            if comp_rel and comp_rel != ".":
+                if rel_in_ws.endswith("/" + comp_rel) or (
+                    comp_is_nested_repo and os.path.basename(comp_rel) == wt_base
+                ):
+                    return comp_rel
+            if comp_name and comp_name == wt_base and os.path.isdir(os.path.join(root_abs, wt_base)):
+                return wt_base
+    except Exception:
+        pass
+
+    cand_dir = os.path.join(root_abs, wt_base)
+    if os.path.isdir(cand_dir) and os.path.exists(os.path.join(cand_dir, ".git")):
+        return wt_base
+    return ""
+
+
+def _single_path_matches_pattern(cand: str, pat: str) -> bool:
+    """Match a single normalized POSIX path against one normalized scope pattern."""
+    pat_clean = pat.rstrip("/")
+    if not pat_clean:
+        return False
+    if cand == pat_clean or cand.startswith(pat_clean + "/"):
+        return True
+    if fnmatch.fnmatch(cand, pat) or fnmatch.fnmatch(cand, pat_clean):
+        return True
+    if "**/" in pat:
+        trimmed = pat.replace("**/", "")
+        if fnmatch.fnmatch(cand, trimmed) or fnmatch.fnmatch(os.path.basename(cand), trimmed):
+            return True
+    return False
+
+
+def _path_matches_scope(
+    rel_posix: str,
+    patterns: Sequence[str],
+    repo_prefix: str = "",
+    project_name: str = "",
+) -> bool:
     """Match a worktree-relative POSIX path against explicit file, prefix, or glob patterns."""
     norm = normalize_rel_path(rel_posix)
     if not norm:
         return False
-    base = os.path.basename(norm)
+    rp = normalize_rel_path(repo_prefix).rstrip("/") if repo_prefix else ""
+    pn = normalize_rel_path(project_name).strip("/") if project_name else ""
+
+    candidates = [norm]
+    if rp and norm != rp and not norm.startswith(rp + "/"):
+        candidates.append(f"{rp}/{norm}")
+    repo_scoped_candidates = [c for c in candidates if rp and (c == rp or c.startswith(rp + "/"))]
+
     for raw in patterns or ():
         pat = normalize_rel_path(raw)
         if not pat:
             continue
-        pat_clean = pat.rstrip("/")
-        if norm == pat_clean or norm.startswith(pat_clean + "/"):
+        if any(_single_path_matches_pattern(cand, pat) for cand in candidates):
             return True
-        if fnmatch.fnmatch(norm, pat) or fnmatch.fnmatch(norm, pat_clean):
-            return True
-        if "**/" in pat:
-            trimmed = pat.replace("**/", "")
-            if fnmatch.fnmatch(norm, trimmed) or fnmatch.fnmatch(base, trimmed):
-                return True
+        if pn and pat.startswith(pn + "/"):
+            pat_stripped = pat[len(pn) + 1:]
+            if pat_stripped:
+                target_cands = repo_scoped_candidates if rp else candidates
+                if any(_single_path_matches_pattern(cand, pat_stripped) for cand in target_cands):
+                    return True
     return False
 
 
@@ -340,16 +433,17 @@ def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_targe
 
     matched_tid = ""
     matched_wt_abs = ""
+    matched_repo_dir = ""
     open_row = None
     try:
         conn = sqlite3.connect(db_path, timeout=1.0)
         try:
             rows = conn.execute(
-                "SELECT tw.task_id, tw.worktree_path, COALESCE(t.track, 'full') "
+                "SELECT tw.task_id, tw.worktree_path, COALESCE(t.track, 'full'), COALESCE(tw.repo_dir, '') "
                 "FROM task_worktrees tw LEFT JOIN tasks t ON tw.task_id = t.task_id "
                 "WHERE LOWER(COALESCE(tw.status, 'active')) = 'active';"
             ).fetchall() or []
-            for tid, wt_raw, track in rows:
+            for tid, wt_raw, track, repo_dir_raw in rows:
                 if str(track or "").strip().lower() == "fast_track":
                     continue
                 wt_str = str(wt_raw or "").strip()
@@ -359,6 +453,7 @@ def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_targe
                 if _is_within(abs_target, wt_abs):
                     matched_tid = str(tid)
                     matched_wt_abs = os.path.abspath(wt_abs)
+                    matched_repo_dir = str(repo_dir_raw or "").strip()
                     break
             if not matched_tid:
                 return {"decision": "allow"}
@@ -414,7 +509,11 @@ def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_targe
         stream = str(scope_desc.get("stream") or scope_desc.get("role") or "worker")
         in_scope = [str(x) for x in (scope_desc.get("in_scope_files") or []) if str(x).strip()]
         out_scope = [str(x) for x in (scope_desc.get("out_of_scope_files") or []) if str(x).strip()]
-        if out_scope and _path_matches_scope(rel_in_wt, out_scope):
+        repo_prefix = _derive_repo_prefix(matched_wt_abs, project_root, repo_dir=matched_repo_dir, cfg=cfg)
+        project_name = os.path.basename(os.path.abspath(project_root)) if project_root else ""
+        if out_scope and _path_matches_scope(
+            rel_in_wt, out_scope, repo_prefix=repo_prefix, project_name=project_name
+        ):
             return {
                 "decision": "deny",
                 "reason": (
@@ -422,7 +521,9 @@ def _check_worktree_delegation(cfg: Dict[str, Any], project_root: str, abs_targe
                     f"for handoff {hid} (owned by another stream)."
                 ),
             }
-        if in_scope and not _path_matches_scope(rel_in_wt, in_scope):
+        if in_scope and not _path_matches_scope(
+            rel_in_wt, in_scope, repo_prefix=repo_prefix, project_name=project_name
+        ):
             msg = (
                 f"NGPowers scope guard ({stream}): '{rel_in_wt}' is outside IN-SCOPE files "
                 f"for handoff {hid} ({', '.join(in_scope[:5])})."

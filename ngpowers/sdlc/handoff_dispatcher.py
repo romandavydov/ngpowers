@@ -35,7 +35,10 @@ from ngpowers.core.state_db import StateDB, resolve_db_path
 
 bootstrap_framework_paths()
 
-_PATH_TOKEN_RE = re.compile(r"(?:file:///[^\s)]+|`([A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)+)`|([A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)+))")
+_PATH_TOKEN_RE = re.compile(
+    r"(?:file:///[^\s)]+|`([A-Za-z0-9._\-*]+(?:/[A-Za-z0-9._\-*]+)+/?|[A-Za-z0-9._\-]+/)`|([A-Za-z0-9._\-*]+(?:/[A-Za-z0-9._\-*]+)+/?|[A-Za-z0-9._\-]+/))"
+)
+_BARE_EXT_RE = re.compile(r"^\.[A-Za-z0-9]+$")
 _SCN_LINE_RE = re.compile(r"\[SCN(?:-[A-Z0-9]+)+(?:\])?", re.IGNORECASE)
 
 _ROLE_ALIASES: Dict[str, str] = {
@@ -196,7 +199,54 @@ def _extract_section(markdown: str, headings: Sequence[str], max_chars: int = 16
     return text
 
 
-def _extract_delta_files(markdown: str, stream: str = "") -> Tuple[List[str], List[str]]:
+def _strip_file_uri_root(raw_uri: str, project_root: Optional[str]) -> str:
+    """Strip file:/// and workspace project_root prefix cleanly (no <project_name>/ duplicates)."""
+    path_part = raw_uri[len("file:///"):].split("#", 1)[0].strip().rstrip("`\"',;:")
+    path_norm = path_part.replace("\\", "/")
+    if path_norm.startswith("/") and len(path_norm) >= 4 and path_norm[2] == ":":
+        path_norm = path_norm[1:]
+    is_win_drive = len(path_norm) >= 3 and path_norm[1] == ":" and path_norm[2] == "/"
+
+    if project_root:
+        root_norm = os.path.abspath(project_root).replace("\\", "/").rstrip("/")
+        case_fold = is_win_drive or os.name == "nt"
+        cmp_path = path_norm.lower() if case_fold else path_norm
+        cmp_root = root_norm.lower() if case_fold else root_norm
+        if cmp_path.startswith(cmp_root + "/"):
+            return normalize_rel_path(path_norm[len(cmp_root) + 1:])
+        if cmp_path == cmp_root:
+            return ""
+        root_no_slash = cmp_root.lstrip("/")
+        if root_no_slash and cmp_path.startswith(root_no_slash + "/"):
+            return normalize_rel_path(path_norm[len(root_no_slash) + 1:])
+        return ""
+
+    if is_win_drive:
+        parts = path_norm.split("/", 3)
+        return normalize_rel_path(parts[-1]) if len(parts) > 3 else ""
+    return normalize_rel_path(path_norm)
+
+
+def _is_plausible_bare_path(token: str) -> bool:
+    """Return True if an unquoted slash token looks like a file/dir/glob path rather than prose like 'guards/features'."""
+    if not token:
+        return False
+    if token.endswith("/") or "*" in token or "?" in token:
+        return True
+    base = os.path.basename(token)
+    if not base:
+        return False
+    if base.startswith(".") and len(base) > 1:
+        return True
+    _, ext = os.path.splitext(base)
+    return bool(ext and len(ext) <= 12 and _BARE_EXT_RE.match(ext))
+
+
+def _extract_delta_files(
+    markdown: str,
+    stream: str = "",
+    project_root: Optional[str] = None,
+) -> Tuple[List[str], List[str]]:
     """Extract IN-SCOPE and OUT-OF-SCOPE file paths from spec/prd/task markdown."""
     in_scope: List[str] = []
     out_scope: List[str] = []
@@ -223,15 +273,19 @@ def _extract_delta_files(markdown: str, stream: str = "") -> Tuple[List[str], Li
 
         target_bucket = out_scope if section_mode == "out" else in_scope
         for match in _PATH_TOKEN_RE.finditer(line):
-            raw = match.group(1) or match.group(2) or match.group(0)
-            if not raw:
-                continue
-            cleaned = raw.replace("file:///", "").split("#", 1)[0].strip().lstrip("/")
-            # Strip Windows drive prefix if file:///d:/repo/rel
-            if len(cleaned) >= 3 and cleaned[1] == ":" and "/" in cleaned:
-                parts = cleaned.split("/", 3)
-                cleaned = parts[-1] if len(parts) > 3 else cleaned
-            if "/" not in cleaned or cleaned.startswith(("http://", "https://", "docs/")):
+            full_tok = match.group(0) or ""
+            is_file_uri = full_tok.startswith("file:///")
+            is_backticked = match.group(1) is not None
+            if is_file_uri:
+                cleaned = _strip_file_uri_root(full_tok, project_root)
+            else:
+                raw = match.group(1) or match.group(2) or ""
+                cleaned = normalize_rel_path(raw.split("#", 1)[0])
+                if not is_backticked:
+                    cleaned = cleaned.rstrip(".,;:")
+                    if not _is_plausible_bare_path(cleaned):
+                        continue
+            if not cleaned or "/" not in cleaned or cleaned.startswith(("http://", "https://", "docs/")):
                 continue
             if cleaned not in target_bucket:
                 target_bucket.append(cleaned)
@@ -508,9 +562,9 @@ def prepare_dispatch(
                 mode_context_lines.append(f"- Proposed contract delta: {esc_diff}")
         elif files:
             in_scope_files = [str(f).strip().replace("\\", "/") for f in files if str(f).strip()]
-            _, out_of_scope_files = _extract_delta_files(combined_spec, stream=norm_stream)
+            _, out_of_scope_files = _extract_delta_files(combined_spec, stream=norm_stream, project_root=root)
         else:
-            raw_in, raw_out = _extract_delta_files(combined_spec, stream=norm_stream)
+            raw_in, raw_out = _extract_delta_files(combined_spec, stream=norm_stream, project_root=root)
             in_scope_files, partitioned_out = _filter_files_for_stream(raw_in, norm_stream, norm_role)
             out_of_scope_files = list(dict.fromkeys([*raw_out, *partitioned_out]))
 
@@ -708,24 +762,49 @@ def _normalize_scope_path(path_value: str) -> str:
     return normalize_rel_path(path_value)
 
 
-def _fallback_path_matches_scope(rel_posix: str, patterns: Sequence[str]) -> bool:
+def _fallback_single_path_matches_pattern(cand: str, pat: str) -> bool:
+    pat_clean = pat.rstrip("/")
+    if not pat_clean:
+        return False
+    if cand == pat_clean or cand.startswith(pat_clean + "/"):
+        return True
+    if fnmatch.fnmatch(cand, pat) or fnmatch.fnmatch(cand, pat_clean):
+        return True
+    if "**/" in pat:
+        trimmed = pat.replace("**/", "")
+        if fnmatch.fnmatch(cand, trimmed) or fnmatch.fnmatch(os.path.basename(cand), trimmed):
+            return True
+    return False
+
+
+def _fallback_path_matches_scope(
+    rel_posix: str,
+    patterns: Sequence[str],
+    repo_prefix: str = "",
+    project_name: str = "",
+) -> bool:
     norm = _normalize_scope_path(rel_posix)
     if not norm:
         return False
-    base = os.path.basename(norm)
+    rp = _normalize_scope_path(repo_prefix).rstrip("/") if repo_prefix else ""
+    pn = _normalize_scope_path(project_name).strip("/") if project_name else ""
+    candidates = [norm]
+    if rp and norm != rp and not norm.startswith(rp + "/"):
+        candidates.append(f"{rp}/{norm}")
+    repo_scoped_candidates = [c for c in candidates if rp and (c == rp or c.startswith(rp + "/"))]
+
     for raw in patterns or ():
         pat = _normalize_scope_path(str(raw or ""))
         if not pat:
             continue
-        pat_clean = pat.rstrip("/")
-        if norm == pat_clean or norm.startswith(pat_clean + "/"):
+        if any(_fallback_single_path_matches_pattern(cand, pat) for cand in candidates):
             return True
-        if fnmatch.fnmatch(norm, pat) or fnmatch.fnmatch(norm, pat_clean):
-            return True
-        if "**/" in pat:
-            trimmed = pat.replace("**/", "")
-            if fnmatch.fnmatch(norm, trimmed) or fnmatch.fnmatch(base, trimmed):
-                return True
+        if pn and pat.startswith(pn + "/"):
+            pat_stripped = pat[len(pn) + 1:]
+            if pat_stripped:
+                target_cands = repo_scoped_candidates if rp else candidates
+                if any(_fallback_single_path_matches_pattern(cand, pat_stripped) for cand in target_cands):
+                    return True
     return False
 
 
@@ -783,11 +862,19 @@ def _audit_scope_violations(
     changed_files: Sequence[str],
     in_scope_files: Sequence[str],
     out_of_scope_files: Sequence[str],
+    worktree_path: str = "",
+    project_root: str = "",
+    repo_prefix: str = "",
+    repo_dir: str = "",
 ) -> List[Dict[str, str]]:
     """Compare effective changed files against handoff in_scope/out_of_scope contracts."""
     try:
-        from ngpowers.cli.agy_hooks import _path_matches_scope as _matcher
+        from ngpowers.cli.agy_hooks import (
+            _derive_repo_prefix,
+            _path_matches_scope as _matcher,
+        )
     except Exception:
+        _derive_repo_prefix = None
         _matcher = _fallback_path_matches_scope
 
     in_pats = [str(x).strip() for x in (in_scope_files or []) if str(x).strip()]
@@ -795,15 +882,26 @@ def _audit_scope_violations(
     if not in_pats and not out_pats:
         return []
 
+    eff_repo_prefix = _normalize_scope_path(repo_prefix).rstrip("/") if repo_prefix else ""
+    if not eff_repo_prefix and _derive_repo_prefix is not None and (worktree_path or repo_dir):
+        cfg = load_config(project_root) if project_root else {}
+        wt_abs = (
+            (worktree_path if os.path.isabs(worktree_path) else os.path.join(project_root, worktree_path))
+            if (worktree_path and project_root)
+            else worktree_path
+        )
+        eff_repo_prefix = _derive_repo_prefix(wt_abs, project_root, repo_dir=repo_dir, cfg=cfg)
+    project_name = os.path.basename(os.path.abspath(project_root)) if project_root else ""
+
     violations: List[Dict[str, str]] = []
     for raw_path in changed_files or ():
         norm = _normalize_scope_path(raw_path)
         if not norm or os.path.basename(norm) in _INTERNAL_WORKTREE_MARKERS:
             continue
-        if out_pats and _matcher(norm, out_pats):
+        if out_pats and _matcher(norm, out_pats, repo_prefix=eff_repo_prefix, project_name=project_name):
             violations.append({"file": norm, "reason": "out_of_scope"})
             continue
-        if in_pats and not _matcher(norm, in_pats):
+        if in_pats and not _matcher(norm, in_pats, repo_prefix=eff_repo_prefix, project_name=project_name):
             violations.append({"file": norm, "reason": "outside_in_scope"})
     return violations
 
@@ -835,15 +933,16 @@ def complete_dispatch(
     resolved_db = resolve_db_path(db_path, project_root=root)
     with StateDB(resolved_db) as db:
         existing_row = db.run_query(
-            "SELECT worktree_path, payload FROM handoffs WHERE handoff_id = ? LIMIT 1;",
+            "SELECT task_id, worktree_path, payload FROM handoffs WHERE handoff_id = ? LIMIT 1;",
             (str(handoff_id or "").strip(),),
             fetch_all=False,
         )
-        wt_raw = str(existing_row[0] or "").strip() if existing_row else ""
+        task_id_val = str(existing_row[0] or "").strip() if existing_row else ""
+        wt_raw = str(existing_row[1] or "").strip() if existing_row else ""
         stored_payload: Dict[str, Any] = {}
-        if existing_row and existing_row[1]:
+        if existing_row and existing_row[2]:
             try:
-                parsed = json.loads(existing_row[1])
+                parsed = json.loads(existing_row[2])
                 if isinstance(parsed, dict):
                     stored_payload = parsed
             except Exception:
@@ -853,9 +952,27 @@ def complete_dispatch(
         out_of_scope_files = [str(x).strip() for x in (stored_payload.get("out_of_scope_files") or []) if str(x).strip()]
 
         wt_abs = ""
+        repo_dir = ""
         marker_file = ""
         if wt_raw:
             wt_abs = wt_raw if os.path.isabs(wt_raw) else os.path.join(root, wt_raw)
+            if task_id_val:
+                try:
+                    wt_rows = db.run_query(
+                        "SELECT worktree_path, COALESCE(repo_dir, '') FROM task_worktrees WHERE task_id = ?;",
+                        (task_id_val,),
+                    ) or []
+                    wt_abs_norm = os.path.normcase(os.path.realpath(os.path.abspath(wt_abs)))
+                    for r_wt, r_repo in wt_rows:
+                        r_wt_s = str(r_wt or "").strip()
+                        if not r_wt_s:
+                            continue
+                        r_wt_abs = r_wt_s if os.path.isabs(r_wt_s) else os.path.join(root, r_wt_s)
+                        if os.path.normcase(os.path.realpath(os.path.abspath(r_wt_abs))) == wt_abs_norm:
+                            repo_dir = str(r_repo or "").strip()
+                            break
+                except Exception:
+                    repo_dir = ""
             marker_file = _prepare_handoff_marker_path(wt_abs)
             if os.path.isfile(marker_file):
                 try:
@@ -876,7 +993,14 @@ def complete_dispatch(
         }
         git_changed = set(_collect_worktree_changed_files(wt_abs, commit_sha=commit_sha)) if wt_abs else set()
         effective_changed = sorted(declared_changed | git_changed)
-        scope_violations = _audit_scope_violations(effective_changed, in_scope_files, out_of_scope_files)
+        scope_violations = _audit_scope_violations(
+            effective_changed,
+            in_scope_files,
+            out_of_scope_files,
+            worktree_path=wt_abs,
+            project_root=root,
+            repo_dir=repo_dir,
+        )
 
         extra_payload: Dict[str, Any] = {
             "changed_files": effective_changed,

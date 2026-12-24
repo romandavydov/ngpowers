@@ -2599,7 +2599,7 @@ def main():
             if not branch:
                 try:
                     from ngpowers.core.config import get_target_branch
-                    branch = get_target_branch()
+                    branch = get_target_branch(project_root=proj_root)
                 except Exception:
                     branch = "main"
             res = db.init_task(

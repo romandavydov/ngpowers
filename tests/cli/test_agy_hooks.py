@@ -528,6 +528,102 @@ class TestAgyHooks(unittest.TestCase):
             self.assertFalse((cp / ".claude" / "settings.json").exists())
             self.assertFalse((cp / ".cursor" / "hooks.json").exists())
 
+    def test_pretooluse_polyrepo_worktree_scope_matching_and_fail_closed(self):
+        poly_root = os.path.join(self.tmp.name, "signaliq-quant")
+        quant_sdk_repo = os.path.join(poly_root, "quant-sdk")
+        wt_dir = os.path.join(poly_root, ".ngpowers", "workspaces", "TASK-362", "quant-sdk")
+        os.makedirs(os.path.join(quant_sdk_repo, ".git"), exist_ok=True)
+        os.makedirs(wt_dir, exist_ok=True)
+        os.makedirs(os.path.join(poly_root, ".ngpowers"), exist_ok=True)
+        with open(os.path.join(poly_root, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump(
+                {
+                    "version": "2.0",
+                    "worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"},
+                    "components": {"quant-sdk": {"path": "quant-sdk", "language": "rust"}},
+                },
+                f,
+                sort_keys=False,
+            )
+        with open(os.path.join(poly_root, ".ngpowers", "profile.yml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump({"org_mode": "platform_enabling", "pdlc_depth": "strict"}, f)
+
+        db = state_db.StateDB(os.path.join(poly_root, ".ngpowers", "state.db"))
+        db.init_task("TASK-362", "feat/task-362", track="epic_slice")
+        db.register_task_worktree("TASK-362", "quant-sdk", "feat/task-362", wt_dir, status="active")
+        db.create_dispatch_handoff(
+            "TASK-362",
+            "ngpowers-backend-dev",
+            stream="backend",
+            worktree_path=wt_dir,
+            payload_data={
+                "in_scope_files": [
+                    "quant-sdk/crates/quant-contracts/src/pat.rs",
+                    "signaliq-quant/quant-sdk/crates/quant-contracts/src/lib.rs",
+                ],
+                "out_of_scope_files": [
+                    "quant-sdk/crates/quant-contracts/src/blocked.rs",
+                    "signaliq-quant/quant-sdk/crates/quant-contracts/src/blocked2.rs",
+                ],
+            },
+        )
+        db.close()
+
+        # In-scope repo-prefixed file -> ALLOW
+        res_allow = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(wt_dir, "crates", "quant-contracts", "src", "pat.rs")}}},
+            project_root=poly_root,
+        )
+        self.assertEqual(res_allow, {"decision": "allow"})
+
+        # In-scope <project_name>/<repo>/... entry -> ALLOW
+        res_allow_proj = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(wt_dir, "crates", "quant-contracts", "src", "lib.rs")}}},
+            project_root=poly_root,
+        )
+        self.assertEqual(res_allow_proj, {"decision": "allow"})
+
+        # Unrelated file in same crate -> DENY (fail-closed)
+        res_unrel = agy_hooks.evaluate_hook(
+            "PreToolUse",
+            {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(wt_dir, "crates", "quant-contracts", "src", "unrelated.rs")}}},
+            project_root=poly_root,
+        )
+        self.assertEqual(res_unrel.get("decision"), "deny")
+        self.assertIn("outside IN-SCOPE", res_unrel.get("reason", ""))
+
+        # Explicit OUT-OF-SCOPE file (repo-prefixed & project-prefixed) -> DENY
+        for blocked_rel in ("blocked.rs", "blocked2.rs"):
+            res_blk = agy_hooks.evaluate_hook(
+                "PreToolUse",
+                {"toolCall": {"name": "edit_file", "args": {"Path": os.path.join(wt_dir, "crates", "quant-contracts", "src", blocked_rel)}}},
+                project_root=poly_root,
+            )
+            self.assertEqual(res_blk.get("decision"), "deny", f"Expected deny for {blocked_rel}")
+            self.assertIn("OUT-OF-SCOPE", res_blk.get("reason", ""))
+
+        # Another repo's file with <project_name>/ prefix must NOT allow matching path in quant-sdk
+        self.assertFalse(
+            agy_hooks._path_matches_scope(
+                "src/main.rs",
+                ["signaliq-quant/signaliq-gateway/src/main.rs"],
+                repo_prefix="quant-sdk",
+                project_name="signaliq-quant",
+            )
+        )
+
+        # Monorepo worktree whose branch ends in a component name must NOT derive false repo_prefix
+        mono_root = os.path.join(self.tmp.name, "mono-proj")
+        os.makedirs(os.path.join(mono_root, ".git"), exist_ok=True)
+        os.makedirs(os.path.join(mono_root, "api"), exist_ok=True)
+        mono_wt = os.path.join(mono_root, ".ngpowers", "workspaces", "feat", "api")
+        os.makedirs(mono_wt, exist_ok=True)
+        os.makedirs(os.path.join(mono_root, ".ngpowers"), exist_ok=True)
+        mono_cfg = {"worktrees": {"mandatory": True, "workspace_dir": ".ngpowers/workspaces"}, "components": {"api": {"path": "api"}}}
+        self.assertEqual(agy_hooks._derive_repo_prefix(mono_wt, mono_root, repo_dir=".", cfg=mono_cfg), "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -506,6 +506,37 @@ class TestPathResolutionAndEcosystem(unittest.TestCase):
         ui_cands = (prof.get("detected_testing_candidates") or {}).get("ui_e2e") or []
         self.assertTrue(any(c.get("embedded_in_frontend") for c in ui_cands), ui_cands)
 
+    def test_state_init_task_uses_project_root_target_branch(self):
+        tmp_proj = os.path.join(self.temp_root, "remote-branch-proj")
+        other_cwd = os.path.join(self.temp_root, "other-cwd")
+        os.makedirs(os.path.join(tmp_proj, ".ngpowers"), exist_ok=True)
+        os.makedirs(other_cwd, exist_ok=True)
+        with open(os.path.join(tmp_proj, ".ngpowers", "config.yml"), "w", encoding="utf-8") as f:
+            f.write('version: "2.0"\ngit:\n  target_branch: "develop"\n')
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "ngpowers",
+                "state",
+                "init-task",
+                "--project-root",
+                tmp_proj,
+                "--task",
+                "NGP-99",
+            ],
+            cwd=other_cwd,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, f"CLI init-task failed: {proc.stderr}")
+
+        db_path = os.path.join(tmp_proj, ".ngpowers", "state.db")
+        self.assertTrue(os.path.isfile(db_path))
+        status = StateDB(db_path).get_task_status("NGP-99")
+        self.assertEqual(status.get("branch_name"), "develop")
+
 
 if __name__ == "__main__":
     unittest.main()

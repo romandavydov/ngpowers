@@ -21,3 +21,15 @@ discovery_catalog:
       - "Which target SLIs/SLOs and critical paths are affected?"
       - "What rollback_plan has been verified prior to release?"
       - "Which Runbooks and alerts must be updated alongside the code?"
+  security_privacy:
+    title: "Security, Privacy & Access Boundaries"
+    questions:
+      - "Does this feature handle PII, credentials, payment data, or regulated records?"
+      - "Which roles or authentication boundaries are allowed to read or mutate this data?"
+      - "What abuse vectors, rate limits, or audit logging requirements apply?"
+  scope_anti_goals:
+    title: "Scope Boundaries, YAGNI & Failure Paths"
+    questions:
+      - "Does this align with docs/product/product_context.md North Star and avoid all Anti-Goals?"
+      - "What is the smallest viable slice (YAGNI) we can ship first, and what is explicitly deferred?"
+      - "Which negative or error scenario must be covered in Business Acceptance Criteria (IF/WHEN error THEN ...)?"

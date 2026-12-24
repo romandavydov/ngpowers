@@ -540,6 +540,45 @@ class TestDocSlopAndCraft(unittest.TestCase):
         self.assertTrue(callable(check_doc_slop.mask_protected_spans))
         self.assertTrue(callable(check_doc_slop.detect_language))
 
+    def test_validate_purpose_blocks_extended_placeholders(self):
+        proj = Path(self.tmp.name) / "proj_ph"
+        p_file, _prd, _task, _wt, _db = self._build_valid_artifacts(proj)
+        base_text = p_file.read_text(encoding="utf-8")
+
+        for placeholder in (
+            "[Имя / Роль]",
+            "[Specify modules, functions, or APIs that agents must not refactor or change in this task]",
+            "[Specify capabilities explicitly deferred outside this task]",
+            "[Укажите модули, функции или API, которые ИИ-ассистенту категорически запрещено рефакторить или изменять в рамках данной задачи]",
+            "[Что явно вынесено за рамки текущей задачи и не должно реализовываться]",
+        ):
+            p_file.write_text(f"{base_text}\n* Placeholder: {placeholder}\n", encoding="utf-8")
+            res = validate_purpose.validate_purpose(str(p_file), project_root=str(proj))
+            self.assertFalse(res["passed"], f"Expected placeholder to be rejected: {placeholder}")
+            self.assertTrue(any("placeholder" in iss.lower() for iss in res.get("issues", [])))
+
+    def test_all_phase_validators_surface_doc_gate_errors(self):
+        from unittest.mock import patch
+
+        proj = Path(self.tmp.name) / "proj_gate_err"
+        p_file, prd_file, t_file, _w_file, db_path = self._build_valid_artifacts(proj)
+
+        with patch("ngpowers.specs.check_doc_slop.evaluate_doc_slop", side_effect=RuntimeError("boom-slop")):
+            results = {
+                "purpose": validate_purpose.validate_purpose(str(p_file), project_root=str(proj)),
+                "prd": validate_prd.validate_prd(str(prd_file), str(proj)),
+                "plan": validate_plan.validate_plan(str(t_file), project_root=str(proj)),
+                "verify": validate_verify.validate_verify("TASK-77", str(proj), db_path),
+            }
+
+        for name, res in results.items():
+            self.assertTrue(res["passed"], f"{name} should pass when doc gate throws: {res}")
+            self.assertEqual(res.get("doc_gates_error"), "boom-slop", f"{name} missing doc_gates_error: {res}")
+            self.assertTrue(
+                any("boom-slop" in w for w in res.get("warnings", [])),
+                f"{name} missing warning: {res}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,9 @@
 ---
 id: ADR-000
-task_id: TASK-000
+task_id: NGP-000
 date: YYYY-MM-DD
 status: ACCEPTED
-author: agent-analyst / agent-dev
+author: ngpowers-analyst / ngpowers-dev
 service: sample-service
 capability: sample-capability
 ---

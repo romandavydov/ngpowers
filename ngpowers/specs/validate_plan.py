@@ -138,19 +138,11 @@ def validate_plan(file_path, project_root=None, task_id=None, resolved_db=None):
     # Verify Phase 3 file paths presence
     has_file_paths = any(re.search(pat, content, re.IGNORECASE) for pat in PATH_PATTERNS)
 
-    slop_meta, slop_warnings, slop_issues = {}, [], []
-    try:
-        from ngpowers.specs.check_doc_slop import evaluate_doc_size_budget, evaluate_doc_slop
-        s_meta, s_warn, s_iss = evaluate_doc_slop(file_path, profile="task", project_root=eff_root)
-        b_meta, b_warn, b_iss = evaluate_doc_size_budget(file_path, profile="task", project_root=eff_root)
-        slop_meta.update(s_meta)
-        slop_meta.update(b_meta)
-        slop_warnings.extend(s_warn)
-        slop_warnings.extend(b_warn)
-        slop_issues.extend(s_iss)
-        slop_issues.extend(b_iss)
-    except Exception:
-        pass
+    from ngpowers.specs.check_doc_slop import run_doc_gates
+
+    slop_meta, slop_warnings, slop_issues = run_doc_gates(
+        file_path, profile="task", project_root=eff_root
+    )
 
     issues = []
     if missing_sections:

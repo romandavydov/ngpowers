@@ -48,23 +48,17 @@ FORBIDDEN_PLACEHOLDERS = [
     r"\[outcome\]",
     r"\[Name / Role\]",
     r"\[Specify role\]",
+    r"\[Имя / Роль\]",
+    r"\[Specify modules, functions, or APIs[^\]]*\]",
+    r"\[Specify capabilities explicitly deferred[^\]]*\]",
+    r"\[Укажите модули, функции или API[^\]]*\]",
+    r"\[Что явно вынесено за рамки[^\]]*\]",
 ]
 
 def _run_doc_gates(file_path, project_root=None):
-    meta, warnings, issues = {}, [], []
-    try:
-        from ngpowers.specs.check_doc_slop import evaluate_doc_size_budget, evaluate_doc_slop
-        slop_meta, slop_warn, slop_iss = evaluate_doc_slop(file_path, profile="purpose", project_root=project_root)
-        size_meta, size_warn, size_iss = evaluate_doc_size_budget(file_path, profile="purpose", project_root=project_root)
-        meta.update(slop_meta)
-        meta.update(size_meta)
-        warnings.extend(slop_warn)
-        warnings.extend(size_warn)
-        issues.extend(slop_iss)
-        issues.extend(size_iss)
-    except Exception:
-        pass
-    return meta, warnings, issues
+    from ngpowers.specs.check_doc_slop import run_doc_gates
+
+    return run_doc_gates(file_path, profile="purpose", project_root=project_root)
 
 
 def validate_purpose(file_path, project_root=None):

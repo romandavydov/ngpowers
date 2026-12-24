@@ -1,15 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 23:12:22 UTC
+- **Generated:** 2026-12-24 23:19:44 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
-- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
+- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `18`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1865 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1445 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 18 | 63312 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 0 | 11697 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -59,7 +61,7 @@
 | `ngpowers-pslc-runbooks` | **PASS** | 100 | 100 | 100 | 100 | 100 | 101 | 158 | 0 |
 | `ngpowers-pslc-service-readiness` | **PASS** | 100 | 100 | 100 | 100 | 100 | 116 | 197 | 0 |
 | `ngpowers-pslc-triage` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 190 | 0 |
-| `ngpowers-purpose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 213 | 0 |
+| `ngpowers-purpose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 75 | 196 | 0 |
 | `ngpowers-python` | **PASS** | 100 | 100 | 100 | 100 | 100 | 77 | 183 | 0 |
 | `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 219 | 0 |
 | `ngpowers-rust` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 161 | 0 |

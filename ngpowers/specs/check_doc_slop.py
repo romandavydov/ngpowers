@@ -379,6 +379,30 @@ def evaluate_doc_slop(
     return meta, warnings, []
 
 
+def run_doc_gates(
+    file_path: str,
+    profile: str,
+    project_root: Optional[str] = None,
+) -> Tuple[Dict[str, Any], List[str], List[str]]:
+    """Run anti-slop and size-budget quality gates for a phase artifact without silently swallowing errors."""
+    meta: Dict[str, Any] = {}
+    warnings: List[str] = []
+    issues: List[str] = []
+    try:
+        s_meta, s_warn, s_iss = evaluate_doc_slop(file_path, profile=profile, project_root=project_root)
+        b_meta, b_warn, b_iss = evaluate_doc_size_budget(file_path, profile=profile, project_root=project_root)
+        meta.update(s_meta)
+        meta.update(b_meta)
+        warnings.extend(s_warn)
+        warnings.extend(b_warn)
+        issues.extend(s_iss)
+        issues.extend(b_iss)
+    except Exception as exc:
+        meta["doc_gates_error"] = str(exc)
+        warnings.append(f"Doc quality gates skipped due to error: {exc}")
+    return meta, warnings, issues
+
+
 def _collect_markdown_files(dir_path: str) -> List[str]:
     targets: List[str] = []
     for root, dirs, files in os.walk(dir_path):

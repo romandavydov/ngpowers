@@ -464,6 +464,109 @@ class TestFlowV3AndDispatch(unittest.TestCase):
             ok = manage_worktree.merge_worktree("feat/task-701", repo_dir=str(m_repo), local_merge=True)
         self.assertFalse(ok)
 
+    def test_extract_delta_files_strips_file_uri_root_and_skips_prose_tokens(self):
+        proj_root = r"D:\workspace\davydov\signaliq-quant" if os.name == "nt" else "/tmp/signaliq-quant"
+        uri_base = "file:///d:/workspace/davydov/signaliq-quant" if os.name == "nt" else "file:///tmp/signaliq-quant"
+        md = (
+            "### 3.1. IN-SCOPE: Allowed Files (`Delta Specs`)\n"
+            f"- **[MODIFIED]** [quant-sdk/crates/quant-contracts/src/pat.rs]({uri_base}/quant-sdk/crates/quant-contracts/src/pat.rs) — add scope.\n"
+            f"- **[MODIFIED]** [quant-sdk/.gitlab-ci.yml]({uri_base}/quant-sdk/.gitlab-ci.yml) — add CI job.\n"
+            f"- **[MODIFIED]** [strategy-architecture-ssot.md]({uri_base}/docs/standards/strategy-architecture-ssot.md) and "
+            f"[modular_constructor_playbook.md]({uri_base}/.agents/skills/signaliq-strategy-optimizer/references/modular_constructor_playbook.md).\n"
+            "\n"
+            "### 3.3. OUT-OF-SCOPE: Hard Prohibitions\n"
+            "- **FORBIDDEN** to edit signaliq-hft-core, or add new guards/features (Waves 1-2).\n"
+            "- **FORBIDDEN** to edit `quant-sdk/crates/quant-contracts/src/blocked.rs`, contracts/, or crates/legacy/*.\n"
+        )
+        in_scope, out_scope = handoff_dispatcher._extract_delta_files(md, stream="backend", project_root=proj_root)
+        self.assertIn("quant-sdk/crates/quant-contracts/src/pat.rs", in_scope)
+        self.assertIn("quant-sdk/.gitlab-ci.yml", in_scope)
+        self.assertIn(".agents/skills/signaliq-strategy-optimizer/references/modular_constructor_playbook.md", in_scope)
+        self.assertFalse(any(p.startswith("signaliq-quant/") for p in in_scope), f"Unexpected project prefix in {in_scope}")
+        self.assertFalse(any(p.startswith("docs/") for p in in_scope), f"docs/ should be excluded: {in_scope}")
+        self.assertEqual(in_scope.count("quant-sdk/crates/quant-contracts/src/pat.rs"), 1)
+
+        self.assertNotIn("guards/features", out_scope)
+        self.assertIn("quant-sdk/crates/quant-contracts/src/blocked.rs", out_scope)
+        self.assertIn("contracts/", out_scope)
+        self.assertIn("crates/legacy/*", out_scope)
+
+    def test_audit_scope_violations_polyrepo_worktree(self):
+        poly_root = Path(self.tmp.name) / "signaliq-quant"
+        sdk_repo = poly_root / "quant-sdk"
+        wt_dir = poly_root / ".ngpowers" / "workspaces" / "TASK-362" / "quant-sdk"
+        (poly_root / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (sdk_repo / ".git").mkdir(parents=True, exist_ok=True)
+        wt_dir.mkdir(parents=True, exist_ok=True)
+        (poly_root / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            'worktrees:\n  mandatory: true\n  workspace_dir: ".ngpowers/workspaces"\n'
+            'components:\n  quant-sdk:\n    path: "quant-sdk"\n    language: "rust"\n',
+            encoding="utf-8",
+        )
+
+        in_pats = [
+            "quant-sdk/crates/quant-contracts/src/pat.rs",
+            "signaliq-quant/quant-sdk/crates/quant-contracts/src/lib.rs",
+        ]
+        out_pats = ["quant-sdk/crates/quant-contracts/src/blocked.rs"]
+
+        # Valid polyrepo diff -> zero violations
+        ok_viols = handoff_dispatcher._audit_scope_violations(
+            ["crates/quant-contracts/src/pat.rs", "crates/quant-contracts/src/lib.rs"],
+            in_pats,
+            out_pats,
+            worktree_path=str(wt_dir),
+            project_root=str(poly_root),
+            repo_dir="quant-sdk",
+        )
+        self.assertEqual(ok_viols, [])
+
+        # Real out-of-scope and outside-in-scope diffs -> flagged accurately
+        bad_viols = handoff_dispatcher._audit_scope_violations(
+            [
+                "crates/quant-contracts/src/pat.rs",
+                "crates/quant-contracts/src/unrelated.rs",
+                "crates/quant-contracts/src/blocked.rs",
+            ],
+            in_pats,
+            out_pats,
+            worktree_path=str(wt_dir),
+            project_root=str(poly_root),
+            repo_dir="quant-sdk",
+        )
+        reasons = {v["file"]: v["reason"] for v in bad_viols}
+        self.assertEqual(reasons, {
+            "crates/quant-contracts/src/unrelated.rs": "outside_in_scope",
+            "crates/quant-contracts/src/blocked.rs": "out_of_scope",
+        })
+
+        # End-to-end complete_dispatch with polyrepo task_worktrees row
+        poly_db_path = str(poly_root / ".ngpowers" / "state.db")
+        with state_db.StateDB(poly_db_path) as pdb:
+            pdb.init_task("TASK-362", "feat/task-362", track="epic_slice")
+            pdb.register_task_worktree("TASK-362", "quant-sdk", "feat/task-362", str(wt_dir), status="active")
+        prep = handoff_dispatcher.prepare_dispatch(
+            "TASK-362",
+            role="ngpowers-backend-dev",
+            stream="backend",
+            worktree_path=str(wt_dir),
+            files=in_pats,
+            out_of_scope=out_pats,
+            project_root=str(poly_root),
+            db_path=poly_db_path,
+        )
+        comp = handoff_dispatcher.complete_dispatch(
+            prep["handoff_id"],
+            status="done",
+            summary="Updated pat.rs and lib.rs",
+            changed_files=["crates/quant-contracts/src/pat.rs", "crates/quant-contracts/src/lib.rs"],
+            project_root=str(poly_root),
+            db_path=poly_db_path,
+        )
+        self.assertTrue(comp["scope_audit_passed"], comp)
+        self.assertEqual(comp["orchestrator_action"], "PROCEED")
+
 
 if __name__ == "__main__":
     unittest.main()
