@@ -1143,6 +1143,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="internal",
         summary="Manage background server lifecycles during QA and E2E runs",
         module="ngpowers.quality.with_server",
+        usage="ngpowers with-server --server CMD --port PORT [--server CMD --port PORT ...] [--timeout SEC] -- COMMAND [ARGS...]",
+        examples=(
+            'ngpowers with-server --server "npm run dev" --port 5173 -- ngpowers triage-qa playwright',
+            'ngpowers with-server --server "cd backend && python server.py" --port 3000 --server "cd frontend && npm run dev" --port 5173 -- ngpowers triage-qa playwright',
+        ),
     ),
     CommandSpec(
         name="harness-eval",

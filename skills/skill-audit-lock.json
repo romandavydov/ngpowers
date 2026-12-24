@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T18:08:48.400592+00:00",
+  "generated_at": "2026-12-24T18:15:45.804005+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -202,7 +202,8 @@
       "references/test-design-playbook.md": "bc8679ebc06ed8789134bd3a69b00e49d74c55d41066e8f18f1a4b499acb0ca7"
     },
     "ngpowers-webapp-testing": {
-      "SKILL.md": "86a627de7bf1e96f4b8f312b885a7c88ecd67b0b2da2f208b6e38cf2df9dd4ef"
+      "SKILL.md": "d054e55243d58f2fb3fbbf846b489262c33cad63b9f7e58cfaca6f6d105293be",
+      "references/playwright-cli-cheatsheet.md": "04e26ad6030ed535428f687f38b8c9d8e3ccd7fd9638cb1e21ecd5119f779c67"
     },
     "ngpowers-worktrees": {
       "SKILL.md": "69725dfc6d2e9dbe4fd99d908dcbfdd267c572525a2b917ed416ff85426bcf6e",

@@ -1,6 +1,6 @@
 ---
 name: ngpowers-webapp-testing
-description: 'Local web application QA execution: multi-server lifecycle helper, Playwright/Go triage wrappers, parallelism, mobile checks, and release quality gates. Triggers: webapp testing, qa triage, with-server.'
+description: 'Run local web app QA stacks: with-server lifecycle, triage-qa wrappers, worker isolation, and QA gates. Triggers: webapp testing, with-server, локальный стенд, e2e-прогон.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -8,54 +8,59 @@ metadata:
 
 # Web Application QA & Local Stack Execution (`ngpowers-webapp-testing`)
 
-Execute end-to-end, integration, and UI verification suites against local application stacks with compact triage output and strict release quality gates.
+Execute E2E, integration, and QA suites against local web stacks with compact triage output and fail-closed gates.
 
-## 1. Local Stack Lifecycle (`ngpowers with-server`)
+## Scope & Boundaries
 
-Use `ngpowers with-server` whenever tests need one or more local servers started, port-checked, and cleanly torn down afterwards:
+- **Owns:** local server lifecycle (`ngpowers with-server`), config-aware `ngpowers triage-qa` runs, worker isolation, and QA gate reporting.
+- Delegate POM/locators/fixtures/healing to `ngpowers-playwright-e2e` *(when enabled by profile)*.
+- Delegate token/contrast/full layout audits to `ngpowers-ui-ux-brandbook-testing` *(when enabled by profile)*.
+- Delegate Phase 4 closeout, spec sync, archiving, and merge to `ngpowers-verify`.
 
-```bash
-# Single service
+## Preconditions
+
+- Check `.ngpowers/config.yml` (`verify.testing_tiers.ui_e2e` / `api_e2e`); MUST NOT run or invent disabled tiers.
+- Verify Node.js 22+ (Playwright v1.65+), installed browsers, and free localhost ports before starting servers.
+
+## 1. Local Stack Lifecycle (`ngpowers with-server` vs `webServer`)
+
+- Prefer Playwright `webServer: [...]` / `testProject.webServer` (v1.66+) when `playwright.config.ts` manages servers.
+- Use `ngpowers with-server` for ad-hoc single/multi-service stacks needing port checks, startup log tails, and process-tree teardown:
+
+```text
 ngpowers with-server --server "npm run dev" --port 5173 -- ngpowers triage-qa playwright
 
-# Multi-service stack (backend + frontend)
-ngpowers with-server \
-  --server "cd backend && python server.py" --port 3000 \
-  --server "cd frontend && npm run dev" --port 5173 \
-  -- ngpowers triage-qa playwright
+ngpowers with-server --server "cd backend && python server.py" --port 3000 --server "cd frontend && npm run dev" --port 5173 -- ngpowers triage-qa playwright
 ```
 
-- Run `ngpowers with-server --help` before first use; treat `scripts/` helpers as black boxes.
-- Author Playwright specs in TypeScript using POM, ARIA/test-id locators, and Web-First assertions per `ngpowers-playwright-e2e` *(when enabled by profile)* (avoid brittle tag selectors or manual sleeps).
+- Run `ngpowers with-server --help` first; call CLI subcommands, not internal package modules.
 
 ## 2. Compact Triage & Linter Wrappers
 
-MUST run tests and linters through NGPowers triage wrappers instead of dumping raw logs:
+MUST run suites/linters via wrappers instead of dumping raw logs:
 
-- **Playwright E2E:** `ngpowers triage-qa playwright`
-- **Go integration / unit tests:** `ngpowers triage-qa go-test`
-- **Go / Frontend linters:** `ngpowers triage-go lint`, `ngpowers triage-frontend lint`
+- **UI E2E:** `ngpowers triage-qa playwright [--tier pr|release] [--grep "<tags>"] [--workers N] [--path DIR]`
+- **API E2E:** `ngpowers triage-qa api-e2e [--tier pr|release] [--path DIR]`
+- **npm suite:** `ngpowers triage-qa npm [--path DIR]`
+- **Frontend:** `ngpowers triage-frontend build|typecheck|lint`
+- **Go backend *(when present)*:** `ngpowers triage-qa go-test`, `ngpowers triage-go build|lint|test [--with-coverage]`
 
-Wrappers return compact JSON (`{"status": "success"}` with exit code `0`, or the top 3 actionable failures).
+Exit `0` returns compact `{"status": "success", ...}`. Exit `1` returns compact JSON with `failed_count` (when parsed) and top 3 errors (`top_failures` / `errors` / `top_errors`). Outputs `> 4096 B` (`context_budget.max_cli_output_bytes`) auto-compact into `.ngpowers/logs/`.
 
-## 3. Parallelism & Environment Isolation
+## 3. Parallelism, Isolation & Safe Overrides
 
-1. **Rate limit bypass:** Disable local rate limits (`BYPASS_RATE_LIMIT=true` or `APP_ENV=local`) before automated runs to avoid `429 Too Many Requests`.
-2. **Parallel Playwright workers:** Defaults to **4 workers** locally; override via `PLAYWRIGHT_WORKERS`:
-   ```bash
-   $env:PLAYWRIGHT_WORKERS=4
-   ngpowers triage-qa playwright
-   ```
-   Isolate per-worker test entities (e.g., `user_w${workerIndex}_${uuid}@test.local`) to prevent DB/state collisions.
+- Set workers via `ngpowers triage-qa playwright --workers <n>` (or `workers` in `playwright.config.ts`); isolate entities per worker (`user_w${workerIndex}_${uuid}@test.local`).
+- **Rate-limit overrides (`QA-SEC-07`):** Pass only as ephemeral env vars under an explicit `development`/`test` allowlist (never `APP_ENV != "prod"`). MUST NOT hardcode `BYPASS_RATE_LIMIT=true` in code, fixtures, YAML, or `.env`.
+
+Read [references/playwright-cli-cheatsheet.md](references/playwright-cli-cheatsheet.md) only when choosing `webServer` vs `with-server`, debugging flakes/sharding, or using Playwright 1.62–1.66 CLI flags.
 
 ## 4. Quality, Mobile & Security Gates
 
-- **Zero deleted/skipped tests:** MUST NOT delete, comment out, or skip (`t.Skip()`, `describe.skip`, `it.skip`) existing tests.
-- **No silent lint suppressions:** MUST NOT add `nolint` or `eslint-disable` without technical justification and explicit user approval.
-- **Mobile/PWA viewport (`<= 375px`):** Verify zero horizontal overflow and touch targets `>= 44px`.
-- **AppSec & QA security invariants:** Follow [QA security invariants](../../templates/security/qa.md).
+- **Honesty & suppressions:** Run `ngpowers test-honesty`. MUST NOT delete, comment out, or add unjustified skips (`test.skip`, `test.fixme`, `describe.skip`, `it.skip`, `t.Skip` without defect ID + `// @allow-skip`) or unapproved `eslint-disable` / `nolint`.
+- **Mobile smoke (`<= 375px`):** Zero horizontal overflow; targets `>= 24x24px` (WCAG 2.2 AA SC 2.5.8; `>= 44x44px` recommended for primary mobile controls). Full audit: `ngpowers-ui-ux-brandbook-testing` *(when enabled by profile)*.
+- **AppSec & traces:** Follow [QA security invariants](../../templates/security/qa.md). Use `trace: 'retain-on-failure'` (or `'on-first-retry'`), synthetic data only, and never paste unredacted tokens/cookies/`Authorization` from logs, `trace.zip`, or HAR (Playwright does not redact them).
 
-## 5. Guardrails & Failure Handling
+## 5. Failure Handling & Output Contract
 
-- **Port readiness failure:** If `with-server` reports a port timeout or unsafe command syntax, stop, inspect server startup logs, and fix the command before running QA suites.
-- **Release gate:** Produce a concise test results summary; MUST NOT merge into the target branch until user approval.
+- **Fail-Closed:** On `with-server` error (busy port, unsafe metacharacters, early exit, timeout) or `triage-qa` `status: "blocked"`/`"error"`, STOP, check the log tail, and report `BLOCKED`/`FAIL`. MUST NOT fake passes or bypass gates.
+- **Output Contract:** Summary `<= 200` words, zero raw logs (tiers/commands, pass/fail counts, top 3 failures, `test-honesty`). In Phase 4, run `ngpowers qa-verdict --task <ID> --write`; MUST NOT merge with failing/blocked QA gates (defer merge/archive to `ngpowers-verify`).
