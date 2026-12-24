@@ -3,7 +3,7 @@
 
 events:
   enabled: true
-  mode: "daemon"                      # off | hooks | ci | daemon | broker
+  mode: "daemon"                      # off | hooks | ci | daemon
   shadow_mode: true                   # P6: Start with 0 external mutations for 3-7 days
   workspace_isolation: "worktree"     # Mandatory: never touch developer main checkout
 

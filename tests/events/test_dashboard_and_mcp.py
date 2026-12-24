@@ -119,6 +119,35 @@ class TestEventDashboardSecurityAndCLI(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_cli_dashboard_honors_no_browser_flag(self):
+        from unittest import mock
+
+        class _DummyServer:
+            def __init__(self):
+                self.closed = False
+
+            def serve_forever(self):
+                return None
+
+            def server_close(self):
+                self.closed = True
+
+        dummy_no_browser = _DummyServer()
+        with mock.patch.object(event_cli, "create_dashboard_server", return_value=(dummy_no_browser, "http://127.0.0.1:8788/?token=t", "t")):
+            with mock.patch("webbrowser.open") as mock_open:
+                with mock.patch.object(sys, "argv", ["ngpowers events", "dashboard", "--dir", self.root, "--no-browser"]):
+                    event_cli.main()
+                mock_open.assert_not_called()
+        self.assertTrue(dummy_no_browser.closed)
+
+        dummy_open = _DummyServer()
+        with mock.patch.object(event_cli, "create_dashboard_server", return_value=(dummy_open, "http://127.0.0.1:8788/?token=t", "t")):
+            with mock.patch("webbrowser.open") as mock_open:
+                with mock.patch.object(sys, "argv", ["ngpowers events", "dashboard", "--dir", self.root]):
+                    event_cli.main()
+                mock_open.assert_called_once_with("http://127.0.0.1:8788/?token=t")
+        self.assertTrue(dummy_open.closed)
+
     def test_static_html_export_simulation_and_ci_compile(self):
         out_html = os.path.join(self.root, ".ngpowers", "reports", "sim.html")
         sim = event_cli.run_simulation(self.root, burst_count=200, isolated=True, static_dashboard_path=out_html)

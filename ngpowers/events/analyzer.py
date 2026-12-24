@@ -617,6 +617,48 @@ class EventActionExecutor:
 
         return {"status": "unsupported_tier", "tier": tier, "inbox_id": eff_inbox}
 
+    def _ensure_isolated_worktree(self, group_id: str, worktree_path: str = "") -> Tuple[Optional[str], str]:
+        """Creates or reuses an isolated detached git worktree under .ngpowers/workspaces/evt-*."""
+        if worktree_path:
+            os.makedirs(worktree_path, exist_ok=True)
+            return worktree_path, ""
+        eff_wt = os.path.join(self.project_root, ".ngpowers", "workspaces", f"evt-{group_id.lower()}")
+        try:
+            rev = subprocess.run(
+                ["git", "-C", self.project_root, "rev-parse", "--verify", "HEAD"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+            is_git_with_head = rev.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            is_git_with_head = False
+
+        if is_git_with_head:
+            if os.path.exists(os.path.join(eff_wt, ".git")):
+                return eff_wt, ""
+            os.makedirs(os.path.dirname(eff_wt), exist_ok=True)
+            try:
+                proc = subprocess.run(
+                    ["git", "-C", self.project_root, "worktree", "add", "--detach", eff_wt, "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                return None, f"Failed to create isolated git worktree at {eff_wt}: {exc}"
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout).strip()[:200]
+                return None, f"Failed to create isolated git worktree at {eff_wt}: {detail}"
+            return eff_wt, ""
+
+        os.makedirs(eff_wt, exist_ok=True)
+        return eff_wt, ""
+
     def _execute_l3_solve(
         self,
         group: Dict[str, Any],
@@ -647,8 +689,10 @@ class EventActionExecutor:
             return {"status": "ready_for_ide", "tier": "L3_solve", "inbox_id": inbox_id, "brief_path": brief_path}
 
         # Isolated worktree check (never mutate main checkout)
-        eff_wt = worktree_path or os.path.join(self.project_root, ".ngpowers", "workspaces", f"evt-{group['group_id'].lower()}")
-        os.makedirs(eff_wt, exist_ok=True)
+        eff_wt, wt_err = self._ensure_isolated_worktree(group["group_id"], worktree_path)
+        if wt_err or not eff_wt:
+            self.store.update_inbox_entry(inbox_id, status="FAILED", error_summary=wt_err, mark_finished=True)
+            return {"status": "worktree_setup_failed", "reason": wt_err, "inbox_id": inbox_id}
         self.store.update_inbox_entry(inbox_id, worktree_path=eff_wt)
         self.store.db.run_query(
             "UPDATE error_groups SET attempts_count = attempts_count + 1 WHERE group_id = ?;",

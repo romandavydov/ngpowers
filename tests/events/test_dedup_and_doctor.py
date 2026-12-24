@@ -282,6 +282,83 @@ class TestEventDoctor(unittest.TestCase):
         props = store.list_proposals(status="PENDING")
         self.assertTrue(any(p["recommended_action"] == "rollback_dedup_rule" for p in props))
 
+    def test_doctor_read_only_dry_run_reports_findings_without_mutating_db(self):
+        t0 = datetime(2026, 11, 26, 8, 0, 0, tzinfo=timezone.utc)
+        now = t0 + timedelta(minutes=120)
+        store = self.doctor.store
+
+        # 1. Zombie group
+        g_z = store.upsert_error_group(
+            "fp-ro-zombie",
+            service_id="orders",
+            title="Deadlock",
+            status="FIX_MERGED_PENDING_DEPLOY",
+            reservoir_samples=[
+                {"ts": event_store.fmt_dt(t0), "message": "old"},
+                {"ts": event_store.fmt_dt(t0 + timedelta(minutes=90)), "message": "new"},
+            ],
+            now_utc=t0 + timedelta(minutes=90),
+        )
+        store.update_group_status(
+            g_z["group_id"],
+            "FIX_MERGED_PENDING_DEPLOY",
+            fix_commit_sha="fix-ro",
+            fix_merged_at=event_store.fmt_dt(t0 + timedelta(minutes=30)),
+            now_utc=t0 + timedelta(minutes=30),
+        )
+        store.record_deployment_event("orders", "prod", commit_sha="fix-ro", status="succeeded", now_utc=t0 + timedelta(minutes=60))
+
+        # 2. Over-dedup suspect rule
+        store.db.run_query(
+            """
+            INSERT INTO dedup_rules (rule_id, name, origin, rule_type, pattern_spec_json, status)
+            VALUES ('RULE-RO', 'Broad', 'agent', 'token_normalizer', '{"pattern":"err_[a-z]+","replacement":"<E>"}', 'ACTIVE');
+            """,
+            commit=True,
+        )
+        g_ent = store.upsert_error_group(
+            "fp-ro-ent",
+            service_id="api",
+            status="NEW",
+            reservoir_samples=[
+                {"ts": event_store.fmt_dt(now), "error_type": "KeyError", "top_frame": "a.py:1", "message": "err_a"},
+                {"ts": event_store.fmt_dt(now), "error_type": "ValueError", "top_frame": "b.py:2", "message": "err_b"},
+                {"ts": event_store.fmt_dt(now), "error_type": "TypeError", "top_frame": "c.py:3", "message": "err_c"},
+            ],
+            now_utc=now,
+        )
+
+        # 3. Flapping group
+        g_fl = store.upsert_error_group("fp-ro-flap", service_id="api", status="REGRESSION", now_utc=now)
+        store.db.run_query("UPDATE error_groups SET flap_count = 4 WHERE group_id = ?;", (g_fl["group_id"],), commit=True)
+
+        # 4. Broken connector
+        store.upsert_watermark("wm-ro", "log_stream", consecutive_errors=5, last_error="HTTP 401", status="ok", now_utc=now)
+
+        # 5. Service file missing release version
+        svc_dir = os.path.join(self.root, "src")
+        os.makedirs(svc_dir, exist_ok=True)
+        with open(os.path.join(svc_dir, "app.py"), "w", encoding="utf-8") as f:
+            f.write("def run():\n    return 1\n")
+
+        rep = self.doctor.run_all(now_utc=now, include_release_visibility=True, read_only=True)
+        self.assertTrue(rep["read_only"])
+        self.assertEqual(len(rep["checks"]["post_deploy_zombies"]), 1)
+        self.assertEqual(len(rep["checks"]["bucket_entropy_overdedup"]), 1)
+        self.assertEqual(len(rep["checks"]["flapping_groups"]), 1)
+        self.assertEqual(len(rep["checks"]["connector_health"]), 1)
+        self.assertEqual(rep["release_visibility"][0]["release_tracking_mode"], "timestamp_fallback")
+
+        # Verify ZERO mutations persisted to state.db
+        self.assertEqual(store.get_error_group(g_z["group_id"])["status"], "FIX_MERGED_PENDING_DEPLOY")
+        self.assertEqual(store.get_error_group(g_fl["group_id"])["status"], "REGRESSION")
+        self.assertEqual(store.get_error_group(g_ent["group_id"])["entropy_score"], 0.0)
+        rule_st = store.db.run_query("SELECT status FROM dedup_rules WHERE rule_id = 'RULE-RO';", fetch_all=False)[0]
+        self.assertEqual(rule_st, "ACTIVE")
+        wm_st = store.get_watermark("wm-ro")["status"]
+        self.assertEqual(wm_st, "ok")
+        self.assertEqual(len(store.list_proposals(status="PENDING")), 0)
+
     def test_volume_spike_flapping_connector_dead_man_and_release_visibility_audit(self):
         now = datetime(2026, 11, 26, 14, 0, 0, tzinfo=timezone.utc)
         store = self.doctor.store

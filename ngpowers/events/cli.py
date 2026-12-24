@@ -244,7 +244,7 @@ def _interactive_review(store: EventStore) -> Dict[str, Any]:
     return {"reviewed": reviewed}
 
 
-def detect_events_environment(project_root: str) -> Dict[str, Any]:
+def detect_events_environment(project_root: str, *, create_proposals: bool = True) -> Dict[str, Any]:
     """Auto-detects local Ollama, ENV tokens, orchestrators, and release visibility for the grill-me wizard."""
     import urllib.request
 
@@ -259,13 +259,31 @@ def detect_events_environment(project_root: str) -> Dict[str, Any]:
         k for k in ("NGP_LLM_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LOKI_READ_TOKEN", "GITHUB_TOKEN", "MAIL_USER")
         if os.environ.get(k, "").strip()
     ]
+    wf_dir = os.path.join(project_root, ".github", "workflows")
+    has_github_workflows = os.path.isdir(wf_dir) and any(
+        fn.lower().endswith((".yml", ".yaml")) for fn in os.listdir(wf_dir)
+    )
+    has_docker = any(
+        os.path.isfile(os.path.join(project_root, name))
+        for name in ("Dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+    )
+    has_kubernetes = any(
+        os.path.isdir(os.path.join(project_root, d))
+        for d in ("k8s", "kubernetes", "helm", "charts")
+    ) or any(
+        os.path.isfile(os.path.join(project_root, f))
+        for f in ("Chart.yaml", "kustomization.yaml", "kustomization.yml")
+    )
     doctor = EventDoctor(project_root=project_root)
-    release_vis = doctor.audit_release_visibility(create_proposals=True)
+    release_vis = doctor.audit_release_visibility(create_proposals=create_proposals)
     return {
         "ollama_local_available": ollama_alive,
         "detected_env_vars": detected_envs,
         "has_github_dir": os.path.isdir(os.path.join(project_root, ".github")),
+        "has_github_workflows": has_github_workflows,
         "has_gitlab_ci": os.path.isfile(os.path.join(project_root, ".gitlab-ci.yml")),
+        "has_docker": has_docker,
+        "has_kubernetes": has_kubernetes,
         "release_visibility": release_vis,
     }
 
@@ -293,7 +311,6 @@ def run_events_init_wizard(
     7. Run mandatory Dry-Run burst simulation (1000 events + injection + zombie doctor).
     """
     import yaml
-    from ngpowers.events.config import validate_prod_verify_command
     from ngpowers.core.config import load_config, resolve_config_path
 
     root = os.path.abspath(project_root)
@@ -309,7 +326,7 @@ def run_events_init_wizard(
         return ans or default
 
     # Step 2: Topology, wake_policy, Shadow Mode
-    chosen_mode = _ask("1. Event mode (daemon / hooks / ci / broker)", mode).lower()
+    chosen_mode = _ask("1. Event mode (daemon / hooks / ci)", mode).lower()
     chosen_wake = _ask("2. Reboot wake policy without OS autostart (auto_respawn_on_ide / notify_only / manual)", wake_policy).lower()
     chosen_shadow = _ask("3. Start in Shadow Mode (0 mutations for 3-7 days)? (yes/no)", "yes" if shadow_mode else "no").lower() in ("y", "yes", "true", "1")
 
@@ -356,6 +373,16 @@ def run_events_init_wizard(
                 "catchup_mode": "batch_digest",
             })
             env_vars_needed.extend(["MAIL_USER", "MAIL_PASS"])
+        elif chosen_src_kind == "custom_pipe":
+            pcmd = _ask("   Shell-free NDJSON command", "python collector.py")
+            sources.append({
+                "id": "custom-pipe-events",
+                "type": "custom_pipe",
+                "cmd": pcmd,
+                "service_id": str((cfg.get("project") or {}).get("name") or "default"),
+                "trust_level": "untrusted",
+                "catchup_mode": "batch_digest",
+            })
         else:
             sources.append({
                 "id": "local-inbox-drop",
@@ -377,7 +404,10 @@ def run_events_init_wizard(
     if not rules and sources:
         src0 = sources[0]
         default_tier = "L2_analyze" if src0.get("trust_level") == "untrusted" else "L3_solve"
-        chosen_tier = _ask(f"8. Action tier for '{src0['id']}' (L1_register / L2_analyze / L3_solve)", default_tier)
+        chosen_tier = _ask(
+            f"8. Action tier for '{src0['id']}' (L1_register / L2_analyze / L3_solve / L4_deploy_nonprod / L5_deploy_prod)",
+            default_tier,
+        )
         if src0.get("trust_level") == "untrusted" and chosen_tier not in ("L1_register", "L2_analyze"):
             chosen_tier = "L2_analyze"
         rule_entry: Dict[str, Any] = {
@@ -386,11 +416,14 @@ def run_events_init_wizard(
             "action_tier": chosen_tier,
             "require_repro_test": True,
         }
-        if chosen_tier == "L5_deploy_prod":
+        if chosen_tier == "L4_deploy_nonprod":
+            rule_entry["deploy"] = {
+                "deploy_cmd": _ask("   Non-prod deploy_cmd", "kubectl apply -f k8s/stage.yaml"),
+                "verify_cmd": _ask("   Non-prod verify_cmd", "kubectl rollout status deploy/app -n stage"),
+                "rollback_cmd": _ask("   Non-prod rollback_cmd", "kubectl rollout undo deploy/app -n stage"),
+            }
+        elif chosen_tier == "L5_deploy_prod":
             vcmd = _ask("   Prod passive verify_cmd (NO synthetic tests allowed)", "kubectl rollout status deploy/app -n prod")
-            ok_v, err_v = validate_prod_verify_command(vcmd)
-            if not ok_v:
-                raise ValueError(f"Rejected unsafe prod verify_cmd: {err_v}")
             rule_entry["deploy"] = {
                 "deploy_cmd": _ask("   Prod deploy_cmd", "kubectl apply -f k8s/prod.yaml"),
                 "verify_cmd": vcmd,
@@ -500,6 +533,7 @@ def main() -> None:
     p_doc = sub.add_parser("doctor")
     _add_common(p_doc)
     p_doc.add_argument("--skip-release-audit", action="store_true")
+    p_doc.add_argument("--dry-run", "--read-only", dest="read_only", action="store_true", help="Inspect health without mutating state.db or creating proposals")
 
     p_dash = sub.add_parser("dashboard")
     _add_common(p_dash)
@@ -603,7 +637,7 @@ def main() -> None:
 
     if args.cmd == "doctor":
         doc = EventDoctor(project_root=root)
-        _emit(doc.run_all(include_release_visibility=not args.skip_release_audit))
+        _emit(doc.run_all(include_release_visibility=not args.skip_release_audit, read_only=args.read_only))
         return
 
     if args.cmd == "dashboard":
@@ -616,6 +650,12 @@ def main() -> None:
         host = str(d_cfg.get("dashboard_host", "127.0.0.1"))
         srv, url, _tok = create_dashboard_server(root, host=host, port=port)
         print(f"[Events Dashboard] {url}")
+        if not args.no_browser:
+            import webbrowser
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

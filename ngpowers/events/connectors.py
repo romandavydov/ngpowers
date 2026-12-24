@@ -4,11 +4,11 @@ event_connectors.py - Universal Pull-First Tier 2 Ingress Connectors for ngpower
 
 Works behind NAT/VPN without requiring a public IP or inbound webhooks.
 Supports:
-- log_stream (file tail with inode/rotation tracking, docker/kubectl read-only, loki, elasticsearch)
-- metrics_alert (prometheus PromQL, grafana alerts, alertmanager)
+- log_stream (file tail with inode/rotation tracking, docker/kubectl read-only, loki, elasticsearch, opensearch [proxy/bsearch modes], sentry)
+- metrics_alert (prometheus PromQL, grafana alerts, alertmanager, zabbix, datadog)
 - mail_imap (read-only EXAMINE over IMAP4_SSL, strictly trust_level='untrusted')
-- tracker_git (github, gitlab, linear, jira REST polling)
-- chat_intake (telegram getUpdates long-poll with allowed_user_ids, slack history)
+- tracker_git (github REST polling)
+- chat_intake (telegram getUpdates long-poll with allowed_user_ids)
 - local_inbox (.ngpowers/inbox_drop/ file watcher)
 - custom_pipe (any user script emitting NDJSON to stdout, shell=False)
 - internal_bus (state.db ops_feedback_events & policy_violations)
@@ -710,7 +710,7 @@ class MailImapConnector(BaseConnector):
 
 
 class TrackerGitConnector(BaseConnector):
-    """Pull-based GitHub / GitLab / Jira / Linear poller (works behind NAT)."""
+    """Pull-based GitHub issues poller (works behind NAT)."""
 
     def poll(self, cursor: Dict[str, Any], now_utc: datetime) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Optional[str]]:
         driver = str(self.cfg.get("driver", "github")).strip().lower()
@@ -759,7 +759,7 @@ class TrackerGitConnector(BaseConnector):
 
 
 class ChatIntakeConnector(BaseConnector):
-    """Telegram getUpdates long-poll or Slack history reader with strict allowed_user_ids."""
+    """Telegram getUpdates long-poll reader with strict allowed_user_ids."""
 
     def poll(self, cursor: Dict[str, Any], now_utc: datetime) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Optional[str]]:
         driver = str(self.cfg.get("driver", "telegram")).strip().lower()
@@ -768,7 +768,9 @@ class ChatIntakeConnector(BaseConnector):
             tok = os.environ.get(str(self.cfg.get("token_env") or "TELEGRAM_BOT_TOKEN"), "").strip()
             if not tok:
                 return [], new_cursor, "Telegram connector missing token_env value."
-            allowed_users = {str(u) for u in (self.cfg.get("allowed_user_ids") or [])}
+            allowed_users = {str(u).strip() for u in (self.cfg.get("allowed_user_ids") or []) if str(u).strip()}
+            if not allowed_users:
+                return [], new_cursor, "Telegram connector requires non-empty 'allowed_user_ids' (fail-closed)."
             offset = int(new_cursor.get("last_update_id", 0) or 0) + 1
             data, err = self.http_get(f"https://api.telegram.org/bot{tok}/getUpdates?offset={offset}&timeout=1")
             if err or not isinstance(data, dict) or not data.get("ok"):
@@ -780,7 +782,7 @@ class ChatIntakeConnector(BaseConnector):
                 max_id = max(max_id, uid)
                 msg = upd.get("message") or {}
                 sender_id = str((msg.get("from") or {}).get("id") or "")
-                if allowed_users and sender_id not in allowed_users:
+                if sender_id not in allowed_users:
                     continue
                 txt = str(msg.get("text") or "").strip()
                 if not txt:

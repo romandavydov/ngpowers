@@ -107,6 +107,43 @@ class TestEventConnectors(unittest.TestCase):
             os.environ.pop("NGP_TEST_MAIL_U", None)
             os.environ.pop("NGP_TEST_MAIL_P", None)
 
+    def test_telegram_chat_intake_fail_closed_without_allowed_user_ids_and_filters_senders(self):
+        os.environ["NGP_TEST_TG_TOK"] = "dummy-tok"
+        try:
+            now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+            src_empty = {
+                "id": "tg-empty",
+                "type": "chat_intake",
+                "driver": "telegram",
+                "token_env": "NGP_TEST_TG_TOK",
+                "allowed_user_ids": [],
+            }
+            calls = []
+
+            def fake_tg_get(url, **kwargs):
+                calls.append(url)
+                return {
+                    "ok": True,
+                    "result": [
+                        {"update_id": 1, "message": {"from": {"id": 999}, "text": "untrusted sender"}},
+                        {"update_id": 2, "message": {"from": {"id": 42}, "text": "authorized alert"}},
+                    ],
+                }, None
+
+            res_empty = event_connectors.poll_all_sources([src_empty], self.root, self.store, now_utc=now, http_get_fn=fake_tg_get)
+            self.assertEqual(len(res_empty["events"]), 0)
+            self.assertEqual(res_empty["sources"][0]["status"], "error")
+            self.assertIn("allowed_user_ids", res_empty["sources"][0]["error"])
+            self.assertEqual(calls, [])
+
+            src_ok = dict(src_empty, id="tg-ok", allowed_user_ids=["42"])
+            res_ok = event_connectors.poll_all_sources([src_ok], self.root, self.store, now_utc=now, http_get_fn=fake_tg_get)
+            self.assertEqual(len(res_ok["events"]), 1)
+            self.assertEqual(res_ok["events"][0]["message"], "authorized alert")
+            self.assertEqual(len(calls), 1)
+        finally:
+            os.environ.pop("NGP_TEST_TG_TOK", None)
+
     def test_custom_pipe_ndjson_and_local_inbox_and_catchup_policies(self):
         pipe_script = os.path.join(self.root, "emit.py")
         with open(pipe_script, "w", encoding="utf-8") as f:
@@ -301,6 +338,35 @@ class TestEventDaemonAndCrashRecovery(unittest.TestCase):
         # Verify Outbox deduped existing PR without creating duplicate
         out_row = store.db.run_query("SELECT status, external_ref FROM outbox_intents WHERE intent_id = ?;", (intent_id,), fetch_all=False)
         self.assertEqual(out_row, ("COMMITTED", "https://github.com/org/repo/pull/77"))
+
+    def test_daemon_run_once_forwards_rule_repro_cmd_to_executor(self):
+        from unittest import mock
+
+        log_path = os.path.join(self.root, "svc.log")
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.write("ERROR nil pointer in checkout handler\n")
+
+        cfg = copy.deepcopy(load_config.get_default_config()["events"])
+        cfg["enabled"] = True
+        cfg["mode"] = "daemon"
+        cfg["shadow_mode"] = False
+        cfg["daemon"]["pause_on_battery"] = False
+        cfg["executors"]["l3_strategy"] = "builtin_analyzer"
+        cfg["sources"] = [{"id": "f1", "type": "log_stream", "driver": "file", "path": "svc.log", "service_id": "checkout"}]
+        cfg["rules"] = [{
+            "id": "r1",
+            "sources": ["f1"],
+            "action_tier": "L3_solve",
+            "repro_cmd": "pytest tests/test_repro.py",
+        }]
+
+        daemon = event_daemon.EventDaemon(project_root=self.root, db_path=self.db_path)
+        with mock.patch("ngpowers.events.analyzer.EventActionExecutor.execute_group", return_value={"status": "mocked"}) as mock_exec:
+            res = daemon.run_once(events_cfg=cfg, force_doctor=False)
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(len(res["dispatched"]), 1)
+        mock_exec.assert_called_once()
+        self.assertEqual(mock_exec.call_args.kwargs.get("repro_cmd"), ["pytest", "tests/test_repro.py"])
 
     def test_shadow_mode_run_once_and_kill_switch_halt_and_templates(self):
         log_path = os.path.join(self.root, "svc.log")

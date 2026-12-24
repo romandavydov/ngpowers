@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ngpowers.core.acp_gate import is_kill_switch_active, revoke_kill_switch
-from ngpowers.events.config import ACTION_TIER_RANK, validate_events_config, validate_prod_verify_command
+from ngpowers.events.config import ACTION_TIER_RANK, _split_argv, validate_events_config, validate_prod_verify_command
 from ngpowers.events.connectors import poll_all_sources
 from ngpowers.events.dedup import EventDeduplicator
 from ngpowers.events.doctor import EventDoctor
@@ -813,12 +813,19 @@ class EventDaemon:
                 dispatched.append({"inbox_id": inbox_id, "group_id": grp["group_id"], "tier": eff_tier, "result": res_d})
             else:
                 from ngpowers.events.analyzer import EventActionExecutor
+                raw_repro = rule.get("repro_cmd") or (cfg.get("executors") or {}).get("repro_cmd")
+                repro_argv: Optional[List[str]] = None
+                if raw_repro:
+                    argv_r, err_r = _split_argv(raw_repro)
+                    if not err_r and argv_r:
+                        repro_argv = argv_r
                 executor = EventActionExecutor(project_root=self.project_root, db_path=self.store.db_path)
                 res_d = executor.execute_group(
                     grp,
                     dict(rule, effective_action_tier=eff_tier),
                     events_cfg=cfg,
                     inbox_id=inbox_id,
+                    repro_cmd=repro_argv,
                 )
                 dispatched.append({"inbox_id": inbox_id, "group_id": grp["group_id"], "tier": eff_tier, "result": res_d})
 

@@ -112,6 +112,101 @@ class TestEventsE2EAndInstaller(unittest.TestCase):
         self.assertEqual(cfg["daemon"]["wake_policy"], "auto_respawn_on_ide")
         self.assertTrue(cfg["shadow_mode"])
 
+    def test_interactive_wizard_custom_pipe_sets_untrusted_and_caps_tier(self):
+        answers = iter([
+            "daemon",               # mode
+            "auto_respawn_on_ide",  # wake_policy
+            "yes",                  # shadow_mode
+            "custom_pipe",          # source kind (untrusted by default)
+            "python collector.py",  # shell-free NDJSON command
+            "ide_inbox",            # l3 strategy
+            "http://127.0.0.1:11434/v1",
+            "5.0",                  # daily budget
+            "L3_solve",             # untrusted custom_pipe must be capped to L2_analyze
+        ])
+        res = event_cli.run_events_init_wizard(
+            self.root,
+            interactive=True,
+            input_fn=lambda _prompt: next(answers),
+        )
+        self.assertEqual(res["status"], "initialized")
+        self.assertTrue(res["validation"]["valid"], f"Unexpected errors: {res['validation']['errors']}")
+        cfg = load_config.get_events_config(self.root)
+        self.assertEqual(cfg["sources"][0]["type"], "custom_pipe")
+        self.assertEqual(cfg["sources"][0]["cmd"], "python collector.py")
+        self.assertEqual(cfg["sources"][0]["trust_level"], "untrusted")
+        self.assertEqual(cfg["rules"][0]["action_tier"], "L2_analyze")
+
+    def test_interactive_wizard_l4_deploy_nonprod_and_l5_invalid_returns_validation_failed(self):
+        answers_l4 = iter([
+            "daemon",
+            "auto_respawn_on_ide",
+            "yes",
+            "local_inbox",
+            "ide_inbox",
+            "http://127.0.0.1:11434/v1",
+            "5.0",
+            "L4_deploy_nonprod",
+            "kubectl apply -f k8s/stage.yaml",
+            "kubectl rollout status deploy/app -n stage",
+            "kubectl rollout undo deploy/app -n stage",
+        ])
+        res_l4 = event_cli.run_events_init_wizard(
+            self.root,
+            interactive=True,
+            input_fn=lambda _prompt: next(answers_l4),
+        )
+        self.assertEqual(res_l4["status"], "initialized")
+        self.assertTrue(res_l4["validation"]["valid"])
+        cfg = load_config.get_events_config(self.root)
+        self.assertEqual(cfg["rules"][0]["action_tier"], "L4_deploy_nonprod")
+        self.assertIn("rollback_cmd", cfg["rules"][0]["deploy"])
+
+        # Fresh dir for L5 invalid synthetic verify_cmd -> structured validation_failed (no raw ValueError)
+        with tempfile.TemporaryDirectory() as root2:
+            os.makedirs(os.path.join(root2, ".ngpowers"), exist_ok=True)
+            answers_l5 = iter([
+                "daemon",
+                "auto_respawn_on_ide",
+                "yes",
+                "local_inbox",
+                "ide_inbox",
+                "http://127.0.0.1:11434/v1",
+                "5.0",
+                "L5_deploy_prod",
+                "pytest tests/e2e/",
+                "kubectl apply -f k8s/prod.yaml",
+                "kubectl rollout undo deploy/app -n prod",
+                "release-owner",
+            ])
+            res_l5 = event_cli.run_events_init_wizard(
+                root2,
+                interactive=True,
+                input_fn=lambda _prompt: next(answers_l5),
+            )
+            self.assertEqual(res_l5["status"], "validation_failed")
+            self.assertFalse(res_l5["validation"]["valid"])
+            self.assertTrue(any("pytest" in e for e in res_l5["validation"]["errors"]))
+
+    def test_detect_events_environment_detects_workflows_docker_and_k8s(self):
+        wf_dir = os.path.join(self.root, ".github", "workflows")
+        os.makedirs(wf_dir, exist_ok=True)
+        with open(os.path.join(wf_dir, "ci.yml"), "w", encoding="utf-8") as f:
+            f.write("name: CI\n")
+        with open(os.path.join(self.root, "Dockerfile"), "w", encoding="utf-8") as f:
+            f.write("FROM python:3.12-slim\n")
+        os.makedirs(os.path.join(self.root, "k8s"), exist_ok=True)
+
+        env = event_cli.detect_events_environment(self.root, create_proposals=False)
+        self.assertTrue(env["has_github_dir"])
+        self.assertTrue(env["has_github_workflows"])
+        self.assertTrue(env["has_docker"])
+        self.assertTrue(env["has_kubernetes"])
+
+        from ngpowers.events.store import EventStore
+        store = EventStore(project_root=self.root)
+        self.assertEqual(len(store.list_proposals(status="PENDING")), 0)
+
     def test_reference_template_events_config_passes_fail_closed_validator(self):
         import yaml
         tpl_path = ROOT / "templates" / "events_config.yml"

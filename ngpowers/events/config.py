@@ -23,7 +23,7 @@ from ngpowers.core.config import bootstrap_framework_paths, get_events_config, g
 
 bootstrap_framework_paths()
 
-VALID_EVENT_MODES = ("off", "hooks", "ci", "daemon", "broker")
+VALID_EVENT_MODES = ("off", "hooks", "ci", "daemon")
 VALID_WAKE_POLICIES = ("auto_respawn_on_ide", "notify_only", "manual")
 VALID_TRUST_LEVELS = ("untrusted", "semi_trusted", "trusted")
 ACTION_TIERS = (
@@ -348,7 +348,7 @@ def validate_events_config(
         errors.append(f"Invalid events.mode '{mode}'. Allowed: {', '.join(VALID_EVENT_MODES)}.")
 
     if enabled and mode == "off":
-        warnings.append("events.enabled is True while events.mode is 'off'; set mode to 'daemon', 'hooks', 'ci', or 'broker'.")
+        warnings.append("events.enabled is True while events.mode is 'off'; set mode to 'daemon', 'hooks', or 'ci'.")
 
     # Secret hygiene applies even when disabled so secrets never sit in config.yml
     _scan_literal_secrets(events_cfg, "events", errors)
@@ -420,6 +420,10 @@ def validate_events_config(
         argv, cli_err = _split_argv(cli_cmd)
         if cli_err or not argv:
             errors.append(f"events.executors.custom_cli_cmd is required and must be shell-free when l3_strategy='custom_cli_cmd': {cli_err}")
+    if executors.get("repro_cmd"):
+        _, repro_err = _split_argv(executors["repro_cmd"])
+        if repro_err:
+            errors.append(f"events.executors.repro_cmd is unsafe: {repro_err}")
 
     # Dedup checks
     dedup = events_cfg.get("dedup") if isinstance(events_cfg.get("dedup"), dict) else {}
@@ -470,6 +474,18 @@ def validate_events_config(
                 _, pipe_err = _split_argv(src.get("cmd"))
                 if pipe_err:
                     errors.append(f"Source '{sid}': invalid custom_pipe cmd: {pipe_err}")
+            if stype == "chat_intake":
+                raw_allowed = src.get("allowed_user_ids")
+                valid_ids = [
+                    str(u).strip()
+                    for u in (raw_allowed if isinstance(raw_allowed, list) else [])
+                    if str(u).strip()
+                ]
+                if not valid_ids:
+                    errors.append(
+                        f"Source '{sid}': chat_intake requires a non-empty 'allowed_user_ids' list "
+                        "(fail-closed against unauthorized prompt injection)."
+                    )
             source_map[sid] = {"type": stype, "trust_level": trust, "raw": src}
 
     # Rules validation
@@ -513,6 +529,11 @@ def validate_events_config(
                         f"Trust boundary violation in rule '{rid}': untrusted source '{sid}' "
                         f"cannot trigger action_tier='{tier}' (maximum allowed is 'L2_analyze')."
                     )
+
+            if rule.get("repro_cmd"):
+                _, r_repro_err = _split_argv(rule["repro_cmd"])
+                if r_repro_err:
+                    errors.append(f"Rule '{rid}': unsafe repro_cmd: {r_repro_err}")
 
             # Deploy safety gates (L4 / L5)
             if tier in ("L4_deploy_nonprod", "L5_deploy_prod"):

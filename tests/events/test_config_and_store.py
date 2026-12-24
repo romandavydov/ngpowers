@@ -178,6 +178,51 @@ class TestEventConfigValidator(unittest.TestCase):
         res = event_config.validate_events_config(cfg)
         self.assertTrue(res["valid"], f"Unexpected errors: {res['errors']}")
 
+    def test_chat_intake_requires_non_empty_allowed_user_ids(self):
+        cfg = _base_valid_events_cfg()
+        cfg["sources"].append({
+            "id": "tg-alerts",
+            "type": "chat_intake",
+            "driver": "telegram",
+            "token_env": "TELEGRAM_BOT_TOKEN",
+            "allowed_user_ids": [],
+        })
+        res_empty = event_config.validate_events_config(cfg)
+        self.assertFalse(res_empty["valid"])
+        self.assertTrue(any("allowed_user_ids" in e for e in res_empty["errors"]))
+
+        cfg["sources"][-1]["allowed_user_ids"] = ["  "]
+        res_blank = event_config.validate_events_config(cfg)
+        self.assertFalse(res_blank["valid"])
+
+        cfg["sources"][-1]["allowed_user_ids"] = ["123456"]
+        res_ok = event_config.validate_events_config(cfg)
+        self.assertTrue(res_ok["valid"], f"Unexpected errors: {res_ok['errors']}")
+
+    def test_repro_cmd_rejects_shell_metacharacters(self):
+        cfg = _base_valid_events_cfg()
+        cfg["executors"]["repro_cmd"] = "pytest tests/ && rm -rf /"
+        res_exec = event_config.validate_events_config(cfg)
+        self.assertFalse(res_exec["valid"])
+        self.assertTrue(any("executors.repro_cmd" in e for e in res_exec["errors"]))
+
+        cfg["executors"]["repro_cmd"] = ["pytest", "tests/test_repro.py"]
+        cfg["rules"][0]["repro_cmd"] = "pytest tests/; echo bad"
+        res_rule = event_config.validate_events_config(cfg)
+        self.assertFalse(res_rule["valid"])
+        self.assertTrue(any("unsafe repro_cmd" in e for e in res_rule["errors"]))
+
+        cfg["rules"][0]["repro_cmd"] = "pytest tests/test_one.py"
+        res_ok = event_config.validate_events_config(cfg)
+        self.assertTrue(res_ok["valid"], f"Unexpected errors: {res_ok['errors']}")
+
+    def test_unimplemented_broker_mode_rejected(self):
+        cfg = _base_valid_events_cfg()
+        cfg["mode"] = "broker"
+        res = event_config.validate_events_config(cfg)
+        self.assertFalse(res["valid"])
+        self.assertTrue(any("broker" in e for e in res["errors"]))
+
     def test_non_human_dedup_approval_policy_and_non_loopback_webhook_rejected(self):
         cfg = _base_valid_events_cfg()
         cfg["dedup"]["rule_approval_policy"] = "auto_promote"

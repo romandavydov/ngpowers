@@ -73,7 +73,7 @@ class EventDoctor:
     # ------------------------------------------------------------------
     # Check 1: Post-Deploy Zombie Check
     # ------------------------------------------------------------------
-    def check_post_deploy_zombies(self, now_utc: datetime, grace_minutes: int = 10) -> List[Dict[str, Any]]:
+    def check_post_deploy_zombies(self, now_utc: datetime, grace_minutes: int = 10, *, read_only: bool = False) -> List[Dict[str, Any]]:
         findings: List[Dict[str, Any]] = []
         rows = self.store.list_priority_backlog(
             statuses=["FIX_MERGED_PENDING_DEPLOY", "DEPLOYED_MONITORING", "DEPLOYED_AWAITING_NATURAL_TRAFFIC", "RESOLVED"],
@@ -91,7 +91,7 @@ class EventDoctor:
             dep = self.store.get_latest_deployment(svc, "prod") if svc else None
             if fix_sha and self.store.is_commit_rolled_back(svc, fix_sha, "prod"):
                 # Rollback already happened (P3) - not a zombie; ensure group reflects FIX_ROLLED_BACK
-                if grp["status"] != "FIX_ROLLED_BACK":
+                if not read_only and grp["status"] != "FIX_ROLLED_BACK":
                     self.store.update_group_status(grp["group_id"], "FIX_ROLLED_BACK", now_utc=now_utc)
                 continue
 
@@ -117,37 +117,38 @@ class EventDoctor:
                     s for s in grp["reservoir_samples"]
                     if (parse_dt(s.get("ts")) or prod_dep_dt) > grace_end
                 ]
-                self.store.update_group_status(
-                    grp["group_id"],
-                    "REGRESSION_OR_OVERDEDUP",
-                    prod_deployed_at=fmt_dt(prod_dep_dt),
-                    increment_flap=True,
-                    now_utc=now_utc,
-                )
-                # Reset cooldown so backlog surfaces immediately
-                self.store.db.run_query(
-                    "UPDATE error_groups SET cooldown_until = NULL WHERE group_id = ?;",
-                    (grp["group_id"],),
-                    commit=True,
-                )
-                if not self._has_open_proposal("error_group", grp["group_id"], "investigate_post_deploy_zombie"):
-                    self.store.create_proposal(
-                        target_type="error_group",
-                        target_id=grp["group_id"],
-                        recommended_action="investigate_post_deploy_zombie",
-                        recommended_value="REGRESSION_OR_OVERDEDUP",
-                        confidence=0.95,
-                        rationale=(
-                            f"Fix ({fix_sha or 'merged'}) was deployed to prod at {fmt_dt(prod_dep_dt)}, "
-                            f"yet errors continued at {fmt_dt(last_seen_dt)} (past {grace_minutes}m grace window). "
-                            "Either the fix failed (REGRESSION) or an overly broad dedup rule is swallowing a new bug."
-                        ),
-                        evidence=[
-                            f"Service: {svc}",
-                            f"Samples before deploy: {len(before_samples)}, after grace: {len(after_samples)}",
-                            f"Latest sample: {(after_samples[-1].get('message', '') if after_samples else grp['title'])[:200]}",
-                        ],
+                if not read_only:
+                    self.store.update_group_status(
+                        grp["group_id"],
+                        "REGRESSION_OR_OVERDEDUP",
+                        prod_deployed_at=fmt_dt(prod_dep_dt),
+                        increment_flap=True,
+                        now_utc=now_utc,
                     )
+                    # Reset cooldown so backlog surfaces immediately
+                    self.store.db.run_query(
+                        "UPDATE error_groups SET cooldown_until = NULL WHERE group_id = ?;",
+                        (grp["group_id"],),
+                        commit=True,
+                    )
+                    if not self._has_open_proposal("error_group", grp["group_id"], "investigate_post_deploy_zombie"):
+                        self.store.create_proposal(
+                            target_type="error_group",
+                            target_id=grp["group_id"],
+                            recommended_action="investigate_post_deploy_zombie",
+                            recommended_value="REGRESSION_OR_OVERDEDUP",
+                            confidence=0.95,
+                            rationale=(
+                                f"Fix ({fix_sha or 'merged'}) was deployed to prod at {fmt_dt(prod_dep_dt)}, "
+                                f"yet errors continued at {fmt_dt(last_seen_dt)} (past {grace_minutes}m grace window). "
+                                "Either the fix failed (REGRESSION) or an overly broad dedup rule is swallowing a new bug."
+                            ),
+                            evidence=[
+                                f"Service: {svc}",
+                                f"Samples before deploy: {len(before_samples)}, after grace: {len(after_samples)}",
+                                f"Latest sample: {(after_samples[-1].get('message', '') if after_samples else grp['title'])[:200]}",
+                            ],
+                        )
                 findings.append({
                     "check": "post_deploy_zombie",
                     "severity": "critical",
@@ -164,7 +165,7 @@ class EventDoctor:
     # ------------------------------------------------------------------
     # Check 2: Stale Pending-Deploy Audit
     # ------------------------------------------------------------------
-    def check_stale_pending_deploys(self, now_utc: datetime, stale_hours: int = 24) -> List[Dict[str, Any]]:
+    def check_stale_pending_deploys(self, now_utc: datetime, stale_hours: int = 24, *, read_only: bool = False) -> List[Dict[str, Any]]:
         findings: List[Dict[str, Any]] = []
         cutoff = now_utc - timedelta(hours=max(1, int(stale_hours)))
         rows = self.store.list_priority_backlog(statuses=["FIX_MERGED_PENDING_DEPLOY"], limit=200)
@@ -172,7 +173,7 @@ class EventDoctor:
             merged_dt = parse_dt(grp["fix_merged_at"]) or parse_dt(grp["last_status_change_at"])
             if merged_dt and merged_dt < cutoff and grp["suppressed_pending_deploy_count"] > 0:
                 age_hrs = round((now_utc - merged_dt).total_seconds() / 3600.0, 1)
-                if not self._has_open_proposal("error_group", grp["group_id"], "escalate_stale_pending_deploy"):
+                if not read_only and not self._has_open_proposal("error_group", grp["group_id"], "escalate_stale_pending_deploy"):
                     self.store.create_proposal(
                         target_type="error_group",
                         target_id=grp["group_id"],
@@ -198,7 +199,7 @@ class EventDoctor:
     # ------------------------------------------------------------------
     # Check 3: Bucket Entropy & Over-Dedup Audit
     # ------------------------------------------------------------------
-    def check_bucket_entropy(self, now_utc: datetime, split_threshold: int = 3) -> List[Dict[str, Any]]:
+    def check_bucket_entropy(self, now_utc: datetime, split_threshold: int = 3, *, read_only: bool = False) -> List[Dict[str, Any]]:
         findings: List[Dict[str, Any]] = []
         rows = self.store.list_priority_backlog(
             statuses=["NEW", "TRIAGING", "AWAITING_REVIEW", "IN_PROGRESS", "FIX_MERGED_PENDING_DEPLOY", "REGRESSION_OR_OVERDEDUP"],
@@ -220,11 +221,12 @@ class EventDoctor:
                 unique_sigs.add(sig)
 
             entropy = float(len(unique_sigs))
-            self.store.db.run_query(
-                "UPDATE error_groups SET entropy_score = ?, updated_at = ? WHERE group_id = ?;",
-                (entropy, fmt_dt(now_utc), grp["group_id"]),
-                commit=True,
-            )
+            if not read_only:
+                self.store.db.run_query(
+                    "UPDATE error_groups SET entropy_score = ?, updated_at = ? WHERE group_id = ?;",
+                    (entropy, fmt_dt(now_utc), grp["group_id"]),
+                    commit=True,
+                )
             if len(unique_sigs) >= int(split_threshold):
                 # Identify any active dedup_rules matching samples inside this over-broad bucket
                 suspect_rule_ids: List[str] = []
@@ -238,43 +240,45 @@ class EventDoctor:
                     try:
                         if any(re.search(pat, str(s.get("message", ""))) for s in samples):
                             suspect_rule_ids.append(rid)
-                            self.store.db.run_query(
-                                "UPDATE dedup_rules SET status = 'SUSPECT', updated_at = ? WHERE rule_id = ?;",
-                                (fmt_dt(now_utc), rid),
-                                commit=True,
-                            )
+                            if not read_only:
+                                self.store.db.run_query(
+                                    "UPDATE dedup_rules SET status = 'SUSPECT', updated_at = ? WHERE rule_id = ?;",
+                                    (fmt_dt(now_utc), rid),
+                                    commit=True,
+                                )
                     except re.error:
                         continue
 
-                if suspect_rule_ids:
-                    for srid in suspect_rule_ids:
-                        if not self._has_open_proposal("dedup_rule", srid, "rollback_dedup_rule"):
-                            self.store.create_proposal(
-                                target_type="dedup_rule",
-                                target_id=srid,
-                                recommended_action="rollback_dedup_rule",
-                                recommended_value="ROLLED_BACK",
-                                confidence=0.88,
-                                rationale=(
-                                    f"Over-deduplication detected in {grp['group_id']}: {len(unique_sigs)} distinct "
-                                    f"exception/stack signatures collapsed into one bucket. Recommend rolling back rule {srid} and splitting bucket."
-                                ),
-                                evidence=sorted(unique_sigs)[:8],
-                                companion_rule_id=srid,
-                            )
-                elif not self._has_open_proposal("error_group", grp["group_id"], "split_error_group"):
-                    self.store.create_proposal(
-                        target_type="error_group",
-                        target_id=grp["group_id"],
-                        recommended_action="split_error_group",
-                        recommended_value="NEW",
-                        confidence=0.85,
-                        rationale=(
-                            f"Bucket entropy exceeded threshold ({len(unique_sigs)} >= {split_threshold} distinct signatures) "
-                            "inside a single deduplicated group."
-                        ),
-                        evidence=sorted(unique_sigs)[:8],
-                    )
+                if not read_only:
+                    if suspect_rule_ids:
+                        for srid in suspect_rule_ids:
+                            if not self._has_open_proposal("dedup_rule", srid, "rollback_dedup_rule"):
+                                self.store.create_proposal(
+                                    target_type="dedup_rule",
+                                    target_id=srid,
+                                    recommended_action="rollback_dedup_rule",
+                                    recommended_value="ROLLED_BACK",
+                                    confidence=0.88,
+                                    rationale=(
+                                        f"Over-deduplication detected in {grp['group_id']}: {len(unique_sigs)} distinct "
+                                        f"exception/stack signatures collapsed into one bucket. Recommend rolling back rule {srid} and splitting bucket."
+                                    ),
+                                    evidence=sorted(unique_sigs)[:8],
+                                    companion_rule_id=srid,
+                                )
+                    elif not self._has_open_proposal("error_group", grp["group_id"], "split_error_group"):
+                        self.store.create_proposal(
+                            target_type="error_group",
+                            target_id=grp["group_id"],
+                            recommended_action="split_error_group",
+                            recommended_value="NEW",
+                            confidence=0.85,
+                            rationale=(
+                                f"Bucket entropy exceeded threshold ({len(unique_sigs)} >= {split_threshold} distinct signatures) "
+                                "inside a single deduplicated group."
+                            ),
+                            evidence=sorted(unique_sigs)[:8],
+                        )
 
                 findings.append({
                     "check": "bucket_entropy_overdedup",
@@ -290,7 +294,7 @@ class EventDoctor:
     # ------------------------------------------------------------------
     # Check 4: Silent Volume / Blast-Radius Spike
     # ------------------------------------------------------------------
-    def check_silent_volume_spikes(self, now_utc: datetime, spike_multiplier: float = 10.0) -> List[Dict[str, Any]]:
+    def check_silent_volume_spikes(self, now_utc: datetime, spike_multiplier: float = 10.0, *, read_only: bool = False) -> List[Dict[str, Any]]:
         findings: List[Dict[str, Any]] = []
         hour_ago = fmt_dt(now_utc - timedelta(hours=1))
         rows = self.store.list_priority_backlog(
@@ -314,13 +318,14 @@ class EventDoctor:
                 except Exception:
                     recent_count += 1
             if recent_count >= (ema * float(spike_multiplier)):
-                tier = self.store.get_service_tier(grp["service_id"])
-                boosted = compute_priority_score(grp["severity"], tier, grp["occurrence_count"], is_spike=True)
-                self.store.db.run_query(
-                    "UPDATE error_groups SET cooldown_until = NULL, priority_score = ?, updated_at = ? WHERE group_id = ?;",
-                    (boosted, fmt_dt(now_utc), grp["group_id"]),
-                    commit=True,
-                )
+                if not read_only:
+                    tier = self.store.get_service_tier(grp["service_id"])
+                    boosted = compute_priority_score(grp["severity"], tier, grp["occurrence_count"], is_spike=True)
+                    self.store.db.run_query(
+                        "UPDATE error_groups SET cooldown_until = NULL, priority_score = ?, updated_at = ? WHERE group_id = ?;",
+                        (boosted, fmt_dt(now_utc), grp["group_id"]),
+                        commit=True,
+                    )
                 findings.append({
                     "check": "silent_volume_spike",
                     "severity": "high",
@@ -335,7 +340,7 @@ class EventDoctor:
     # ------------------------------------------------------------------
     # Check 5: Flapping Detector
     # ------------------------------------------------------------------
-    def check_flapping_groups(self, now_utc: datetime, flap_threshold: int = 3) -> List[Dict[str, Any]]:
+    def check_flapping_groups(self, now_utc: datetime, flap_threshold: int = 3, *, read_only: bool = False) -> List[Dict[str, Any]]:
         findings: List[Dict[str, Any]] = []
         day_ago = now_utc - timedelta(hours=24)
         rows = self.store.list_priority_backlog(
@@ -345,20 +350,21 @@ class EventDoctor:
         for grp in rows:
             last_chg = parse_dt(grp["last_status_change_at"])
             if grp["flap_count"] >= int(flap_threshold) and (last_chg is None or last_chg >= day_ago):
-                self.store.update_group_status(grp["group_id"], "FLAPPING", now_utc=now_utc)
-                if not self._has_open_proposal("error_group", grp["group_id"], "stabilize_flapping_signal"):
-                    self.store.create_proposal(
-                        target_type="error_group",
-                        target_id=grp["group_id"],
-                        recommended_action="stabilize_flapping_signal",
-                        recommended_value="FLAPPING",
-                        confidence=0.90,
-                        rationale=(
-                            f"Group {grp['group_id']} oscillated {grp['flap_count']} times within 24h. "
-                            "Frozen in FLAPPING to stop repetitive auto-fixes; recommend root stabilization."
-                        ),
-                        evidence=[f"flap_count={grp['flap_count']}", f"service={grp['service_id']}"],
-                    )
+                if not read_only:
+                    self.store.update_group_status(grp["group_id"], "FLAPPING", now_utc=now_utc)
+                    if not self._has_open_proposal("error_group", grp["group_id"], "stabilize_flapping_signal"):
+                        self.store.create_proposal(
+                            target_type="error_group",
+                            target_id=grp["group_id"],
+                            recommended_action="stabilize_flapping_signal",
+                            recommended_value="FLAPPING",
+                            confidence=0.90,
+                            rationale=(
+                                f"Group {grp['group_id']} oscillated {grp['flap_count']} times within 24h. "
+                                "Frozen in FLAPPING to stop repetitive auto-fixes; recommend root stabilization."
+                            ),
+                            evidence=[f"flap_count={grp['flap_count']}", f"service={grp['service_id']}"],
+                        )
                 findings.append({
                     "check": "flapping_detected",
                     "severity": "medium",
@@ -376,6 +382,7 @@ class EventDoctor:
         now_utc: datetime,
         *,
         startup_grace_active: bool = False,
+        read_only: bool = False,
     ) -> List[Dict[str, Any]]:
         if startup_grace_active:
             return []
@@ -385,11 +392,12 @@ class EventDoctor:
             if wm["consecutive_errors"] >= 3:
                 is_auth = bool(_RE_AUTH_ERROR.search(wm["last_error"]))
                 issue_code = "AUTH_EXPIRED" if is_auth else "CONNECTOR_DEGRADED"
-                self.store.db.run_query(
-                    "UPDATE event_watermarks SET status = ?, updated_at = ? WHERE source_id = ?;",
-                    (issue_code.lower(), fmt_dt(now_utc), src_id),
-                    commit=True,
-                )
+                if not read_only:
+                    self.store.db.run_query(
+                        "UPDATE event_watermarks SET status = ?, updated_at = ? WHERE source_id = ?;",
+                        (issue_code.lower(), fmt_dt(now_utc), src_id),
+                        commit=True,
+                    )
                 findings.append({
                     "check": "connector_dead_man_switch",
                     "issue": issue_code,
@@ -406,11 +414,12 @@ class EventDoctor:
                 silence_sec = (now_utc - last_evt_dt).total_seconds()
                 threshold_sec = max(3600.0, avg_sec * 2.5)
                 if silence_sec > threshold_sec:
-                    self.store.db.run_query(
-                        "UPDATE event_watermarks SET status = 'silent_anomaly', updated_at = ? WHERE source_id = ?;",
-                        (fmt_dt(now_utc), src_id),
-                        commit=True,
-                    )
+                    if not read_only:
+                        self.store.db.run_query(
+                            "UPDATE event_watermarks SET status = 'silent_anomaly', updated_at = ? WHERE source_id = ?;",
+                            (fmt_dt(now_utc), src_id),
+                            commit=True,
+                        )
                     findings.append({
                         "check": "connector_dead_man_switch",
                         "issue": "CONNECTOR_SILENT_ANOMALY",
@@ -520,18 +529,19 @@ class EventDoctor:
         events_cfg: Optional[Dict[str, Any]] = None,
         startup_grace_active: bool = False,
         include_release_visibility: bool = True,
+        read_only: bool = False,
     ) -> Dict[str, Any]:
         now = now_utc or utc_now()
         cfg = events_cfg if events_cfg is not None else get_events_config(self.project_root)
         doc_cfg = ((cfg.get("dedup") or {}).get("doctor") or {}) if isinstance(cfg, dict) else {}
 
-        zombies = self.check_post_deploy_zombies(now, grace_minutes=int(doc_cfg.get("post_deploy_grace_minutes", 10)))
-        stale = self.check_stale_pending_deploys(now, stale_hours=int(doc_cfg.get("stale_pending_deploy_hours", 24)))
-        entropy = self.check_bucket_entropy(now, split_threshold=int(doc_cfg.get("entropy_split_threshold", 3)))
-        spikes = self.check_silent_volume_spikes(now, spike_multiplier=float(doc_cfg.get("volume_spike_multiplier", 10.0)))
-        flaps = self.check_flapping_groups(now, flap_threshold=int(doc_cfg.get("flap_threshold_24h", 3)))
-        connectors = self.check_connector_health(now, startup_grace_active=startup_grace_active)
-        release_vis = self.audit_release_visibility(create_proposals=True) if include_release_visibility else []
+        zombies = self.check_post_deploy_zombies(now, grace_minutes=int(doc_cfg.get("post_deploy_grace_minutes", 10)), read_only=read_only)
+        stale = self.check_stale_pending_deploys(now, stale_hours=int(doc_cfg.get("stale_pending_deploy_hours", 24)), read_only=read_only)
+        entropy = self.check_bucket_entropy(now, split_threshold=int(doc_cfg.get("entropy_split_threshold", 3)), read_only=read_only)
+        spikes = self.check_silent_volume_spikes(now, spike_multiplier=float(doc_cfg.get("volume_spike_multiplier", 10.0)), read_only=read_only)
+        flaps = self.check_flapping_groups(now, flap_threshold=int(doc_cfg.get("flap_threshold_24h", 3)), read_only=read_only)
+        connectors = self.check_connector_health(now, startup_grace_active=startup_grace_active, read_only=read_only)
+        release_vis = self.audit_release_visibility(create_proposals=not read_only) if include_release_visibility else []
 
         all_findings = zombies + stale + entropy + spikes + flaps + connectors
         missing_ver = [r for r in release_vis if r["release_tracking_mode"] != "exact_sha"]
@@ -543,6 +553,7 @@ class EventDoctor:
 
         return {
             "status": status,
+            "read_only": bool(read_only),
             "checked_at": fmt_dt(now),
             "findings_count": len(all_findings),
             "findings": all_findings,
@@ -563,11 +574,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="NGPowers Episodic Event & Deduplication Doctor")
     parser.add_argument("--dir", dest="project_root", default=None, help="Target project root")
     parser.add_argument("--skip-release-audit", action="store_true", help="Skip source code release-visibility scan")
+    parser.add_argument("--dry-run", "--read-only", dest="read_only", action="store_true", help="Inspect health without mutating state.db or creating proposals")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
 
     doctor = EventDoctor(project_root=args.project_root)
-    report = doctor.run_all(include_release_visibility=not args.skip_release_audit)
+    report = doctor.run_all(include_release_visibility=not args.skip_release_audit, read_only=args.read_only)
 
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))

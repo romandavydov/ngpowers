@@ -97,6 +97,38 @@ class TestBuiltinAnalyzerAndL1L5Executor(unittest.TestCase):
         self.assertEqual(rule_st, "SHADOW")
         self.assertEqual(self.store.get_error_group(grp["group_id"])["status"], "AWAITING_REVIEW")
 
+    def test_l3_solve_creates_real_detached_git_worktree_in_git_repo(self):
+        import subprocess
+
+        subprocess.run(["git", "init"], cwd=self.root, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=self.root, capture_output=True, check=True)
+        with open(os.path.join(self.root, "README.md"), "w", encoding="utf-8") as f:
+            f.write("init\n")
+        subprocess.run(["git", "add", "README.md"], cwd=self.root, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "initial"], cwd=self.root, capture_output=True, check=True)
+
+        ex = event_analyzer.EventActionExecutor(project_root=self.root, db_path=self.db_path)
+        wt_path, wt_err = ex._ensure_isolated_worktree("GRP-WT1")
+        try:
+            self.assertEqual(wt_err, "")
+            self.assertIsNotNone(wt_path)
+            self.assertTrue(os.path.isfile(os.path.join(wt_path, ".git")))
+            wt_list = subprocess.run(
+                ["git", "-C", self.root, "worktree", "list", "--porcelain"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+            self.assertIn("evt-grp-wt1", wt_list.replace("\\", "/"))
+            # Reusing existing worktree succeeds cleanly
+            wt_path2, wt_err2 = ex._ensure_isolated_worktree("GRP-WT1")
+            self.assertEqual(wt_err2, "")
+            self.assertEqual(wt_path2, wt_path)
+        finally:
+            if wt_path and os.path.exists(wt_path):
+                subprocess.run(["git", "-C", self.root, "worktree", "remove", "--force", wt_path], capture_output=True)
+
     def test_l3_solve_ide_inbox_and_repro_first_degradation(self):
         grp = self.store.upsert_error_group("fp-l3-repro", service_id="orders", title="Nil deref")
 

@@ -477,7 +477,7 @@ def _build_fallback_default_config() -> Dict[str, Any]:
         },
         "events": {
             "enabled": False,
-            "mode": "off",  # off | hooks | ci | daemon | broker
+            "mode": "off",  # off | hooks | ci | daemon
             "shadow_mode": True,
             "workspace_isolation": "worktree",
             "daemon": {
