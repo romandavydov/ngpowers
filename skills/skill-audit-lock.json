@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T23:19:11.262789+00:00",
+  "generated_at": "2026-12-24T23:26:47.111256+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -81,7 +81,7 @@
       "references/slicing-and-artifacts.md": "53128d20a38a84d1bb9aeb9006c0107dff3db29c684854aef95bf8d0aa6ea6b3"
     },
     "ngpowers-design": {
-      "SKILL.md": "4f14facc0f48dd15b82c871cbc9d012b2472650cfdd58e19c28da19776b89c63"
+      "SKILL.md": "f88bc6b0c4f8282833e939d1ae3d9102d556e92198f6ac71fb1f6be072b52a26"
     },
     "ngpowers-diagnostics": {
       "SKILL.md": "b08a1b51beb9574963addb600393afc708d615e4eae9f888e62c0a14aa6548df",
@@ -157,7 +157,8 @@
       "references/advanced-patterns.md": "704d97982c3e2caec2c5280e6429057e46c5a879e0d75ed8a0d38b364dfd8f56"
     },
     "ngpowers-prd-generator": {
-      "SKILL.md": "24ed283ba8bce0ef6db2a899afdab1fa0789afff0a9da16653389ab6ce77a252"
+      "SKILL.md": "fb3db44573f001568aec5bd66ec7324e325856566e705fa3e9bc796b58827d03",
+      "references/stack-routing.md": "0b50aa7531dd83b494cd32f1f3f7c1472b1885e7b7cd81152cb579fd0b607c07"
     },
     "ngpowers-product-discovery": {
       "SKILL.md": "c2a6e4f5f12e29309988ec5c5c098065af88f973a269d0294f7298d159481970",

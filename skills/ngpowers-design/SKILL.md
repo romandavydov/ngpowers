@@ -57,6 +57,15 @@ Designs technical architecture, data models, FSM, and API contracts in `prd.md` 
 
 ---
 
+## Scope Boundaries *(profile-scoped)*
+
+- Owns Phase 1 technical architecture, resilience, threat model, and delivery-track `prd.md` (`subscope: delivery`).
+- For discovery-only or analyst-led PRD drafting when `ngpowers-design` is not active (or initial requirements synthesis), defer to `ngpowers-prd-generator` *(when enabled by profile)*.
+- For reverse-documenting existing code, Git diffs, or tracker tickets into `prd.md`, delegate to `ngpowers-artifact-reverse-generator` *(when enabled by profile)*.
+- Keep `graph`, `flowchart`, or `C4Context` as the primary Mermaid diagram required by `ngpowers validate-prd`; `sequenceDiagram` is secondary only.
+
+---
+
 ## Resources
 
 - Template: [templates/prd.md](../../templates/prd.md)

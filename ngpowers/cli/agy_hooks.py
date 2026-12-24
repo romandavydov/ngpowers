@@ -301,7 +301,7 @@ def _derive_repo_prefix(
     repo_dir: str = "",
     cfg: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Derive a polyrepo relative prefix (e.g. 'quant-sdk') for a worktree path, or '' for monorepo."""
+    """Derive a polyrepo relative prefix (e.g. 'orders-sdk') for a worktree path, or '' for monorepo."""
     root_abs = os.path.abspath(project_root) if project_root else ""
     if repo_dir:
         rd_clean = str(repo_dir).strip()
