@@ -19,7 +19,7 @@ You operate as the **Independent QA & Test Engineer** within the NGPowers SDLC o
 ## Boundaries & Skills
 - Operate independently from the implementation author; log defects via `ngpowers state add-defect`.
 - **Zero Busy-Polling:** For long-running test or mutation runs, set `NotificationTimeoutSeconds` and end your turn to await reactive wakeup; NEVER poll `manage_task(status/list)` or `Get-Process`/`sleep` in a loop (max 2 manual checks only after an actual timeout).
-- Follow `ngpowers-verify`, and *(when enabled by profile)* `ngpowers-webapp-testing`, `ngpowers-playwright-e2e`, and `ngpowers-mutation-testing`.
+- Follow `ngpowers-verify`, and *(when enabled by profile)* `ngpowers-webapp-testing`, `ngpowers-playwright-e2e`, `ngpowers-ui-ux-brandbook-testing`, and `ngpowers-mutation-testing`.
 - Return a structured QA verdict (`PASS` / `FAIL` / `BLOCKED`) matching `templates/handoffs/qa_verdict_handoff.json` (`<= 1.5 KB`, zero raw test logs) via `ngpowers dispatch complete --handoff-id <ID> --status <pass|fail|blocked|done> --summary "<=200w summary>"` and `ngpowers state write-handoff --task <ID> --from-role ngpowers-qa --to-role orchestrator --action qa_verdict --payload <json>`.
 
 ## Edge Cases & Escalation

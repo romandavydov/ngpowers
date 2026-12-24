@@ -18,6 +18,9 @@ _SKILL_DEP_LINK_RE = re.compile(
 )
 
 _NGP_TOKEN_RE = re.compile(r"\b(ngpowers-[a-z0-9-]+)\b")
+_LEGACY_AGENT_ROLE_RE = re.compile(
+    r"\b(agent-(?:analyst|architect|backend-dev|code-reviewer|coder|dba|designer|dev|frontend-dev|ops|pm|po|product-owner|qa|reviewer|security|sre|tester|ui-ux-designer))\b"
+)
 _CONDITIONAL_CUE_RE = re.compile(
     r"(?:when\s+(?:enabled|installed|mounted|available)|"
     r"if\s+(?:enabled|installed|mounted|omitted|missing)|"
@@ -303,6 +306,27 @@ def _extract_doc_dependencies(
                 deps.append({"target": tok, "kind": "skill", "conditional": is_cond, "via": "mention"})
             elif tok in all_agents:
                 deps.append({"target": tok, "kind": "agent", "conditional": is_cond, "via": "mention"})
+        for legacy_tok in _LEGACY_AGENT_ROLE_RE.findall(line):
+            deps.append({"target": legacy_tok, "kind": "agent", "conditional": False, "via": "legacy_agent_role"})
+    return deps
+
+
+def _extract_legacy_role_deps(md_path: str) -> List[Dict[str, Any]]:
+    """Scan a Markdown reference file for legacy `agent-*` role mentions outside fenced code blocks."""
+    try:
+        with open(md_path, "r", encoding="utf-8", errors="replace") as f:
+            raw = f.read()
+    except OSError:
+        return []
+    body = _FRONTMATTER_RE.sub("", raw, count=1)
+    body = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
+    deps: List[Dict[str, Any]] = []
+    seen = set()
+    for line in body.splitlines():
+        for legacy_tok in _LEGACY_AGENT_ROLE_RE.findall(line):
+            if legacy_tok not in seen:
+                seen.add(legacy_tok)
+                deps.append({"target": legacy_tok, "kind": "agent", "conditional": False, "via": "legacy_agent_role"})
     return deps
 
 
@@ -325,6 +349,16 @@ def audit_dependency_graph(framework_root: Optional[str] = None) -> Dict[str, An
         md = os.path.join(fw_root, "skills", sk, "SKILL.md")
         if os.path.isfile(md):
             skill_deps[sk] = _extract_doc_dependencies(md, sk, all_skills, all_agents)
+        refs_dir = os.path.join(fw_root, "skills", sk, "references")
+        if os.path.isdir(refs_dir):
+            for dirpath, dirnames, filenames in os.walk(refs_dir):
+                dirnames.sort()
+                for fname in sorted(filenames):
+                    if fname.endswith(".md"):
+                        ref_md = os.path.join(dirpath, fname)
+                        legacy_deps = _extract_legacy_role_deps(ref_md)
+                        if legacy_deps:
+                            skill_deps.setdefault(sk, []).extend(legacy_deps)
 
     agent_deps: Dict[str, List[Dict[str, Any]]] = {}
     for ag in sorted(all_agents):

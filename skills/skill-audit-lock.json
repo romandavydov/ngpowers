@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T18:24:49.347422+00:00",
+  "generated_at": "2026-12-24T18:30:56.545037+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -14,7 +14,7 @@
       "SKILL.md": "d354494b133b6d4462df0dd4a8330c575b8b0ff8a183c27099c26dda2c79489d"
     },
     "ngpowers-architecture-resilience-audit": {
-      "SKILL.md": "f135dcfda6132be169ab8660724ac35595a0c23e1058f243fe361a9b18f1be51"
+      "SKILL.md": "e9a578188d2c5f548a64a46f2f9838a7a766bc031a199888e6f1f27a334c0bb0"
     },
     "ngpowers-artifact-reverse-generator": {
       "SKILL.md": "895841c2c119e676a462d95eff61bfaf1be0235b17129efa59171ee8d2f63777"
@@ -63,7 +63,7 @@
       "references/testing-and-domain-invariants.md": "da6d86cffe6b403eceab5fb4066a049bd596d2af7acde1b78f2b2fad566e0cf3"
     },
     "ngpowers-db-migration-verifier": {
-      "SKILL.md": "7d86775ebad1ed4a976fde32632e73f6fe1b41f8de6b498317db086e35b8fbcf"
+      "SKILL.md": "ed4a1174a25a6ae22f1b8ea73aff45b39b1abd09bf636744005a6a6c8918513c"
     },
     "ngpowers-decompose": {
       "SKILL.md": "b92df03ef174c704e18652e60437e02d372499cb8d2c362298481426deb2c5cf",
@@ -209,7 +209,8 @@
       "references/typesense.md": "35d76d273660189508d6ac9a85e32df0084d9f45ecf3f3cfbec870d7dbe963ed"
     },
     "ngpowers-ui-ux-brandbook-testing": {
-      "SKILL.md": "3bc9e0768019f934b61005a2ae4562572b818ad41df1a1ffed4559d5f01a75fa"
+      "SKILL.md": "e4b120599efa57b121e33cc2a8e2c6d8594bbd147e6f89c147a551399853e923",
+      "references/playwright-ui-checks.md": "862caeeb913a3ef6f98041606a4081834c06102df81caa9e4ea1cb7a704c0cfc"
     },
     "ngpowers-update": {
       "SKILL.md": "15d74c7e9af9ae0846aa9b8a0eb1e92895df768f6dcee297f89806cf4ea4c8a2"

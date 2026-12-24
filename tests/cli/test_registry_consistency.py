@@ -435,6 +435,70 @@ class TestRegistryConsistency(unittest.TestCase):
         )
         self.assertEqual(report["status"], "PASS")
 
+    def test_dependency_graph_flags_legacy_agent_role(self):
+        import tempfile
+        from ngpowers.cli import profile_manager
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            (tmp_root / "skills" / "ngpowers-demo").mkdir(parents=True)
+            (tmp_root / "agents").mkdir(parents=True)
+            (tmp_root / "skills" / "catalog.yml").write_text(
+                "version: '1.0'\n"
+                "skills:\n"
+                "  ngpowers-demo:\n"
+                "    pack: core\n"
+                "    subscope: all\n"
+                "    min_depth: lite\n"
+                "    stack: null\n"
+                "    addon: null\n",
+                encoding="utf-8",
+            )
+            (tmp_root / "skills" / "ngpowers-demo" / "SKILL.md").write_text(
+                "---\n"
+                "name: ngpowers-demo\n"
+                "description: Demo skill for legacy role guard.\n"
+                "---\n\n"
+                "Delegate verification to `agent-qa` *(when enabled by profile)*.\n",
+                encoding="utf-8",
+            )
+            (tmp_root / "skills" / "ngpowers-demo" / "references").mkdir(parents=True)
+            (tmp_root / "skills" / "ngpowers-demo" / "references" / "guide.md").write_text(
+                "# Reference Guide\n\n"
+                "Ask `agent-dba` to inspect migrations.\n\n"
+                "```text\n"
+                "Legacy example ignored: agent-ops\n"
+                "```\n",
+                encoding="utf-8",
+            )
+            (tmp_root / "agents" / "ngpowers-qa.md").write_text(
+                "---\nname: ngpowers-qa\ndescription: QA role.\n---\n",
+                encoding="utf-8",
+            )
+
+            report = profile_manager.audit_dependency_graph(tmpdir)
+            self.assertEqual(report["status"], "FAIL")
+            legacy_targets = {
+                c["target"]
+                for c in report["hard_collisions"]
+                if c["target_kind"] == "agent" and c["via"] == "legacy_agent_role"
+            }
+            self.assertIn(
+                "agent-qa",
+                legacy_targets,
+                f"Expected legacy_agent_role collision for agent-qa, got: {report['hard_collisions']}",
+            )
+            self.assertIn(
+                "agent-dba",
+                legacy_targets,
+                f"Expected legacy_agent_role collision for agent-dba in references/, got: {report['hard_collisions']}",
+            )
+            self.assertNotIn(
+                "agent-ops",
+                legacy_targets,
+                f"Fenced code block agent-ops must be ignored, got: {report['hard_collisions']}",
+            )
+
     def test_cli_catalog_covers_all_aliases_and_has_no_group_collisions(self):
         import ngpowers.cli.catalog as cli_catalog
 

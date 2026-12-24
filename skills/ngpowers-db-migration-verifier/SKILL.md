@@ -8,7 +8,7 @@ metadata:
 
 # DB Migration Verifier
 
-Guide for `agent-dba` to audit SQL migrations and query performance, preventing table locks, data loss, and indexing defects across relational and time-series databases (PostgreSQL, MySQL, SQLite, TimescaleDB, ClickHouse).
+Guide for `ngpowers-dba` *(when enabled by profile)* to audit SQL migrations and query performance, preventing table locks, data loss, and indexing defects across relational and time-series databases (PostgreSQL, MySQL, SQLite, TimescaleDB, ClickHouse).
 
 *Boundary:* For authoring SQL queries, physical schemas, and dialect-specific data types, follow `ngpowers-sql` *(when enabled by profile)*.
 

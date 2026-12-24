@@ -8,7 +8,7 @@ metadata:
 
 # Architecture Resilience Audit
 
-Audit checklist for `agent-architect` verifying backend microservice reliability and fault-tolerance standards (Go, Rust, Python, C#/.NET, Node/TS).
+Audit checklist for `ngpowers-architect` *(when enabled by profile)* verifying backend microservice reliability and fault-tolerance standards (Go, Rust, Python, C#/.NET, Node/TS).
 
 ## 1. Resilience Patterns
 
