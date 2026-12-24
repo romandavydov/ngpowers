@@ -581,6 +581,18 @@ class TestSkillAudit(unittest.TestCase):
             rep_never = skill_audit.audit_skills([bare_never], str(root), scanners_spec="native", run_catalog_checks=False)
             self.assertIn("SPEC-006", {f.rule_id for f in rep_never.skills[0].findings})
 
+            # Bare casual "avoid" without explicit guardrail marker -> must flag SPEC-006
+            bare_avoid = _make_skill(
+                root,
+                "ngpowers-bare-avoid",
+                body=(
+                    "## Checklist\n"
+                    "- Avoid cost spikes when storing high-frequency logs.\n"
+                ),
+            )
+            rep_avoid = skill_audit.audit_skills([bare_avoid], str(root), scanners_spec="native", run_catalog_checks=False)
+            self.assertIn("SPEC-006", {f.rule_id for f in rep_avoid.skills[0].findings})
+
     def test_render_json_includes_explicit_lockfile_status(self):
         import io
         import contextlib
