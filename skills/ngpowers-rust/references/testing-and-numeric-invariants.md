@@ -10,11 +10,10 @@ Reference for [`ngpowers-rust`](../SKILL.md). Covers unit, integration, property
 Place at the bottom of `.rs` files for fast verification of domain functions, parsers, and FSMs without network or disk I/O.
 - Name tests `<unit>_<condition>_<expected>` (e.g., `moving_avg_with_nan_input_falls_back_to_prev`).
 - Link NGPowers specs via `// @scenario: SCN-CORE-01` or function prefix `test_scn_core_01_...`.
-- Scope `#[allow(clippy::unwrap_used, clippy::expect_used)]` **strictly** to `mod tests`.
+- Prefer workspace `clippy.toml` (`allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`). When an inline override is needed, scope `#[expect(clippy::unwrap_used, clippy::expect_used, reason = "test assertions")]` **strictly** to `mod tests`.
 
 ```rust
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -57,7 +56,7 @@ async fn health_endpoint_returns_ok_json() {
 }
 ```
 
-### Tier 3: Property-Based Invariant Tests (`proptest`)
+### Tier 3: Property-Based Invariant Tests (`proptest`) & Mutation Testing
 Mandatory for binary codecs (WAL, ZSTD, network frames), ring buffers, and streaming algorithms:
 1. **Codec Roundtrip & Fuzzing:** Decoder MUST NOT panic on arbitrary `&[u8]`, and `decode(encode(x)) == Ok(x)`.
 2. **Causal / Prefix Consistency (No Lookahead):** A streaming aggregator output at step `t` given prefix `items[..=t]` MUST match bit-for-bit the output at index `t` given the full slice `items[..N]`.
@@ -65,13 +64,15 @@ Mandatory for binary codecs (WAL, ZSTD, network frames), ring buffers, and strea
 ```rust
 use proptest::prelude::*;
 
+const WARMUP_LEN: usize = 20;
+
 proptest! {
     #[test]
     fn rolling_aggregator_is_causal_and_prefix_consistent(
-        samples in prop::collection::vec(1.0f64..100_000.0, 30..120)
+        samples in prop::collection::vec(1.0f64..100_000.0, (WARMUP_LEN + 10)..120)
     ) {
         let full_series = compute_rolling_metric(&samples);
-        for t in 20..samples.len() {
+        for t in WARMUP_LEN..samples.len() {
             let prefix_series = compute_rolling_metric(&samples[..=t]);
             prop_assert_eq!(
                 prefix_series[t].to_bits(),
@@ -82,6 +83,8 @@ proptest! {
     }
 }
 ```
+
+For diff-first mutation testing (`cargo-mutants` via `ngpowers mutate --engine rust --diff`), delegate workflow and survived-mutant triage to `ngpowers-mutation-testing` *(when enabled)*.
 
 ### Tier 4: Performance & Allocation Benchmarks (`criterion` / `divan`)
 Every hot-path optimization (`crates/*/benches/*.rs`) MUST be backed by before/after throughput and allocation measurements (`cargo bench`).

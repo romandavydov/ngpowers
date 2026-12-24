@@ -1,17 +1,17 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 18:31:14 UTC
+- **Generated:** 2026-12-24 18:50:29 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
-- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `19`
+- **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `20`
 
 ## 1. Scanner Pipeline & Versions
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1276 ms | Built-in |
-| `skillspector` | Executed | `SkillSpector v2.13.8` | 18 | 31360 ms | `python -m pip install --upgrade skillspector` |
-| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 8716 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
+| `native` | Executed | `2.3.0` | 0 | 1186 ms | Built-in |
+| `skillspector` | Executed | `SkillSpector v2.13.8` | 19 | 30935 ms | `python -m pip install --upgrade skillspector` |
+| `cisco-skill-scanner` | Executed | `skill-scanner.EXE 2.3.3` | 1 | 8082 ms | `python -m pip install --upgrade cisco-ai-skill-scanner` |
 
 ## 2. Skill Scorecard
 
@@ -31,7 +31,7 @@
 | `ngpowers-changelog-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 151 | 0 |
 | `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 64 | 179 | 0 |
 | `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 112 | 177 | 0 |
-| `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 163 | 0 |
+| `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 172 | 0 |
 | `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 179 | 0 |
 | `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 96 | 186 | 0 |
 | `ngpowers-design` | **PASS** | 100 | 100 | 100 | 100 | 100 | 63 | 208 | 0 |
@@ -64,10 +64,10 @@
 | `ngpowers-purpose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 62 | 213 | 0 |
 | `ngpowers-python` | **PASS** | 100 | 100 | 100 | 100 | 100 | 45 | 179 | 0 |
 | `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 219 | 0 |
-| `ngpowers-rust` | **PASS** | 100 | 100 | 100 | 100 | 100 | 114 | 165 | 0 |
+| `ngpowers-rust` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 161 | 0 |
 | `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 50 | 163 | 0 |
 | `ngpowers-security-ciso` | **PASS** | 100 | 100 | 100 | 100 | 100 | 88 | 180 | 0 |
-| `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 40 | 159 | 0 |
+| `ngpowers-skill-creator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 71 | 159 | 0 |
 | `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 199 | 0 |
 | `ngpowers-ui-ux-brandbook-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 91 | 187 | 0 |
 | `ngpowers-update` | **PASS** | 100 | 100 | 100 | 100 | 100 | 56 | 187 | 0 |

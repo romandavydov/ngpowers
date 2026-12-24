@@ -404,7 +404,7 @@ def build_cargo_command(mode: str, extra_args: List[str], cwd: Optional[str] = N
 
 def main() -> None:
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print("Usage: python triage_rust.py [check|build|lint|test] [--with-coverage] [extra_args...]")
+        print("usage: ngpowers triage-rust [check|build|lint|test] [--with-coverage] [extra_args...]")
         sys.exit(0 if len(sys.argv) >= 2 else 1)
 
     mode = sys.argv[1].lower()

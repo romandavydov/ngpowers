@@ -735,7 +735,13 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="quality",
         summary="Run token-efficient Rust / Cargo build, clippy, and test triage",
         module="ngpowers.quality.triage_rust",
-        examples=("ngpowers triage-rust --help",),
+        usage="ngpowers triage-rust <check|build|lint|test> [--with-coverage] [extra_args...]",
+        examples=(
+            "ngpowers triage-rust check",
+            "ngpowers triage-rust lint",
+            "ngpowers triage-rust test --with-coverage",
+            "ngpowers triage-rust test -- -p domain-core",
+        ),
     ),
     CommandSpec(
         name="triage-csharp",

@@ -16,15 +16,16 @@ Place `Directory.Build.props` at the solution root so all projects inherit stric
     <Deterministic>true</Deterministic>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <!-- NuGetAuditMode=all is default on net10.0+; set explicitly for multi-targeted repos -->
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
     <NuGetAuditLevel>moderate</NuGetAuditLevel>
-    <!-- Treat nullable, unawaited async, and NuGet CVE advisories as errors -->
     <WarningsAsErrors>$(WarningsAsErrors);nullable;CS4014;NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
   </PropertyGroup>
 </Project>
 ```
+
+- `NuGetAuditMode=all` is default on `net10.0+`; set it explicitly for multi-targeted repositories.
+- `WarningsAsErrors` above treats nullable warnings, unawaited async (`CS4014`), and NuGet CVE advisories (`NU1901`–`NU1904`) as build errors.
 
 > **Note on `VSTHRD110`:** Adding `VSTHRD110` to `<WarningsAsErrors>` is a **silent no-op** unless the `Microsoft.VisualStudio.Threading.Analyzers` NuGet package is installed (`PrivateAssets="all"`). When installed, add `VSTHRD110` to `WarningsAsErrors` (or set `dotnet_diagnostic.VSTHRD110.severity = error` in `.editorconfig`).
 

@@ -10,7 +10,7 @@ Enforce a strict directed acyclic graph (DAG) of crates with zero circular depen
 
 ```text
 project-root/
-├── Cargo.toml                      # Unified resolver = "2", [workspace.dependencies], [workspace.lints]
+├── Cargo.toml                      # Unified resolver = "3" (Edition 2024), [workspace.dependencies], [workspace.lints]
 ├── Cargo.lock                      # Always committed for reproducible service builds
 ├── crates/
 │   ├── <domain>-core/              # Pure Domain: types, Newtypes, business rules, errors (thiserror), port traits
@@ -49,7 +49,7 @@ Define compiler guardrails once in root `Cargo.toml` and inherit via `[lints] wo
 
 ```toml
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/domain-core",
     "crates/storage-adapter",
@@ -60,8 +60,13 @@ members = [
 
 [workspace.package]
 version = "1.0.0"
-edition = "2021" # or "2024" when MSRV supports it
-rust-version = "1.82"
+edition = "2024"
+rust-version = "1.85" # MSRV for Edition 2024 & resolver = "3"
+
+# Modern Cargo notes (Rust 1.97–1.100+):
+# - Rust 1.97+: set CARGO_BUILD_WARNINGS="deny" in CI instead of RUSTFLAGS="-Dwarnings" to keep build caches warm.
+# - Rust 1.99+: Edition 2024 members can override inherited default-features = false on workspace deps.
+# - Rust 1.100+: [lints.cargo] unused_dependencies and registry min-publish-age cooldowns are available for CI supply-chain hygiene.
 
 [workspace.lints.rust]
 unsafe_code = "warn"
@@ -74,6 +79,9 @@ all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 # Production safety guardrails
 unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "warn"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
@@ -85,7 +93,6 @@ needless_pass_by_value = "warn"
 cloned_instead_of_copied = "warn"
 implicit_clone = "warn"
 # Pragmatic relaxations for pedantic noise
-module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 must_use_candidate = "allow"
 
@@ -94,6 +101,12 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+```
+
+Optional workspace `clippy.toml` (avoids per-module `#[allow(...)]` boilerplate in tests):
+```toml
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
 ```
 
 Member crate `crates/<name>/Cargo.toml`:
@@ -153,7 +166,7 @@ impl<R: EventReader> AnomalyDetector<R> {
 
 ### Zero-Cost Newtype with Entry Validation (Parse, Don't Validate)
 ```rust
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -185,8 +198,6 @@ impl ResourceKey {
 ### Type-State Pattern for Job / Transaction Lifecycle
 Transitions are verified at compile time — completing an unstarted job cannot compile:
 ```rust
-use std::marker::PhantomData;
-
 pub struct Draft;
 pub struct Active {
     pub started_at_ms: i64,
@@ -198,7 +209,6 @@ pub struct Completed {
 pub struct WorkflowJob<State> {
     pub key: ResourceKey,
     pub state: State,
-    _marker: PhantomData<State>,
 }
 
 impl WorkflowJob<Draft> {
@@ -206,18 +216,16 @@ impl WorkflowJob<Draft> {
         WorkflowJob {
             key: self.key,
             state: Active { started_at_ms },
-            _marker: PhantomData,
         }
     }
 }
 
 impl WorkflowJob<Active> {
     pub fn complete(self, finished_at_ms: i64) -> WorkflowJob<Completed> {
-        let duration_ms = (finished_at_ms - self.state.started_at_ms).max(0);
+        let duration_ms = finished_at_ms.saturating_sub(self.state.started_at_ms).max(0);
         WorkflowJob {
             key: self.key,
             state: Completed { duration_ms },
-            _marker: PhantomData,
         }
     }
 }
@@ -225,9 +233,23 @@ impl WorkflowJob<Active> {
 
 ---
 
-## 5. Vertical `axum` Decomposition & Error Handling
+## 5. Vertical `axum` 0.8+ Decomposition & Error Handling
 
-MUST NOT cram dozens of endpoints and `AppState` into a single `lib.rs`. Use modular sub-routers, `FromRef` for narrowed state extractors, and a unified `ApiError`:
+MUST NOT cram dozens of endpoints and `AppState` into a single `lib.rs`. Use modular sub-routers with `axum` 0.8+ OpenAPI path syntax (`/{id}`, not `/:id`), `FromRef` for narrowed state extractors, and a unified `ApiError`:
+
+```rust
+// src/api/events/routes.rs
+use axum::{routing::get, Router};
+use crate::state::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/events", get(super::handlers::list_events))
+        .route("/events/{id}", get(super::handlers::get_event))
+}
+```
+
+> **Note:** `BadRequest` and `NotFound` messages serialized directly to HTTP clients MUST contain controlled, client-safe text — never raw database, filesystem, or parser errors.
 
 ```rust
 // src/error.rs

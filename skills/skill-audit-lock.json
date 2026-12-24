@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T18:44:29.490597+00:00",
+  "generated_at": "2026-12-24T18:49:42.618889+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -58,7 +58,7 @@
     },
     "ngpowers-csharp": {
       "SKILL.md": "6153f6d05a6693761b1144f0b863961b670fc5a45f4795227a7e69caf7d66bb5",
-      "references/architecture-and-project-layout.md": "ffe300b61e928bb71ad2184daaa99fcffbf1cbf8d46707a4fdb6e76b61d35c30",
+      "references/architecture-and-project-layout.md": "7b1a9248e64cb5f49a1233b96c9471ecd6710500915d02c993fef915e40d9b39",
       "references/memory-gc-and-concurrency.md": "04aa4b20f2f9d2d9e671baa22d77b9f36b603d6a85cfa04e81b1cbabe449a8b8",
       "references/testing-and-domain-invariants.md": "3f623195a6258b428bdc5c676c9fadcc59421c9790c8ba8ab69aa15277cf1e4a"
     },
@@ -180,10 +180,10 @@
       "SKILL.md": "40c8fd2d41c7429127e7fffbf357121736b5cf6fb95c83d4cf7426018a8aa34a"
     },
     "ngpowers-rust": {
-      "SKILL.md": "983128630762a3ed1888a6da9a4b1ededdb07b542bb087d1b3d221d7f17f1dcb",
-      "references/architecture-and-workspace.md": "06cc265ff55687ab0f7580e5f654d516403ff43680386a1dca11cdb729ed07c2",
-      "references/memory-and-concurrency.md": "b9b6cfc53fe6799130d6c6dcf6403a200a422c91212a821ae22b6e9e3023468f",
-      "references/testing-and-fintech-invariants.md": "263bd5cab140023adc87e118fc733195490ac29e5590205f7dbb40e4772b08da"
+      "SKILL.md": "7a914d3e19cc90d37af7c220a1d4a59b13e9f555f211c15a747d2434c74ed19e",
+      "references/architecture-and-workspace.md": "9849c79d6c557a3392067618b9c0f3df5e44107792f4bae28c28b01105ff122a",
+      "references/memory-and-concurrency.md": "d01aeb829acbe8cf737993724ba2d3497c66e717fcedc257b9ebfa276daf8d39",
+      "references/testing-and-numeric-invariants.md": "ad951bd219b2d77af5359535b22c6adc08f186eb86f367133145679b064fcbcb"
     },
     "ngpowers-sdlc-analytics": {
       "SKILL.md": "3ccd92364d19833f269e8189b2f896b06b33e08c94eb2f8314768b152515c296"

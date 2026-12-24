@@ -2,7 +2,7 @@
 # ngpowers: skip-scanner-rules
 """
 Unit and integration tests for NGPowers Rust ecosystem support:
-- skills/ngpowers-rust (SKILL.md, references/, scripts/triage_rust.py)
+- skills/ngpowers-rust (SKILL.md, references/, ngpowers/quality/triage_rust.py)
 - RustSkeletonizer in repo_skeletonizer.py
 - Rust FastLinter & lifetime-aware delimiter check in fast_lint.py
 - Rust Devil's Advocate SAST rules in run_code_review.py
@@ -50,12 +50,12 @@ class TestRustSupport(unittest.TestCase):
             content = f.read()
         lines = content.splitlines()
         self.assertTrue(content.startswith("---\nname: ngpowers-rust"))
-        self.assertLessEqual(len(lines), 230, "SKILL.md should stay concise under Progressive Disclosure")
+        self.assertLessEqual(len(lines), 180, "SKILL.md should stay concise under Progressive Disclosure")
 
         for ref_name in (
             "architecture-and-workspace.md",
             "memory-and-concurrency.md",
-            "testing-and-fintech-invariants.md",
+            "testing-and-numeric-invariants.md",
         ):
             ref_path = os.path.join(skill_dir, "references", ref_name)
             self.assertTrue(os.path.isfile(ref_path), f"Missing reference file: {ref_name}")
@@ -163,6 +163,86 @@ mod tests {
         res_err = linter.lint_file(invalid_rs)
         self.assertEqual(res_err["status"], "syntax_error")
         self.assertGreater(len(res_err["errors"]), 0)
+
+    def test_fast_lint_rust_edition_detection_and_2024_let_chains(self):
+        ws_root = os.path.join(self.temp_dir, "ws")
+        crate_dir = os.path.join(ws_root, "crates", "demo", "src")
+        os.makedirs(crate_dir, exist_ok=True)
+        with open(os.path.join(ws_root, "Cargo.toml"), "w", encoding="utf-8") as f:
+            f.write('[workspace]\nresolver = "3"\nmembers = ["crates/demo"]\n\n[workspace.package]\nedition = "2024"\n')
+        with open(os.path.join(ws_root, "crates", "demo", "Cargo.toml"), "w", encoding="utf-8") as f:
+            f.write('[package]\nname = "demo"\nedition.workspace = true\n')
+
+        rs_2024 = os.path.join(crate_dir, "lib.rs")
+        with open(rs_2024, "w", encoding="utf-8") as f:
+            f.write(
+                "pub fn check(opt: Option<i32>) -> bool {\n"
+                "    if let Some(a) = opt && a > 0 {\n"
+                "        true\n"
+                "    } else {\n"
+                "        false\n"
+                "    }\n"
+                "}\n"
+            )
+
+        linter = FastLinter(project_root=ws_root)
+        self.assertEqual(linter._detect_rust_edition(rs_2024), "2024")
+        res_2024 = linter.lint_file(rs_2024)
+        self.assertEqual(res_2024["status"], "ok", msg=f"Unexpected errors: {res_2024['errors']}")
+
+        # Explicit crate-level edition overrides workspace
+        crate_2021_dir = os.path.join(ws_root, "crates", "legacy", "src")
+        os.makedirs(crate_2021_dir, exist_ok=True)
+        with open(os.path.join(ws_root, "crates", "legacy", "Cargo.toml"), "w", encoding="utf-8") as f:
+            f.write('[package]\nname = "legacy"\nedition = "2021"\n')
+        rs_2021 = os.path.join(crate_2021_dir, "lib.rs")
+        with open(rs_2021, "w", encoding="utf-8") as f:
+            f.write("pub fn ok() -> i32 { 1 }\n")
+        self.assertEqual(linter._detect_rust_edition(rs_2021), "2021")
+
+    def test_triage_rust_help_preserves_cli_name_without_py_leak(self):
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers triage-rust", "--help"]):
+            with redirect_stdout(buf):
+                with self.assertRaises(SystemExit) as ctx:
+                    triage_rust.main()
+        self.assertEqual(ctx.exception.code, 0)
+        out = buf.getvalue()
+        self.assertIn("ngpowers triage-rust", out)
+        self.assertNotIn("triage_rust.py", out)
+
+    def test_fast_lint_standalone_rust_2021_gen_identifier(self):
+        linter = FastLinter(project_root=self.temp_dir)
+        standalone_ok = os.path.join(self.temp_dir, "standalone_2021.rs")
+        with open(standalone_ok, "w", encoding="utf-8") as f:
+            f.write("pub fn f() -> i32 { let gen = 1; gen }\n")
+        res_ok = linter.lint_file(standalone_ok)
+        self.assertEqual(res_ok["status"], "ok", msg=f"Unexpected errors: {res_ok['errors']}")
+
+        standalone_bad = os.path.join(self.temp_dir, "standalone_bad.rs")
+        with open(standalone_bad, "w", encoding="utf-8") as f:
+            f.write("pub fn broken( { let x = 1;\n")
+        res_bad = linter.lint_file(standalone_bad)
+        self.assertEqual(res_bad["status"], "syntax_error")
+        self.assertGreater(len(res_bad["errors"]), 0)
+
+    def test_triage_security_help_single_usage_prefix(self):
+        import io
+        from contextlib import redirect_stdout
+        from ngpowers.quality import triage_security
+
+        buf = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ngpowers triage-security", "--help"]):
+            with redirect_stdout(buf):
+                with self.assertRaises(SystemExit) as ctx:
+                    triage_security.main()
+        self.assertEqual(ctx.exception.code, 0)
+        out = buf.getvalue()
+        self.assertIn("usage: ngpowers triage-security", out)
+        self.assertNotIn("usage: Usage:", out)
 
     def test_triage_rust_parsers_and_command_builder(self):
         compiler_json = "\n".join(

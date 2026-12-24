@@ -46,7 +46,14 @@ const _: () = {
 
 ### Hot RAM RingBuffers + Cold ZSTD & Heap Fragmentation
 - **Fixed upper RAM bound:** Store the hot window in preallocated fixed-capacity ring buffers (`RingBuffer<T, N>` / single `Arena`), overwriting old slots with zero `push`/`remove(0)` reallocations.
-- **Linux container RSS control:** Default `glibc malloc` retains freed pages after ZSTD/JSON decompression spikes. Prefer `tikv-jemallocator` or `mimalloc` as the global allocator, or periodically call `libc::malloc_trim(0)` in a maintenance worker after flushing cold chunks.
+- **Linux container RSS control:** Default `glibc malloc` retains freed pages after ZSTD/JSON decompression spikes. Prefer `tikv-jemallocator` or `mimalloc` as the global allocator. If using `libc::malloc_trim(0)` as a fallback in a maintenance worker after flushing cold chunks, guard it strictly by target and document safety:
+  ```rust
+  #[cfg(all(target_os = "linux", target_env = "gnu"))]
+  // SAFETY: glibc malloc_trim(0) is thread-safe and accepts 0 pad bytes.
+  unsafe {
+      libc::malloc_trim(0);
+  }
+  ```
 
 ---
 

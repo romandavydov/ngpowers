@@ -374,7 +374,7 @@ def main() -> None:
     supported = list(COMMAND_MAP.keys()) + ["owasp-scan", "ciso", "auto", "check-tools"]
     parser = argparse.ArgumentParser(
         prog="ngpowers triage-security",
-        usage="Usage: ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|gosec|govulncheck|...] [--strictness maximum|balanced|minimal] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|osv-scanner|trivy|gosec|govulncheck|...] [--strictness maximum|balanced|minimal] [--json]",
         description="NGPowers Zero-Theater Security Triage Orchestrator",
     )
     parser.add_argument("command", nargs="?", default="auto", choices=supported, help="Scanner or mode (auto | check-tools | ...)")

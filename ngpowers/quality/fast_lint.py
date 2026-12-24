@@ -14,6 +14,7 @@ import json
 import time
 import argparse
 import subprocess
+from pathlib import Path
 from typing import Dict, List, Optional, Any
 
 _script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -132,6 +133,52 @@ class FastLinter:
             "errors": errors
         }
 
+    def _detect_rust_edition_with_source(self, file_path: str) -> tuple[str, bool]:
+        """Detect Rust edition from nearest Cargo.toml; returns (edition, from_manifest)."""
+        edition_re = re.compile(r'(?m)^\s*edition\s*=\s*"(2015|2018|2021|2024)"')
+        ws_edition_re = re.compile(
+            r'(?m)^\s*edition(?:\.workspace\s*=\s*true|\s*=\s*\{\s*workspace\s*=\s*true\s*\})'
+        )
+        root_dir: Optional[Path] = None
+        if getattr(self, "project_root", None):
+            try:
+                root_dir = Path(self.project_root).resolve()
+            except OSError:
+                root_dir = None
+
+        cur = Path(file_path).resolve().parent
+        needs_workspace_lookup = False
+        for _ in range(7):
+            manifest = cur / "Cargo.toml"
+            if manifest.is_file():
+                try:
+                    content = manifest.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    content = ""
+                if not needs_workspace_lookup:
+                    pkg_match = edition_re.search(content)
+                    if pkg_match:
+                        return pkg_match.group(1), True
+                    if ws_edition_re.search(content):
+                        needs_workspace_lookup = True
+                else:
+                    ws_section = re.search(r'(?ms)^\[workspace\.package\]\s*(.*?)(?=^\[|\Z)', content)
+                    if ws_section:
+                        ws_match = edition_re.search(ws_section.group(1))
+                        if ws_match:
+                            return ws_match.group(1), True
+            if root_dir is not None and cur == root_dir:
+                break
+            if cur.parent == cur:
+                break
+            cur = cur.parent
+        return "2024", False
+
+    def _detect_rust_edition(self, file_path: str) -> str:
+        """Detect Rust edition from nearest Cargo.toml (supports edition.workspace = true)."""
+        edition, _ = self._detect_rust_edition_with_source(file_path)
+        return edition
+
     def _lint_rust(self, file_path: str) -> Dict[str, Any]:
         """Validates Rust syntax via rustfmt AST parser (<80ms) with lifetime-safe delimiter fallback."""
         errors: List[str] = []
@@ -141,8 +188,9 @@ class FastLinter:
             rustfmt_bin = shutil.which("rustfmt")
             if rustfmt_bin:
                 used_rustfmt = True
+                edition, from_manifest = self._detect_rust_edition_with_source(file_path)
                 res = subprocess.run(
-                    [rustfmt_bin, "--emit", "stdout", "--quiet", "--edition", "2021", file_path],
+                    [rustfmt_bin, "--emit", "stdout", "--quiet", "--edition", edition, file_path],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -150,6 +198,21 @@ class FastLinter:
                     shell=False,
                     timeout=5,
                 )
+                if res.returncode != 0 and edition == "2024":
+                    err_low = (res.stderr or "").lower()
+                    unsupported_2024 = "invalid value '2024'" in err_low or "unknown edition" in err_low
+                    if not from_manifest or unsupported_2024:
+                        retry = subprocess.run(
+                            [rustfmt_bin, "--emit", "stdout", "--quiet", "--edition", "2021", file_path],
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            shell=False,
+                            timeout=5,
+                        )
+                        if retry.returncode == 0 or (from_manifest and unsupported_2024):
+                            res = retry
                 if res.returncode != 0:
                     for line in (res.stderr or "").splitlines():
                         cleaned = line.strip()
