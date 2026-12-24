@@ -1,6 +1,6 @@
-# Mutation Testing Patterns and Antipatterns (2026)
+# Mutation Testing Patterns and Antipatterns
 
-Concrete examples comparing **Bad**, **Correct (baseline)**, and **Best (mature 2026 practice)**.
+Concrete examples comparing **Bad**, **Correct (baseline)**, and **Best (mature practice)**.
 
 ## 1. Assertion Strength: Smoke Test vs Mutant Killer
 
@@ -38,7 +38,7 @@ def test_discount_exact_and_boundaries():
     assert calculate_discount(500, False) == 50    # kills >= vs > at 500
     assert calculate_discount(499, False) == 0     # kills >= vs <=
     assert calculate_discount(200, True) == 0      # kills or instead of and
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError):  # (or self.assertRaises(ValueError) in unittest)
         calculate_discount(0, False)               # kills <= vs <
 ```
 
@@ -86,7 +86,9 @@ if len(items) == 0:
   ```
 
 ### Best
-- Every `# mutate: disable` MUST include a concise reason (`equivalent`, `logging`, `perf-hint`).
+- Every `# mutate: disable` (aliases: `pragma: no mutate`, `no-mutate`) MUST include a concise reason (`equivalent`, `logging`, `perf-hint`).
+- In `ngpowers mutate`, inline disable markers are checked across the AST expression's full line span (`lineno..end_lineno`), so multi-line expressions can be annotated on the opening, middle, or closing line.
+- Do NOT classify a mutant as `equivalent` from intuition alone; cite the concrete invariant or guard proving identical observable behavior.
 - Treat `# mutate: disable` in business logic as a code-review red flag (same as `nolint` or `@ts-ignore`).
 
 ## 4. UI E2E and API E2E: Whole-App Mutation vs Boundary Mutation
@@ -119,4 +121,4 @@ if len(items) == 0:
 
 ### Best
 - Track **unique kills**: if a slow test kills zero mutants not already killed by faster unit tests, strengthen its assertions for a unique scenario or delete the duplicate.
-- Combine `validate_test_honesty` (static detection of zero-assert/tautology tests) with `ngpowers mutate` (dynamic assertion strength).
+- Combine `ngpowers test-honesty` (static detection of zero-assert/tautology tests) with `ngpowers mutate` (dynamic assertion strength).

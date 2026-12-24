@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 20:10:26 UTC
+- **Generated:** 2026-12-24 20:15:25 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
@@ -9,7 +9,7 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1406 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1440 ms | Built-in |
 
 ## 2. Skill Scorecard
 
@@ -46,7 +46,7 @@
 | `ngpowers-js-security-scanner` | **PASS** | 100 | 100 | 100 | 100 | 100 | 106 | 197 | 0 |
 | `ngpowers-learn` | **PASS** | 100 | 100 | 100 | 100 | 100 | 88 | 168 | 0 |
 | `ngpowers-messaging` | **PASS** | 100 | 100 | 100 | 100 | 100 | 52 | 167 | 0 |
-| `ngpowers-mutation-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 84 | 170 | 0 |
+| `ngpowers-mutation-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 189 | 0 |
 | `ngpowers-pgo-performance` | **PASS** | 100 | 100 | 100 | 100 | 100 | 101 | 167 | 0 |
 | `ngpowers-plan` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 220 | 0 |
 | `ngpowers-playwright-e2e` | **PASS** | 100 | 100 | 100 | 100 | 100 | 74 | 176 | 0 |

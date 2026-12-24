@@ -665,7 +665,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="mutate",
         group="quality",
-        summary="Run Python AST mutation testing to verify test suite strength",
+        summary="Run diff/baseline mutation testing (Python AST + Rust/Go/TS/C#)",
         module="ngpowers.quality.mutation_runner",
         aliases=("mutation-test",),
         examples=("ngpowers mutate --help",),

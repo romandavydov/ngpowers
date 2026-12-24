@@ -1,30 +1,30 @@
-# Polyglot Engines (2026), Test Layers, and Contract Verification
+# Polyglot Engines, Test Layers, and Contract Verification
 
-## 1. Recommended Mutation Engines (2026)
+## 1. Recommended Mutation Engines
 
-MUST NOT build custom AST mutators for languages with mature engines; wrap native tools in shared local/CI scripts.
+`ngpowers mutate` natively wraps `python`, `rust`, `go`, `ts`, and `csharp` via `--engine auto|python|rust|go|ts|csharp` and `--dry-run` (using fail-closed `npx --no-install` for TS/JS). MUST NOT build custom AST mutators for languages with mature engines; use external scripts/CI steps only for engines outside the built-in wrapper (e.g., Java/Kotlin `PITest`, POSIX `mutmut`).
 
 | Stack | Recommended Engine | Diff / Incremental Mode | Notes |
 | :--- | :--- | :--- | :--- |
-| **Python (Windows/POSIX, zero-deps)** | `ngpowers mutate` (built-in) | `--diff`, `--staged`, `--since`, `--check-baseline` | Cross-platform (no `os.fork()`), automatic file-to-test mapping |
-| **Python (Linux/macOS, pytest)** | `mutmut` (v3+) / `cosmic-ray` | Incremental cache | `mutmut` is unstable on Windows due to POSIX dependencies |
-| **TypeScript / JavaScript** | `StrykerJS` | `--incremental`, `--since main` | Ecosystem standard; supports Vitest, Jest, Playwright CT |
-| **C# / .NET** | `Stryker.NET` (`dotnet stryker`) | `--since:main`, `--baseline` | Supports per-test coverage and git diff |
-| **Rust** | `cargo-mutants` | `--in-diff <patch>` | Fast, clean JSON output, low false-positive rate |
-| **Go** | `gremlins` | `--diff` / per-package | Modern replacement for `go-mutesting`, supports coverage filtering |
-| **Java / Kotlin** | `PITest` (+ Arcmutate) | Git-diff plugin, history cache | Bytecode-level mutation (very fast) |
+| **Python (Windows/POSIX, zero-deps)** | `ngpowers mutate` (built-in) | `--diff`, `--staged`, `--since`, `--check-baseline`, `--no-cache` | Cross-platform (no `os.fork()`), AST test narrowing, built-in polyglot wrapper |
+| **Python (POSIX/WSL, pytest)** | `mutmut` (3.8–3.10+) / `cosmic-ray` | Incremental cache | Use `process_isolation = "forkserver"` and `on_dependency_change = "rerun"`; requires POSIX/WSL (no native Windows fork) |
+| **TypeScript / JavaScript** | `StrykerJS` (10.x) | Combine `--since <ref>` + `--incremental` (`stryker-incremental.json`) | Supports Vitest 5+, Jest, Playwright CT; wrapped by `ngpowers mutate --engine ts` via `npx --no-install` |
+| **C# / .NET** | `Stryker.NET` (5.x, `dotnet stryker`) | `--since:main`, `--baseline` | Supports Microsoft Testing Platform (MTP) and per-test coverage; wrapped by `ngpowers mutate --engine csharp` |
+| **Rust** | `cargo-mutants` (v27.x) | `--in-diff <patch>` | CLI filters (`--file`, `--exclude`) merge with config; supports `#[mutants::exclude_re("...")]`, `--sharding`, `--cargo-test-arg`, auto-skips `#[tokio::test]`/`#[sqlx::test]`; wrapped by `ngpowers mutate --engine rust` (auto-enables `nextest` and `--profile=mutants`) |
+| **Go** | `gremlins` (v0.10+) | `--diff <ref>` / `.gremlins.yaml` (`unleash.diff`) | `v0.10.0+` adds `--schemata` (build tests once per run instead of per mutant); opt-in in `ngpowers mutate --engine go` via `--go-schemata`, `go_schemata: true`, or `NGPOWERS_GO_SCHEMATA=1` |
+| **Java / Kotlin** | `PITest` (1.30+ / Arcmutate) | Git-diff plugin, history cache | Bytecode-level mutation; requires **Java 17+** runtime (still analyzes older bytecode) with Unix Domain Socket runner plumbing |
 
 ## 2. Applicability Matrix by Test Layer
 
-### Unit Tests (Primary Layer — ~90% ROI)
+### Unit Tests (Primary Layer — Highest Signal per Runtime)
 - **Mutate:** Business rules, state machines, parsers, validators, access policies, algorithms, core utilities.
 - **Exclude:** DI wiring/configs, migrations, logs, metrics, generated clients/DTOs.
-- **Target Mutation Score:** `75–85%` on critical core.
+- **Target Mutation Score:** `75–85%` on mature critical core (`65–70%` ramp-up / `pre-push` default).
 
 ### API E2E / Integration Tests
 - **AST mutations:** Only when tests run **in-process** (`httptest`, `TestServer`, `supertest` with transactional rollback) and execute in `< 2s` per test file.
 - **Primary API technique — Contract & Payload Mutation:**
-  1. **Schema Fuzzing / Property-Based API Testing** (`Schemathesis` for OpenAPI/GraphQL): automatically mutates inputs, boundaries, and types and validates responses against schemas.
+  1. **Schema Fuzzing / Property-Based API Testing** (`Schemathesis` v4 for OpenAPI/GraphQL): automatically mutates inputs, boundaries, and types and validates responses against schemas. *(v4 notes: timeouts are in **seconds** instead of ms; supports `--baseline` regression gating and automatic sign-up/login flows; legacy cloud `auth`/`upload` commands were removed.)*
   2. **Response / Contract Mutation:** Verify tests fail when the server:
      - returns `200` with a missing required field;
      - changes field type (`"100"` vs `100`) or date format;
@@ -43,8 +43,8 @@ MUST NOT build custom AST mutators for languages with mature engines; wrap nativ
 Source AST mutators do not touch spec files (`.yaml`, `.proto`, `.graphql`, JSON Schema). Enforce a 4-step pipeline on every contract change:
 
 ### Step 1. Static Contract Diff (Breaking Changes)
-- OpenAPI: `oasdiff breaking base.yaml head.yaml`
-- Protobuf: `buf breaking --against '.git#branch=main'`
+- OpenAPI: `oasdiff breaking base.yaml head.yaml` *(v1.46+ normalizes webhook breaking checks with path operations — update legacy webhook ignore-file entries)*
+- Protobuf: `buf breaking --against '.git#branch=main'` *(v1.76+ supports Protobuf Edition 2026)*
 - GraphQL: `graphql-inspector diff`
 
 ### Step 2. Contract / Schema Coverage
@@ -61,4 +61,4 @@ When adding a field (e.g., `discount_reason`) or status (`409 Conflict`):
 ### Step 4. Traceability + Baseline Ratchet
 - Link spec scenarios (`service_spec.md` / `*.delta.md`) to tests via `ngpowers traceability` (catches `UNCOVERED` and zero-assert `TAUTOLOGY_WARNING`).
 - Pair with `ngpowers mutate --diff` (catches weak assertions such as `assert resp is not None`).
-- Key baselines by **module and AST hash**, never line numbers, so spec regeneration does not break history.
+- `ngpowers mutate` keys `.ngpowers/mutation-baseline.json` by **relative file path** (storing SHA-256 `file_hash` as metadata), never by line numbers. Avoid line-number-keyed baselines in external tooling as well.

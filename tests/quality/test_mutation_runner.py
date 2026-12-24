@@ -966,6 +966,193 @@ class TestMutationRunner(unittest.TestCase):
             self.assertEqual(summary.total, 1)
             self.assertEqual(summary.killed, 1)
 
+    def test_multiline_disable_marker_on_any_line(self):
+        for marker in ("# mutate: disable", "# pragma: no mutate", "# no-mutate"):
+            # Opening line
+            src_open = (
+                "def f(a, b, c):\n"
+                f"    if (  {marker}\n"
+                "        a > 0\n"
+                "        and b > 0\n"
+                "    ):\n"
+                "        return c + 1\n"
+                "    return 0\n"
+            )
+            muts_open = mutation_runner.discover_mutants(src_open, "ml.py")
+            self.assertTrue(all(m.lineno == 6 for m in muts_open), f"open failed for {marker}: {muts_open}")
+
+            # Middle line
+            src_mid = (
+                "def f(a, b, c):\n"
+                "    if (\n"
+                f"        a > 0  {marker}\n"
+                "        and b > 0\n"
+                "    ):\n"
+                "        return c + 1\n"
+                "    return 0\n"
+            )
+            muts_mid = mutation_runner.discover_mutants(src_mid, "ml.py")
+            self.assertFalse(any(m.kind == "bool_op" for m in muts_mid), f"mid bool_op failed for {marker}: {muts_mid}")
+            self.assertTrue(any(m.lineno == 6 for m in muts_mid))
+
+            # Closing line of boolean expression
+            src_close = (
+                "def f(a, b, c):\n"
+                "    if (\n"
+                "        a > 0\n"
+                f"        and b > 0  {marker}\n"
+                "    ):\n"
+                "        return c + 1\n"
+                "    return 0\n"
+            )
+            muts_close = mutation_runner.discover_mutants(src_close, "ml.py")
+            self.assertFalse(any(m.kind == "bool_op" for m in muts_close), f"close bool_op failed for {marker}: {muts_close}")
+            self.assertTrue(any(m.lineno == 6 for m in muts_close))
+
+    def test_diff_mode_applies_config_target_min_score_and_cli_override(self):
+        with tempfile.TemporaryDirectory(prefix="ngp_diff_min_") as td:
+            root = Path(td)
+            subprocess.run(["git", "init"], cwd=str(root), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(root), check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=str(root), check=True)
+
+            (root / "tests").mkdir()
+            (root / ".ngpowers").mkdir()
+            (root / ".ngpowers" / "mutation.yml").write_text(
+                'version: "1.0"\n'
+                'test_runner: "unittest"\n'
+                "targets:\n"
+                '  - path: "calc.py"\n'
+                '    tests: ["tests/test_calc.py"]\n'
+                "    min_score: 80.0\n",
+                encoding="utf-8",
+            )
+            calc = root / "calc.py"
+            calc.write_text("def discount(amount):\n    return amount\n", encoding="utf-8")
+            (root / "tests" / "test_calc.py").write_text(
+                "import sys, unittest\n"
+                "from pathlib import Path\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent.parent))\n"
+                "import calc\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_basic(self):\n"
+                "        self.assertEqual(calc.discount(200), 190)\n"
+                "        self.assertEqual(calc.discount(50), 50)\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=str(root), check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(root), check=True, capture_output=True)
+
+            # Modify calc.py so score on diff is 50% (>= -> > survives, - -> + killed)
+            calc.write_text(
+                "def discount(amount):\n"
+                "    if amount >= 100:\n"
+                "        return amount - 10\n"
+                "    return amount\n",
+                encoding="utf-8",
+            )
+
+            rc_cfg = mutation_runner.main(["--project-root", str(root), "--diff", "--no-cache"])
+            self.assertEqual(rc_cfg, 1)
+
+            rc_override = mutation_runner.main(
+                ["--project-root", str(root), "--diff", "--min-score", "40", "--no-cache"]
+            )
+            self.assertEqual(rc_override, 0)
+
+    def test_python_dry_run_prints_targets_scope_and_tests(self):
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory(prefix="ngp_py_dry_") as td:
+            root = Path(td)
+            (root / "tests").mkdir()
+            (root / "calc.py").write_text("def f(x):\n    return x + 1\n", encoding="utf-8")
+            (root / "tests" / "test_calc.py").write_text("import unittest\n", encoding="utf-8")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = mutation_runner.main(["--project-root", str(root), "--target", "calc.py", "--dry-run"])
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("Dry-run Engine: python | Targets: 1", out)
+            self.assertIn("calc.py", out)
+            self.assertIn("(full file)", out)
+            self.assertIn("tests/test_calc.py", out)
+
+    def test_mixed_polyglot_diff_includes_untracked_python_in_hybrid_repo(self):
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory(prefix="ngp_hybrid_") as td:
+            root = Path(td)
+            subprocess.run(["git", "init"], cwd=str(root), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(root), check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=str(root), check=True)
+
+            (root / "pyproject.toml").write_text('[project]\nname = "hybrid"\n', encoding="utf-8")
+            app_ts = root / "app.ts"
+            app_ts.write_text("export const x = 1;\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=str(root), check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(root), check=True, capture_output=True)
+
+            # Tracked TS edit + new untracked Python module
+            app_ts.write_text("export const x = 2;\n", encoding="utf-8")
+            (root / "new_mod.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests" / "test_new_mod.py").write_text("import unittest\n", encoding="utf-8")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = mutation_runner.main(["--project-root", str(root), "--diff", "--dry-run"])
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("Dry-run Engine: python | Targets: 1", out)
+            self.assertIn("new_mod.py", out)
+
+    def test_go_gremlins_schemata_opt_in_via_flag_config_and_env(self):
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory(prefix="ngp_go_sch_") as td:
+            root = Path(td)
+            (root / "go.mod").write_text("module example.com/demo\n", encoding="utf-8")
+            (root / "calc.go").write_text("package demo\nfunc Add(a, b int) int { return a + b }\n", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("NGPOWERS_GO_SCHEMATA", None)
+                cmd_off = mutation_runner.build_go_gremlins_command(str(root), "out.json", use_schemata=False)
+                self.assertEqual(cmd_off[1:4], ["unleash", "--output", "out.json"])
+                self.assertNotIn("--schemata", cmd_off)
+
+                cmd_on = mutation_runner.build_go_gremlins_command(str(root), "out.json", use_schemata=True)
+                self.assertEqual(cmd_on[1:4], ["unleash", "--output", "out.json"])
+                self.assertIn("--schemata", cmd_on)
+
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = mutation_runner.main(
+                        ["--project-root", str(root), "--target", "calc.go", "--go-schemata", "--dry-run"]
+                    )
+                self.assertEqual(rc, 0)
+                self.assertIn("--schemata", buf.getvalue())
+
+            with mock.patch.dict(os.environ, {"NGPOWERS_GO_SCHEMATA": "1"}, clear=False):
+                cmd_env = mutation_runner.build_go_gremlins_command(str(root), "out.json")
+                self.assertIn("--schemata", cmd_env)
+
+            (root / ".ngpowers").mkdir()
+            (root / ".ngpowers" / "mutation.yml").write_text("go_schemata: true\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("NGPOWERS_GO_SCHEMATA", None)
+                buf_cfg = io.StringIO()
+                with contextlib.redirect_stdout(buf_cfg):
+                    rc_cfg = mutation_runner.main(
+                        ["--project-root", str(root), "--target", "calc.go", "--dry-run"]
+                    )
+                self.assertEqual(rc_cfg, 0)
+                self.assertIn("--schemata", buf_cfg.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
