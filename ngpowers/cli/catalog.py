@@ -526,6 +526,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
             "ngpowers board down",
             "ngpowers board status --json",
             "ngpowers board url",
+            "ngpowers board url --no-token",
             "ngpowers board pickup CMD-12345678",
             "ngpowers board pickup CMD-12345678 --complete --task-status waiting_human",
         ),
@@ -533,13 +534,14 @@ COMMANDS: Tuple[CommandSpec, ...] = (
     CommandSpec(
         name="prompt",
         group="sdlc",
-        summary="Create, list, answer, or cancel structured HITL prompts",
+        summary="Create, list, answer, cancel, or preview structured HITL and Context Brief prompts",
         module="ngpowers.board.cli",
         examples=(
             'ngpowers prompt create --task NGP-1 --kind gate_approval --payload-json \'{"title":"Approve plan"}\' --json',
             "ngpowers prompt list --status PENDING --json",
             "ngpowers prompt answer --id PRM-12345678 --decision approve --via cli",
             "ngpowers prompt cancel --id PRM-12345678 --json",
+            "ngpowers prompt preview --task TASK-101 --json",
         ),
     ),
 

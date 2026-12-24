@@ -77,7 +77,7 @@ flowchart TD
 * `circuit_breaker.max_parallel_dev_subagents`: `5` (ограничение одновременного fan-out при запуске волн и стримов через `/ngpowers-run` и `ngpowers run-preflight`).
 * `security.risk_adaptive`: `true` — автоматический выбор максимальной глубины CISO ASVS L3 на высокорисковых диффах (`high_risk_path_patterns`) и облегчённого прохода на UI/доках.
 * `context_budget:` задаёт пороги для `ngpowers context-audit` (включая `scoped_rule_warn_bytes: 12288` и bloat-аудит worktrees/skills/артефактов) и `ngpowers hygiene`.
-* `board:` настраивает локальный оффлайн Kanban-аддон (**Beta**, read/визуализация статусов задач, порт по умолчанию `27420`, `host: "127.0.0.1"`, `execution_driver`, `dnd_execution_policy`, синхронизацию агента `ngpowers board pickup --start|--complete|--task-status`, HITL-синхронизацию `ngpowers prompt`, Context Brief превью промпта через `POST /api/prompt-preview` и opt-in `board.mcp_app: false` для Antigravity).
+* `board:` настраивает локальный оффлайн Kanban-аддон (**Beta**, read/визуализация статусов задач, порт по умолчанию `27420`, `host: "127.0.0.1"`, `execution_driver`, `dnd_execution_policy`, `ngpowers board url --no-token`, синхронизацию агента `ngpowers board pickup --start|--complete|--task-status`, HITL-синхронизацию `ngpowers prompt`, Context Brief превью промпта через `ngpowers prompt preview` / `POST /api/prompt-preview` и opt-in `board.mcp_app: false` для Antigravity).
 
 Практические примеры настройки и проверки — в [Кейсе 10: Lean Harness](cases/10-lean-harness-context-budget-and-hooks.ru.md) и [Кейсе 12: Локальный Kanban-аддон и HITL](cases/12-local-kanban-board-and-hitl.ru.md).
 

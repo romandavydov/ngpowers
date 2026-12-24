@@ -77,7 +77,7 @@ Turn-0 surface and hook behavior live in `.ngpowers/config.yml` (applied via `ng
 * `circuit_breaker.max_parallel_dev_subagents`: `5` (caps concurrent wave/stream fan-out in `/ngpowers-run` and `ngpowers run-preflight`).
 * `security.risk_adaptive`: `true` — triggers full ASVS L3 CISO depth on high-risk diffs (`high_risk_path_patterns`) and lighter passes on UI/docs edits.
 * `context_budget:` configures `ngpowers context-audit` thresholds (including `scoped_rule_warn_bytes: 12288` and worktree/skill/artifact bloat checks) and `ngpowers hygiene`.
-* `board:` configures the local offline Kanban board addon (**Beta**, read/visual status tracking, default port `27420`, `host: "127.0.0.1"`, `execution_driver`, `dnd_execution_policy`, `ngpowers board pickup --start|--complete|--task-status` agent sync, `ngpowers prompt` HITL sync, Context Brief prompt preview via `POST /api/prompt-preview`, and opt-in `board.mcp_app: false` for Antigravity).
+* `board:` configures the local offline Kanban board addon (**Beta**, read/visual status tracking, default port `27420`, `host: "127.0.0.1"`, `execution_driver`, `dnd_execution_policy`, `ngpowers board url --no-token`, `ngpowers board pickup --start|--complete|--task-status` agent sync, `ngpowers prompt` HITL sync, Context Brief prompt preview via `ngpowers prompt preview` / `POST /api/prompt-preview`, and opt-in `board.mcp_app: false` for Antigravity).
 
 See the hands-on walkthroughs in [Case 10: Lean Harness](cases/10-lean-harness-context-budget-and-hooks.md) and [Case 12: Local Kanban Board & HITL](cases/12-local-kanban-board-and-hitl.md).
 

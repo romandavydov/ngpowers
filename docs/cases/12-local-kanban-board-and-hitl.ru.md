@@ -39,7 +39,7 @@ board:
   mcp_app: false                  # opt-in true только для Antigravity
 ```
 
-Команда `ngpowers board url` печатает активный URL, а `ngpowers board down` корректно останавливает фоновый сервер.
+Команда `ngpowers board url` печатает активный URL (`--no-token` скрывает сессионный токен), а `ngpowers board down` корректно останавливает фоновый сервер.
 
 ---
 
@@ -88,6 +88,7 @@ ngpowers prompt create --task NGP-1 --kind gate_approval --payload-json '{"title
 ngpowers prompt list --status PENDING --json
 ngpowers prompt answer --id PRM-12345678 --decision approve --via cli --json
 ngpowers prompt cancel --id PRM-12345678 --json
+ngpowers prompt preview --task NGP-1 --json
 ```
 
 * Атомарная семантика **first-writer-wins** возвращает `409 ALREADY_ANSWERED` (exit `4` в CLI) при повторном ответе из веб-доски, чата IDE или CLI.

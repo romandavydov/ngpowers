@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.parse
 from typing import Any, Dict, Optional, Tuple
 
 import yaml
@@ -148,12 +149,21 @@ def _cmd_board_init(args: argparse.Namespace) -> int:
         board_cfg.setdefault("dnd_execution_policy", "pickup_modal")
 
     eff_ides = [str(i).strip().lower() for i in (load_profile(root).get("ides") or [])]
+    warnings = []
     if args.mcp_app == "on" and "antigravity" in eff_ides:
         board_cfg["mcp_app"] = True
     elif args.mcp_app == "off" or "antigravity" not in eff_ides:
+        if args.mcp_app == "on" and "antigravity" not in eff_ides:
+            warnings.append("board.mcp_app was forced to false because 'antigravity' is not in profile.ides.")
         board_cfg["mcp_app"] = False
     else:
         board_cfg.setdefault("mcp_app", False)
+
+    if board_cfg.get("mcp_app") is True and len(eff_ides) > 1:
+        warnings.append(
+            "Multi-IDE profile detected: board.mcp_app mounts only when NGPOWERS_IDE=antigravity "
+            "is set in the Antigravity MCP server environment."
+        )
 
     os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
     with open(cfg_path, "w", encoding="utf-8") as f:
@@ -164,13 +174,15 @@ def _cmd_board_init(args: argparse.Namespace) -> int:
     with StateDB(db_path):
         pass
 
-    result = {
+    result: Dict[str, Any] = {
         "status": "success",
         "action": "board_init",
         "project_root": root,
         "config_path": cfg_path,
         "board": board_cfg,
     }
+    if warnings:
+        result["warnings"] = warnings
     _emit(result, as_json=args.json)
     return 0
 
@@ -212,6 +224,19 @@ def _cmd_board_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _strip_url_token(url: str) -> str:
+    """Remove session token query parameters from a URL while preserving structure."""
+    parts = urllib.parse.urlsplit(str(url or ""))
+    filtered = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() != "token"
+    ]
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(filtered), parts.fragment)
+    )
+
+
 def _cmd_board_url(args: argparse.Namespace) -> int:
     from ngpowers.board.server import is_board_running
 
@@ -221,6 +246,8 @@ def _cmd_board_url(args: argparse.Namespace) -> int:
     runtime = is_board_running(root)
     if runtime and runtime.get("url"):
         url = str(runtime["url"])
+        if getattr(args, "no_token", False):
+            url = _strip_url_token(url)
         if args.json:
             print(json.dumps({"status": "success", "running": True, "url": url}))
         else:
@@ -557,6 +584,78 @@ def _cmd_prompt_cancel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_prompt_preview(args: argparse.Namespace) -> int:
+    root = _resolve_target_root(args)
+    if root is None:
+        return 2
+    task_id = str(args.task or "").strip().upper()
+    bl_id = str(args.backlog_item or "").strip().upper()
+    title = str(args.title or "").strip()
+    desc = str(args.description or "").strip()
+    if not (task_id or bl_id or title or desc):
+        _emit_error(
+            args,
+            "Provide at least one of --task, --backlog-item, --title, or --description.",
+            error_code="INVALID_INPUT",
+            prefix="[NGPowers Prompt]",
+        )
+        return 2
+
+    db_path = resolve_db_path(project_root=root)
+    if not (title or desc):
+        if task_id:
+            if not os.path.isfile(db_path):
+                _emit_error(args, f"Task '{task_id}' not found.", error_code="NOT_FOUND", prefix="[NGPowers Prompt]")
+                return 1
+            with StateDB(db_path) as db:
+                db.connect()
+                row = db.conn.execute(
+                    "SELECT 1 FROM tasks WHERE task_id = ? LIMIT 1;",
+                    (task_id,),
+                ).fetchone()
+            if not row:
+                _emit_error(args, f"Task '{task_id}' not found.", error_code="NOT_FOUND", prefix="[NGPowers Prompt]")
+                return 1
+        elif bl_id:
+            if not os.path.isfile(db_path):
+                _emit_error(args, f"Backlog item '{bl_id}' not found.", error_code="NOT_FOUND", prefix="[NGPowers Prompt]")
+                return 1
+            with StateDB(db_path) as db:
+                db.connect()
+                row = db.conn.execute(
+                    "SELECT 1 FROM backlog_items WHERE item_id = ? LIMIT 1;",
+                    (bl_id,),
+                ).fetchone()
+            if not row:
+                _emit_error(args, f"Backlog item '{bl_id}' not found.", error_code="NOT_FOUND", prefix="[NGPowers Prompt]")
+                return 1
+
+    payload: Dict[str, Any] = {}
+    for key, val in (
+        ("task_id", task_id),
+        ("backlog_item_id", bl_id),
+        ("kind", str(args.kind or "").strip()),
+        ("title", title),
+        ("description", desc),
+        ("service_id", str(args.service or "").strip()),
+        ("constraints_text", str(args.constraints or "").strip()),
+        ("acceptance_criteria", str(args.acceptance_criteria or "").strip()),
+        ("role", str(args.role or "").strip()),
+        ("language", str(args.lang or "").strip()),
+    ):
+        if val:
+            payload[key] = val
+
+    from ngpowers.board.prompt_compiler import compile_item_prompt
+
+    res = compile_item_prompt(root, payload, db_path=db_path)
+    if args.json:
+        _emit({"status": "success", **res}, as_json=True)
+    else:
+        print(res.get("prompt") or "")
+    return 0
+
+
 def _build_common_parsers() -> Tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     common_root = argparse.ArgumentParser(add_help=False)
     common_root.add_argument(
@@ -600,7 +699,12 @@ def _build_board_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--mcp-app", choices=["on", "off"], default=None, help="Enable or disable the opt-in Antigravity MCP App side pane")
 
     sub.add_parser("status", parents=[common_sub], help="Show board addon config, runtime state, and pending queues")
-    sub.add_parser("url", parents=[common_sub], help="Print the active board URL")
+    p_url = sub.add_parser("url", parents=[common_sub], help="Print the active board URL")
+    p_url.add_argument(
+        "--no-token",
+        action="store_true",
+        help="Strip the session token query parameter from the output URL",
+    )
 
     p_pickup = sub.add_parser("pickup", parents=[common_sub], help="Read or update a queued board command brief")
     p_pickup.add_argument("cmd_id", help="Command ID (CMD-...)")
@@ -653,6 +757,18 @@ def _build_prompt_parser() -> argparse.ArgumentParser:
     p_cancel.add_argument("--id", default=None, help="Cancel a specific prompt ID (PRM-...)")
     p_cancel.add_argument("--task", default=None, help="Cancel all PENDING prompts for a task ID")
     p_cancel.add_argument("--via", choices=list(VALID_PROMPT_CHANNELS), default="cli", help="Cancellation source channel for audit trail")
+
+    p_preview = sub.add_parser("preview", parents=[common_sub], help="Compile a structured Context Brief prompt offline")
+    p_preview.add_argument("--task", default="", help="Existing task ID (TASK-...)")
+    p_preview.add_argument("--backlog-item", default="", help="Existing backlog hypothesis ID (BL-...)")
+    p_preview.add_argument("--kind", choices=["task", "bug", "epic", "initiative", "spike", "hypothesis"], default="")
+    p_preview.add_argument("--title", default="")
+    p_preview.add_argument("--description", default="")
+    p_preview.add_argument("--service", default="", help="Target service_id")
+    p_preview.add_argument("--constraints", default="", help="Constraints / non-goals text")
+    p_preview.add_argument("--acceptance-criteria", default="", help="Acceptance criteria text")
+    p_preview.add_argument("--role", default="", help="Requested owner role ID")
+    p_preview.add_argument("--lang", choices=["en", "ru"], default="", help="Output language override (en | ru)")
     return parser
 
 
@@ -670,6 +786,8 @@ def main() -> None:
             raise SystemExit(_cmd_prompt_answer(args))
         if args.subcmd == "cancel":
             raise SystemExit(_cmd_prompt_cancel(args))
+        if args.subcmd == "preview":
+            raise SystemExit(_cmd_prompt_preview(args))
         parser.print_help()
         return
 

@@ -437,6 +437,8 @@ class TestBoardFoundation(unittest.TestCase):
         self.assertTrue(is_mutating_script_call("ngpowers.board.cli", ["pickup", "CMD-1", "--task-status", "waiting_human"]))
         self.assertTrue(is_mutating_script_call("ngpowers.board.cli", ["pickup", "CMD-1", "--task-status=waiting_human"]))
         self.assertFalse(is_mutating_script_call("ngpowers.board.cli", ["status"]))
+        self.assertFalse(is_mutating_script_call("ngpowers.board.cli", ["url", "--no-token"]))
+        self.assertFalse(is_mutating_script_call("ngpowers.board.cli", ["preview", "--task", "NGP-1"]))
         self.assertFalse(is_mutating_script_call("ngpowers.board.cli", ["pickup", "CMD-1"]))
 
         proj = self.tmp / "proj_human"
@@ -579,6 +581,145 @@ class TestBoardFoundation(unittest.TestCase):
                 self.assertTrue(set(ev.keys()).issubset(ALLOWED_EVENT_KEYS))
                 self.assertNotIn("proj_tel", line)
                 self.assertNotIn("TASK-", line)
+
+    def test_board_init_mcp_app_ide_warnings(self) -> None:
+        # 1. Non-antigravity IDE: mcp_app forced false with explicit warning
+        proj_cur = self.tmp / "proj_warn_cur"
+        (proj_cur / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (proj_cur / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\nprofile:\n  ides: [cursor]\n",
+            encoding="utf-8",
+        )
+        cp_cur = _run_cli(proj_cur, "board", "init", "--mcp-app", "on", "--json", ng_home=self.ng_home)
+        self.assertEqual(cp_cur.returncode, 0, cp_cur.stderr + cp_cur.stdout)
+        data_cur = json.loads(cp_cur.stdout)
+        self.assertFalse(data_cur["board"]["mcp_app"])
+        self.assertIn("warnings", data_cur)
+        self.assertTrue(any("'antigravity'" in w for w in data_cur["warnings"]), data_cur["warnings"])
+
+        # 2. Multi-IDE profile with antigravity: mcp_app true with NGPOWERS_IDE warning
+        proj_multi = self.tmp / "proj_warn_multi"
+        (proj_multi / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (proj_multi / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\nprofile:\n  ides: [antigravity, cursor]\n",
+            encoding="utf-8",
+        )
+        cp_multi = _run_cli(proj_multi, "board", "init", "--mcp-app", "on", "--json", ng_home=self.ng_home)
+        self.assertEqual(cp_multi.returncode, 0, cp_multi.stderr + cp_multi.stdout)
+        data_multi = json.loads(cp_multi.stdout)
+        self.assertTrue(data_multi["board"]["mcp_app"])
+        self.assertIn("warnings", data_multi)
+        self.assertTrue(any("NGPOWERS_IDE=antigravity" in w for w in data_multi["warnings"]), data_multi["warnings"])
+
+        # 3. Single antigravity IDE: mcp_app true with no warnings key
+        proj_agy = self.tmp / "proj_warn_agy"
+        (proj_agy / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (proj_agy / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\nprofile:\n  ides: [antigravity]\n",
+            encoding="utf-8",
+        )
+        cp_agy = _run_cli(proj_agy, "board", "init", "--mcp-app", "on", "--json", ng_home=self.ng_home)
+        self.assertEqual(cp_agy.returncode, 0, cp_agy.stderr + cp_agy.stdout)
+        data_agy = json.loads(cp_agy.stdout)
+        self.assertTrue(data_agy["board"]["mcp_app"])
+        self.assertNotIn("warnings", data_agy)
+
+    def test_board_url_no_token_and_prompt_preview_cli(self) -> None:
+        from ngpowers.board.server import create_board_server, remove_board_runtime
+        from ngpowers.sdlc.backlog_engine import add_backlog_item
+
+        proj = self.tmp / "proj_url_preview"
+        (proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (proj / ".ngpowers" / "config.yml").write_text(
+            "version: '2.0'\nproject:\n  name: demo-preview\nprofile:\n  lifecycle_scope: e2e\n  addons: [board]\nboard:\n  enabled: true\n",
+            encoding="utf-8",
+        )
+        db_path = str(proj / ".ngpowers" / "state.db")
+        with StateDB(db_path) as db:
+            db.create_item(
+                task_id="NGP-10",
+                item_type="task",
+                title="Add retry backoff",
+                description="Use jittered retries for orders-api.",
+                service_id="orders-api",
+                status="planned",
+            )
+        bl_item = add_backlog_item(
+            title="Reduce checkout latency",
+            service_id="orders-api",
+            hypothesis="Cache pricing lookup for 60s.",
+            project_root=str(proj),
+            db_path=db_path,
+        )
+        bl_id = bl_item["item_id"]
+
+        server, _url, _tok = create_board_server(str(proj), host="127.0.0.1", port=0, db_path=db_path, write_runtime=True)
+        try:
+            cp_raw = _run_cli(proj, "board", "url", "--json", ng_home=self.ng_home)
+            self.assertEqual(cp_raw.returncode, 0, cp_raw.stderr + cp_raw.stdout)
+            raw_data = json.loads(cp_raw.stdout)
+            self.assertTrue(raw_data["running"])
+            self.assertIn("?token=", raw_data["url"])
+
+            cp_clean_json = _run_cli(proj, "board", "url", "--no-token", "--json", ng_home=self.ng_home)
+            self.assertEqual(cp_clean_json.returncode, 0, cp_clean_json.stderr + cp_clean_json.stdout)
+            clean_data = json.loads(cp_clean_json.stdout)
+            self.assertTrue(clean_data["running"])
+            self.assertNotIn("token=", clean_data["url"])
+
+            cp_clean_txt = _run_cli(proj, "board", "url", "--no-token", ng_home=self.ng_home)
+            self.assertEqual(cp_clean_txt.returncode, 0, cp_clean_txt.stderr + cp_clean_txt.stdout)
+            self.assertTrue(cp_clean_txt.stdout.strip().startswith("http://127.0.0.1:"))
+            self.assertNotIn("token=", cp_clean_txt.stdout)
+        finally:
+            server.stop_event.set()
+            server.server_close()
+            remove_board_runtime(str(proj))
+
+        cp_task_json = _run_cli(proj, "prompt", "preview", "--task", "NGP-10", "--json", ng_home=self.ng_home)
+        self.assertEqual(cp_task_json.returncode, 0, cp_task_json.stderr + cp_task_json.stdout)
+        task_pv = json.loads(cp_task_json.stdout)
+        self.assertEqual(task_pv["status"], "success")
+        self.assertIn("Add retry backoff", task_pv["prompt"])
+        self.assertTrue(task_pv["readiness"]["has_description"])
+
+        cp_task_txt = _run_cli(proj, "prompt", "preview", "--task", "NGP-10", ng_home=self.ng_home)
+        self.assertEqual(cp_task_txt.returncode, 0, cp_task_txt.stderr + cp_task_txt.stdout)
+        self.assertIn("## ", cp_task_txt.stdout)
+        self.assertIn("Add retry backoff", cp_task_txt.stdout)
+        self.assertFalse(cp_task_txt.stdout.lstrip().startswith("{"))
+
+        cp_bl = _run_cli(proj, "prompt", "preview", "--backlog-item", bl_id, "--lang", "ru", "--json", ng_home=self.ng_home)
+        self.assertEqual(cp_bl.returncode, 0, cp_bl.stderr + cp_bl.stdout)
+        bl_pv = json.loads(cp_bl.stdout)
+        self.assertIn("## Роль и контракт", bl_pv["prompt"])
+        self.assertIn("Reduce checkout latency", bl_pv["prompt"])
+
+        cp_adhoc = _run_cli(
+            proj,
+            "prompt",
+            "preview",
+            "--title",
+            "Ad-hoc task",
+            "--description",
+            "Check retry",
+            "--service",
+            "orders-api",
+            "--json",
+            ng_home=self.ng_home,
+        )
+        self.assertEqual(cp_adhoc.returncode, 0, cp_adhoc.stderr + cp_adhoc.stdout)
+        adhoc_pv = json.loads(cp_adhoc.stdout)
+        self.assertIn("Ad-hoc task", adhoc_pv["prompt"])
+        self.assertIn("orders-api", adhoc_pv["prompt"])
+
+        cp_miss = _run_cli(proj, "prompt", "preview", "--task", "NGP-MISSING", "--json", ng_home=self.ng_home)
+        self.assertEqual(cp_miss.returncode, 1, cp_miss.stdout)
+        self.assertEqual(json.loads(cp_miss.stdout)["error"], "NOT_FOUND")
+
+        cp_empty = _run_cli(proj, "prompt", "preview", "--json", ng_home=self.ng_home)
+        self.assertEqual(cp_empty.returncode, 2, cp_empty.stdout)
+        self.assertEqual(json.loads(cp_empty.stdout)["error"], "INVALID_INPUT")
 
 
 if __name__ == "__main__":

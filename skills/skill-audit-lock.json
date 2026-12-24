@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T19:52:09.938763+00:00",
+  "generated_at": "2026-12-24T20:02:38.676641+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -29,7 +29,8 @@
       "references/stacks/ts-js-web.md": "9445ee9e452e8246a379d588b06a0483e516856277b67926d1121db91987681a"
     },
     "ngpowers-board": {
-      "SKILL.md": "afe0b7399a8f71766b4f31f6d2030e85b926f20665e0752ca9b7caae8b69d9f6"
+      "SKILL.md": "b78ac35412b2630d0285b93b350657314b536bef55d32956d7d101fb76b7c90f",
+      "references/prompts-and-api.md": "678700fab6b45b05eaca5ce7a6ba67d14907038edfb37b76b9348643833a9a4b"
     },
     "ngpowers-bootstrap": {
       "SKILL.md": "a17c1243ab27eeb6938468bb22f5d0f870eb54f351a42c98c72221b386a31e59",

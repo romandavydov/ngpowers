@@ -39,7 +39,7 @@ board:
   mcp_app: false                  # opt-in true only for Antigravity
 ```
 
-Use `ngpowers board url` to print the active URL and `ngpowers board down` to stop the background server cleanly.
+Use `ngpowers board url` to print the active URL (`--no-token` to omit the session token) and `ngpowers board down` to stop the background server cleanly.
 
 ---
 
@@ -88,6 +88,7 @@ ngpowers prompt create --task NGP-1 --kind gate_approval --payload-json '{"title
 ngpowers prompt list --status PENDING --json
 ngpowers prompt answer --id PRM-12345678 --decision approve --via cli --json
 ngpowers prompt cancel --id PRM-12345678 --json
+ngpowers prompt preview --task NGP-1 --json
 ```
 
 * Atomic **first-writer-wins** locking returns `409 ALREADY_ANSWERED` (exit `4` in CLI) if the same prompt is answered twice across Board UI, IDE chat, or CLI.
