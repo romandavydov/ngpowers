@@ -29,6 +29,142 @@ bootstrap_framework_paths()
 
 INCIDENT_SEVERITIES = ("sev1", "sev2", "sev3", "sev4", "critical", "high", "medium", "low")
 PROBLEM_STATUSES = ("open", "investigating", "known_error", "resolved")
+MITIGATION_FAILURE_STATUSES = (
+    "error",
+    "FAILED",
+    "BLOCKED_PROTECTED_PROCESS",
+    "BLOCKED_CANDIDATE",
+    "INVALID_HITL_TOKEN",
+    "DENY",
+    "INVALID_COMMAND",
+    "INVALID_EXPR",
+)
+
+
+def _set_cli_error(code: str) -> None:
+    try:
+        from ngpowers.core.telemetry_remote import set_last_cli_error_code
+        set_last_cli_error_code(code)
+    except Exception:
+        pass
+
+
+def _mitigation_error_code(rb_status: str) -> str:
+    if rb_status in ("BLOCKED_PROTECTED_PROCESS", "BLOCKED_CANDIDATE", "INVALID_HITL_TOKEN", "DENY"):
+        return "gate_blocked"
+    if rb_status in ("INVALID_COMMAND", "INVALID_EXPR", "error"):
+        return "validation_failed"
+    return "verify_failed"
+
+
+STRICT_FSM_ALLOWED_FROM = {
+    "triage": ("open", "triaged"),
+    "mitigate": ("triaged", "mitigating"),
+    "postmortem": ("mitigated", "postmortem_pending", "closed"),
+    "close": ("mitigated", "postmortem_pending"),
+}
+HIGH_SEVERITIES = ("sev1", "sev2", "critical", "high")
+
+
+def _check_fsm_transition(inc: Dict[str, Any], action: str, strict_fsm: bool) -> Optional[Dict[str, Any]]:
+    cur = inc.get("status", "open")
+    inc_id = inc.get("incident_id", "")
+    if action in ("triage", "mitigate") and cur == "closed":
+        _set_cli_error("validation_failed")
+        return {
+            "status": "error",
+            "error_code": "validation_failed",
+            "message": f"Cannot {action} a closed incident: {inc_id}",
+        }
+    if strict_fsm:
+        allowed = STRICT_FSM_ALLOWED_FROM.get(action, ())
+        if cur not in allowed:
+            _set_cli_error("validation_failed")
+            return {
+                "status": "error",
+                "error_code": "validation_failed",
+                "message": (
+                    f"Invalid strict FSM transition for '{action}' on {inc_id}: "
+                    f"status is '{cur}', allowed: {', '.join(allowed)}"
+                ),
+            }
+        if action == "close" and inc.get("severity", "") in HIGH_SEVERITIES and not inc.get("postmortem_approved_at"):
+            _set_cli_error("validation_failed")
+            return {
+                "status": "error",
+                "error_code": "validation_failed",
+                "message": (
+                    f"Strict FSM requires an approved postmortem before closing "
+                    f"{inc.get('severity')} incident {inc_id}."
+                ),
+            }
+    return None
+
+
+def get_postmortem_rel_path(incident_id: str, project_root: str) -> tuple[str, str]:
+    """Returns (abs_path, rel_path) under <docs_archive>/postmortems/<clean_id>_postmortem.md."""
+    clean_inc = re.sub(r"[^A-Za-z0-9_-]", "-", incident_id)
+    pm_dir = os.path.join(get_docs_path("archive", project_root), "postmortems")
+    os.makedirs(pm_dir, exist_ok=True)
+    pm_abs = os.path.join(pm_dir, f"{clean_inc}_postmortem.md")
+    pm_rel = os.path.relpath(pm_abs, project_root).replace("\\", "/")
+    return pm_abs, pm_rel
+
+
+def render_postmortem_markdown(
+    incident_id: str,
+    service_id: str,
+    title: str,
+    root_cause: str,
+    severity: str = "high",
+    env: str = "prod",
+    commander: str = "",
+    status: str = "postmortem_pending",
+    created_at: str = "",
+    mitigated_at: str = "",
+    approved_by: str = "",
+    impact_summary: str = "",
+    suspected_passport_id: str = "",
+    mitigation_runbook_id: str = "",
+    timeline: Optional[List[Dict[str, Any]]] = None,
+    signatures: Optional[List[str]] = None,
+    affected_files: Optional[List[str]] = None,
+) -> str:
+    """Renders a Blameless Postmortem using the framework templates/postmortem.md template."""
+    tpl_path = os.path.join(get_framework_root(), "templates", "postmortem.md")
+    if os.path.isfile(tpl_path):
+        with open(tpl_path, "r", encoding="utf-8") as f:
+            tpl = f.read()
+    else:
+        tpl = "# Postmortem {incident_id}: {title}\n\nRoot cause: {root_cause}\n"
+
+    timeline_md = "\n".join(
+        f"- `{ev.get('ts', '')}` **[{ev.get('event', '')}]** ({ev.get('actor', '')}): {ev.get('detail', '')}"
+        for ev in (timeline or [])
+    ) or "- No timeline events recorded."
+    sigs_md = "\n".join(f"- `{s}`" for s in (signatures or [])) or "- None recorded."
+    files_md = "\n".join(f"- `{fp}`" for fp in (affected_files or [])) or "- None recorded."
+
+    now_iso = _utc_iso()
+    return tpl.format(
+        incident_id=incident_id,
+        service_id=service_id,
+        severity=severity,
+        env=env,
+        commander=commander or "unassigned",
+        status=status,
+        created_at=created_at or now_iso,
+        mitigated_at=mitigated_at or now_iso,
+        approved_by=approved_by,
+        title=title,
+        impact_summary=impact_summary or "Service degradation observed.",
+        suspected_passport_id=suspected_passport_id or "none",
+        mitigation_runbook_id=mitigation_runbook_id or "none",
+        timeline_markdown=timeline_md,
+        root_cause=root_cause,
+        signatures_markdown=sigs_md,
+        affected_files_markdown=files_md,
+    )
 
 
 def _utc_iso() -> str:
@@ -96,8 +232,16 @@ def open_incident(
     """Opens a new incident in 'open' status and initializes its timeline."""
     root = os.path.abspath(project_root or get_project_root())
     db = StateDB(resolve_db_path(db_path, project_root=root))
+    raw_sev = (severity or "").strip().lower()
+    if raw_sev not in INCIDENT_SEVERITIES:
+        _set_cli_error("validation_failed")
+        return {
+            "status": "error",
+            "error_code": "validation_failed",
+            "message": f"Invalid severity '{severity}'. Allowed: {', '.join(INCIDENT_SEVERITIES)}",
+        }
     inc_id = incident_id.strip() or f"INC-{uuid.uuid4().hex[:6].upper()}"
-    sev = severity.lower() if severity.lower() in INCIDENT_SEVERITIES else "sev2"
+    sev = raw_sev
     timeline = _append_timeline([], "opened", f"Incident opened ({sev}, env={env}): {title}", actor=commander or "oncall")
 
     db.run_query(
@@ -125,6 +269,7 @@ def triage_incident(
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
     since: str = "2h",
+    strict_fsm: bool = False,
 ) -> Dict[str, Any]:
     """Runs multi-source ops_triage, links ChangePassport & signatures, and advances status to 'triaged'."""
     root = os.path.abspath(project_root or get_project_root())
@@ -132,16 +277,17 @@ def triage_incident(
     db = StateDB(resolved_db)
     inc = _load_incident(db, incident_id)
     if not inc:
-        return {"status": "error", "message": f"Incident not found: {incident_id}"}
+        _set_cli_error("validation_failed")
+        return {"status": "error", "error_code": "validation_failed", "message": f"Incident not found: {incident_id}"}
+
+    fsm_err = _check_fsm_transition(inc, "triage", strict_fsm)
+    if fsm_err:
+        return fsm_err
 
     raw = raw_log_text
     if log_file:
         if not os.path.isfile(log_file):
-            try:
-                from ngpowers.core.telemetry_remote import set_last_cli_error_code
-                set_last_cli_error_code("file_not_found")
-            except Exception:
-                pass
+            _set_cli_error("file_not_found")
             return {
                 "status": "error",
                 "error_code": "file_not_found",
@@ -195,6 +341,7 @@ def mitigate_incident(
     dry_run: bool = False,
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
+    strict_fsm: bool = False,
 ) -> Dict[str, Any]:
     """Executes an ACP-gated runbook to mitigate the incident and records outcome in incident timeline."""
     root = os.path.abspath(project_root or get_project_root())
@@ -202,7 +349,12 @@ def mitigate_incident(
     db = StateDB(resolved_db)
     inc = _load_incident(db, incident_id)
     if not inc:
-        return {"status": "error", "message": f"Incident not found: {incident_id}"}
+        _set_cli_error("validation_failed")
+        return {"status": "error", "error_code": "validation_failed", "message": f"Incident not found: {incident_id}"}
+
+    fsm_err = _check_fsm_transition(inc, "mitigate", strict_fsm)
+    if fsm_err:
+        return fsm_err
 
     target_env = env or inc["env"] or "prod"
     rb_res = execute_runbook(
@@ -234,11 +386,16 @@ def mitigate_incident(
         (next_inc_status, runbook_id, json.dumps(timeline, ensure_ascii=False), next_inc_status, incident_id),
         commit=True,
     )
-    return {
+    out: Dict[str, Any] = {
         "incident_id": incident_id,
         "incident_status": next_inc_status,
         "runbook_result": rb_res,
     }
+    if rb_status in MITIGATION_FAILURE_STATUSES:
+        err_code = _mitigation_error_code(rb_status)
+        _set_cli_error(err_code)
+        out["error_code"] = err_code
+    return out
 
 
 def generate_postmortem(
@@ -248,6 +405,7 @@ def generate_postmortem(
     approver: str = "",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
+    strict_fsm: bool = False,
 ) -> Dict[str, Any]:
     """Generates a structured Blameless Postmortem document and optionally records human approval."""
     root = os.path.abspath(project_root or get_project_root())
@@ -255,53 +413,48 @@ def generate_postmortem(
     db = StateDB(resolved_db)
     inc = _load_incident(db, incident_id)
     if not inc:
-        return {"status": "error", "message": f"Incident not found: {incident_id}"}
+        _set_cli_error("validation_failed")
+        return {"status": "error", "error_code": "validation_failed", "message": f"Incident not found: {incident_id}"}
 
-    if approve and not approver.strip():
-        return {"status": "error", "message": "Non-empty --approver is required when using --approve."}
+    fsm_err = _check_fsm_transition(inc, "postmortem", strict_fsm)
+    if fsm_err:
+        return fsm_err
+
+    if approve:
+        from ngpowers.core.acp_gate import is_disallowed_approver
+        if not approver.strip() or is_disallowed_approver(approver):
+            _set_cli_error("validation_failed")
+            return {
+                "status": "error",
+                "error_code": "validation_failed",
+                "message": "Human --approver identity is required when using --approve (agent/bot identities are disallowed).",
+            }
 
     effective_rc = root_cause.strip() or inc["root_cause"] or "Pending deep-dive root cause confirmation"
-    tpl_path = os.path.join(get_framework_root(), "templates", "postmortem.md")
-    if os.path.isfile(tpl_path):
-        with open(tpl_path, "r", encoding="utf-8") as f:
-            tpl = f.read()
-    else:
-        tpl = "# Postmortem {incident_id}: {title}\n\nRoot cause: {root_cause}\n"
-
-    timeline_md = "\n".join(
-        f"- `{ev.get('ts', '')}` **[{ev.get('event', '')}]** ({ev.get('actor', '')}): {ev.get('detail', '')}"
-        for ev in inc["timeline"]
-    ) or "- No timeline events recorded."
-    sigs_md = "\n".join(f"- `{s}`" for s in inc["signatures"]) or "- None recorded."
-    files_md = "\n".join(f"- `{fp}`" for fp in inc["affected_files"]) or "- None recorded."
-
-    rendered = tpl.format(
+    rendered = render_postmortem_markdown(
         incident_id=inc["incident_id"],
         service_id=inc["service_id"],
         severity=inc["severity"],
         env=inc["env"],
-        commander=inc["commander"] or "unassigned",
+        commander=inc["commander"],
         status="postmortem_approved" if approve else "postmortem_pending",
         created_at=inc["created_at"],
-        mitigated_at=inc["mitigated_at"] or _utc_iso(),
+        mitigated_at=inc["mitigated_at"],
         approved_by=approver.strip() if approve else "",
         title=inc["title"],
-        impact_summary=inc["impact_summary"] or "Service degradation observed.",
-        suspected_passport_id=inc["suspected_passport_id"] or "none",
-        mitigation_runbook_id=inc["mitigation_runbook_id"] or "none",
-        timeline_markdown=timeline_md,
+        impact_summary=inc["impact_summary"],
+        suspected_passport_id=inc["suspected_passport_id"],
+        mitigation_runbook_id=inc["mitigation_runbook_id"],
+        timeline=inc["timeline"],
         root_cause=effective_rc,
-        signatures_markdown=sigs_md,
-        affected_files_markdown=files_md,
+        signatures=inc["signatures"],
+        affected_files=inc["affected_files"],
     )
 
     clean_inc = re.sub(r"[^A-Za-z0-9_-]", "-", incident_id)
-    pm_dir = os.path.join(get_docs_path("archive", root), "postmortems")
-    os.makedirs(pm_dir, exist_ok=True)
-    pm_abs = os.path.join(pm_dir, f"{clean_inc}_postmortem.md")
+    pm_abs, pm_rel = get_postmortem_rel_path(incident_id, root)
     with open(pm_abs, "w", encoding="utf-8") as f:
         f.write(rendered)
-    pm_rel = os.path.relpath(pm_abs, root).replace("\\", "/")
 
     timeline = _append_timeline(
         inc["timeline"],
@@ -368,10 +521,34 @@ def detect_recurring_problems(
         ) or []
 
     clusters: Dict[str, Dict[str, Any]] = {}
+    sig_clusters_by_svc: Dict[str, List[Dict[str, Any]]] = {}
     for inc_id, svc, title, rc, sigs_raw, files_raw in rows:
         sigs = json.loads(sigs_raw or "[]")
+        norm_sigs = [s.strip() for s in sigs if isinstance(s, str) and s.strip()]
         files = sorted(json.loads(files_raw or "[]"))
-        key_basis = sigs[0] if sigs else ("|".join(files) if files else (rc or title).lower().strip()[:80])
+
+        if norm_sigs:
+            norm_sig_set = set(norm_sigs)
+            svc_clusters = sig_clusters_by_svc.setdefault(svc, [])
+            matched = next((c for c in svc_clusters if c["sig_set"] & norm_sig_set), None)
+            if matched is not None:
+                matched["incidents"].append(inc_id)
+                matched["sig_set"].update(norm_sig_set)
+                continue
+            key_basis = norm_sigs[0]
+            sig_hash = hashlib.sha256(f"{svc}:{key_basis}".encode("utf-8")).hexdigest()[:12]
+            cl = {
+                "service_id": svc,
+                "key_basis": key_basis,
+                "incidents": [inc_id],
+                "sample_rc": rc or title,
+                "sig_set": set(norm_sig_set),
+            }
+            svc_clusters.append(cl)
+            clusters[sig_hash] = cl
+            continue
+
+        key_basis = "|".join(files) if files else (rc or title).lower().strip()[:80]
         if not key_basis:
             continue
         sig_hash = hashlib.sha256(f"{svc}:{key_basis}".encode("utf-8")).hexdigest()[:12]
@@ -424,6 +601,7 @@ def close_incident(
     category: str = "reliability_risk",
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
+    strict_fsm: bool = False,
 ) -> Dict[str, Any]:
     """Closes an incident, optionally emits PSLC->PDLC regression feedback, and runs recurrence problem detection."""
     root = os.path.abspath(project_root or get_project_root())
@@ -431,7 +609,12 @@ def close_incident(
     db = StateDB(resolved_db)
     inc = _load_incident(db, incident_id)
     if not inc:
-        return {"status": "error", "message": f"Incident not found: {incident_id}"}
+        _set_cli_error("validation_failed")
+        return {"status": "error", "error_code": "validation_failed", "message": f"Incident not found: {incident_id}"}
+
+    fsm_err = _check_fsm_transition(inc, "close", strict_fsm)
+    if fsm_err:
+        return fsm_err
 
     timeline = _append_timeline(inc["timeline"], "closed", f"Incident closed (emit_feedback={emit_feedback})")
     db.run_query(
@@ -517,8 +700,17 @@ def update_problem(
     db = StateDB(resolve_db_path(db_path, project_root=root))
     row = db.run_query("SELECT problem_id, status FROM problems WHERE problem_id = ?;", (problem_id,), fetch_all=False)
     if not row:
-        return {"status": "error", "message": f"Problem not found: {problem_id}"}
-    new_status = status if status in PROBLEM_STATUSES else row[1]
+        _set_cli_error("validation_failed")
+        return {"status": "error", "error_code": "validation_failed", "message": f"Problem not found: {problem_id}"}
+    raw_st = (status or "").strip().lower()
+    if raw_st and raw_st not in PROBLEM_STATUSES:
+        _set_cli_error("validation_failed")
+        return {
+            "status": "error",
+            "error_code": "validation_failed",
+            "message": f"Invalid problem status '{status}'. Allowed: {', '.join(PROBLEM_STATUSES)}",
+        }
+    new_status = raw_st if raw_st else row[1]
     db.run_query(
         """
         UPDATE problems
@@ -568,6 +760,7 @@ def main() -> None:
     parser.add_argument("--category", default="reliability_risk", help="Ops feedback category")
     parser.add_argument("--status", dest="prob_status", default="", help="Problem status update")
     parser.add_argument("--task", default="", help="Linked PDLC Task ID for problem")
+    parser.add_argument("--strict-fsm", action="store_true", help="Enforce strict FSM transition order and approved postmortem for SEV1/SEV2 close")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     args = parser.parse_args()
 
@@ -595,6 +788,7 @@ def main() -> None:
             affected_files=args.files,
             root_cause_hint=args.root_cause,
             since=args.since,
+            strict_fsm=args.strict_fsm,
         )
     elif args.action == "mitigate":
         if not args.id or not args.runbook:
@@ -606,20 +800,37 @@ def main() -> None:
             env=args.env,
             hitl_token=args.hitl_token,
             dry_run=args.dry_run,
+            strict_fsm=args.strict_fsm,
         )
     elif args.action == "postmortem":
         if not args.id:
             parser.error("postmortem requires --id")
-        res = generate_postmortem(args.id, root_cause=args.root_cause, approve=args.approve, approver=args.approver)
+        res = generate_postmortem(
+            args.id,
+            root_cause=args.root_cause,
+            approve=args.approve,
+            approver=args.approver,
+            strict_fsm=args.strict_fsm,
+        )
     elif args.action == "close":
         if not args.id:
             parser.error("close requires --id")
-        res = close_incident(args.id, emit_feedback=not args.no_feedback, category=args.category)
+        res = close_incident(
+            args.id,
+            emit_feedback=not args.no_feedback,
+            category=args.category,
+            strict_fsm=args.strict_fsm,
+        )
     elif args.action == "show":
         if not args.id:
             parser.error("show requires --id")
         db = StateDB(resolve_db_path(project_root=get_project_root()))
-        res = _load_incident(db, args.id) or {"status": "error", "message": f"Incident not found: {args.id}"}
+        loaded = _load_incident(db, args.id)
+        if not loaded:
+            _set_cli_error("validation_failed")
+            res = {"status": "error", "error_code": "validation_failed", "message": f"Incident not found: {args.id}"}
+        else:
+            res = loaded
     elif args.action == "list":
         db = StateDB(resolve_db_path(project_root=get_project_root()))
         if args.service:
@@ -667,7 +878,13 @@ def main() -> None:
         res = {"status": "error", "message": f"Unknown action: {args.action}"}
 
     print(json.dumps(res, indent=2, ensure_ascii=False))
-    if isinstance(res, dict) and res.get("status") == "error":
+    mitigate_failed = (
+        args.action == "mitigate"
+        and isinstance(res, dict)
+        and isinstance(res.get("runbook_result"), dict)
+        and res["runbook_result"].get("status") in MITIGATION_FAILURE_STATUSES
+    )
+    if (isinstance(res, dict) and res.get("status") == "error") or mitigate_failed:
         sys.exit(1)
 
 

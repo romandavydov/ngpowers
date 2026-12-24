@@ -29,6 +29,37 @@ from ngpowers.ops.runbook_store import (
 
 bootstrap_framework_paths()
 
+RUNBOOK_FAILURE_STATUSES = (
+    "error",
+    "FAILED",
+    "BLOCKED_PROTECTED_PROCESS",
+    "BLOCKED_CANDIDATE",
+    "INVALID_HITL_TOKEN",
+    "DENY",
+    "INVALID_COMMAND",
+    "INVALID_EXPR",
+)
+
+
+def _set_runbook_cli_error(status: str, trace: Any = None) -> None:
+    effective = status
+    if status == "FAILED" and isinstance(trace, list) and trace:
+        last_status = str(trace[-1].get("status", "") or "") if isinstance(trace[-1], dict) else ""
+        if last_status in ("DENY", "INVALID_COMMAND", "INVALID_EXPR"):
+            effective = last_status
+    if effective in ("BLOCKED_PROTECTED_PROCESS", "BLOCKED_CANDIDATE", "INVALID_HITL_TOKEN", "DENY"):
+        code = "gate_blocked"
+    elif effective in ("INVALID_COMMAND", "INVALID_EXPR", "error"):
+        code = "validation_failed"
+    else:
+        code = "verify_failed"
+    try:
+        from ngpowers.core.telemetry_remote import set_last_cli_error_code
+        set_last_cli_error_code(code)
+    except Exception:
+        pass
+
+
 __all__ = [
     "_CMP_OPS",
     "_check_canary_demotion",
@@ -37,6 +68,7 @@ __all__ = [
     "_get_protected_processes",
     "_is_readonly_runbook",
     "_run_shell_cmd",
+    "RUNBOOK_FAILURE_STATUSES",
     "approve_dynamic_runbook",
     "eval_safe_condition",
     "execute_runbook",
@@ -84,13 +116,8 @@ def main() -> None:
         )
 
     print(json.dumps(res, indent=2, ensure_ascii=False))
-    if isinstance(res, dict) and res.get("status") in (
-        "error",
-        "FAILED",
-        "BLOCKED_PROTECTED_PROCESS",
-        "BLOCKED_CANDIDATE",
-        "INVALID_HITL_TOKEN",
-    ):
+    if isinstance(res, dict) and res.get("status") in RUNBOOK_FAILURE_STATUSES:
+        _set_runbook_cli_error(str(res.get("status") or ""), res.get("trace"))
         sys.exit(1)
 
 

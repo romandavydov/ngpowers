@@ -176,10 +176,16 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
             "SELECT decision, post_verify_status, rollback_status FROM acp_audit_log;",
             fetch_all=True,
         ) or []
-        inc_pm_rows = db.run_query(
-            "SELECT closed_at, resolved_at, postmortem_approved_at, problem_id FROM incidents;",
-            fetch_all=True,
-        ) or []
+        if "mitigated_at" in inc_cols:
+            inc_pm_rows = db.run_query(
+                "SELECT mitigated_at, closed_at, resolved_at, postmortem_approved_at, problem_id FROM incidents;",
+                fetch_all=True,
+            ) or []
+        else:
+            inc_pm_rows = db.run_query(
+                "SELECT '', closed_at, resolved_at, postmortem_approved_at, problem_id FROM incidents;",
+                fetch_all=True,
+            ) or []
         km_rows = db.run_query(
             "SELECT review_sla_days, last_reviewed_at FROM knowledge_mesh_nodes WHERE status = 'active';",
             fetch_all=True,
@@ -326,7 +332,7 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
                 "warning": f"Single Point of Failure (SPOF): '{cname}' has bus_factor={bf} (< {min_bus_factor}).",
             })
 
-    # PSLC Operational Metrics (AI-Disrupt PSLC Slide 19)
+    # PSLC Operational Metrics
     acp_total = len(acp_rows)
     acp_allow = sum(1 for r in acp_rows if r[0] == "ALLOW")
     acp_hitl = sum(1 for r in acp_rows if r[0] == "REQUIRE_HITL")
@@ -343,13 +349,13 @@ def compute_metrics(project_root: Optional[str] = None, db_path: Optional[str] =
     # Incident-to-postmortem approval time & recurrence rate
     pm_lag_hours: List[float] = []
     recurring_inc_cnt = 0
-    for closed_at, resolved_at, pm_app_at, prob_id in inc_pm_rows:
+    for mitigated_at, closed_at, resolved_at, pm_app_at, prob_id in inc_pm_rows:
         if (prob_id or "").strip():
             recurring_inc_cnt += 1
-        base_dt = _parse_iso_dt(closed_at or resolved_at)
+        base_dt = _parse_iso_dt(mitigated_at or closed_at or resolved_at)
         pm_dt = _parse_iso_dt(pm_app_at)
-        if base_dt and pm_dt and pm_dt >= base_dt:
-            pm_lag_hours.append((pm_dt - base_dt).total_seconds() / 3600.0)
+        if base_dt and pm_dt:
+            pm_lag_hours.append(max(0.0, (pm_dt - base_dt).total_seconds() / 3600.0))
     avg_inc_to_pm_hrs = round(sum(pm_lag_hours) / len(pm_lag_hours), 2) if pm_lag_hours else 0.0
     inc_recurrence_pct = round((recurring_inc_cnt / len(inc_pm_rows)) * 100.0, 1) if inc_pm_rows else 0.0
 

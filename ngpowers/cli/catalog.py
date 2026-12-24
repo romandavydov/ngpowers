@@ -916,7 +916,15 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Manage Day-2 incident lifecycle FSM and problem records",
         module="ngpowers.ops.incident_manager",
         aliases=("problem",),
-        examples=("ngpowers incident --help",),
+        usage="ngpowers incident <open|triage|mitigate|postmortem|close|list|show|detect|problem-list|problem-update|resolve> [options]",
+        examples=(
+            "ngpowers incident open --service orders-api --severity sev2 --env prod --title \"502 spike\" --json",
+            "ngpowers incident triage --id INC-123456 --log-file app.log --since 1h --json",
+            "ngpowers incident mitigate --id INC-123456 --runbook base-release-rollback --env prod --dry-run --json",
+            "ngpowers incident postmortem --id INC-123456 --root-cause \"Pool exhaustion\" --approve --approver oncall-lead --json",
+            "ngpowers incident close --id INC-123456 --category reliability_risk --json",
+            "ngpowers incident problem-list --service orders-api --json",
+        ),
     ),
     CommandSpec(
         name="runbook",

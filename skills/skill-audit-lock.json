@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T22:53:20.897575+00:00",
+  "generated_at": "2026-12-24T23:00:16.931342+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -172,7 +172,8 @@
       "references/drill-scenarios.md": "520150a2147dbc38f36dfaac7089ba13a84d9a2758c3bee758bc1a6b9132782f"
     },
     "ngpowers-pslc-incident": {
-      "SKILL.md": "283f63f64cc6d0856e9e8c54b8cad847bc5b3b0b12cebb2db6f7ea7ec7ee8204"
+      "SKILL.md": "f82f067f9e86066f819204108367592d288adba4757de8a64141e29effd15a72",
+      "references/postmortem-and-ai-ir.md": "7dec5f8beafce301caf58adec804b7331800ad8616ea409cc8ae3830139095b4"
     },
     "ngpowers-pslc-knowledge": {
       "SKILL.md": "1c67c5e78255949c1702c3549210aecb914641c01a227cecda6a89141aec202a",

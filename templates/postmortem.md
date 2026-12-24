@@ -26,6 +26,7 @@ approved_by: "{approved_by}"
 
 ## 3. Root Cause Analysis (5 Whys)
 - **Root Cause:** {root_cause}
+- **RCA Confidence:** High | Medium | Low | Inconclusive *(verify evidence; never guess)*
 - **Observed Error Signatures:**
 {signatures_markdown}
 - **Affected Files / Components:**
@@ -40,3 +41,8 @@ approved_by: "{approved_by}"
 - [ ] Lock regression scenario `SCN-OPS-{incident_id}` into Living BDD Spec (`ngpowers bridge emit-feedback`).
 - [ ] Add automated regression test covering the exact failure mode.
 - [ ] Update or promote Runbook and Knowledge Mesh documentation.
+
+| Action Item | Type | Owner | Due Date | Task / Runbook ID | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Add regression test / `SCN-OPS-{incident_id}` | Prevent | `@owner` | `YYYY-MM-DD` | `TASK-ID` | open |
+| Update detection alert or runbook | Detect / Mitigate | `@owner` | `YYYY-MM-DD` | `RB-ID` | open |

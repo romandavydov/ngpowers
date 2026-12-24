@@ -30,42 +30,64 @@ from ngpowers.sdlc.fast_track_change import (
 from ngpowers.sdlc.worktree import _get_workspaces_root, merge_worktree, run_cmd, spawn_worktree
 
 
-def generate_postmortem_artifact(task_id, description, root_cause, resolution, project_root):
-    now = datetime.now()
-    quarter = (now.month - 1) // 3 + 1
-    year_str, q_str = str(now.year), f"Q{quarter}"
+def generate_postmortem_artifact(
+    task_id,
+    description,
+    root_cause,
+    resolution,
+    project_root,
+    service_id="default",
+    changed_files=None,
+):
+    import re
+    from datetime import timezone
+    from ngpowers.ops.incident_manager import get_postmortem_rel_path, render_postmortem_markdown
 
-    archive_root = get_docs_path("archive", project_root)
-    postmortem_dir = os.path.join(archive_root, year_str, q_str, f"{task_id}_postmortem")
-    os.makedirs(postmortem_dir, exist_ok=True)
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rendered = render_postmortem_markdown(
+        incident_id=task_id,
+        service_id=service_id or "default",
+        severity="high",
+        env="prod",
+        status="postmortem_pending",
+        created_at=now_iso,
+        mitigated_at=now_iso,
+        title=description,
+        impact_summary=description,
+        root_cause=root_cause or "Pending detailed root-cause fill-in.",
+        timeline=[
+            {
+                "ts": now_iso,
+                "actor": "hotfix",
+                "event": "resolved",
+                "detail": resolution or "Verified emergency patch merged into target branch.",
+            }
+        ],
+        affected_files=list(changed_files or []),
+    )
+    pm_abs, pm_rel = get_postmortem_rel_path(task_id, project_root)
+    with open(pm_abs, "w", encoding="utf-8") as f:
+        f.write(rendered)
 
-    postmortem_file = os.path.join(postmortem_dir, "postmortem.md")
+    try:
+        from ngpowers.ops.knowledge_mesh import add_node
+        clean_id = re.sub(r"[^A-Za-z0-9_-]", "-", task_id).upper()
+        add_node(
+            title=f"Postmortem: {task_id} — {description}",
+            node_type="postmortem",
+            service_id=service_id or "default",
+            file_path=pm_rel,
+            summary=root_cause or description,
+            tags=["postmortem", "hotfix", service_id or "default"],
+            lineage={"incident_id": task_id},
+            review_sla_days=30,
+            node_id=f"KM-PM-{clean_id}",
+            project_root=project_root,
+        )
+    except Exception:
+        pass
 
-    lines = [
-        f"# Incident Postmortem: [{task_id}] {description}",
-        "",
-        f"* **Date:** {now.isoformat()}",
-        f"* **Incident ID:** `{task_id}`",
-        "* **Severity:** High / Critical",
-        "",
-        "## 1. Summary of Bug",
-        description,
-        "",
-        "## 2. Root Cause Analysis",
-        root_cause or "Pending detailed root-cause fill-in.",
-        "",
-        "## 3. Resolution & Patch Applied",
-        resolution or "Verified emergency patch passed local regression/syntax checks.",
-        "",
-        "## 4. Preventive Actions",
-        "- [x] Emergency patch verified and merged into target branch.",
-        "- [ ] Added regression unit test / BDD Ops scenario.",
-    ]
-
-    with open(postmortem_file, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-
-    return os.path.relpath(postmortem_file, project_root).replace("\\", "/")
+    return pm_rel
 
 
 def _collect_hotfix_changes(workspace_dir, target_branch):
@@ -299,14 +321,22 @@ def run_hotfix_protocol(
         _emit_hf_close("incomplete", error_code="worktree_merge_failed", error_category="worktree_error")
         return {"status": "error", "message": f"Hotfix merge or teardown failed into {target_branch}"}
 
-    postmortem_rel = generate_postmortem_artifact(task_id, commit_desc, root_cause, resolution, project_root)
+    resolved_svc = _resolve_hotfix_service_id(project_root, changed_files)
+    postmortem_rel = generate_postmortem_artifact(
+        task_id,
+        commit_desc,
+        root_cause,
+        resolution,
+        project_root,
+        service_id=resolved_svc,
+        changed_files=changed_files,
+    )
     print(f"[Hotfix] Postmortem report generated at: {postmortem_rel}")
 
     # Backward Bridge Contract: generate OpsFeedbackEvent -> Knowledge Mesh + [ADDED] SCN-OPS-* delta
     feedback_res = None
     try:
         from ngpowers.ops.pslc_bridge import emit_ops_feedback
-        resolved_svc = _resolve_hotfix_service_id(project_root, changed_files)
         feedback_res = emit_ops_feedback(
             incident_id=task_id,
             service_id=resolved_svc,

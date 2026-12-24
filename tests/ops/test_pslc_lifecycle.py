@@ -246,7 +246,7 @@ class TestPSLCv2FullServiceLifecycle(unittest.TestCase):
         self.assertEqual(ok_dec["status"], "decommissioned")
         self.assertEqual(ok_dec["archived_knowledge_nodes"], 1)
 
-    def test_day1_change_risk_day2_incident_problem_knowledge_and_slide19_metrics(self):
+    def test_day1_change_risk_day2_incident_problem_knowledge_and_pslc_metrics(self):
         service_lifecycle.upsert_service(
             "orders-svc",
             owner="alice",
@@ -354,7 +354,7 @@ class TestPSLCv2FullServiceLifecycle(unittest.TestCase):
         stale_after = knowledge_mesh.list_stale_nodes(service_id="orders-svc", project_root=self.proj, db_path=self.db_path)
         self.assertLess(stale_after["stale_count"], stale_before["stale_count"])
 
-        # Slide-19 PSLC metrics exported across JSON, OTLP, and HTML
+        # PSLC operational metrics exported across JSON, OTLP, and HTML
         met = metrics_exporter.compute_metrics(project_root=self.proj, db_path=self.db_path)
         self.assertIn("pslc", met)
         self.assertGreaterEqual(met["pslc"]["open_problems_count"], 1)
@@ -384,6 +384,232 @@ class TestPSLCv2FullServiceLifecycle(unittest.TestCase):
         self.assertEqual(mcp_server.get_tools_for_mode("bridge"), ["ngpowers_cli"])
         self.assertIn("ngpowers://status", mcp_server.MCP_RESOURCE_URIS)
         self.assertIn("ngpowers://events/inbox", mcp_server.MCP_RESOURCE_URIS)
+
+    def test_incident_validation_exit_codes_and_postmortem_sla(self):
+        import subprocess
+
+        # 1. Invalid severity rejected fail-closed
+        bad_sev = incident_manager.open_incident(
+            "orders-api", "Bad severity", severity="urgent", project_root=self.proj, db_path=self.db_path
+        )
+        self.assertEqual(bad_sev["status"], "error")
+        self.assertEqual(bad_sev["error_code"], "validation_failed")
+
+        # 2. Agent/bot approver rejected on postmortem --approve
+        inc = incident_manager.open_incident(
+            "orders-api", "Pool leak", severity="sev1", env="prod", project_root=self.proj, db_path=self.db_path
+        )
+        inc_id = inc["incident_id"]
+        bad_pm = incident_manager.generate_postmortem(
+            inc_id, root_cause="Leak", approve=True, approver="agent", project_root=self.proj, db_path=self.db_path
+        )
+        self.assertEqual(bad_pm["status"], "error")
+        self.assertEqual(bad_pm["error_code"], "validation_failed")
+
+        # 3. update_problem validates non-empty status and preserves current status when empty
+        inc2 = incident_manager.open_incident(
+            "orders-api", "Pool leak", severity="sev2", env="prod", project_root=self.proj, db_path=self.db_path
+        )
+        det = incident_manager.detect_recurring_problems(service_id="orders-api", project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(det["detected_count"], 1)
+        prb_id = det["problems"][0]["problem_id"]
+        bad_prb = incident_manager.update_problem(
+            prb_id, status="bogus_status", project_root=self.proj, db_path=self.db_path
+        )
+        self.assertEqual(bad_prb["status"], "error")
+        self.assertEqual(bad_prb["error_code"], "validation_failed")
+        keep_prb = incident_manager.update_problem(
+            prb_id, status="", linked_task_id="TASK-99", project_root=self.proj, db_path=self.db_path
+        )
+        self.assertEqual(keep_prb["status"], "updated")
+        self.assertEqual(keep_prb["problem_status"], "open")
+
+        # 4. CLI exit codes for mitigate: 0 on WAITING_HITL, 1 on BLOCKED_*/FAILED/INVALID_HITL_TOKEN
+        service_lifecycle.upsert_service(
+            "orders-api",
+            owner="alice",
+            tier="tier0_critical",
+            criticality="critical",
+            protected_processes=["postgres"],
+            project_root=self.proj,
+            db_path=self.db_path,
+        )
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(ROOT)
+
+        def _run_cli(*args):
+            return subprocess.run(
+                [sys.executable, "-m", "ngpowers", *args],
+                cwd=self.proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+
+        wait_proc = _run_cli("incident", "mitigate", "--id", inc_id, "--runbook", "base-service-restart", "--env", "prod", "--json")
+        self.assertEqual(wait_proc.returncode, 0, wait_proc.stdout + wait_proc.stderr)
+        wait_json = json.loads(wait_proc.stdout)
+        self.assertEqual(wait_json["runbook_result"]["status"], "WAITING_HITL")
+        token = wait_json["runbook_result"]["approval_token"]
+
+        bad_tok_proc = _run_cli(
+            "incident", "mitigate", "--id", inc_id, "--runbook", "base-service-restart",
+            "--env", "prod", "--hitl-token", token, "--json",
+        )
+        self.assertEqual(bad_tok_proc.returncode, 1, bad_tok_proc.stdout + bad_tok_proc.stderr)
+        self.assertEqual(json.loads(bad_tok_proc.stdout)["error_code"], "gate_blocked")
+
+        prot_proc = _run_cli(
+            "incident", "mitigate", "--id", inc_id, "--runbook", "base-service-restart",
+            "--process", "postgres", "--env", "local", "--json",
+        )
+        self.assertEqual(prot_proc.returncode, 1, prot_proc.stdout + prot_proc.stderr)
+        self.assertEqual(json.loads(prot_proc.stdout)["runbook_result"]["status"], "BLOCKED_PROTECTED_PROCESS")
+        self.assertEqual(json.loads(prot_proc.stdout)["error_code"], "gate_blocked")
+
+        runbook_engine.propose_dynamic_runbook(
+            "dyn-inc-cand",
+            service="orders-api",
+            action_cmd=f'"{sys.executable}" -c "print(1)"',
+            rollback_cmd=f'"{sys.executable}" -c "print(2)"',
+            verify_cmd=f'"{sys.executable}" -c "import sys; sys.exit(1)"',
+            project_root=self.proj,
+        )
+        cand_proc = _run_cli(
+            "incident", "mitigate", "--id", inc_id, "--runbook", "dyn-inc-cand", "--env", "local", "--json"
+        )
+        self.assertEqual(cand_proc.returncode, 1, cand_proc.stdout + cand_proc.stderr)
+        self.assertEqual(json.loads(cand_proc.stdout)["runbook_result"]["status"], "BLOCKED_CANDIDATE")
+        self.assertEqual(json.loads(cand_proc.stdout)["error_code"], "gate_blocked")
+
+        runbook_engine.execute_runbook("dyn-inc-cand", target_process="orders-api", target_env="local", dry_run=True, project_root=self.proj, db_path=self.db_path)
+        runbook_engine.approve_dynamic_runbook("dyn-inc-cand", "sre-lead", project_root=self.proj)
+        fail_proc = _run_cli(
+            "incident", "mitigate", "--id", inc_id, "--runbook", "dyn-inc-cand", "--env", "local", "--json"
+        )
+        self.assertEqual(fail_proc.returncode, 1, fail_proc.stdout + fail_proc.stderr)
+        self.assertEqual(json.loads(fail_proc.stdout)["runbook_result"]["status"], "FAILED")
+        self.assertEqual(json.loads(fail_proc.stdout)["error_code"], "verify_failed")
+
+        # 5. metrics_exporter counts postmortem approved after mitigated_at and before closed_at
+        db = state_db.StateDB(self.db_path)
+        db.run_query(
+            "UPDATE incidents SET mitigated_at = '2026-12-01 10:00:00', "
+            "postmortem_approved_at = '2026-12-01 12:30:00', "
+            "closed_at = '2026-12-01 14:00:00' WHERE incident_id = ?;",
+            (inc_id,),
+            commit=True,
+        )
+        met = metrics_exporter.compute_metrics(project_root=self.proj, db_path=self.db_path)
+        pm_key = next(k for k in met["pslc"] if "postmortem" in k)
+        self.assertEqual(met["pslc"][pm_key], 2.5)
+
+    def test_runbook_exit_codes_unified_hotfix_pm_strict_fsm_and_overlap_clustering(self):
+        import subprocess
+        from ngpowers.sdlc import hotfix_gate
+
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(ROOT)
+
+        def _run_cli(*args):
+            return subprocess.run(
+                [sys.executable, "-m", "ngpowers", *args],
+                cwd=self.proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+
+        # 1. runbook_engine CLI exits 1 on DENY, INVALID_COMMAND, and INVALID_EXPR
+        rb_dir = Path(self.proj, ".ngpowers", "runbooks", "custom")
+        rb_dir.mkdir(parents=True, exist_ok=True)
+        (rb_dir / "rb-deny-test.yml").write_text(
+            "id: rb-deny-test\nservice: orders-api\ntier: custom\nstatus: APPROVED\n"
+            "nodes:\n"
+            "  - id: act\n    type: acp_action\n    op: drop_table\n    reversibility: irreversible\n"
+            "    command: echo noop\n",
+            encoding="utf-8",
+        )
+        deny_proc = _run_cli("runbook", "exec", "--id", "rb-deny-test", "--service", "orders-api", "--env", "prod", "--json")
+        self.assertEqual(deny_proc.returncode, 1, deny_proc.stdout + deny_proc.stderr)
+        self.assertEqual(json.loads(deny_proc.stdout)["status"], "FAILED")
+        self.assertEqual(json.loads(deny_proc.stdout)["trace"][-1]["status"], "DENY")
+
+        (rb_dir / "rb-bad-expr.yml").write_text(
+            "id: rb-bad-expr\nservice: orders-api\ntier: custom\nstatus: APPROVED\n"
+            "nodes:\n"
+            "  - id: cond\n    type: condition\n    expr: __import__('os').system('echo x')\n",
+            encoding="utf-8",
+        )
+        expr_proc = _run_cli("runbook", "exec", "--id", "rb-bad-expr", "--service", "orders-api", "--dry-run", "--json")
+        self.assertEqual(expr_proc.returncode, 1, expr_proc.stdout + expr_proc.stderr)
+        self.assertEqual(json.loads(expr_proc.stdout)["trace"][-1]["status"], "INVALID_EXPR")
+
+        (rb_dir / "rb-bad-cmd.yml").write_text(
+            "id: rb-bad-cmd\nservice: orders-api\ntier: custom\nstatus: APPROVED\n"
+            "nodes:\n"
+            "  - id: act\n    type: acp_action\n    op: restart_svc\n    command: echo ok && whoami\n",
+            encoding="utf-8",
+        )
+        cmd_proc = _run_cli("runbook", "exec", "--id", "rb-bad-cmd", "--service", "orders-api", "--dry-run", "--json")
+        self.assertEqual(cmd_proc.returncode, 1, cmd_proc.stdout + cmd_proc.stderr)
+        self.assertEqual(json.loads(cmd_proc.stdout)["trace"][-1]["status"], "INVALID_COMMAND")
+
+        # 2. hotfix_gate uses unified templates/postmortem.md & archive/postmortems/<ID>_postmortem.md
+        pm_rel = hotfix_gate.generate_postmortem_artifact(
+            "HF-UNIFIED-1",
+            "Checkout timeout",
+            "Missing pool timeout",
+            "Added 3s client timeout",
+            self.proj,
+            service_id="checkout-svc",
+            changed_files=["services/checkout/client.py"],
+        )
+        self.assertTrue(pm_rel.endswith("postmortems/HF-UNIFIED-1_postmortem.md"), pm_rel)
+        pm_text = Path(self.proj, pm_rel).read_text(encoding="utf-8")
+        self.assertIn("RCA Confidence", pm_text)
+        self.assertIn("Owner", pm_text)
+        self.assertIn("Due Date", pm_text)
+        self.assertIn("services/checkout/client.py", pm_text)
+
+        # 3. Incident FSM guards: closed rejects triage/mitigate; strict_fsm enforces order & approved PM
+        inc = incident_manager.open_incident(
+            "orders-api", "Strict flow", severity="sev1", env="local", project_root=self.proj, db_path=self.db_path
+        )
+        inc_id = inc["incident_id"]
+        bad_close = incident_manager.close_incident(inc_id, emit_feedback=False, strict_fsm=True, project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(bad_close["status"], "error")
+        self.assertEqual(bad_close["error_code"], "validation_failed")
+
+        incident_manager.triage_incident(inc_id, raw_log_text="ERROR boom", strict_fsm=True, project_root=self.proj, db_path=self.db_path)
+        incident_manager.mitigate_incident(inc_id, "base-service-restart", env="local", strict_fsm=True, project_root=self.proj, db_path=self.db_path)
+        no_pm_close = incident_manager.close_incident(inc_id, emit_feedback=False, strict_fsm=True, project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(no_pm_close["status"], "error")
+        self.assertEqual(no_pm_close["error_code"], "validation_failed")
+
+        incident_manager.generate_postmortem(inc_id, root_cause="Boom", approve=True, approver="oncall-lead", strict_fsm=True, project_root=self.proj, db_path=self.db_path)
+        ok_close = incident_manager.close_incident(inc_id, emit_feedback=False, strict_fsm=True, project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(ok_close["status"], "closed")
+
+        re_triage = incident_manager.triage_incident(inc_id, raw_log_text="ERROR late", project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(re_triage["status"], "error")
+        self.assertEqual(re_triage["error_code"], "validation_failed")
+        re_mit = incident_manager.mitigate_incident(inc_id, "base-service-restart", env="local", project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(re_mit["status"], "error")
+        self.assertEqual(re_mit["error_code"], "validation_failed")
+
+        # 4. detect_recurring_problems groups incidents with overlapping/swapped signatures
+        db = state_db.StateDB(self.db_path)
+        i_a = incident_manager.open_incident("billing-svc", "A", severity="sev2", env="prod", project_root=self.proj, db_path=self.db_path)["incident_id"]
+        i_b = incident_manager.open_incident("billing-svc", "B", severity="sev2", env="prod", project_root=self.proj, db_path=self.db_path)["incident_id"]
+        db.run_query("UPDATE incidents SET signatures_json = ? WHERE incident_id = ?;", (json.dumps(["err_timeout", "err_pool"]), i_a), commit=True)
+        db.run_query("UPDATE incidents SET signatures_json = ? WHERE incident_id = ?;", (json.dumps(["err_pool", "err_dns"]), i_b), commit=True)
+        det_overlap = incident_manager.detect_recurring_problems(service_id="billing-svc", project_root=self.proj, db_path=self.db_path)
+        self.assertEqual(det_overlap["detected_count"], 1)
+        self.assertEqual(det_overlap["problems"][0]["recurrence_count"], 2)
+        self.assertEqual(set(det_overlap["problems"][0]["linked_incidents"]), {i_a, i_b})
 
 
 if __name__ == "__main__":

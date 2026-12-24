@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-24 22:53:58 UTC
+- **Generated:** 2026-12-24 23:01:13 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
@@ -9,7 +9,7 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 1429 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 1455 ms | Built-in |
 
 ## 2. Skill Scorecard
 
@@ -54,7 +54,7 @@
 | `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 171 | 0 |
 | `ngpowers-pslc-change-risk` | **PASS** | 100 | 100 | 100 | 100 | 100 | 78 | 179 | 0 |
 | `ngpowers-pslc-drills` | **PASS** | 100 | 100 | 100 | 100 | 100 | 105 | 166 | 0 |
-| `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 73 | 183 | 0 |
+| `ngpowers-pslc-incident` | **PASS** | 100 | 100 | 100 | 100 | 100 | 124 | 196 | 0 |
 | `ngpowers-pslc-knowledge` | **PASS** | 100 | 100 | 100 | 100 | 100 | 116 | 196 | 0 |
 | `ngpowers-pslc-runbooks` | **PASS** | 100 | 100 | 100 | 100 | 100 | 101 | 158 | 0 |
 | `ngpowers-pslc-service-readiness` | **PASS** | 100 | 100 | 100 | 100 | 100 | 116 | 197 | 0 |
