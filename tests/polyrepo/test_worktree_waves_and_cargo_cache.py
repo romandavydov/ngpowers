@@ -492,6 +492,70 @@ class TestWorktreeWavesAndCargoCache(unittest.TestCase):
         )
         self.assertTrue(ok_skip, msg_skip)
 
+    def test_merge_wave_detects_base_branch_drift_warning_and_conflict_preflight(self):
+        proj, sdk_repo, svc_repo = self._setup_polyrepo(with_cargo=False)
+        wt_sdk = self._prepare_lite_task(proj, sdk_repo, "TASK-90", "feat/TASK-90_sdk", "src/wave_ok.rs", "pub fn ok() {}\n")
+        _git(wt_sdk, "add", "-A")
+        _git(wt_sdk, "commit", "-m", "TASK-90 sdk")
+
+        # (a) Non-conflicting advance on master -> merge_wave succeeds with base_branch_warnings
+        (sdk_repo / "src" / "unrelated.rs").write_text("pub fn u() {}\n", encoding="utf-8")
+        _git(sdk_repo, "add", "src/unrelated.rs")
+        _git(sdk_repo, "commit", "-m", "advance master non-conflicting")
+
+        ok_res = manage_worktree.merge_wave(
+            task_ids=["TASK-90"],
+            project_root=str(proj),
+            local_merge=True,
+        )
+        self.assertTrue(ok_res["passed"], ok_res)
+        self.assertTrue(any("behind 'master'" in w for w in (ok_res.get("base_branch_warnings") or [])))
+
+        # (b) Conflicting advance on master -> merge_wave blocks at Phase A without mutating svc_repo
+        wt_sdk2 = self._prepare_lite_task(proj, sdk_repo, "TASK-91", "feat/TASK-91_sdk", "src/lib.rs", "pub fn v() -> u32 { 2 }\n")
+        wt_svc = self._prepare_lite_task(proj, svc_repo, "TASK-92", "feat/TASK-92_svc", "src/svc_new.rs", "pub fn s() {}\n")
+        _git(wt_sdk2, "add", "-A")
+        _git(wt_sdk2, "commit", "-m", "TASK-91 edit lib.rs")
+        _git(wt_svc, "add", "-A")
+        _git(wt_svc, "commit", "-m", "TASK-92 add svc_new.rs")
+
+        (sdk_repo / "src" / "lib.rs").write_text("pub fn v() -> u32 { 99 }\n", encoding="utf-8")
+        _git(sdk_repo, "add", "src/lib.rs")
+        _git(sdk_repo, "commit", "-m", "conflicting master edit")
+
+        blk = manage_worktree.merge_wave(
+            task_ids=["TASK-92", "TASK-91"],
+            project_root=str(proj),
+            local_merge=True,
+        )
+        self.assertFalse(blk["passed"], blk)
+        self.assertEqual(blk["status"], "blocked")
+        self.assertTrue(any("merge conflict with 'master'" in e for e in (blk.get("preflight_errors") or [])))
+        self.assertTrue(any("behind 'master'" in w for w in (blk.get("base_branch_warnings") or [])))
+        # Neither repo in the wave may be mutated
+        self.assertFalse((svc_repo / "src" / "svc_new.rs").exists())
+        self.assertIn("99", (sdk_repo / "src" / "lib.rs").read_text(encoding="utf-8"))
+
+        # (c) Offline remote-tracking ref ahead of un-fast-forwarded local master -> detected without fetch
+        from ngpowers.sdlc.worktree_merge import check_branch_behind_target
+        _git(sdk_repo, "checkout", "-b", "tmp_remote_adv")
+        (sdk_repo / "src" / "remote_only.rs").write_text("pub fn r() {}\n", encoding="utf-8")
+        _git(sdk_repo, "add", "src/remote_only.rs")
+        _git(sdk_repo, "commit", "-m", "remote advance")
+        remote_sha = _git(sdk_repo, "rev-parse", "HEAD").stdout.strip()
+        _git(sdk_repo, "checkout", "master")
+        _git(sdk_repo, "update-ref", "refs/remotes/origin/master", remote_sha)
+        _git(sdk_repo, "branch", "-D", "tmp_remote_adv")
+        self.assertGreaterEqual(check_branch_behind_target(str(sdk_repo), "feat/TASK-91_sdk", "master"), 1)
+        self.assertEqual(check_branch_behind_target(str(sdk_repo), "master", "master"), 0)
+        # Local master is still behind cached origin/master; merge_wave should warn against origin/master
+        wt_svc_only = self._prepare_lite_task(proj, sdk_repo, "TASK-93", "feat/TASK-93_sdk", "src/task93.rs", "pub fn t93() {}\n")
+        _git(wt_svc_only, "add", "-A")
+        _git(wt_svc_only, "commit", "-m", "TASK-93 commit")
+        res_rem = manage_worktree.merge_wave(task_ids=["TASK-93"], project_root=str(proj), local_merge=True)
+        self.assertTrue(res_rem["passed"], res_rem)
+        self.assertTrue(any("origin/master" in w for w in (res_rem.get("base_branch_warnings") or [])))
+
 
 if __name__ == "__main__":
     unittest.main()

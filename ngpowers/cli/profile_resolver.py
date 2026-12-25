@@ -249,6 +249,29 @@ def parse_skill_frontmatter(md_path: str) -> Dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def extract_frontmatter_list(fm: Dict[str, Any], key: str) -> List[str]:
+    """Extract deduplicated non-empty strings from metadata.<key> (preferred) and legacy top-level <key>."""
+    if not isinstance(fm, dict):
+        return []
+    sources: List[Any] = []
+    meta = fm.get("metadata")
+    if isinstance(meta, dict):
+        sources.append(meta.get(key))
+    sources.append(fm.get(key))
+    out: List[str] = []
+    seen: set[str] = set()
+    for raw_list in sources:
+        if not isinstance(raw_list, list):
+            continue
+        for item in raw_list:
+            if isinstance(item, str):
+                cleaned = item.strip()
+                if cleaned and cleaned not in seen:
+                    seen.add(cleaned)
+                    out.append(cleaned)
+    return out
+
+
 def _extract_doc_dependencies(
     md_path: str,
     self_name: str,
@@ -259,9 +282,9 @@ def _extract_doc_dependencies(
     with open(md_path, "r", encoding="utf-8", errors="replace") as f:
         raw = f.read()
     fm = parse_skill_frontmatter(md_path)
-    fm_depends = {str(x).strip() for x in (fm.get("depends_on") or []) if isinstance(x, str) and str(x).strip()}
-    fm_opt_roles = {str(x).strip() for x in (fm.get("optional_roles") or []) if isinstance(x, str) and str(x).strip()}
-    fm_opt_skills = {str(x).strip() for x in (fm.get("optional_skills") or []) if isinstance(x, str) and str(x).strip()}
+    fm_depends = set(extract_frontmatter_list(fm, "depends_on"))
+    fm_opt_roles = set(extract_frontmatter_list(fm, "optional_roles"))
+    fm_opt_skills = set(extract_frontmatter_list(fm, "optional_skills"))
 
     body = _FRONTMATTER_RE.sub("", raw, count=1)
     body = re.sub(r"```.*?```", "", body, flags=re.DOTALL)

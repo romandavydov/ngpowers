@@ -4,26 +4,26 @@ description: 'Multi-role orchestration protocol: Thin Orchestrator, dispatch han
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
-optional_roles:
-  - ngpowers-product-owner
-  - ngpowers-analyst
-  - ngpowers-backend-dev
-  - ngpowers-frontend-dev
-  - ngpowers-qa
-  - ngpowers-dba
-  - ngpowers-architect
-  - ngpowers-code-reviewer
-  - ngpowers-security
-optional_skills:
-  - ngpowers-run
-  - ngpowers-coder
-  - ngpowers-verify
-  - ngpowers-worktrees
-  - ngpowers-diagnostics
-  - ngpowers-design
-  - ngpowers-prd-generator
-  - ngpowers-product-discovery
-  - ngpowers-sql
+  optional_roles:
+    - ngpowers-product-owner
+    - ngpowers-analyst
+    - ngpowers-backend-dev
+    - ngpowers-frontend-dev
+    - ngpowers-qa
+    - ngpowers-dba
+    - ngpowers-architect
+    - ngpowers-code-reviewer
+    - ngpowers-security
+  optional_skills:
+    - ngpowers-run
+    - ngpowers-coder
+    - ngpowers-verify
+    - ngpowers-worktrees
+    - ngpowers-diagnostics
+    - ngpowers-design
+    - ngpowers-prd-generator
+    - ngpowers-product-discovery
+    - ngpowers-sql
 ---
 
 # Multi-Agent Team Orchestration Protocol

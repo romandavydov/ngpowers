@@ -434,6 +434,69 @@ class FlowEngine:
         wt_streams = [str(w.get("stream") or "").strip().lower() for w in wts if str(w.get("stream") or "").strip()]
         return list(dict.fromkeys([*declared_streams, *wt_streams]))
 
+    def _collect_contract_change_handoffs(
+        self,
+        task_id: str,
+        run_id: str,
+        curr_id: str,
+        curr_cfg: Dict[str, Any],
+        handled_ids: Optional[Sequence[str]] = None,
+    ) -> List[Dict[str, str]]:
+        """Return latest handoffs per role/stream still escalated with needs_contract_change."""
+        handoffs = self._collect_node_handoffs(task_id, run_id, curr_id)
+        if not handoffs:
+            return []
+
+        handled_set = {str(x) for x in (handled_ids or ()) if str(x)}
+
+        def _fmt(h: Dict[str, Any]) -> Dict[str, str]:
+            return {
+                "handoff_id": str(h.get("handoff_id") or ""),
+                "role": _canon_role(str(h.get("role") or "")),
+                "stream": str(h.get("stream") or ""),
+                "summary": str(h.get("summary") or ""),
+            }
+
+        escalated: List[Dict[str, str]] = []
+        seen_ids = set()
+        required_roles = self._extract_node_roles(curr_cfg)
+        if required_roles:
+            latest_by_role: Dict[str, Dict[str, Any]] = {}
+            for h in handoffs:
+                latest_by_role[_canon_role(h["role"])] = h
+            for req in required_roles:
+                h = latest_by_role.get(req["role"])
+                hid = str((h or {}).get("handoff_id") or "")
+                if h and h["status"] == "needs_contract_change" and hid not in handled_set and hid not in seen_ids:
+                    seen_ids.add(hid)
+                    escalated.append(_fmt(h))
+            return escalated
+
+        declared_streams = self._resolve_task_streams(task_id, curr_cfg)
+        if declared_streams:
+            for st in declared_streams:
+                role_name = _STREAM_ROLE_MAP.get(st, "ngpowers-backend-dev")
+                matched_h = [
+                    h for h in handoffs
+                    if (h.get("stream") or "").strip().lower() == st or _canon_role(h["role"]) == role_name
+                ]
+                latest_h = matched_h[-1] if matched_h else None
+                hid = str((latest_h or {}).get("handoff_id") or "")
+                if latest_h and latest_h["status"] == "needs_contract_change" and hid not in handled_set and hid not in seen_ids:
+                    seen_ids.add(hid)
+                    escalated.append(_fmt(latest_h))
+            return escalated
+
+        latest_by_key: Dict[tuple, Dict[str, Any]] = {}
+        for h in handoffs:
+            key = (_canon_role(str(h.get("role") or "")), str(h.get("stream") or "").strip().lower())
+            latest_by_key[key] = h
+        for h in latest_by_key.values():
+            hid = str(h.get("handoff_id") or "")
+            if h["status"] == "needs_contract_change" and hid not in handled_set:
+                escalated.append(_fmt(h))
+        return escalated
+
     def _check_parallel_fanout_gate(
         self,
         run: Dict[str, Any],
@@ -661,9 +724,26 @@ class FlowEngine:
             ]
             return result
         if node_type == "human_gate":
-            result["recommended_commands"] = [
+            recs: List[str] = []
+            if curr_id == "contract_sync":
+                node_handoffs = self._collect_node_handoffs(t_id, resolved_run_id, curr_id)
+                has_completed_cs = any(
+                    (
+                        str((h.get("payload") or {}).get("mode") or "").strip().lower() == "contract-sync"
+                        or (h.get("stream") or "").strip().lower() == "contract-sync"
+                    )
+                    and h.get("status") in ("done", "pass")
+                    for h in node_handoffs
+                )
+                if not has_completed_cs:
+                    recs.append(
+                        f"ngpowers dispatch prepare --task {t_id} --role ngpowers-architect --mode contract-sync"
+                        f" --run {resolved_run_id} --node {curr_id} --json"
+                    )
+            recs.append(
                 f"ngpowers flow advance --run {resolved_run_id} --actor human --summary \"Approved\" --json"
-            ]
+            )
+            result["recommended_commands"] = recs
             return result
         if node_type == "refinery_merge":
             result["recommended_commands"] = [
@@ -673,6 +753,24 @@ class FlowEngine:
             return result
 
         if node_type == "parallel_fanout":
+            escalations = self._collect_contract_change_handoffs(
+                t_id,
+                resolved_run_id,
+                curr_id,
+                curr_cfg,
+                handled_ids=run["context"].get("handled_contract_change_ids"),
+            )
+            cc_target = str(curr_cfg.get("on_contract_change") or "").strip()
+            cc_prefix: List[str] = []
+            if escalations:
+                result["contract_change_escalations"] = escalations
+                if cc_target and cc_target in flow_def["nodes"]:
+                    cc_prefix = [
+                        f"ngpowers dispatch prepare --task {t_id} --role ngpowers-architect --mode contract-sync"
+                        f" --run {resolved_run_id} --node {curr_id} --json",
+                        f"ngpowers flow advance --run {resolved_run_id}"
+                        f" --summary \"Contract escalation routed to {cc_target}\" --json",
+                    ]
             handoffs = self._collect_node_handoffs(t_id, resolved_run_id, curr_id)
             req_roles = self._extract_node_roles(curr_cfg)
             join_policy = str(curr_cfg.get("join_policy") or "all_done").strip().lower()
@@ -725,6 +823,8 @@ class FlowEngine:
                 result["recommended_commands"].append(
                     f"ngpowers flow advance --run {resolved_run_id} --summary \"Parallel fan-out completed\" --json"
                 )
+            if cc_prefix:
+                result["recommended_commands"] = [*cc_prefix, *result["recommended_commands"]]
             return result
 
         skill_name = curr_cfg.get("skill", "")
@@ -787,6 +887,54 @@ class FlowEngine:
             if inline_override:
                 self._record_inline_override(run, curr_id, override_reason)
             else:
+                escalations = self._collect_contract_change_handoffs(
+                    run["task_id"],
+                    run_id,
+                    curr_id,
+                    curr_cfg,
+                    handled_ids=run["context"].get("handled_contract_change_ids"),
+                )
+                cc_target = str(curr_cfg.get("on_contract_change") or "").strip()
+                if escalations and cc_target and cc_target in flow_def["nodes"]:
+                    cc_cfg = flow_def["nodes"][cc_target]
+                    esc_summary = summary or f"Escalated to {cc_target}"
+                    run_context = dict(run["context"])
+                    prev_handled = {str(x) for x in (run_context.get("handled_contract_change_ids") or ()) if str(x)}
+                    new_handled = {e["handoff_id"] for e in escalations if e.get("handoff_id")}
+                    run_context["handled_contract_change_ids"] = sorted(prev_handled | new_handled)
+                    self.db.run_query(
+                        "UPDATE flow_node_history SET status = 'CONTRACT_CHANGE', summary = ?, exited_at = CURRENT_TIMESTAMP WHERE run_id = ? AND node_id = ? AND exited_at IS NULL;",
+                        (esc_summary, run_id, curr_id),
+                        commit=True,
+                    )
+                    _write_run_console_bundle(
+                        self.project_root, run_id, curr_id, curr_cfg, "CONTRACT_CHANGE", summary=esc_summary, artifacts=artifacts
+                    )
+                    next_status = "WAITING_HUMAN" if cc_cfg.get("type") == "human_gate" else "RUNNING"
+                    self.db.run_query(
+                        "UPDATE flow_runs SET current_node = ?, status = ?, context_json = ?, updated_at = CURRENT_TIMESTAMP WHERE run_id = ?;",
+                        (cc_target, next_status, json.dumps(run_context, ensure_ascii=False), run_id),
+                        commit=True,
+                    )
+                    self.db.run_query(
+                        "INSERT INTO flow_node_history (run_id, node_id, node_type, actor, status, summary, artifacts_json) VALUES (?, ?, ?, ?, 'ENTERED', ?, ?);",
+                        (run_id, cc_target, cc_cfg.get("type", "ai_executor"), actor, esc_summary, json.dumps(artifacts or {})),
+                        commit=True,
+                    )
+                    self._sync_task_board_state(run["task_id"], cc_cfg, next_status, run_id=run_id, node_id=cc_target)
+                    if next_status == "WAITING_HUMAN":
+                        self._ensure_human_gate_prompt(run["task_id"], run_id, cc_target, cc_cfg)
+                    _write_run_console_bundle(
+                        self.project_root, run_id, cc_target, cc_cfg, next_status, summary="Entered node (on_contract_change)", artifacts=artifacts
+                    )
+                    return {
+                        "status": next_status,
+                        "transition": "on_contract_change",
+                        "run_id": run_id,
+                        "task_id": run["task_id"],
+                        "current_node": cc_target,
+                        "escalations": escalations,
+                    }
                 blocked = self._check_parallel_fanout_gate(run, curr_id, curr_cfg)
                 if blocked is not None:
                     return blocked

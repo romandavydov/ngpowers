@@ -161,6 +161,47 @@ def validate_verify(
     except Exception:
         active_worktrees = []
 
+    # 0. Base-Branch Drift Check (advisory, local refs only)
+    if active_worktrees:
+        try:
+            from ngpowers.core.config import resolve_repo_target_branch
+            from ngpowers.sdlc.worktree_merge import check_branch_behind_target
+
+            drift_entries: list = []
+            seen_drift: set = set()
+            for wt in active_worktrees:
+                br = str(wt.get("branch_name") or "").strip()
+                if not br:
+                    continue
+                r_raw = str(wt.get("repo_dir") or wt.get("worktree_path") or "").strip()
+                if not r_raw:
+                    continue
+                repo_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(project_root, r_raw))
+                if not os.path.isdir(repo_abs):
+                    continue
+                key = (os.path.normcase(repo_abs), br)
+                if key in seen_drift:
+                    continue
+                seen_drift.add(key)
+                comp = wt.get("component") or None
+                t_br = resolve_repo_target_branch(repo_abs, project_root, component=comp) or target_branch
+                behind = check_branch_behind_target(repo_abs, br, t_br)
+                if behind > 0:
+                    repo_label = os.path.basename(repo_abs)
+                    drift_entries.append({
+                        "repo": repo_label,
+                        "branch": br,
+                        "target_branch": t_br,
+                        "behind_commits": behind,
+                    })
+                    all_warnings.append(
+                        f"Base-Branch Drift: branch '{br}' in '{repo_label}' is {behind} commit(s) behind '{t_br}'; rebase/merge '{t_br}' and re-verify if changes interact."
+                    )
+            if drift_entries:
+                gate_meta["base_branch_drift"] = drift_entries
+        except Exception as exc:
+            print(f"Warning: Base-branch drift check error: {exc}", file=sys.stderr)
+
     # 1. Test Honesty Gate (Go / Python / TS / E2E / Rust / C#)
     honesty_mode = verify_cfg.get("enforce_test_honesty", True)
     if honesty_mode is not False and str(honesty_mode).lower() not in ("false", "off"):

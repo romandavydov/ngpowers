@@ -46,10 +46,11 @@ def _collect_missing_skill_deps(skills_dir: str, ngpowers_root: str) -> List[str
 
     fw_skills_dir = os.path.join(ngpowers_root, "skills")
     try:
-        from ngpowers.cli.profile_manager import load_skill_catalog, parse_skill_frontmatter
+        from ngpowers.cli.profile_manager import extract_frontmatter_list, load_skill_catalog, parse_skill_frontmatter
         catalog = load_skill_catalog(ngpowers_root) or {}
     except Exception:
         catalog = {}
+        extract_frontmatter_list = None  # type: ignore[assignment]
         parse_skill_frontmatter = None  # type: ignore[assignment]
 
     missing: List[str] = []
@@ -73,7 +74,12 @@ def _collect_missing_skill_deps(skills_dir: str, ngpowers_root: str) -> List[str
         if os.path.isfile(cur_md):
             if parse_skill_frontmatter is not None:
                 fm = parse_skill_frontmatter(cur_md)
-                for d in (fm.get("depends_on") or []):
+                if extract_frontmatter_list is not None:
+                    fm_deps = extract_frontmatter_list(fm, "depends_on")
+                else:
+                    meta_obj = fm.get("metadata") if isinstance(fm.get("metadata"), dict) else {}
+                    fm_deps = list(meta_obj.get("depends_on") or []) + list(fm.get("depends_on") or [])
+                for d in fm_deps:
                     if isinstance(d, str) and d.strip():
                         deps.add(d.strip())
             try:

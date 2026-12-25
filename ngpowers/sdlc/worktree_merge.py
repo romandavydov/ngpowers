@@ -513,6 +513,36 @@ def _resolve_wave_task_ids(task_ids=None, epic=None, project_root=None, db_path=
                 ordered.append(tid)
     return ordered
 
+def check_branch_behind_target(repo_abs: str, branch_name: str, target_branch: str) -> int:
+    """Return how many local commits branch_name is behind target_branch or cached origin/target_branch (offline, 0 on error)."""
+    if not repo_abs or not branch_name or not target_branch or branch_name == target_branch:
+        return 0
+
+    def _count_behind(ref_name: str) -> int:
+        ok, out, _ = run_cmd(
+            ["git", "rev-list", "--count", f"{branch_name}..{ref_name}"],
+            cwd=repo_abs,
+            quiet=True,
+        )
+        if not ok:
+            return 0
+        try:
+            return max(0, int((out or "").strip()))
+        except ValueError:
+            return 0
+
+    local_behind = _count_behind(target_branch)
+    remote_behind = 0
+    has_remote_ref, _, _ = run_cmd(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{target_branch}"],
+        cwd=repo_abs,
+        quiet=True,
+    )
+    if has_remote_ref:
+        remote_behind = _count_behind(f"origin/{target_branch}")
+    return max(local_behind, remote_behind)
+
+
 def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_merge=False, as_json=False):
     """Synchronously validate and merge an ordered wave of lockstep tasks across polyrepo worktrees."""
     from ngpowers.sdlc.worktree import remove_worktree
@@ -548,6 +578,7 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
         # Phase A: Pre-flight validation across ALL tasks in the wave (zero mutations)
         wave_plan = []
         preflight_errors = []
+        base_branch_warnings = []
         for tid in ordered_tasks:
             if hasattr(db, "reconcile_task_worktrees"):
                 db.reconcile_task_worktrees(project_root=root, task_id=tid)
@@ -615,6 +646,30 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
                     except Exception as exc:
                         preflight_errors.append(f"{tid}: verify gate error — {exc}")
 
+            for wt in wt_targets:
+                t_br = _validate_branch_name(resolve_repo_target_branch(wt["repo_abs"], root, component=wt["component"]))
+                ok_loc, out_loc, _ = run_cmd(
+                    ["git", "rev-list", "--count", f"{wt['branch_name']}..{t_br}"],
+                    cwd=wt["repo_abs"],
+                    quiet=True,
+                )
+                try:
+                    local_behind = max(0, int((out_loc or "").strip())) if ok_loc else 0
+                except ValueError:
+                    local_behind = 0
+                behind = check_branch_behind_target(wt["repo_abs"], wt["branch_name"], t_br)
+                if behind > 0:
+                    drift_ref = t_br if local_behind > 0 else f"origin/{t_br}"
+                    base_branch_warnings.append(
+                        f"{tid} ({os.path.basename(wt['repo_abs'])}): branch '{wt['branch_name']}' is {behind} commit(s) behind '{drift_ref}'; rebase/merge '{drift_ref}' and re-verify before merging if changes interact."
+                    )
+                    if not force:
+                        clean_ok, _ = _check_branches_merge_clean(wt["repo_abs"], [drift_ref, wt["branch_name"]])
+                        if not clean_ok:
+                            preflight_errors.append(
+                                f"{tid} ({os.path.basename(wt['repo_abs'])}): merge conflict with '{drift_ref}'; rebase/merge '{drift_ref}' and resolve conflicts before merge-wave."
+                            )
+
             wave_plan.append({"task_id": tid, "targets": wt_targets, "is_fast": is_fast})
 
         if preflight_errors:
@@ -625,12 +680,16 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
                 "preflight_errors": preflight_errors,
                 "message": f"Wave merge aborted at pre-flight ({len(preflight_errors)} issue(s)); zero branches merged.",
             }
+            if base_branch_warnings:
+                payload["base_branch_warnings"] = base_branch_warnings
             if as_json:
                 print(json.dumps(payload, indent=2, ensure_ascii=False))
             else:
                 print(f"[BLOCKED] {payload['message']}", file=sys.stderr)
                 for err in preflight_errors:
                     print(f"  - {err}", file=sys.stderr)
+                for warn in base_branch_warnings:
+                    print(f"  [WARN] {warn}", file=sys.stderr)
             return payload
 
         # Phase B: Ordered merge & archival across wave
@@ -740,10 +799,14 @@ def merge_wave(task_ids=None, epic=None, project_root=None, force=False, local_m
         "results": results,
         "message": f"Wave merge completed for {len(merged_tasks)} task(s): {', '.join(merged_tasks)}",
     }
+    if base_branch_warnings:
+        payload["base_branch_warnings"] = base_branch_warnings
     if as_json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
         print(f"[OK] {payload['message']}")
+        for warn in base_branch_warnings:
+            print(f"  [WARN] {warn}", file=sys.stderr)
     return payload
 
 _STREAM_MERGE_ORDER = {

@@ -4,11 +4,11 @@ description: '7-pillar read-only repo audit (God-files, coverage, honesty, CISO,
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
-optional_roles:
-  - ngpowers-architect
-  - ngpowers-qa
-  - ngpowers-security
-  - ngpowers-code-reviewer
+  optional_roles:
+    - ngpowers-architect
+    - ngpowers-qa
+    - ngpowers-security
+    - ngpowers-code-reviewer
 ---
 
 # NGPowers Polyglot Codebase & Architecture Audit (`ngpowers-audit`)

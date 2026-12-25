@@ -767,6 +767,237 @@ class TestFlowV3AndDispatch(unittest.TestCase):
         resolved = eng._resolve_task_streams("TASK-302", {"streams_from": "task_streams"})
         self.assertEqual(resolved, ["backend", "dba"])
 
+    def test_all_flow_templates_have_valid_node_targets(self):
+        import yaml
+
+        flows_dir = ROOT / "templates" / "flows"
+        yaml_files = sorted(flows_dir.glob("*.yaml")) + sorted(flows_dir.glob("*.yml"))
+        self.assertTrue(yaml_files, "Expected at least one flow template")
+        for flow_file in yaml_files:
+            data = yaml.safe_load(flow_file.read_text(encoding="utf-8"))
+            self.assertIsInstance(data, dict, f"{flow_file.name}: invalid YAML root")
+            nodes = data.get("nodes") or {}
+            self.assertIsInstance(nodes, dict, f"{flow_file.name}: missing nodes map")
+            self.assertIn(data.get("initial_node"), nodes, f"{flow_file.name}: invalid initial_node")
+            for nid, cfg in nodes.items():
+                on_ok = cfg.get("on_success")
+                if on_ok is not None:
+                    self.assertIn(on_ok, nodes, f"{flow_file.name}:{nid} dangling on_success '{on_ok}'")
+                on_cc = cfg.get("on_contract_change")
+                if on_cc is not None:
+                    self.assertIn(on_cc, nodes, f"{flow_file.name}:{nid} dangling on_contract_change '{on_cc}'")
+                on_rw = cfg.get("on_rework")
+                if isinstance(on_rw, dict) and on_rw.get("target") is not None:
+                    self.assertIn(on_rw["target"], nodes, f"{flow_file.name}:{nid} dangling on_rework target")
+
+    def test_epic_slice_on_contract_change_routing(self):
+        art_dir = self.proj / "docs" / "active" / "TASK-301_orders"
+        (art_dir / "task.md").write_text(
+            "# Task Checklist: TASK-301\n\n"
+            "## Execution Streams (Phase 3)\n"
+            "* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `services/api/orders.py`\n"
+            "* **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `web/src/OrdersPage.tsx`\n",
+            encoding="utf-8",
+        )
+        eng = flow_engine.FlowEngine(project_root=str(self.proj), db_path=self.db_path)
+        started = eng.start_run("epic-slice", "TASK-301")
+        run_id = started["run_id"]
+        eng.advance(run_id, summary="Preflight passed")
+
+        p_be = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-backend-dev", stream="backend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        p_fe = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-frontend-dev", stream="frontend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            p_be["handoff_id"], status="needs_contract_change",
+            summary="Missing idempotency key header",
+            contract_diff="Add Idempotency-Key header",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            p_fe["handoff_id"], status="done",
+            summary="Frontend ready",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+
+        # flow next surfaces contract_change_escalations and prepends contract-sync + advance
+        nxt = eng.next_action(run_id=run_id)
+        self.assertEqual(len(nxt["contract_change_escalations"]), 1)
+        self.assertEqual(nxt["contract_change_escalations"][0]["handoff_id"], p_be["handoff_id"])
+        self.assertIn("--mode contract-sync", nxt["recommended_commands"][0])
+        self.assertIn("flow advance", nxt["recommended_commands"][1])
+
+        # flow advance routes to contract_sync (WAITING_HUMAN + board status + human prompt)
+        esc = eng.advance(run_id, summary="Route contract escalation")
+        self.assertEqual(esc["status"], "WAITING_HUMAN")
+        self.assertEqual(esc["transition"], "on_contract_change")
+        self.assertEqual(esc["current_node"], "contract_sync")
+        self.assertEqual(self.db.get_task_status("TASK-301")["status"], "waiting_human")
+        prompts = self.db.list_human_prompts(task_id="TASK-301", status="PENDING", run_id=run_id, node_id="contract_sync")
+        self.assertEqual(len(prompts), 1)
+
+        # flow next on contract_sync recommends contract-sync dispatch before human approval
+        nxt_cs = eng.next_action(run_id=run_id)
+        self.assertIn("--mode contract-sync", nxt_cs["recommended_commands"][0])
+        self.assertIn("--actor human", nxt_cs["recommended_commands"][-1])
+
+        # Completing contract-sync handoff (even without explicit stream) clears the recommendation
+        p_cs = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-architect", mode="contract-sync",
+            run_id=run_id, node_id="contract_sync",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            p_cs["handoff_id"], status="done", summary="Contract reconciled",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        nxt_cs_done = eng.next_action(run_id=run_id)
+        self.assertFalse(any("--mode contract-sync" in c for c in nxt_cs_done["recommended_commands"]))
+        self.assertTrue(any("--actor human" in c for c in nxt_cs_done["recommended_commands"]))
+
+        # Agent cannot bypass contract_sync; human approval returns to implement_fanout
+        self.assertEqual(eng.advance(run_id, actor="agent")["status"], "WAITING_HUMAN")
+        ret = eng.advance(run_id, actor="human", summary="Contract updated")
+        self.assertEqual(ret["current_node"], "implement_fanout")
+        self.assertEqual(ret["status"], "RUNNING")
+
+        # Advancing before re-dispatching the escalated stream returns BLOCKED_HANDOFFS (no bounce loop)
+        blocked_after_cs = eng.advance(run_id, summary="Try early advance")
+        self.assertEqual(blocked_after_cs["status"], "BLOCKED_HANDOFFS")
+
+        # A NEW needs_contract_change handoff still routes back to contract_sync
+        p_be_esc2 = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-backend-dev", stream="backend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            p_be_esc2["handoff_id"], status="needs_contract_change",
+            summary="Second contract gap", contract_diff="Add Retry-After",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        esc2 = eng.advance(run_id, summary="Route second escalation")
+        self.assertEqual(esc2["transition"], "on_contract_change")
+        self.assertEqual(esc2["current_node"], "contract_sync")
+        eng.advance(run_id, actor="human", summary="Second contract update approved")
+
+        # Re-dispatching backend and completing with done clears the escalation cleanly
+        p_be2 = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-backend-dev", stream="backend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            p_be2["handoff_id"], status="done", summary="Updated to new contract",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        nxt_clean = eng.next_action(run_id=run_id)
+        self.assertNotIn("contract_change_escalations", nxt_clean)
+        adv_ref = eng.advance(run_id, summary="All streams done")
+        self.assertEqual(adv_ref["current_node"], "refinery_merge")
+
+    def test_full_sdd_on_contract_change_routes_to_spec_design(self):
+        art_dir = self.proj / "docs" / "active" / "TASK-301_orders"
+        (art_dir / "task.md").write_text(
+            "# Task Checklist: TASK-301\n\n"
+            "## Execution Streams (Phase 3)\n"
+            "* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `services/api/orders.py`\n",
+            encoding="utf-8",
+        )
+        eng = flow_engine.FlowEngine(project_root=str(self.proj), db_path=self.db_path)
+        started = eng.start_run("full-sdd", "TASK-301")
+        run_id = started["run_id"]
+        # parallel_research -> purpose_discovery -> spec_design -> spec_approval -> plan_streams -> implement_fanout
+        p_res = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="research", stream="research",
+            run_id=run_id, node_id="parallel_research",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            p_res["handoff_id"], status="done", summary="Research complete",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        eng.advance(run_id, summary="Research done")
+        eng.advance(run_id, summary="Purpose done")
+        eng.advance(run_id, summary="Design done")
+        eng.advance(run_id, actor="human", summary="Spec approved")
+        eng.advance(run_id, summary="Plan done")
+
+        p_be = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-backend-dev", stream="backend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            p_be["handoff_id"], status="needs_contract_change",
+            summary="Missing pagination cursor", contract_diff="Add cursor param",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        nxt = eng.next_action(run_id=run_id)
+        self.assertEqual(len(nxt["contract_change_escalations"]), 1)
+        esc = eng.advance(run_id, summary="Escalate to spec_design")
+        self.assertEqual(esc["status"], "RUNNING")
+        self.assertEqual(esc["transition"], "on_contract_change")
+        self.assertEqual(esc["current_node"], "spec_design")
+
+    def test_validate_verify_reports_base_branch_drift_advisory(self):
+        v_repo = Path(self.tmp.name) / "v_drift"
+        (v_repo / ".ngpowers").mkdir(parents=True, exist_ok=True)
+        (v_repo / ".ngpowers" / "config.yml").write_text(
+            'version: "2.0"\n'
+            'git:\n  target_branch: "main"\n'
+            'profile:\n  org_mode: "solo"\n  pdlc_depth: "standard"\n'
+            'verify:\n'
+            '  enforce_test_honesty: false\n'
+            '  enforce_traceability: false\n'
+            '  enforce_diff_coverage: false\n'
+            '  enforce_contract_diff: false\n',
+            encoding="utf-8",
+        )
+        (v_repo / ".ngpowers" / "profile.yml").write_text('org_mode: "solo"\npdlc_depth: "standard"\n', encoding="utf-8")
+
+        def _g(*args):
+            subprocess.run(["git", "-C", str(v_repo), *args], check=True, capture_output=True)
+
+        _g("init", "-b", "main")
+        _g("config", "user.name", "Test")
+        _g("config", "user.email", "test@example.com")
+        (v_repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+        _g("add", ".")
+        _g("commit", "--no-verify", "-m", "base")
+        _g("checkout", "-b", "feat/task-drift")
+        (v_repo / "feat.py").write_text("y = 2\n", encoding="utf-8")
+        _g("add", ".")
+        _g("commit", "--no-verify", "-m", "feat")
+        _g("checkout", "main")
+        (v_repo / "other.py").write_text("z = 3\n", encoding="utf-8")
+        _g("add", ".")
+        _g("commit", "--no-verify", "-m", "advance main")
+
+        art_dir = v_repo / "docs" / "active" / "TASK-801_drift"
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (art_dir / "task.md").write_text("- `[x]` Done\n", encoding="utf-8")
+        (art_dir / "walkthrough.md").write_text(
+            "# Walkthrough TASK-801\n\n## Changes\n- Added feat.py.\n\n## Tests\n- Passed.\n",
+            encoding="utf-8",
+        )
+        db_p = str(v_repo / ".ngpowers" / "state.db")
+        with state_db.StateDB(db_p) as vdb:
+            vdb.init_task("TASK-801", "feat/task-drift", track="lite", artifact_dir="docs/active/TASK-801_drift")
+            vdb.register_task_worktree("TASK-801", ".", "feat/task-drift", str(v_repo), status="active")
+
+        res = validate_verify.validate_verify("TASK-801", str(v_repo), db_p)
+        self.assertTrue(res["passed"], res)
+        self.assertEqual(len(res.get("base_branch_drift") or []), 1)
+        self.assertEqual(res["base_branch_drift"][0]["behind_commits"], 1)
+        self.assertTrue(any("Base-Branch Drift" in w for w in (res.get("warnings") or [])))
+
 
 if __name__ == "__main__":
     unittest.main()

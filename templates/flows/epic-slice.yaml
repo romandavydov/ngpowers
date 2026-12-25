@@ -18,6 +18,16 @@ nodes:
     join_policy: "all_done"
     on_contract_change: "contract_sync"
     on_success: "refinery_merge"
+  contract_sync:
+    type: "human_gate"
+    phase: 2
+    board_status: "waiting_human"
+    on_success: "implement_fanout"
+    on_rework:
+      target: "implement_fanout"
+      keep_changes: true
+      max_retries: 2
+      rework_instruction: "Update frozen contracts in source_spec / epic_decomposition.md and re-dispatch impacted streams."
   refinery_merge:
     type: "refinery_merge"
     phase: 3

@@ -870,6 +870,7 @@ from ngpowers.cli.profile_resolver import (
     _SKILL_DEP_LINK_RE,
     _extract_doc_dependencies,
     audit_dependency_graph,
+    extract_frontmatter_list,
     load_skill_catalog,
     parse_skill_frontmatter,
     resolve_agent_roster,

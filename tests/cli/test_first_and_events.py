@@ -339,6 +339,13 @@ class TestCliFirstAndEvents(unittest.TestCase):
         dep_graph = profile_manager.audit_dependency_graph(str(ROOT))
         self.assertEqual(dep_graph["hard_collisions"], [])
 
+        # extract_frontmatter_list merges metadata.<key> and legacy top-level <key>
+        merged_deps = profile_manager.extract_frontmatter_list(
+            {"depends_on": ["legacy-skill"], "metadata": {"depends_on": ["meta-skill", "legacy-skill"]}},
+            "depends_on",
+        )
+        self.assertEqual(merged_deps, ["meta-skill", "legacy-skill"])
+
     def test_pretooluse_hardware_scope_guard_and_handoff_marker_lifecycle(self):
         repo = self.tmp / "scope_repo"
         _init_git_repo(repo, {

@@ -4,14 +4,14 @@ description: '[Phase 4] Close task: QA/review/CISO handoffs, spec sync, walkthro
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
-depends_on:
-  - ngpowers-agent-team
-  - ngpowers-doc-craft
-  - ngpowers-security-ciso
-optional_roles:
-  - ngpowers-qa
-  - ngpowers-code-reviewer
-  - ngpowers-security
+  depends_on:
+    - ngpowers-agent-team
+    - ngpowers-doc-craft
+    - ngpowers-security-ciso
+  optional_roles:
+    - ngpowers-qa
+    - ngpowers-code-reviewer
+    - ngpowers-security
 ---
 
 # Phase 4: Verification, Spec Sync & Archiving
