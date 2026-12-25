@@ -9,7 +9,14 @@ import sys
 import json
 import argparse
 
-from ngpowers.core.config import get_project_root, get_component_scope, get_component_spec, bootstrap_framework_paths, load_config
+from ngpowers.core.config import (
+    bootstrap_framework_paths,
+    get_component_scope,
+    get_component_spec,
+    get_project_root,
+    load_config,
+    resolve_task_source_spec,
+)
 from ngpowers.core.state_db import StateDB, resolve_db_path
 
 def get_phase_context_payload(task_id, phase, service=None, project_root=None, db_path=None, max_tokens=8000):
@@ -62,23 +69,51 @@ def get_phase_context_payload(task_id, phase, service=None, project_root=None, d
         payload_sections.append(task_txt or "task.md not yet drafted.")
 
     elif phase == 3:
-        # Phase 3 Coder: Return active task.md checklist + Delta Spec file pointers
+        # Phase 3 Coder: Return active task.md checklist + Delta Spec file pointers (prd.md or epic_slice source_spec)
         task_txt = read_file_safe(os.path.join(artifact_dir, "task.md"))
         prd_txt = read_file_safe(os.path.join(artifact_dir, "prd.md"))
+        spec_source_txt = prd_txt
+        spec_source_label = ""
+        fallback_limit = 500
+        if not prd_txt:
+            source_spec = resolve_task_source_spec(
+                artifact_dir,
+                project_root=project_root,
+                task_id=task_id,
+                db=db,
+            )
+            if source_spec:
+                spec_abs = source_spec if os.path.isabs(source_spec) else os.path.join(project_root, source_spec)
+                if os.path.isfile(spec_abs):
+                    spec_source_txt = read_file_safe(spec_abs)
+                    spec_source_label = source_spec.replace("\\", "/")
+                    fallback_limit = 800
 
-        # Extract only delta section from PRD
+        # Extract delta / in-scope section from PRD or source_spec
         delta_section = ""
-        if "## 1.1" in prd_txt or "Delta Specs" in prd_txt:
-            parts = prd_txt.split("## ")
+        if spec_source_txt:
+            import re as _re
+            parts = _re.split(r"(?m)^(?=##\s)", spec_source_txt)
             for p in parts:
-                if "Delta Specs" in p or "Дельта-спецификация" in p:
-                    delta_section = "## " + p
+                first_line = p.splitlines()[0].lower() if p.splitlines() else ""
+                if (
+                    ("delta specs" in first_line)
+                    or ("дельта-спецификац" in first_line)
+                    or ("in-scope" in first_line)
+                    or ("## 1.1" in first_line and "delta" in p.lower())
+                ):
+                    delta_section = p.strip()
                     break
 
         payload_sections.append("## Active Implementation Checklist (Phase 3)")
         payload_sections.append(task_txt or "task.md missing.")
-        payload_sections.append("\n## Target Files To Modify (Delta Spec)")
-        payload_sections.append(delta_section or prd_txt[:500])
+        delta_heading = (
+            f"\n## Target Files To Modify (Delta Spec: `{spec_source_label}`)"
+            if spec_source_label
+            else "\n## Target Files To Modify (Delta Spec)"
+        )
+        payload_sections.append(delta_heading)
+        payload_sections.append(delta_section or spec_source_txt[:fallback_limit])
 
     elif phase == 4:
         # Phase 4 Verify: Return walkthrough.md + open QA defects / security vulns

@@ -81,7 +81,7 @@ _SKILL_REL_DEP_RE = re.compile(
     r"\[[^\]]+\]\(\.\./(ngpowers-[a-z0-9-]+)/(?:SKILL\.md|references/)"
 )
 
-_REQUIRED_SECURITY_CARDS = ("INDEX.md", "go.md", "js-ts-react.md", "qa.md")
+_REQUIRED_SECURITY_CARDS = ("INDEX.md", "go.md", "js-ts-react.md", "python.md", "rust.md", "csharp.md", "devops.md", "qa.md", "sql.md", "messaging.md", "caching.md")
 
 _REQUIRED_TEMPLATES = (
     "specs_topology.md",

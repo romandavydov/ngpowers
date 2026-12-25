@@ -847,6 +847,113 @@ class TestAuditRegressions(unittest.TestCase):
         norm_repo = os.path.abspath(repo).replace("\\", "/")
         self.assertIn(f"file:///{norm_repo}/", report)
 
+    def test_validate_delta_cli_exit_code_matches_passed_status(self):
+        repo = os.path.join(self.tmp_dir, "delta_exit_repo")
+        _init_git_repo(repo, {
+            ".ngpowers/config.yml": "version: '2.0'\ngit:\n  target_branch: main\n",
+            "src/allowed.py": "VALUE = 1\n",
+            "other_pkg/extra.py": "OTHER = 1\n",
+            "docs/active/TASK-D1/prd.md": "# PRD\n## Delta Specs\n- **[MODIFIED]** `src/allowed.py`\n",
+            "docs/active/TASK-D1/task.md": "## Phase 3\n- [ ] Update allowed\n",
+        })
+        db = state_db.StateDB(os.path.join(repo, ".ngpowers", "state.db"))
+        db.init_task("TASK-D1", "feat/TASK-D1")
+        db.set_artifact_dir("TASK-D1", "docs/active/TASK-D1")
+        db.close()
+
+        # Pass case: modify declared file only -> exit 0
+        Path(repo, "src", "allowed.py").write_text("VALUE = 2\n", encoding="utf-8")
+        ok_proc = _run_cli(repo, "validate-delta", "--task", "TASK-D1", "--json", ng_home=self.ng_home)
+        self.assertEqual(ok_proc.returncode, 0, ok_proc.stdout + ok_proc.stderr)
+        self.assertTrue(json.loads(ok_proc.stdout)["passed"])
+
+        # Same-directory sibling: default mode allows it; --strict-files blocks it
+        Path(repo, "src", "sibling.py").write_text("SIBLING = 1\n", encoding="utf-8")
+        sib_default = _run_cli(repo, "validate-delta", "--task", "TASK-D1", "--json", ng_home=self.ng_home)
+        self.assertEqual(sib_default.returncode, 0, sib_default.stdout + sib_default.stderr)
+        self.assertTrue(json.loads(sib_default.stdout)["passed"])
+        sib_strict = _run_cli(repo, "validate-delta", "--task", "TASK-D1", "--strict-files", "--json", ng_home=self.ng_home)
+        self.assertEqual(sib_strict.returncode, 1, sib_strict.stdout + sib_strict.stderr)
+        sib_data = json.loads(sib_strict.stdout)
+        self.assertFalse(sib_data["passed"])
+        self.assertIn("src/sibling.py", sib_data.get("undeclared_files", []))
+
+        # Fail case: modify undeclared file in another directory -> exit 1
+        Path(repo, "other_pkg", "extra.py").write_text("OTHER = 2\n", encoding="utf-8")
+        fail_proc = _run_cli(repo, "validate-delta", "--task", "TASK-D1", "--json", ng_home=self.ng_home)
+        self.assertEqual(fail_proc.returncode, 1, fail_proc.stdout + fail_proc.stderr)
+        fail_data = json.loads(fail_proc.stdout)
+        self.assertFalse(fail_data["passed"])
+        self.assertIn("other_pkg/extra.py", fail_data.get("undeclared_files", []))
+
+    def test_ngpowers_coder_skill_and_required_security_cards_sync(self):
+        import yaml
+        from ngpowers.cli import installer_links
+        from ngpowers.sdlc import context_audit
+        from ngpowers.skills_tools import quick_validate
+
+        coder_dir = ROOT / "skills" / "ngpowers-coder"
+        valid, msg, warns = quick_validate.inspect_skill(coder_dir)
+        self.assertTrue(valid, f"ngpowers-coder failed strict quick_validate: {msg}")
+        self.assertEqual(warns, [], f"Unexpected quick_validate warnings: {warns}")
+
+        text = (coder_dir / "SKILL.md").read_text(encoding="utf-8")
+        m = re.match(r"^---\r?\n(.*?)\r?\n---", text, re.DOTALL)
+        self.assertIsNotNone(m)
+        fm = yaml.safe_load(m.group(1))
+        desc = str(fm["description"])
+        self.assertLessEqual(len(desc.encode("utf-8")), 200)
+        trig_m = re.search(r"Triggers:\s*(.+)$", desc, re.IGNORECASE)
+        self.assertIsNotNone(trig_m)
+        triggers = [t.strip(" \"'.").lower() for t in trig_m.group(1).split(",")]
+        self.assertNotIn("code", triggers)
+        self.assertNotIn("Monitor spend via `ngpowers token-budget`", text)
+        self.assertIn("ngpowers-messaging", text)
+        self.assertIn("ngpowers-caching", text)
+
+        expected_cards = {p.name for p in (ROOT / "templates" / "security").glob("*.md")}
+        self.assertEqual(set(installer_links._REQUIRED_SECURITY_CARDS), expected_cards)
+        self.assertIs(context_audit._REQUIRED_SECURITY_CARDS, installer_links._REQUIRED_SECURITY_CARDS)
+
+    def test_token_budget_status_is_readonly_and_does_not_trip_breaker(self):
+        repo = os.path.join(self.tmp_dir, "token_budget_repo")
+        _init_git_repo(repo, {"README.md": "# TB\n"})
+        db_path = os.path.join(repo, ".ngpowers", "state.db")
+        db = state_db.StateDB(db_path)
+        db.init_task("TASK-TB1", "feat/TASK-TB1")
+        db.close()
+
+        for _ in range(2):
+            st = _run_cli(repo, "token-budget", "--task", "TASK-TB1", "--phase", "3", "--status", "--json", ng_home=self.ng_home)
+            self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
+            payload = json.loads(st.stdout)
+            self.assertEqual(payload["attempt_count"], 0)
+            self.assertFalse(payload["tripped"])
+
+        err_run = _run_cli(
+            repo, "token-budget", "--task", "TASK-TB1", "--phase", "3", "--error", "compile err", "--json", ng_home=self.ng_home
+        )
+        self.assertEqual(err_run.returncode, 0, err_run.stdout + err_run.stderr)
+        self.assertEqual(json.loads(err_run.stdout)["attempt_count"], 1)
+
+        st_after = _run_cli(repo, "token-budget", "--task", "TASK-TB1", "--phase", "3", "--status", "--json", ng_home=self.ng_home)
+        self.assertEqual(st_after.returncode, 0, st_after.stdout + st_after.stderr)
+        after_payload = json.loads(st_after.stdout)
+        self.assertEqual(after_payload["attempt_count"], 1)
+        self.assertEqual(after_payload["last_error"], "compile err")
+        self.assertFalse(after_payload["tripped"])
+
+        rst = _run_cli(repo, "token-budget", "--task", "TASK-TB1", "--phase", "3", "--reset", "--json", ng_home=self.ng_home)
+        self.assertEqual(rst.returncode, 0, rst.stdout + rst.stderr)
+        self.assertEqual(json.loads(rst.stdout)["status"], "reset")
+
+        st_zero = _run_cli(repo, "token-budget", "--task", "TASK-TB1", "--phase", "3", "--status", "--json", ng_home=self.ng_home)
+        self.assertEqual(st_zero.returncode, 0, st_zero.stdout + st_zero.stderr)
+        self.assertEqual(json.loads(st_zero.stdout)["attempt_count"], 0)
+
+        bad_combo = _run_cli(repo, "token-budget", "--task", "TASK-TB1", "--phase", "3", "--status", "--reset", ng_home=self.ng_home)
+        self.assertNotEqual(bad_combo.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

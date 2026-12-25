@@ -633,7 +633,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Check task implementation for scope creep and delta compliance",
         module="ngpowers.specs.validate_delta_compliance",
         aliases=("validate-delta-compliance",),
-        examples=("ngpowers validate-delta --help",),
+        usage="ngpowers validate-delta --task TASK [--strict-files] [--json]",
+        examples=(
+            "ngpowers validate-delta --task TASK-101 --json",
+            "ngpowers validate-delta --task TASK-101 --strict-files --json",
+        ),
     ),
 
     # ------------------------------------------------------------------
@@ -1156,7 +1160,12 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Track phase token budgets and circuit-breaker thresholds",
         module="ngpowers.sdlc.track_token_budget",
         aliases=("track-token-budget",),
-        examples=("ngpowers token-budget --help",),
+        usage="ngpowers token-budget --task TASK --phase {0,1,2,3,4} [--status | --reset | --error MSG] [--json]",
+        examples=(
+            "ngpowers token-budget --task TASK-101 --phase 3 --status --json",
+            'ngpowers token-budget --task TASK-101 --phase 3 --error "build failed" --json',
+            "ngpowers token-budget --task TASK-101 --phase 3 --reset --json",
+        ),
     ),
     CommandSpec(
         name="memory-bank",

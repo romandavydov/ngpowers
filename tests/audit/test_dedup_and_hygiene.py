@@ -227,6 +227,37 @@ class TestAuditDedupAndHygiene(unittest.TestCase):
             self.assertIn("verbose line 149", buf_out2.getvalue())
             self.assertNotIn("[NGPowers Auto-Compact]", buf_out2.getvalue())
 
+    def test_context_slice_phase3_loads_epic_slice_source_spec(self):
+        db_path = os.path.join(self.repo, ".ngpowers", "state.db")
+        spec_rel = "docs/epics/EPIC-1/tasks/TASK-21_slice.md"
+        spec_abs = os.path.join(self.repo, spec_rel)
+        os.makedirs(os.path.dirname(spec_abs), exist_ok=True)
+        Path(spec_abs).write_text(
+            "# TASK-21\n\n"
+            "## Delta Specs\n"
+            "- **[MODIFIED]** `services/orders/handler.py` — Add validation\n\n"
+            "## Acceptance Criteria\n- Returns 400 on bad input.\n",
+            encoding="utf-8",
+        )
+        tdir = os.path.join(self.repo, "docs", "active", "TASK-21_slice")
+        os.makedirs(tdir, exist_ok=True)
+        Path(tdir, "task.md").write_text(
+            f"---\ntask_id: TASK-21\ntrack: epic_slice\nsource_spec: {spec_rel}\n---\n"
+            "## Phase 3\n- [ ] Update handler\n",
+            encoding="utf-8",
+        )
+        db = state_db.StateDB(db_path)
+        db.init_task("TASK-21", "feat/TASK-21", track="epic_slice", spec_path=spec_rel)
+        db.set_artifact_dir("TASK-21", "docs/active/TASK-21_slice")
+        db.close()
+
+        sl = context_slice.get_phase_context_payload(
+            "TASK-21", 3, project_root=self.repo, db_path=db_path, max_tokens=4000
+        )
+        self.assertEqual(sl["status"], "success")
+        self.assertIn(spec_rel, sl["payload"])
+        self.assertIn("services/orders/handler.py", sl["payload"])
+
 
 if __name__ == "__main__":
     unittest.main()

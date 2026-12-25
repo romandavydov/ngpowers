@@ -88,6 +88,46 @@ def record_phase_attempt(task_id, phase, error_msg="", max_attempts=5, db_path=N
         "max_attempts": max_attempts
     }
 
+def get_phase_attempt_status(task_id, phase, max_attempts=5, db_path=None):
+    if not db_path:
+        db_path = resolve_db_path()
+    if not os.path.isfile(db_path):
+        return {
+            "status": "ok",
+            "task_id": task_id,
+            "phase": phase,
+            "attempt_count": 0,
+            "max_attempts": max_attempts,
+            "last_error": "",
+            "tripped": False,
+        }
+
+    conn = _connect_db(db_path)
+    try:
+        try:
+            row = conn.execute(
+                "SELECT attempt_count, last_error FROM phase_attempts WHERE task_id = ? AND phase = ?;",
+                (task_id, phase),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            row = None
+    finally:
+        conn.close()
+
+    attempt_count = int(row[0] or 0) if row else 0
+    last_error = str(row[1] or "") if row else ""
+    tripped = attempt_count > max_attempts
+    return {
+        "status": "circuit_breaker_tripped" if tripped else "ok",
+        "task_id": task_id,
+        "phase": phase,
+        "attempt_count": attempt_count,
+        "max_attempts": max_attempts,
+        "last_error": last_error,
+        "tripped": tripped,
+    }
+
+
 def reset_phase_attempt(task_id, phase, db_path=None):
     if not db_path:
         db_path = resolve_db_path()
@@ -107,17 +147,28 @@ def main():
     parser.add_argument("--task", required=True, help="Task ID")
     parser.add_argument("--phase", type=int, required=True, choices=[0, 1, 2, 3, 4], help="Phase number")
     parser.add_argument("--error", default="", help="Error message if attempt failed")
+    parser.add_argument("--status", action="store_true", help="Inspect current phase attempt counter without incrementing")
     parser.add_argument("--reset", action="store_true", help="Reset attempt counter for phase")
     parser.add_argument("--json", action="store_true", help="Output result as JSON")
     args = parser.parse_args()
 
-    if args.reset:
+    if args.status and (args.reset or args.error):
+        parser.error("--status cannot be combined with --reset or --error")
+
+    if args.status:
+        res = get_phase_attempt_status(args.task, args.phase)
+    elif args.reset:
         res = reset_phase_attempt(args.task, args.phase)
     else:
         res = record_phase_attempt(args.task, args.phase, args.error)
 
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.status:
+        print(
+            f"[STATUS] Task {args.task} phase {args.phase}: "
+            f"{res['attempt_count']}/{res['max_attempts']} attempts (tripped={res['tripped']})."
+        )
     else:
         print(res.get("message", f"[OK] Attempt {res.get('attempt_count')} recorded for task {args.task} phase {args.phase}."))
 

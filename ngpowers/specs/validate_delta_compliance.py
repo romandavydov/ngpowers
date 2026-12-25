@@ -118,6 +118,7 @@ def validate_delta_compliance(
     target_branch=None,
     component=None,
     repo_dir=None,
+    strict_files=False,
 ):
     if not project_root:
         project_root = get_project_root()
@@ -325,7 +326,7 @@ def validate_delta_compliance(
         if not is_declared and comp_prefix and comp_prefix != prefix:
             is_declared = f"{comp_prefix}{norm_rel}" in declared_files
 
-        if not is_declared:
+        if not is_declared and not strict_files:
             full_dir = os.path.dirname(norm_full)
             rel_dir = os.path.dirname(norm_rel)
             effective_comp_roots = set(component_roots)
@@ -366,10 +367,11 @@ def validate_delta_compliance(
 def main():
     parser = argparse.ArgumentParser(description="Scope Creep & Delta Compliance Guard.")
     parser.add_argument("--task", required=True, help="Task ID to validate delta compliance.")
+    parser.add_argument("--strict-files", action="store_true", help="Require exact declared file matches (disable same-directory sibling allowance).")
     parser.add_argument("--json", action="store_true", help="Output result as JSON.")
     args = parser.parse_args()
 
-    res = validate_delta_compliance(args.task)
+    res = validate_delta_compliance(args.task, strict_files=args.strict_files)
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
@@ -381,6 +383,8 @@ def main():
                 print("Undeclared modified files:")
                 for f in res["undeclared_files"]:
                     print(f"  * {f}")
+    if not res.get("passed"):
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
