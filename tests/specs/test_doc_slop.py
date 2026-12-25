@@ -579,6 +579,32 @@ class TestDocSlopAndCraft(unittest.TestCase):
                 f"{name} missing warning: {res}",
             )
 
+    def test_en_ru_placeholder_symmetry_and_walkthrough_clean(self):
+        en_sample = self._write(
+            "en_task.md",
+            "# Task Checklist: [Feature ID / Feature Name]\n\n"
+            "## Implementation Preparation\n"
+            "* **Affected Services:** [Specify directories, e.g., services/api]\n"
+            "* **Rollback Strategy:** [Brief rollback steps]\n",
+        )
+        ru_sample = self._write(
+            "ru_task.md",
+            "# Чек-лист задач: [Feature ID / Название фичи]\n\n"
+            "## Подготовка к реализации\n"
+            "* **Затронутые сервисы:** [Укажите каталоги, например, services/api]\n"
+            "* **Стратегия отката:** [Кратко опишите откат]\n",
+        )
+        en_res = check_doc_slop.check_doc_slop(str(en_sample), profile="task")
+        ru_res = check_doc_slop.check_doc_slop(str(ru_sample), profile="task")
+        self.assertEqual(en_res["slop_score"], ru_res["slop_score"])
+        self.assertEqual(en_res["findings_count"], 3)
+        self.assertEqual(ru_res["findings_count"], 3)
+        self.assertIn("Fill in or remove", en_res["findings"][0]["suggestion"])
+
+        wt_res = check_doc_slop.check_doc_slop(str(ROOT / "templates" / "walkthrough.md"))
+        self.assertEqual(wt_res["slop_score"], 0, wt_res)
+        self.assertEqual(wt_res["grade"], "clean")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -404,6 +404,36 @@ class TestHydrateAndPreCommitGateRegressions(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue((hook_repo / ".ngpowers" / "state.db").is_file())
 
+    def test_pre_commit_gate_ru_in_progress_header_and_help_usage(self):
+        task_md = self.tmp_dir / "ru_task.md"
+        task_md.write_text(
+            "# Чек-лист задач\n\n"
+            "- `[/]` Фаза 0: Бизнес-цели\n"
+            "    - `[x]` Составить purpose.md\n"
+            "- `[/]` Фаза 1: Архитектура\n"
+            "    - `[x]` Составить prd.md\n"
+            "- `[ ]` Фаза 2: План\n",
+            encoding="utf-8",
+        )
+        ok, uncompleted = pre_commit_gate.check_task_list(str(task_md), max_phase=1)
+        self.assertTrue(ok, f"RU in-progress phase headers should be skipped: {uncompleted}")
+
+        env = os.environ.copy()
+        env["FRAMEWORK_ROOT"] = str(ROOT)
+        env["PYTHONPATH"] = str(ROOT)
+        cp = subprocess.run(
+            [sys.executable, "-m", "ngpowers", "pre-commit-gate", "--help"],
+            cwd=str(self.tmp_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        self.assertIn("usage: ngpowers pre-commit-gate", cp.stdout.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

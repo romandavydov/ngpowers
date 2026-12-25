@@ -59,6 +59,7 @@ external_key: ""
 - **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[backend/SQL files; N/A if unused]`
 - **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; N/A if unused]`
 - **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[contract/E2E/[SCN-SEC-*] tests for M/L or cross-stack slices]`
+- **`Stream D [ngpowers-dba | --stream dba]`:** `[db/migration files; N/A if unused]`
 
 ### 3.3. OUT-OF-SCOPE: Hard Prohibitions
 - **FORBIDDEN** to implement or modify endpoints/components owned by sibling subtasks (`[list sibling TASK-IDs]`).

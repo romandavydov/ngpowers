@@ -567,6 +567,206 @@ class TestFlowV3AndDispatch(unittest.TestCase):
         self.assertTrue(comp["scope_audit_passed"], comp)
         self.assertEqual(comp["orchestrator_action"], "PROCEED")
 
+    def test_parse_task_streams_dba_partition_and_flow_streams_from_task_md(self):
+        # 1. EN and RU stream parsing ignores empty / placeholder lines
+        en_md = (
+            "## Execution Streams (Phase 3)\n"
+            "* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `services/api/orders.py`\n"
+            "* **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; empty if N/A]`\n"
+            "* **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[contract, integration, E2E, and [SCN-SEC-*] tests against frozen contracts]`\n"
+            "* **`Stream D [ngpowers-dba | --stream dba]`:** `db/migrations/002_idx.sql`\n"
+            "---\n"
+        )
+        self.assertEqual(handoff_dispatcher.parse_task_streams(en_md), ["backend", "dba"])
+
+        ru_md = (
+            "## Потоки исполнения (Execution Streams — Фаза 3)\n"
+            "* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `internal/orders/svc.go`\n"
+            "* **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `web/src/Orders.tsx`\n"
+            "* **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** пусто\n"
+            "* **`Stream D [ngpowers-dba | --stream dba]`:** `[файлы миграций БД; пусто если нет]`\n"
+        )
+        self.assertEqual(handoff_dispatcher.parse_task_streams(ru_md), ["backend", "frontend"])
+
+        # 2. _filter_files_for_stream excludes DBA files from backend only when exclude_dba=True
+        candidates = ["services/api/orders.py", "db/migrations/002_idx.sql", "web/src/Orders.tsx"]
+        owned_default, other_default = handoff_dispatcher._filter_files_for_stream(
+            candidates, "backend", "ngpowers-backend-dev", exclude_dba=False
+        )
+        self.assertIn("db/migrations/002_idx.sql", owned_default)
+        self.assertNotIn("db/migrations/002_idx.sql", other_default)
+
+        owned_split, other_split = handoff_dispatcher._filter_files_for_stream(
+            candidates, "backend", "ngpowers-backend-dev", exclude_dba=True
+        )
+        self.assertEqual(owned_split, ["services/api/orders.py"])
+        self.assertIn("db/migrations/002_idx.sql", other_split)
+
+        # 3. prepare_dispatch + FlowEngine honor declared streams_from: "task_streams"
+        art_dir = self.proj / "docs" / "active" / "TASK-301_orders"
+        (art_dir / "prd.md").write_text(
+            "# PRD: TASK-301\n\n"
+            "## Delta Specs\n"
+            "- [ADDED] `services/api/orders.py` — Orders handler\n"
+            "- [ADDED] `db/migrations/002_idx.sql` — Orders index\n"
+            "- [ADDED] `web/src/OrdersPage.tsx` — Orders UI\n",
+            encoding="utf-8",
+        )
+        (art_dir / "task.md").write_text(
+            "# Task Checklist: TASK-301\n\n"
+            "## Execution Streams (Phase 3)\n"
+            "* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `services/api/orders.py`\n"
+            "* **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `web/src/OrdersPage.tsx`\n"
+            "* **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** N/A\n"
+            "* **`Stream D [ngpowers-dba | --stream dba]`:** `db/migrations/002_idx.sql`\n",
+            encoding="utf-8",
+        )
+
+        prep_be = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-backend-dev", stream="backend",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        self.assertIn("services/api/orders.py", prep_be["in_scope_files"])
+        self.assertNotIn("db/migrations/002_idx.sql", prep_be["in_scope_files"])
+        self.assertIn("db/migrations/002_idx.sql", prep_be["out_of_scope_files"])
+
+        prep_dba = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-dba", stream="dba",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        self.assertEqual(prep_dba["in_scope_files"], ["db/migrations/002_idx.sql"])
+        self.assertIn("services/api/orders.py", prep_dba["out_of_scope_files"])
+
+        eng = flow_engine.FlowEngine(project_root=str(self.proj), db_path=self.db_path)
+        started = eng.start_run("epic-slice", "TASK-301")
+        run_id = started["run_id"]
+        eng.advance(run_id, summary="Preflight passed")
+
+        nxt = eng.next_action(run_id=run_id)
+        req_streams = [d["stream"] for d in nxt["required_dispatches"]]
+        self.assertEqual(req_streams, ["backend", "frontend", "dba"])
+        self.assertTrue(any("--role ngpowers-dba --stream dba" in c for c in nxt["recommended_commands"]))
+
+        # Completing only backend leaves frontend and dba missing -> BLOCKED_HANDOFFS
+        prep_be_run = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-backend-dev", stream="backend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            prep_be_run["handoff_id"], status="done", summary="Backend done",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        blocked = eng.advance(run_id, summary="Trying early advance")
+        self.assertEqual(blocked["status"], "BLOCKED_HANDOFFS")
+        self.assertEqual(set(blocked["missing_roles"]), {"ngpowers-frontend-dev"})
+        self.assertEqual(
+            [(h["role"], h["status"]) for h in blocked["incomplete_handoffs"]],
+            [("ngpowers-dba", "dispatched")],
+        )
+
+        prep_fe = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-frontend-dev", stream="frontend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        prep_dba_run = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-dba", stream="dba",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            prep_fe["handoff_id"], status="done", summary="Frontend done",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        handoff_dispatcher.complete_dispatch(
+            prep_dba_run["handoff_id"], status="done", summary="Migration done",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        advanced = eng.advance(run_id, summary="All streams done")
+        self.assertEqual(advanced["current_node"], "refinery_merge")
+
+    def test_mixed_scoped_unscoped_handoffs_and_source_spec_stream_fallback(self):
+        # 1. Mixed unscoped + scoped handoffs in implement_fanout stay visible,
+        #    while Phase 3 QA (stream='tests') does NOT satisfy Phase 4 verify_parallel.
+        art_dir = self.proj / "docs" / "active" / "TASK-301_orders"
+        (art_dir / "task.md").write_text(
+            "# Task Checklist: TASK-301\n\n"
+            "## Execution Streams (Phase 3)\n"
+            "* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `services/api/orders.py`\n"
+            "* **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `web/src/OrdersPage.tsx`\n"
+            "* **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `tests/test_orders_contract.py`\n",
+            encoding="utf-8",
+        )
+
+        eng = flow_engine.FlowEngine(project_root=str(self.proj), db_path=self.db_path)
+        started = eng.start_run("epic-slice", "TASK-301")
+        run_id = started["run_id"]
+        eng.advance(run_id, summary="Preflight passed")
+
+        # Unscoped backend + tests handoffs (no run_id/node_id)
+        p_be = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-backend-dev", stream="backend",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        p_qa_tdd = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-qa", stream="tests",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        # Scoped frontend handoff (with run_id and node_id)
+        p_fe = handoff_dispatcher.prepare_dispatch(
+            "TASK-301", role="ngpowers-frontend-dev", stream="frontend",
+            run_id=run_id, node_id="implement_fanout",
+            project_root=str(self.proj), db_path=self.db_path,
+        )
+        for h_id in (p_be["handoff_id"], p_qa_tdd["handoff_id"], p_fe["handoff_id"]):
+            handoff_dispatcher.complete_dispatch(
+                h_id, status="done", summary="Done",
+                project_root=str(self.proj), db_path=self.db_path,
+            )
+
+        adv_merge = eng.advance(run_id, summary="All mixed handoffs complete")
+        self.assertEqual(adv_merge["current_node"], "refinery_merge", adv_merge)
+
+        adv_verify = eng.advance(run_id, summary="Merged green")
+        self.assertEqual(adv_verify["current_node"], "verify_parallel", adv_verify)
+
+        # Phase 3 unscoped ngpowers-qa (stream='tests') MUST NOT satisfy verify_parallel
+        blocked_v = eng.advance(run_id, summary="Try skipping verify")
+        self.assertEqual(blocked_v["status"], "BLOCKED_HANDOFFS")
+        self.assertEqual(
+            set(blocked_v["missing_roles"]),
+            {"ngpowers-code-reviewer", "ngpowers-qa", "ngpowers-security"},
+        )
+
+        # 2. _resolve_task_streams falls back to source_spec when slim task.md omits Execution Streams
+        spec_dir = self.proj / "docs" / "epics" / "EPIC-70" / "tasks"
+        spec_dir.mkdir(parents=True, exist_ok=True)
+        spec_path = spec_dir / "TASK-302_billing.md"
+        spec_path.write_text(
+            "---\ntask_id: TASK-302\nparent_id: EPIC-70\n---\n"
+            "# Subtask Spec: TASK-302 — Billing\n\n"
+            "### 3.2. Execution Streams (Phase 3)\n"
+            "- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `services/billing/svc.py`\n"
+            "- **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; N/A if unused]`\n"
+            "- **`Stream D [ngpowers-dba | --stream dba]`:** `db/migrations/010_billing.sql`\n",
+            encoding="utf-8",
+        )
+        t302_dir = self.proj / "docs" / "active" / "TASK-302_billing"
+        t302_dir.mkdir(parents=True, exist_ok=True)
+        (t302_dir / "task.md").write_text(
+            "---\ntask_id: TASK-302\ntrack: epic_slice\nsource_spec: docs/epics/EPIC-70/tasks/TASK-302_billing.md\n---\n"
+            "# Task Checklist: TASK-302 — Billing\n",
+            encoding="utf-8",
+        )
+        self.db.init_task(
+            "TASK-302", "feat/task-302", track="epic_slice",
+            artifact_dir="docs/active/TASK-302_billing",
+            spec_path="docs/epics/EPIC-70/tasks/TASK-302_billing.md",
+        )
+        resolved = eng._resolve_task_streams("TASK-302", {"streams_from": "task_streams"})
+        self.assertEqual(resolved, ["backend", "dba"])
+
 
 if __name__ == "__main__":
     unittest.main()

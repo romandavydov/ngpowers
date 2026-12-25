@@ -188,7 +188,9 @@ HOLLOW_CONCLUSION_RE = re.compile(
 )
 
 PLACEHOLDER_RE = re.compile(
-    r"(?:\bTBD\b|\bTODO\b(?!\(metric\))|\[Кратко\s+опишите[^\]]*\]|\[Укажите\s+[^\]]*\]|\[Название\s+[^\]]*\])",
+    r"(?:\bTBD\b|\bTODO\b(?!\(metric\))"
+    r"|\[Кратко\s+опишите[^\]]*\]|\[Укажите\s+[^\]]*\]|\[Название\s+[^\]]*\]"
+    r"|\[Brief\s+[^\]]*\]|\[Specify\s+[^\]]*\]|\[Feature\s+ID[^\]]*\])",
     re.IGNORECASE,
 )
 

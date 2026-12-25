@@ -293,7 +293,67 @@ def _extract_delta_files(
     return in_scope, out_scope
 
 
-def _filter_files_for_stream(files: Sequence[str], stream: str, role: str) -> Tuple[List[str], List[str]]:
+_STREAM_DECL_RE = re.compile(r"--stream\s+(backend|frontend|tests|dba)\b", re.IGNORECASE)
+_EMPTY_STREAM_VALUES = frozenset({
+    "", "-", "—", "none", "n/a", "na", "empty", "нет", "пусто", "не применимо",
+})
+_PLACEHOLDER_STREAM_MARKERS = (
+    "empty if n/a",
+    "пусто если нет",
+    "n/a if unused",
+    "n/a если не применимо",
+    "frozen contracts",
+    "замороженным контрактам",
+)
+_PLACEHOLDER_STREAM_WORDS = (
+    "files", "файлы", "migrations", "миграци", "contract", "контракт",
+)
+
+
+def parse_task_streams(markdown: str) -> List[str]:
+    """Parse active execution stream identifiers declared in task.md Execution Streams section."""
+    streams: List[str] = []
+    in_section = False
+    for line in (markdown or "").splitlines():
+        stripped = line.strip()
+        low = stripped.lower()
+        if low.startswith("#"):
+            in_section = any(k in low for k in ("execution streams", "потоки исполнен"))
+            continue
+        if not in_section:
+            continue
+        if stripped == "---":
+            in_section = False
+            continue
+        m = _STREAM_DECL_RE.search(stripped)
+        if not m:
+            continue
+        stream_name = m.group(1).lower()
+        if stream_name in streams:
+            continue
+        # Extract description value after the stream declaration delimiter ':'
+        if ":" not in stripped:
+            continue
+        after_colon = stripped.split(":", 1)[1].strip()
+        cleaned = after_colon.strip("`* ").strip()
+        cleaned_low = cleaned.lower()
+        if cleaned_low in _EMPTY_STREAM_VALUES:
+            continue
+        if cleaned.startswith("[") and cleaned.endswith("]"):
+            if any(marker in cleaned_low for marker in _PLACEHOLDER_STREAM_MARKERS):
+                continue
+            if any(word in cleaned_low for word in _PLACEHOLDER_STREAM_WORDS):
+                continue
+        streams.append(stream_name)
+    return streams
+
+
+def _filter_files_for_stream(
+    files: Sequence[str],
+    stream: str,
+    role: str,
+    exclude_dba: bool = False,
+) -> Tuple[List[str], List[str]]:
     """Partition candidate files into stream-owned in-scope vs sibling out-of-scope."""
     s = str(stream or "").strip().lower()
     r = normalize_role(role)
@@ -333,7 +393,8 @@ def _filter_files_for_stream(files: Sequence[str], stream: str, role: str) -> Tu
         elif s == "dba" or r == "ngpowers-dba":
             (owned if _is_dba(fpath) else other).append(fpath)
         elif s == "backend" or r == "ngpowers-backend-dev":
-            (owned if (not _is_front(fpath) and not _is_test(fpath)) else other).append(fpath)
+            is_backend = not _is_front(fpath) and not _is_test(fpath) and (not exclude_dba or not _is_dba(fpath))
+            (owned if is_backend else other).append(fpath)
         else:
             owned.append(fpath)
 
@@ -565,7 +626,24 @@ def prepare_dispatch(
             _, out_of_scope_files = _extract_delta_files(combined_spec, stream=norm_stream, project_root=root)
         else:
             raw_in, raw_out = _extract_delta_files(combined_spec, stream=norm_stream, project_root=root)
-            in_scope_files, partitioned_out = _filter_files_for_stream(raw_in, norm_stream, norm_role)
+            declared_streams = parse_task_streams(task_text)
+            active_wt_streams = [
+                str(w.get("stream") or "").strip().lower()
+                for w in (db.get_task_worktrees(task_id, active_only=True) if db._task_exists(task_id) else [])
+            ]
+            existing_handoffs = db.get_dispatch_handoffs(task_id) if db._task_exists(task_id) else []
+            dba_stream_active = (
+                "dba" in declared_streams
+                or "dba" in active_wt_streams
+                or any(
+                    str(h.get("stream") or "").strip().lower() == "dba"
+                    or normalize_role(str(h.get("role") or "")) == "ngpowers-dba"
+                    for h in existing_handoffs
+                )
+            )
+            in_scope_files, partitioned_out = _filter_files_for_stream(
+                raw_in, norm_stream, norm_role, exclude_dba=dba_stream_active
+            )
             out_of_scope_files = list(dict.fromkeys([*raw_out, *partitioned_out]))
 
         if out_of_scope:

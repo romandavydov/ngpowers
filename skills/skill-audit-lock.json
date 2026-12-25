@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T18:00:47.491624+00:00",
+  "generated_at": "2026-12-25T18:12:59.733529+00:00",
   "schema_version": "1.0",
   "skills": {
     "ngpowers-agent-installer": {
@@ -63,7 +63,7 @@
       "SKILL.md": "2f8925d9c3c1cfc570a8e819274f6914e1f264a2aed823bc37b8039ab0cd4f4f"
     },
     "ngpowers-coder": {
-      "SKILL.md": "943dc55143db79ffb709f997549d9e0d36e394f618b324d0221324e74a597225"
+      "SKILL.md": "b1d92da9898549fe3cccd97ced9a3ff0e45bc2600d8f15a5b18a271700d35c12"
     },
     "ngpowers-csharp": {
       "SKILL.md": "6153f6d05a6693761b1144f0b863961b670fc5a45f4795227a7e69caf7d66bb5",
@@ -150,7 +150,7 @@
       "references/docker-and-ci.md": "dc7f7024993cf0de1a125b873fabf09629a8e8900934b7ce01e482ddd37e5004"
     },
     "ngpowers-plan": {
-      "SKILL.md": "a5bf45fb71aa2a382dc4c15d3c56acb20831077558357d436fafae3fa39177ec"
+      "SKILL.md": "0a4082147102ce2ba92f82d4e06d60d6343a0d71632f5c197d7ae0e4196b187a"
     },
     "ngpowers-playwright-e2e": {
       "SKILL.md": "3a9a959e16e026940557d402cebd505a76d36d132ca022004d4f30d1948fb288",

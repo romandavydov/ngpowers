@@ -47,6 +47,7 @@ class SubtaskSpecParser:
         title = title_match.group(1).strip() if title_match else stem
 
         checklist_lines = cls._extract_checklist_lines(content, lang=lang)
+        execution_stream_lines = cls._extract_execution_streams(content)
         rollback_line = cls._extract_rollback(content)
 
         fm = extract_task_frontmatter(spec_path)
@@ -72,6 +73,7 @@ class SubtaskSpecParser:
             "item_type": item_type or "task",
             "external_key": external_key,
             "checklist": "\n".join(checklist_lines),
+            "execution_streams": "\n".join(execution_stream_lines),
             "rollback": rollback_line or (
                 "Откат коммитов ветки подзадачи (git revert) и удаление изолированного Git Worktree."
                 if lang == "ru"
@@ -101,6 +103,36 @@ class SubtaskSpecParser:
         return items
 
     @staticmethod
+    def _extract_execution_streams(content: str) -> List[str]:
+        from ngpowers.sdlc.handoff_dispatcher import parse_task_streams
+
+        active_streams = parse_task_streams(content)
+        if not active_streams:
+            return []
+        stream_re = re.compile(r"--stream\s+(backend|frontend|tests|dba)\b", re.IGNORECASE)
+        matched_by_stream: Dict[str, str] = {}
+        in_section = False
+        for line in content.splitlines():
+            stripped = line.strip()
+            low = stripped.lower()
+            if low.startswith("#"):
+                in_section = any(k in low for k in ("execution streams", "потоки исполнен"))
+                continue
+            if not in_section:
+                continue
+            if stripped == "---":
+                in_section = False
+                continue
+            m = stream_re.search(stripped)
+            if not m:
+                continue
+            sname = m.group(1).lower()
+            if sname in active_streams and sname not in matched_by_stream:
+                body = stripped.lstrip("-* ").strip()
+                matched_by_stream[sname] = f"* {body}"
+        return [matched_by_stream[s] for s in active_streams if s in matched_by_stream]
+
+    @staticmethod
     def _extract_rollback(content: str) -> str:
         for line in content.splitlines():
             if "отката" in line.lower() or "rollback" in line.lower():
@@ -125,7 +157,9 @@ class SubtaskArtifactBuilder:
         title = parsed["title"]
         spec_name = os.path.basename(epic_spec_rel)
         link_target = epic_spec_link or epic_spec_rel
+        streams_text = (parsed.get("execution_streams") or "").strip()
         if lang == "ru":
+            streams_block = f"\n## Потоки исполнения (Execution Streams — Фаза 3)\n{streams_text}\n" if streams_text else ""
             return f"""---
 task_id: {task_id}
 track: epic_slice
@@ -138,7 +172,7 @@ source_spec: {epic_spec_rel}
 * **Затронутые сервисы/папки:** Согласно секции `Delta Specs` в `source_spec` (`{epic_spec_rel}`).
 * **Зависимости:** Утверждённые контракты родительского эпика.
 * **Стратегия отката:** {parsed['rollback']}
-
+{streams_block}
 ---
 
 ## Фазовые гейты SDLC
@@ -153,6 +187,7 @@ source_spec: {epic_spec_rel}
     - `[ ]` Написать и запустить модульные/интеграционные тесты по сценариям приёмки
     - `[ ]` Провести сканирование безопасности и сформировать отчёт `walkthrough.md`
 """
+        streams_block = f"\n## Execution Streams (Phase 3)\n{streams_text}\n" if streams_text else ""
         return f"""---
 task_id: {task_id}
 track: epic_slice
@@ -165,7 +200,7 @@ source_spec: {epic_spec_rel}
 * **Affected Services / Directories:** Per `Delta Specs` in `source_spec` (`{epic_spec_rel}`).
 * **Dependencies:** Approved contracts from parent epic.
 * **Rollback Strategy:** {parsed['rollback']}
-
+{streams_block}
 ---
 
 ## SDLC Phase Gates

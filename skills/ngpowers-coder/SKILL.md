@@ -45,7 +45,7 @@ Executes `task.md` items in compliance with project coding standards, parallel s
 3. **Spawn & Enter Isolated Git Worktree(s):**
    - For single-stream features, spawn 1 isolated workspace; for multi-stream (`backend` + `frontend` + `tests` Red-TDD), spawn separate `--stream` worktrees per stream:
      ```bash
-     ngpowers worktree spawn <branch_name> --task-id <feature_id> --repo-dir <target_service_path> [--stream <backend|frontend|tests>] [--link-task <comp>=<dep>]
+     ngpowers worktree spawn <branch_name> --task-id <feature_id> --repo-dir <target_service_path> [--stream <backend|frontend|tests|dba>] [--link-task <comp>=<dep>]
      ```
    - **MUST NOT** silently fall back to editing the main repository working tree. If `.git` is not found, specify the service repo via `--repo-dir`.
    - Register active focus in Memory Bank:

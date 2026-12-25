@@ -59,6 +59,7 @@ external_key: ""
 - **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[файлы backend/SQL; N/A если не применимо]`
 - **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[файлы frontend; N/A если не применимо]`
 - **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[файлы контрактных/E2E/[SCN-SEC-*] тестов для M/L или кросс-стек срезов]`
+- **`Stream D [ngpowers-dba | --stream dba]`:** `[файлы миграций БД; N/A если не применимо]`
 
 ### 3.3. OUT-OF-SCOPE: Жесткие ограничения и запреты
 - **ЗАПРЕЩЕНО** реализовывать или менять эндпоинты/компоненты из соседних подзадач (`[перечислить соседние TASK-ID]`).

@@ -92,7 +92,7 @@ def check_task_list(task_path, max_phase):
             if "- [ ]" in line_strip or "- [/]" in line_strip or "- `[ ]`" in line_strip or "- `[/]`" in line_strip:
                 if "uncompleted tasks" in line_strip or "in progress tasks" in line_strip:
                     continue
-                if "Phase " in line_strip and "- [/]" in line_strip or "Phase " in line_strip and "- `[/]`" in line_strip:
+                if any(tok in line_strip for tok in ("Phase ", "Фаза ")) and ("- [/]" in line_strip or "- `[/]`" in line_strip):
                     continue
                 
                 task_desc = line_strip.replace("-", "").replace("`", "").replace("[ ]", "").replace("[/]", "").strip()
@@ -189,7 +189,7 @@ def resolve_task_for_branch(cursor, branch_name):
 
 def main():
     if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
-        print("usage: pre_commit_gate.py [-h]\n\nNGPowers Git pre-commit SDLC quality, code review, and CISO security gate.")
+        print("usage: ngpowers pre-commit-gate [-h]\n\nNGPowers Git pre-commit SDLC quality, code review, and CISO security gate.")
         sys.exit(0)
     # Separate enclosing Git repo root (for staged diff/HEAD) from workspace NGPowers project_root (for state.db & config.yml)
     git_repo_root = find_git_repo_root()

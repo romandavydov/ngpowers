@@ -254,6 +254,72 @@ class TestEpicDecomposeActivation(unittest.TestCase):
         self.assertTrue(found.endswith("TASK-501_checkout_api.md"))
         self.assertIsNone(find_epic_subtask_spec_by_task_id("TASK-999", project_root=self.temp_dir))
 
+    def test_validate_plan_epic_slice_accepts_file_paths_in_source_spec(self):
+        slim_dir = os.path.join(self.temp_dir, "docs", "active", "TASK-500_foundation")
+        os.makedirs(slim_dir, exist_ok=True)
+        task_file = os.path.join(slim_dir, "task.md")
+        rel_spec = "docs/epics/EPIC-50_orders/tasks/TASK-500_foundation.md"
+        with open(task_file, "w", encoding="utf-8") as f:
+            f.write(
+                "---\n"
+                "task_id: TASK-500\n"
+                "track: epic_slice\n"
+                f"source_spec: {rel_spec}\n"
+                "---\n"
+                "# Task Checklist: TASK-500 — Foundation\n\n"
+                "## Implementation Preparation\n"
+                "* **Affected Services / Directories:** Per Delta Specs in source_spec.\n"
+                "* **Rollback Strategy:** Revert branch commits.\n\n"
+                "## SDLC Phase Gates\n"
+                "- `[x]` Phase 0: Goals (delegated)\n"
+                "- `[x]` Phase 1: Design (delegated)\n"
+                "- `[x]` Phase 2: Plan created\n"
+                "- `[ ]` Phase 3: Local Implementation\n"
+                "    - `[ ]` Implement changes per source_spec and Delta Specs\n"
+                "- `[ ]` Phase 4: Verification & Testing\n"
+            )
+        res = validate_plan(task_file, project_root=self.temp_dir, task_id="TASK-500")
+        self.assertTrue(res["passed"], f"epic_slice task.md should resolve paths from source_spec: {res}")
+
+    def test_activate_subtask_propagates_active_execution_streams_en_and_ru(self):
+        from ngpowers.sdlc.activate_subtask import SubtaskArtifactBuilder, SubtaskSpecParser
+
+        en_spec = os.path.join(self.temp_dir, "docs", "epics", "EPIC-50_orders", "tasks", "TASK-510_streams_en.md")
+        with open(en_spec, "w", encoding="utf-8") as f:
+            f.write(
+                "---\ntask_id: TASK-510\nparent_id: EPIC-50\n---\n"
+                "# Subtask Spec: TASK-510 — Streams EN\n\n"
+                "### 3.2. Execution Streams (Phase 3)\n"
+                "- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `internal/orders/api.go`\n"
+                "- **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; N/A if unused]`\n"
+                "- **`Stream D [ngpowers-dba | --stream dba]`:** `db/migrations/005_orders.sql`\n\n"
+                "### 4.1. Implementation Plan\n"
+                "- [ ] Implement `internal/orders/api.go`\n"
+            )
+        parsed_en = SubtaskSpecParser.parse_file(en_spec, lang="en")
+        task_en = SubtaskArtifactBuilder.build_task_md(parsed_en, "docs/epics/EPIC-50_orders/tasks/TASK-510_streams_en.md", lang="en")
+        self.assertIn("## Execution Streams (Phase 3)", task_en)
+        self.assertIn("--stream backend", task_en)
+        self.assertIn("--stream dba", task_en)
+        self.assertNotIn("--stream frontend", task_en)
+
+        ru_spec = os.path.join(self.temp_dir, "docs", "epics", "EPIC-50_orders", "tasks", "TASK-511_streams_ru.md")
+        with open(ru_spec, "w", encoding="utf-8") as f:
+            f.write(
+                "---\ntask_id: TASK-511\nparent_id: EPIC-50\n---\n"
+                "# Спецификация подзадачи: TASK-511 — Потоки RU\n\n"
+                "### 3.2. Потоки исполнения (Execution Streams — Фаза 3)\n"
+                "- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `internal/orders/svc.go`\n"
+                "- **`Stream D [ngpowers-dba | --stream dba]`:** `[файлы миграций БД; N/A если не применимо]`\n\n"
+                "### 4.1. План реализации\n"
+                "- [ ] Реализовать `internal/orders/svc.go`\n"
+            )
+        parsed_ru = SubtaskSpecParser.parse_file(ru_spec, lang="ru")
+        task_ru = SubtaskArtifactBuilder.build_task_md(parsed_ru, "docs/epics/EPIC-50_orders/tasks/TASK-511_streams_ru.md", lang="ru")
+        self.assertIn("## Потоки исполнения (Execution Streams — Фаза 3)", task_ru)
+        self.assertIn("--stream backend", task_ru)
+        self.assertNotIn("--stream dba", task_ru)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -830,6 +830,23 @@ class TestAuditRegressions(unittest.TestCase):
             self.assertEqual(report["total_worktrees_active"], 1)
             self.assertEqual(report["anomalies_count"], 0, report)
 
+    def test_refactor_impact_scans_polyglot_exts_and_emits_abs_file_uris(self):
+        repo = os.path.join(self.tmp_dir, "impact_poly_repo")
+        os.makedirs(os.path.join(repo, "web"), exist_ok=True)
+        os.makedirs(os.path.join(repo, "crates"), exist_ok=True)
+        os.makedirs(os.path.join(repo, "svc"), exist_ok=True)
+        Path(repo, "web", "Orders.tsx").write_text("export const OrdersWidget = () => null;\n", encoding="utf-8")
+        Path(repo, "crates", "orders.rs").write_text("pub fn OrdersWidget() {}\n", encoding="utf-8")
+        Path(repo, "svc", "Orders.cs").write_text("public class OrdersWidget {}\n", encoding="utf-8")
+
+        res = check_refactor_impact.analyze_refactor_impact("OrdersWidget", search_dir=repo)
+        self.assertEqual(res["impacted_files_count"], 3, res)
+        self.assertEqual(res["total_occurrences"], 3, res)
+        report = check_refactor_impact.render_impact_report(res)
+        self.assertIn("prd.md Delta Specs / task.md Phase 3", report)
+        norm_repo = os.path.abspath(repo).replace("\\", "/")
+        self.assertIn(f"file:///{norm_repo}/", report)
+
 
 if __name__ == "__main__":
     unittest.main()

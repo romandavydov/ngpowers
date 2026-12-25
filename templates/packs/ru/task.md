@@ -16,6 +16,7 @@
 * **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[файлы бэкенда/миграций; пусто если нет]`
 * **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[файлы фронтенда; пусто если нет]`
 * **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[контрактные, интеграционные, E2E и [SCN-SEC-*] тесты по замороженным контрактам для M/L/XL и кросс-стек задач]`
+* **`Stream D [ngpowers-dba | --stream dba]`:** `[файлы миграций БД; пусто если нет]`
 
 ---
 

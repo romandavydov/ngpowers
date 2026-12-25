@@ -21,12 +21,17 @@ def analyze_refactor_impact(symbol_name, search_dir=None):
     impacted_files = {}
     total_occurrences = 0
     ignored_dirs = {".git", "node_modules", "__pycache__", "vendor"} | set(AGENT_ENV_DIRS)
+    scanned_exts = (
+        ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".rs", ".cs",
+        ".sql", ".json", ".yaml", ".yml", ".md",
+    )
+    used_search_base = False
 
     for root, dirs, files in os.walk(search_dir):
         dirs[:] = [d for d in dirs if d not in ignored_dirs]
         for file in files:
             ext = os.path.splitext(file)[1].lower()
-            if ext not in (".go", ".py", ".ts", ".js", ".sql", ".json", ".yaml", ".yml", ".md"):
+            if ext not in scanned_exts:
                 continue
 
             full_path = os.path.join(root, file)
@@ -34,6 +39,7 @@ def analyze_refactor_impact(symbol_name, search_dir=None):
                 rel_path = os.path.relpath(full_path, project_root).replace("\\", "/")
             except ValueError:
                 rel_path = os.path.relpath(full_path, search_dir).replace("\\", "/")
+                used_search_base = True
 
             try:
                 with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -49,8 +55,10 @@ def analyze_refactor_impact(symbol_name, search_dir=None):
             except Exception as e:
                 print(f"Warning scanning {full_path}: {e}", file=sys.stderr)
 
+    base_dir = os.path.abspath(search_dir if used_search_base else project_root)
     return {
         "symbol": symbol_name,
+        "base_dir": base_dir,
         "total_occurrences": total_occurrences,
         "impacted_files_count": len(impacted_files),
         "impacted_files": impacted_files
@@ -66,11 +74,13 @@ def render_impact_report(res):
         lines.append("No occurrences found across codebase.")
         return "\n".join(lines)
 
-    lines.append("Impacted Files & Call Sites (Include these in prd.md Delta Specs):")
+    lines.append("Impacted Files & Call Sites (Include these in prd.md Delta Specs / task.md Phase 3):")
     lines.append("-" * 80)
 
+    base_dir = res.get("base_dir") or get_project_root()
     for file, calls in res["impacted_files"].items():
-        lines.append(f"* [{file}](file:///{file}) ({len(calls)} references):")
+        abs_file = os.path.abspath(os.path.join(base_dir, file)).replace("\\", "/")
+        lines.append(f"* [{file}](file:///{abs_file}) ({len(calls)} references):")
         for c in calls[:5]: # show top 5 lines per file
             lines.append(f"    L{c['line']}: {c['snippet']}")
         if len(calls) > 5:

@@ -90,6 +90,7 @@ def validate_plan(file_path, project_root=None, task_id=None, resolved_db=None):
     prd_file = os.path.join(artifact_dir, "prd.md")
 
     prereq_issues = []
+    abs_spec = None
     if eff_track == "epic_slice" or source_spec:
         if not source_spec:
             prereq_issues.append("epic_slice task.md missing 'source_spec' reference")
@@ -135,8 +136,15 @@ def validate_plan(file_path, project_root=None, task_id=None, resolved_db=None):
         if re.search(ph, content, re.IGNORECASE):
             found_placeholders.append(ph)
 
-    # Verify Phase 3 file paths presence
+    # Verify Phase 3 file paths presence (fallback to source_spec for slim epic_slice task.md)
     has_file_paths = any(re.search(pat, content, re.IGNORECASE) for pat in PATH_PATTERNS)
+    if not has_file_paths and eff_track == "epic_slice" and abs_spec and os.path.isfile(abs_spec):
+        try:
+            with open(abs_spec, "r", encoding="utf-8", errors="ignore") as sf:
+                spec_content = sf.read()
+            has_file_paths = any(re.search(pat, spec_content, re.IGNORECASE) for pat in PATH_PATTERNS)
+        except OSError:
+            pass
 
     from ngpowers.specs.check_doc_slop import run_doc_gates
 

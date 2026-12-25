@@ -327,7 +327,7 @@ def _scan_structural_slop(
                     i,
                     "structural_slop",
                     m.group(0),
-                    "Заполните или удалите незавершённый плейсхолдер",
+                    "Fill in or remove the unfinished placeholder" if lang == "en" else "Заполните или удалите незавершённый плейсхолдер",
                     pts,
                 )
 

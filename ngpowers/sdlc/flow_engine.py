@@ -39,6 +39,14 @@ _ROLE_CANON_MAP = {
 }
 
 
+_STREAM_ROLE_MAP = {
+    "backend": "ngpowers-backend-dev",
+    "frontend": "ngpowers-frontend-dev",
+    "tests": "ngpowers-qa",
+    "dba": "ngpowers-dba",
+}
+
+
 from ngpowers.core.utils import utc_now_iso as _utc_now
 
 
@@ -354,23 +362,77 @@ class FlowEngine:
                 })
         return parsed
 
+    @staticmethod
+    def _is_unscoped_handoff_compatible(handoff: Dict[str, Any], node_id: str) -> bool:
+        """Check whether an unscoped (no node_id) handoff belongs to the given flow node phase."""
+        stream = str(handoff.get("stream") or "").strip().lower()
+        role = _canon_role(str(handoff.get("role") or ""))
+        nid = str(node_id or "").strip().lower()
+        if "verify" in nid:
+            return stream == "verify" or (
+                not stream and role in ("ngpowers-code-reviewer", "ngpowers-security", "ngpowers-qa")
+            )
+        if "research" in nid:
+            return stream == "research" or role == "research"
+        return stream not in ("verify", "research") and role not in (
+            "ngpowers-code-reviewer", "ngpowers-security", "research"
+        )
+
     def _collect_node_handoffs(self, task_id: str, run_id: str, node_id: str) -> List[Dict[str, Any]]:
         if not task_id or not self.db._task_exists(task_id):
             return []
         all_h = self.db.get_dispatch_handoffs(task_id)
         matched = [
             h for h in all_h
-            if (h["run_id"] == run_id and h["node_id"] == node_id)
-            or (not h["run_id"] and h["node_id"] == node_id)
+            if h["node_id"] == node_id and h["run_id"] in (run_id, "")
         ]
-        if matched:
-            return matched
-        # Fallback: match handoffs created for the same run without node_id or same node_id
-        return [
+        unscoped = [
             h for h in all_h
-            if (h["run_id"] == run_id and not h["node_id"])
-            or (not h["run_id"] and not h["node_id"])
+            if not h["node_id"]
+            and h["run_id"] in (run_id, "")
+            and self._is_unscoped_handoff_compatible(h, node_id)
         ]
+        return [*unscoped, *matched]
+
+    def _resolve_task_streams(self, task_id: str, curr_cfg: Dict[str, Any]) -> List[str]:
+        """Resolve execution streams from task.md (when streams_from=='task_streams') and active worktrees."""
+        declared_streams: List[str] = []
+        if str(curr_cfg.get("streams_from") or "").strip().lower() == "task_streams":
+            if self.db._task_exists(task_id):
+                art_res = self.db.get_artifact_dir(task_id)
+                art_rel = art_res.get("artifact_dir", "") if art_res.get("status") == "success" else ""
+                if art_rel:
+                    art_abs = os.path.join(self.project_root, art_rel)
+                    task_md_path = os.path.join(art_abs, "task.md")
+                    from ngpowers.sdlc.handoff_dispatcher import parse_task_streams
+                    if os.path.isfile(task_md_path):
+                        try:
+                            with open(task_md_path, "r", encoding="utf-8", errors="ignore") as f:
+                                task_text = f.read()
+                            declared_streams = parse_task_streams(task_text)
+                        except OSError:
+                            declared_streams = []
+                    if not declared_streams:
+                        from ngpowers.core.config import resolve_task_source_spec
+                        source_spec = resolve_task_source_spec(
+                            art_abs, project_root=self.project_root, task_id=task_id, db=self.db
+                        )
+                        if source_spec:
+                            spec_abs = (
+                                source_spec
+                                if os.path.isabs(source_spec)
+                                else os.path.join(self.project_root, source_spec)
+                            )
+                            if os.path.isfile(spec_abs):
+                                try:
+                                    with open(spec_abs, "r", encoding="utf-8", errors="ignore") as sf:
+                                        declared_streams = parse_task_streams(sf.read())
+                                except OSError:
+                                    declared_streams = []
+
+        wts = self.db.get_task_worktrees(task_id, active_only=True) if self.db._task_exists(task_id) else []
+        wt_streams = [str(w.get("stream") or "").strip().lower() for w in wts if str(w.get("stream") or "").strip()]
+        return list(dict.fromkeys([*declared_streams, *wt_streams]))
 
     def _check_parallel_fanout_gate(
         self,
@@ -409,7 +471,24 @@ class FlowEngine:
                         "status": h["status"],
                     })
         else:
-            if not handoffs:
+            declared_streams = self._resolve_task_streams(task_id, curr_cfg)
+            if declared_streams:
+                for st in declared_streams:
+                    role_name = _STREAM_ROLE_MAP.get(st, "ngpowers-backend-dev")
+                    matched_h = [
+                        h for h in handoffs
+                        if (h.get("stream") or "").strip().lower() == st or _canon_role(h["role"]) == role_name
+                    ]
+                    latest_h = matched_h[-1] if matched_h else None
+                    if not latest_h:
+                        missing_roles.append(role_name)
+                    elif latest_h["status"] not in acceptable:
+                        incomplete.append({
+                            "handoff_id": latest_h["handoff_id"],
+                            "role": latest_h["role"],
+                            "status": latest_h["status"],
+                        })
+            elif not handoffs:
                 missing_roles.append(str(curr_cfg.get("streams_from") or "worker_stream"))
             else:
                 for h in handoffs:
@@ -622,18 +701,9 @@ class FlowEngine:
                             f" --run {resolved_run_id} --node {curr_id}{tier_flag} --json"
                         )
             else:
-                wts = self.db.get_task_worktrees(t_id, active_only=True) if self.db._task_exists(t_id) else []
-                streams = [str(w.get("stream") or "").strip().lower() for w in wts if str(w.get("stream") or "").strip()]
-                if not streams:
-                    streams = ["backend"]
-                stream_role_map = {
-                    "backend": "ngpowers-backend-dev",
-                    "frontend": "ngpowers-frontend-dev",
-                    "tests": "ngpowers-qa",
-                    "dba": "ngpowers-dba",
-                }
+                streams = self._resolve_task_streams(t_id, curr_cfg) or ["backend"]
                 for st in streams:
-                    role_name = stream_role_map.get(st, "ngpowers-backend-dev")
+                    role_name = _STREAM_ROLE_MAP.get(st, "ngpowers-backend-dev")
                     result["required_dispatches"].append({"role": role_name, "stream": st, "model_tier": "auto"})
                     matched_h = [h for h in handoffs if (h.get("stream") or "").lower() == st or _canon_role(h["role"]) == role_name]
                     latest_h = matched_h[-1] if matched_h else None
