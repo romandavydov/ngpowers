@@ -28,12 +28,12 @@ Summarize implemented changes, affected modules, and measured impact (e.g., p95 
 
 ## 4. Security & Architecture (CISO / STRIDE)
 
-- **OWASP & secrets:** `ngpowers owasp-scan` — no critical or high findings.
+- **OWASP & secrets:** `ngpowers security-scan` — no critical or high findings.
 - **Negative scenarios `[SCN-SEC-*]`:** verified by automated tests (list IDs or `N/A`).
-- **Architecture drift:** `ngpowers detect-spec-drift` — no drift against living specs.
+- **Architecture drift:** `ngpowers detect-drift` — no drift against living specs.
 
 ## 5. Spec Sync & Residual Risks
 
-- **Updated specs:** `<service>/service_spec.md`, root `service_spec.md`.
+- **Updated specs:** `specs/*.spec.md` or `<service>/service_spec.md` + root `service_spec.md`.
 - **Strengths & deferred checks:** `<1-2 facts, e.g., boundary cases covered by unit tests; full UI regression deferred to L3 Release Gate>`.
 - **Known limits / rollback:** list residual risks and rollback method (`git revert` / migration rollback).

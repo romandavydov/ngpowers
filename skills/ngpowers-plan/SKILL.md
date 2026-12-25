@@ -50,7 +50,7 @@ Produces a bounded, step-by-step implementation checklist in `task.md` (`<= 8 KB
      - `Stream C [ngpowers-qa | --stream tests | Red-TDD]`: for `M/L/XL` and cross-stack tasks once contracts are frozen, contract/integration/Playwright E2E/`[SCN-SEC-*]` test files *(when enabled in profile or via `define_subagent`)*.
      - `Stream D [ngpowers-dba | --stream dba]`: database migrations and `.sql` schema changes *(optional, when enabled in profile or via `define_subagent`; declare explicit disjoint `--files`/`--out-of-scope` against `Stream A`)*.
    - Tag parallelizable items with `[Parallel Subagent]` and target role from [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md) (if omitted from the `lean` roster, launch via `define_subagent` rather than falling back inline).
-   - Map verification items to `[SCN-*]` / `[SCN-SEC-*]` IDs with exact Phase 4 test commands **and expected output/exit criteria**; include Rollback strategy and affected services list.
+   - Map verification items to `[SCN-*]` / `[SCN-SEC-*]` IDs with exact Phase 4 test commands **and expected output/exit criteria**; include Rollback strategy and affected services list. Consult [test-design-playbook.md](../ngpowers-verify/references/test-design-playbook.md) *(when `ngpowers-verify` is enabled)* for test placement (`regression | extend | push_down | new`) and pre-code corner-case design.
    - **Status discipline:** mark a checklist item `[x]` only after its verification command passes.
    - Save as `<project_root>/<artifact_dir>/task.md`.
 

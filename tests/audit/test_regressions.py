@@ -954,6 +954,59 @@ class TestAuditRegressions(unittest.TestCase):
         bad_combo = _run_cli(repo, "token-budget", "--task", "TASK-TB1", "--phase", "3", "--status", "--reset", ng_home=self.ng_home)
         self.assertNotEqual(bad_combo.returncode, 0)
 
+    def test_ngpowers_verify_skill_and_config_repo_mode_sync(self):
+        import yaml
+        from ngpowers.cli import profile_manager
+        from ngpowers.skills_tools import quick_validate
+
+        verify_dir = ROOT / "skills" / "ngpowers-verify"
+        valid, msg, warns = quick_validate.inspect_skill(verify_dir)
+        self.assertTrue(valid, f"ngpowers-verify failed strict quick_validate: {msg}")
+        self.assertEqual(warns, [], f"Unexpected quick_validate warnings: {warns}")
+
+        raw_bytes = (verify_dir / "SKILL.md").read_bytes()
+        text = raw_bytes.decode("utf-8")
+        self.assertNotIn("\r\n", text, "skills/ngpowers-verify/SKILL.md must use LF line endings")
+        self.assertLessEqual(len(text.splitlines()), 180)
+
+        m = re.match(r"^---\n(.*?)\n---", text, re.DOTALL)
+        self.assertIsNotNone(m)
+        fm = yaml.safe_load(m.group(1))
+        desc = str(fm["description"])
+        self.assertLessEqual(len(desc.encode("utf-8")), 200)
+        trig_m = re.search(r"Triggers:\s*(.+)$", desc, re.IGNORECASE)
+        self.assertIsNotNone(trig_m)
+        triggers = [t.strip(" \"'.").lower() for t in trig_m.group(1).split(",")]
+        for broad_trig in ("test", "lint", "проверь"):
+            self.assertNotIn(broad_trig, triggers)
+
+        for stale in (
+            "SUCCESS: Verification Quality Gate PASSED",
+            "ngpowers impact ",
+            "self-heal-runner --scenario",
+        ):
+            self.assertNotIn(stale, text)
+
+        for required in (
+            "impact-analyzer",
+            "enforce-coverage --strict",
+            "--mutation-json",
+            "Phase 4 Verification Gate PASSED",
+            "specs.topology",
+            "--local-merge",
+            "self-heal-runner <target>",
+            "Iron Law",
+        ):
+            self.assertIn(required, text)
+
+        cfg_text = (ROOT / "templates" / "config.yml").read_text(encoding="utf-8")
+        self.assertNotIn("auto | internal | external", cfg_text)
+        self.assertEqual(cfg_text.count("auto | same_repo | separate_repo"), 2)
+
+        graph = profile_manager.audit_dependency_graph(ROOT)
+        self.assertEqual(graph["status"], "PASS")
+        self.assertEqual(graph["hard_collisions"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

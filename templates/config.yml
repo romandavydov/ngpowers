@@ -169,14 +169,14 @@ verify:
     api_e2e:
       enabled: false # Auto-detected or configured via bootstrap if API E2E repository/contour exists
       path: "" # Path to API E2E suite/repo
-      repo_mode: "auto" # auto | internal | external
+      repo_mode: "auto" # auto | same_repo | separate_repo
       command: "" # Command to execute hermetic API E2E tests
       pr_command: "" # Optional fast PR-tier API E2E command override
       release_command: "" # Optional full release-tier API E2E command override
     ui_e2e:
       enabled: false # Auto-detected or configured via bootstrap if Playwright UI E2E exists
       path: "" # Path to Playwright UI E2E suite
-      repo_mode: "auto" # auto | internal | external
+      repo_mode: "auto" # auto | same_repo | separate_repo
       command: "" # Command to execute UI E2E tests
       pr_command: "" # Optional fast PR-tier UI E2E command override
       release_command: "" # Optional full release-tier UI E2E command override

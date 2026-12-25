@@ -5,7 +5,7 @@ qa_verdict.py - Deterministic QA Gate Aggregator, Handoff Writer & Walkthrough M
 Aggregates test-honesty, coverage & diff-coverage, scenario traceability, contract diff,
 open defects, flaky candidates, and optional mutation JSON into:
   1. Compact typed qa_verdict handoff payload (<= 1.5 KB) saved to state.db.
-  2. Ready-to-paste Russian Markdown snippet matching templates/walkthrough.md.
+  2. Ready-to-paste EN/RU Markdown snippet matching templates/walkthrough.md (follows profile.language).
 """
 
 import argparse

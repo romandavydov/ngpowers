@@ -1,6 +1,6 @@
 # NGPowers Skill Security & Quality Audit Report
 
-- **Generated:** 2026-12-25 18:01:45 UTC
+- **Generated:** 2026-12-25 18:24:20 UTC
 - **Skills Audited:** 57
 - **Summary:** PASS `57` | WARN `0` | FAIL `0` | Average Score **100/100**
 - **Active Findings:** CRITICAL `0` | HIGH `0` | MEDIUM `0` | LOW `0` | INFO `0` | Suppressed `0`
@@ -9,7 +9,7 @@
 
 | Scanner | Status | Version | Raw Findings | Duration | Upgrade / Install |
 |---|---|---|---:|---:|---|
-| `native` | Executed | `2.3.0` | 0 | 3502 ms | Built-in |
+| `native` | Executed | `2.3.0` | 0 | 2179 ms | Built-in |
 
 ## 2. Skill Scorecard
 
@@ -28,7 +28,7 @@
 | `ngpowers-caching` | **PASS** | 100 | 100 | 100 | 100 | 100 | 54 | 159 | 0 |
 | `ngpowers-changelog-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 83 | 188 | 0 |
 | `ngpowers-code-review` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 178 | 0 |
-| `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 113 | 177 | 0 |
+| `ngpowers-coder` | **PASS** | 100 | 100 | 100 | 100 | 100 | 121 | 169 | 0 |
 | `ngpowers-csharp` | **PASS** | 100 | 100 | 100 | 100 | 100 | 89 | 172 | 0 |
 | `ngpowers-db-migration-verifier` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 183 | 0 |
 | `ngpowers-decompose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 96 | 186 | 0 |
@@ -48,7 +48,7 @@
 | `ngpowers-messaging` | **PASS** | 100 | 100 | 100 | 100 | 100 | 52 | 167 | 0 |
 | `ngpowers-mutation-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 107 | 189 | 0 |
 | `ngpowers-pgo-performance` | **PASS** | 100 | 100 | 100 | 100 | 100 | 101 | 167 | 0 |
-| `ngpowers-plan` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 220 | 0 |
+| `ngpowers-plan` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 153 | 0 |
 | `ngpowers-playwright-e2e` | **PASS** | 100 | 100 | 100 | 100 | 100 | 74 | 176 | 0 |
 | `ngpowers-prd-generator` | **PASS** | 100 | 100 | 100 | 100 | 100 | 59 | 185 | 0 |
 | `ngpowers-product-discovery` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 171 | 0 |
@@ -61,7 +61,7 @@
 | `ngpowers-pslc-triage` | **PASS** | 100 | 100 | 100 | 100 | 100 | 86 | 190 | 0 |
 | `ngpowers-purpose` | **PASS** | 100 | 100 | 100 | 100 | 100 | 75 | 196 | 0 |
 | `ngpowers-python` | **PASS** | 100 | 100 | 100 | 100 | 100 | 77 | 183 | 0 |
-| `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 87 | 219 | 0 |
+| `ngpowers-run` | **PASS** | 100 | 100 | 100 | 100 | 100 | 82 | 219 | 0 |
 | `ngpowers-rust` | **PASS** | 100 | 100 | 100 | 100 | 100 | 133 | 161 | 0 |
 | `ngpowers-sdlc-analytics` | **PASS** | 100 | 100 | 100 | 100 | 100 | 90 | 180 | 0 |
 | `ngpowers-security-ciso` | **PASS** | 100 | 100 | 100 | 100 | 100 | 123 | 182 | 0 |
@@ -69,7 +69,7 @@
 | `ngpowers-sql` | **PASS** | 100 | 100 | 100 | 100 | 100 | 65 | 199 | 0 |
 | `ngpowers-ui-ux-brandbook-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 91 | 187 | 0 |
 | `ngpowers-update` | **PASS** | 100 | 100 | 100 | 100 | 100 | 108 | 196 | 0 |
-| `ngpowers-verify` | **PASS** | 100 | 100 | 100 | 100 | 100 | 125 | 174 | 0 |
+| `ngpowers-verify` | **PASS** | 100 | 100 | 100 | 100 | 100 | 132 | 162 | 0 |
 | `ngpowers-webapp-testing` | **PASS** | 100 | 100 | 100 | 100 | 100 | 66 | 191 | 0 |
 | `ngpowers-worktrees` | **PASS** | 100 | 100 | 100 | 100 | 100 | 129 | 175 | 0 |
 

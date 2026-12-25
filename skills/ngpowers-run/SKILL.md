@@ -67,16 +67,11 @@ Drives any single task or decomposed epic through the leanest declarative YAML f
 
 ---
 
-## 3. Parallel Verification & Archival (`ngpowers-verify` when enabled in delivery scope)
+## 3. Parallel Verification & Archival ([ngpowers-verify](../ngpowers-verify/SKILL.md) *when enabled in delivery scope*)
 
-1. At `verify_parallel`, run `ngpowers flow next --task <TASK-ID> --json` and dispatch **3 independent read-only verifiers in parallel** with fresh, non-forked contexts via `ngpowers dispatch prepare --task <TASK-ID> --role <role> --stream verify --run <RUN-ID> --node verify_parallel --json`:
-   - `ngpowers-code-reviewer` (`inherit` tier): Two-Stage Review (Stage 1 Spec Compliance + Stage 2 Code Quality & Spec Sync).
-   - `ngpowers-qa` (`flash` tier): test suites, `enforce-coverage`, `test-honesty`, `mutate --diff`.
-   - `ngpowers-security` (`risk_adaptive` tier): OWASP/CISO audit & `[SCN-SEC-*]` verification.
-   *(If the active preset/`lean` roster omits any verifier role — e.g., `pdlc-discovery` — use Tier 2 dynamic spawn from `prompt_brief` per `ngpowers-agent-team`, with `EnableWriteTools: false` where applicable.)*
-2. Each verifier records its result via `ngpowers dispatch complete --handoff-id <ID> --status <pass|fail> --summary "..."`.
-3. `ngpowers flow advance` and `ngpowers validate-verify` **block** (`BLOCKED_HANDOFFS`) if any verifier handoff is missing or failed (bypassed only for `org_mode=solo`, `fast_track`, `pdlc_depth: lite` without explicit blocking mode, or explicit `--inline-override --reason "..."`).
-4. Write concise `walkthrough.md` (`<= 8 KB`), sync `<service>/service_spec.md` (`flash` worker or inline), run `ngpowers validate-verify --task <TASK-ID>`, close via `ngpowers archive --task <TASK-ID>`, or merge multi-task waves via `ngpowers worktree merge-wave --tasks <ID1>,<ID2>`.
+1. At `verify_parallel`, run `ngpowers flow next --task <TASK-ID> --json` and dispatch the 3 independent read-only verifiers (`ngpowers-code-reviewer`, `ngpowers-qa`, `ngpowers-security`) in parallel with fresh, non-forked contexts via `ngpowers dispatch prepare --task <TASK-ID> --role <role> --stream verify --run <RUN-ID> --node verify_parallel --json` (using Tier 2 `define_subagent` with `EnableWriteTools: false` if omitted from the `lean` roster per [ngpowers-agent-team](../ngpowers-agent-team/SKILL.md)), following [ngpowers-verify](../ngpowers-verify/SKILL.md) for each role's checks and `dispatch complete`.
+2. `ngpowers flow advance` and `ngpowers validate-verify` **block** (`BLOCKED_HANDOFFS`) on missing/failed handoffs (bypassed only for `org_mode=solo`, `fast_track`, `pdlc_depth: lite` without explicit blocking mode, or explicit `--inline-override --reason "..."`).
+3. Complete Phase 4 per [ngpowers-verify](../ngpowers-verify/SKILL.md) (topology-aware spec sync, `walkthrough.md <= 8 KB`, `ngpowers validate-verify --task <TASK-ID>`, `ngpowers archive --task <TASK-ID> [--local-merge]`), or merge multi-task waves via `ngpowers worktree merge-wave --tasks <ID1>,<ID2>`.
 
 ---
 
