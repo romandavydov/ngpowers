@@ -11,7 +11,7 @@
       "ide": "vscode",
       "os": "linux",
       "python_minor": "3.12",
-      "app_version": "2.3.0",
+      "app_version": "2.4.0",
       "project_hash": "2222222222222222222222222222222222222222222222222222222222222222",
       "duration_ms": 60,
       "channel": "pypi",

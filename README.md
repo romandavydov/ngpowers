@@ -1,6 +1,6 @@
 [English](README.md) | [Русский](README.ru.md)
 
-# NGPowers (`v2.3.0`)
+# NGPowers (`v2.4.0`)
 
 [![GitHub](https://img.shields.io/badge/GitHub-romandavydov%2Fngpowers-181717?logo=github)](https://github.com/romandavydov/ngpowers)
 [![PyPI](https://img.shields.io/badge/PyPI-ngpowers-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/ngpowers/)
@@ -88,7 +88,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 
 ## Why NGPowers (Before vs. After)
 
-| Dimension | Without Harness (Baseline) | With NGPowers (`v2.3.0`) |
+| Dimension | Without Harness (Baseline) | With NGPowers (`v2.4.0`) |
 | :--- | :--- | :--- |
 | **Turn-0 MCP Overhead** | Raw MCP tool schemas loaded into every prompt | **`0` MCP tools** (`mcp_mode: off` default); opt-in `resources` (`5` URIs) or `bridge` (`1` `ngpowers_cli` tool `<= 1500 B`) |
 | **Large Files & Logs** | `>300`-line files and build logs flood context | **`-70–85%` tokens** via AST `ngpowers repo-skeletonizer`, `code-map`, `context-slice`, and `triage-*` digests |

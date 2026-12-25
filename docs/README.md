@@ -1,6 +1,6 @@
 [English](README.md) | [Русский](README.ru.md)
 
-# NGPowers Documentation (`v2.3.0`)
+# NGPowers Documentation (`v2.4.0`)
 
 This hub brings together architecture details, measured engineering benefits, the adoption matrix (from minimal `PDLC Lite` to closed-loop `PDLC + AI-PSLC`), and 12 step-by-step workflows with exact CLI and MCP commands.
 

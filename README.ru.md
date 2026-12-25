@@ -1,6 +1,6 @@
 [English](README.md) | [Русский](README.ru.md)
 
-# NGPowers (`v2.3.0`)
+# NGPowers (`v2.4.0`)
 
 [![GitHub](https://img.shields.io/badge/GitHub-romandavydov%2Fngpowers-181717?logo=github)](https://github.com/romandavydov/ngpowers)
 [![PyPI](https://img.shields.io/badge/PyPI-ngpowers-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/ngpowers/)
@@ -88,7 +88,7 @@ Read https://ngpowers.dev/llms.txt (or inspect `ngpowers --help` after installat
 
 ## Зачем NGPowers (До и после)
 
-| Параметр | Без харнеса (база) | С NGPowers (`v2.3.0`) |
+| Параметр | Без харнеса (база) | С NGPowers (`v2.4.0`) |
 | :--- | :--- | :--- |
 | **Turn-0 накладные MCP** | Сырые схемы MCP-тулов грузятся в каждый промпт | **`0` MCP-тулов** (`mcp_mode: off` по умолчанию); опционально `resources` (`5` URI) или `bridge` (`1` тул `ngpowers_cli` `<= 1500 B`) |
 | **Крупные файлы и логи** | Файлы `>300` строк и логи сборок забивают контекст | **`-70–85%` токенов** за счёт AST `ngpowers repo-skeletonizer`, `code-map`, `context-slice` и `triage-*` дайджестов |

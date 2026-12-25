@@ -11,7 +11,7 @@
       "ide": "vscode",
       "os": "linux",
       "python_minor": "3.11",
-      "app_version": "2.3.0",
+      "app_version": "2.4.0",
       "project_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "task_outcome": "incomplete",
       "error_category": "user_aborted",
