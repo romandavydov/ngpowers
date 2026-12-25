@@ -800,7 +800,7 @@ def _analyze_errors(skill_dir: Path, files: List[Path], project_root: str) -> Li
         for idx, line in enumerate(lines, start=1):
             for m in _HARDCODED_USER_PATH_RE.finditer(line):
                 uname = (m.group(1) or m.group(2) or "").strip().lower()
-                if uname and uname not in _GENERIC_USER_NAMES:
+                if uname and re.search(r"[a-z0-9]", uname) and uname not in _GENERIC_USER_NAMES:
                     findings.append(Finding(
                         rule_id="ERR-004",
                         dimension="errors",

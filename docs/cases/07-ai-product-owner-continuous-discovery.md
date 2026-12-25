@@ -4,7 +4,7 @@
 
 **Team context:** A product team (`checkout-svc`) that wants to prioritize its backlog **from live system evidence** rather than guesswork: **14 external/universal read-only connectors** (**Prometheus / Grafana / Loki**, **OpenSearch / Elasticsearch / Kibana / PVS**, **Sentry / GlitchTip**, **ClickHouse**, **Alertmanager**, **Datadog**, **PostHog**, **Zabbix**, **Tempo / Jaeger**, **GitHub / GitLab / Jira / YouTrack**, declarative `http_json`, shell-free `custom_pipe`), local feedback exports (`docs/signals/`), **AI-PSLC** operational signals (`ops_feedback_events`, chronic problems, SLO Error Budget), and `As-Is` specs (`service_spec.md`).
 
-**Selected preset:** `pdlc-discovery` (`14` default skills / `19` with `include_admin_skills: true`) for PO/analysts, or `e2e-standard` (`31` / `36`) / `e2e-strict` (`32` / `37`) for the closed `Product Discovery <-> PDLC <-> AI-PSLC` loop (MCP 2.0 `off` by default / `resources` `5` URIs / `bridge` `1` tool; `+2` skills and `+1` inbox URI with `--events on`).
+**Selected preset:** `pdlc-discovery` (`15` default skills / `20` with `include_admin_skills: true`) for PO/analysts, or `e2e-standard` (`31` / `36`) / `e2e-strict` (`32` / `37`) for the closed `Product Discovery <-> PDLC <-> AI-PSLC` loop (MCP 2.0 `off` by default / `resources` `5` URIs / `bridge` `1` tool; `+2` skills and `+1` inbox URI with `--events on`).
 
 ---
 

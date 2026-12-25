@@ -134,6 +134,18 @@ class TestSkillAudit(unittest.TestCase):
             self.assertIn("ERR-004", rids)
             self.assertIn("ERR-005", rids)
 
+            sdir_ellipsis = _make_skill(
+                root,
+                "ngpowers-err-ellipsis",
+                body=(
+                    "MUST NOT emit machine-specific paths (`C:\\Users\\...` or `/home/...`).\n"
+                    "On error stop.\n"
+                ),
+            )
+            rep_ellipsis = skill_audit.audit_skills([sdir_ellipsis], str(root), scanners_spec="native", run_catalog_checks=False)
+            ellipsis_rids = {f.rule_id for f in rep_ellipsis.skills[0].findings}
+            self.assertNotIn("ERR-004", ellipsis_rids)
+
     def test_honesty_violations_and_lockfile_drift(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

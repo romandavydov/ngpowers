@@ -37,7 +37,7 @@ def parse_declared_files_from_prd(prd_path, project_root=None):
                     raw_target = unquote(match.group(2).split("#", 1)[0].split("?", 1)[0].strip())
                     if not raw_target:
                         continue
-                    if root_abs and root_norm:
+                    if root_abs and root_norm and os.path.isabs(raw_target):
                         cand_abs = os.path.abspath(raw_target)
                         cand_norm = os.path.normcase(cand_abs)
                         if cand_norm.startswith(root_norm + os.sep):

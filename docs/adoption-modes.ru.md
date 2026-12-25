@@ -16,8 +16,8 @@ flowchart TD
     Q1 -->|"Полный замкнутый цикл PDLC + AI-PSLC"| Q4{"Нужны ли строгие гейты и Spec Store?"}
 
     Q2 -->|"1-3 человека / прототип / минимум документов"| PL["pdlc-lite (11 навыков)"]
-    Q2 -->|"Только аналитика, PO и проектирование (PO/BA/SA)"| PD["pdlc-discovery (14 навыков)"]
-    Q2 -->|"Спеки уже есть, нужно только кодирование и verify"| PV["pdlc-delivery (18 навыков)"]
+    Q2 -->|"Только аналитика, PO и проектирование (PO/BA/SA)"| PD["pdlc-discovery (15 навыков)"]
+    Q2 -->|"Спеки уже есть, нужно только кодирование и verify"| PV["pdlc-delivery (17 навыков)"]
     Q2 -->|"Полный цикл разработки фич и эпиков"| PS["pdlc-standard (24 навыка)"]
     Q2 -->|"Высоконагруженные / финтех / регламентированные"| PST["pdlc-strict (25 навыков)"]
 
@@ -36,8 +36,8 @@ flowchart TD
 | Пресет | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Навыков (из 57) | Режим MCP 2.0 | Ссылка на кейс |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **11** | `off` / `resources` / `bridge` | [Кейс 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.ru.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.ru.md) |
-| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `off` / `resources` / `bridge` | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.ru.md) |
-| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **18** | `off` / `resources` / `bridge` | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.ru.md) |
+| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **15** | `off` / `resources` / `bridge` | [Кейс 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.ru.md) |
+| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **17** | `off` / `resources` / `bridge` | [Кейс 4: Легаси](cases/04-legacy-onboarding-and-reverse-sdd.ru.md) |
 | **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **24** | `off` / `resources` / `bridge` | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.ru.md), [Кейс 3: Эпик](cases/03-epic-decomposition-and-parallel-agents.ru.md) |
 | **`pdlc-strict`** | `pdlc` | `strict` / `all` | — | **25** | `off` / `resources` / `bridge` | [Кейс 2: Фича](cases/02-full-pdlc-feature-lifecycle.ru.md), [Кейс 8: CISO v3](cases/08-ciso-adversarial-security-audit.ru.md) |
 | **`pslc-advisory`** | `pslc` | — | `R1` | **10** | `off` / `resources` / `bridge` | [Кейс 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.ru.md) |
@@ -57,7 +57,7 @@ flowchart TD
 1. **Только быстрые ветки, линт и гейты ревью (без PRD):**
    Поставьте `pdlc-lite` и используйте только `Intent-Lite`, `ngpowers fast-track`, `ngpowers hotfix`, `ngpowers fast-lint` и `ngpowers code-review`. Вы получаете изоляцию в worktree, автопостмортем при хотфиксе и статический поиск секретов/проглатывания ошибок, не перестраивая процесс планирования команды.
 2. **Только Discovery (`pdlc-discovery`) для PO / аналитиков / архитекторов:**
-   Если код пишет отдельная команда или подрядчик, `pdlc-discovery` по умолчанию устанавливает `14` ключевых навыков (`ngpowers-agent-team`, `ngpowers-audit`, `ngpowers-business-alignment`, `ngpowers-decompose`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-prd-generator`, `ngpowers-product-discovery`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-sdlc-analytics`, `ngpowers-security-ciso`; с `include_admin_skills: true` — `19`, включая `ngpowers-bootstrap`).
+   Если код пишет отдельная команда или подрядчик, `pdlc-discovery` по умолчанию устанавливает `15` ключевых навыков (`ngpowers-agent-team`, `ngpowers-audit`, `ngpowers-business-alignment`, `ngpowers-decompose`, `ngpowers-design`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-prd-generator`, `ngpowers-product-discovery`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-sdlc-analytics`, `ngpowers-security-ciso`; с `include_admin_skills: true` — `20`, включая `ngpowers-bootstrap`).
 3. **Только Delivery (`pdlc-delivery`) для разработчиков:**
    Команда берёт готовые спецификации `service_spec.md` / `tasks/*.md` и использует только фазы реализации и верификации (`worktree`, `context-slice`, `validate-coder`, `enforce-coverage`, `test-honesty`, `owasp-scan`, `validate-verify`).
 4. **Только эксплуатация (`pslc-advisory` / `pslc-supervised`):**

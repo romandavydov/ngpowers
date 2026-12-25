@@ -26,7 +26,7 @@ Act as a **Systems / Business Analyst** drafting a validator-ready Phase 1 `prd.
    | Section | Mandatory Content & Constraints |
    | :--- | :--- |
    | `1. Specifications & Scope` + `1.1. Delta Specs` | `In-Scope` and explicit `Out-of-Scope` (`Do Not Build`). List `[ADDED]`, `[MODIFIED]`, `[REMOVED]` entries with strictly **one file path per bullet line** and Ground Truth `file:///` links to existing files. |
-   | `2. System Architecture & Topology` | Mandatory Mermaid `graph`, `flowchart`, or `C4Context` diagram (`sequenceDiagram` MAY be added only as a secondary diagram — `ngpowers validate-prd` requires `graph\|flowchart\|C4Context`). |
+   | `2. System Architecture & Topology` | Mandatory Mermaid `graph`, `flowchart`, `C4Context`, or `C4Container` diagram (`C4Component`/`C4Dynamic` also accepted; `sequenceDiagram` MAY be added only as a secondary diagram). |
    | `3. API Contracts & Schemas` | Delta REST/gRPC/Protobuf/Event contracts only; link to schema files instead of pasting full specs (or mark `N/A` if no external API changes). |
    | `4. Database Schema & Indexes` | Table, index, and constraint deltas; link migrations instead of pasting raw DDL (or mark `N/A` explicitly if stateless / no DB). |
    | `5. Finite State Machine (FSM)` | Entity states, allowed transitions, and forbidden transitions (or mark `N/A` if stateless). |
@@ -45,7 +45,7 @@ Act as a **Systems / Business Analyst** drafting a validator-ready Phase 1 `prd.
 | Task Type | Route To *(when enabled by profile)* |
 | :--- | :--- |
 | Phase 0 business goal or missing `purpose.md` | `ngpowers-purpose` |
-| Phase 1 deep technical architecture, resilience & delivery FSM gating (`subscope: delivery`) | `ngpowers-design` |
+| Phase 1 architect-led technical architecture, resilience, STRIDE/ADRs, `*.delta.md` & `state.db` Phase 1 gating | `ngpowers-design` |
 | Reverse-documenting existing code, Git diffs, or tracker tickets | `ngpowers-artifact-reverse-generator` |
 | Read-only ROI, strategy, and scope review of an existing PRD | `ngpowers-business-alignment` |
 | Multi-PR `M/L/XL` epic slicing into vertical subtasks | `ngpowers-decompose` |

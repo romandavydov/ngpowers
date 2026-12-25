@@ -1,17 +1,18 @@
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
 
 from ngpowers.cli import profile_manager
-from ngpowers.specs import validate_prd
+from ngpowers.specs import validate_delta_compliance, validate_prd
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
-MERMAID_REQUIRED_RE = re.compile(r"```mermaid[\s\S]*?(graph|flowchart|C4Context)[\s\S]*?```", re.IGNORECASE)
 
 
 def _split_frontmatter(text: str) -> tuple[dict, str]:
@@ -40,7 +41,7 @@ class TestPrdSkillContract(unittest.TestCase):
                     if not any(re.search(pat, low) for pat in patterns)
                 ]
                 self.assertEqual(missing, [], f"Missing required validate_prd sections in {tpl.name}: {missing}")
-                self.assertRegex(content, MERMAID_REQUIRED_RE)
+                self.assertRegex(content, validate_prd.MERMAID_REQUIRED_RE)
 
     def test_prd_skills_align_with_validate_prd_contract(self) -> None:
         skills = (
@@ -122,6 +123,95 @@ class TestPrdSkillContract(unittest.TestCase):
         report = profile_manager.audit_dependency_graph(str(ROOT))
         self.assertEqual(report.get("status"), "PASS")
         self.assertEqual(report.get("hard_collisions"), [])
+
+    def test_validate_prd_accepts_c4_container_and_rejects_sequence_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / ".ngpowers").mkdir(parents=True, exist_ok=True)
+            (proj / ".ngpowers" / "config.yml").write_text(
+                "version: '2.0'\ndocumentation:\n  anti_slop:\n    mode: off\n",
+                encoding="utf-8",
+            )
+            art_dir = proj / "docs" / "active" / "NGP-42_orders"
+            art_dir.mkdir(parents=True, exist_ok=True)
+            (art_dir / "purpose.md").write_text("# Purpose\nOrders feature.\n", encoding="utf-8")
+            (proj / "internal").mkdir(parents=True, exist_ok=True)
+            (proj / "internal" / "svc.go").write_text("package internal\n", encoding="utf-8")
+
+            def _build_prd(diagram: str) -> str:
+                return (
+                    "# Technical Design (PRD): NGP-42 Orders\n\n"
+                    "## 1. Specifications & Scope\n"
+                    "### 1.1. Delta Specs\n"
+                    "- **[MODIFIED]** [internal/svc.go](file:///internal/svc.go) — Update order handler.\n\n"
+                    "## 2. System Architecture & Topology\n"
+                    f"```mermaid\n{diagram}\n```\n\n"
+                    "## 3. API Contracts & Schemas\nN/A — internal change.\n\n"
+                    "## 4. Database Schema & Indexes\nN/A — no schema change.\n\n"
+                    "## 5. Finite State Machine (FSM)\nDraft -> Active.\n\n"
+                    "## 6. Security & Threat Model\nAuth required for all endpoints.\n\n"
+                    "## 7. Testing Invariants (QA)\n"
+                    "| SCN-ID | Layer | Action | Target | Technique | Coverage |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `SCN-SEC-01` | `API` | `new` | `tests/api/auth.spec.ts` | BOLA | `DIRECT: orders` |\n"
+                )
+
+            prd_file = art_dir / "prd.md"
+            for label, diagram, expected in (
+                ("C4Container", 'C4Container\n  Container(api, "API", "Go", "Gateway")', True),
+                ("C4Component", 'C4Component\n  Component(cmp, "Svc", "Go", "Orders")', True),
+                ("sequenceDiagram", "sequenceDiagram\n  Client->>API: POST /orders", False),
+            ):
+                with self.subTest(diagram=label):
+                    prd_file.write_text(_build_prd(diagram), encoding="utf-8")
+                    res = validate_prd.validate_prd(str(prd_file), str(proj))
+                    self.assertEqual(res["passed"], expected, msg=f"{label}: {res}")
+
+    def test_parse_declared_files_from_prd_preserves_repo_relative_from_subdir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            subdir = proj / "services" / "api"
+            subdir.mkdir(parents=True, exist_ok=True)
+            prd_file = proj / "prd.md"
+            prd_file.write_text(
+                "### 1.1. Delta Specs\n"
+                "- **[MODIFIED]** [svc.go](file:///internal/svc.go) — Update handler.\n"
+                "- **[ADDED]** `internal/new.go` — Add helper.\n",
+                encoding="utf-8",
+            )
+            orig_cwd = os.getcwd()
+            try:
+                os.chdir(str(subdir))
+                declared = validate_delta_compliance.parse_declared_files_from_prd(
+                    str(prd_file),
+                    project_root=str(proj),
+                )
+            finally:
+                os.chdir(orig_cwd)
+            self.assertEqual(declared, {"internal/svc.go", "internal/new.go"})
+
+    def test_ngpowers_design_subscope_and_budget(self) -> None:
+        disc_raw = profile_manager.resolve_enabled_skills(
+            profile_manager.apply_preset("pdlc-discovery", {"stacks": []}),
+            str(ROOT),
+        )
+        deliv_raw = profile_manager.resolve_enabled_skills(
+            profile_manager.apply_preset("pdlc-delivery", {"stacks": []}),
+            str(ROOT),
+        )
+        deliv_eff = profile_manager.resolve_skill_dependencies(deliv_raw, str(ROOT))
+
+        self.assertIn("ngpowers-design", disc_raw)
+        self.assertNotIn("ngpowers-design", deliv_raw)
+        self.assertNotIn("ngpowers-design", deliv_eff)
+        self.assertNotIn("ngpowers-purpose", deliv_eff)
+
+        skill_md = ROOT / "skills" / "ngpowers-design" / "SKILL.md"
+        raw = skill_md.read_text(encoding="utf-8")
+        meta, _ = _split_frontmatter(raw)
+        desc = str(meta.get("description") or "").strip()
+        self.assertLessEqual(len(desc.encode("utf-8")), 200)
+        self.assertLessEqual(len(raw.splitlines()), 180)
 
 
 if __name__ == "__main__":

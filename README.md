@@ -116,8 +116,8 @@ Start with the track matching your team today and grow smoothly without rewritin
 | Preset | Contour | Depth / ACP | Skills | MCP 2.0 (`off` \| `resources` \| `bridge`) | Best For |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | `pdlc-lite` | `pdlc` | `lite` | **11** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | Solo dev, `Intent-Lite`, `Fast Track`, `Hotfix` |
-| `pdlc-discovery` | `pdlc` | `standard` | **14** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | AI Product Owner, decomposition, threat modeling |
-| `pdlc-delivery` | `pdlc` | `standard` | **18** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | Delivery & verify from existing specs |
+| `pdlc-discovery` | `pdlc` | `standard` | **15** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | AI Product Owner, decomposition, threat modeling |
+| `pdlc-delivery` | `pdlc` | `standard` | **17** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | Delivery & verify from existing specs |
 | `pdlc-standard` | `pdlc` | `standard` | **24** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | Full PDLC (`Phases -1..4`) + CISO + audit |
 | `pdlc-strict` | `pdlc` | `strict` | **25** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | Strict SDD gates, RFC-2119, Evidence Gate |
 | `pslc-advisory` | `pslc` | `R1` | **10** | `off` (0) / `resources` (5 URI) / `bridge` (1 tool) | Read-only incident triage and inspection |

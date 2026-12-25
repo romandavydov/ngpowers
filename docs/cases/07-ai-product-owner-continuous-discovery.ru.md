@@ -4,7 +4,7 @@
 
 **Контекст команды:** продуктовая команда (`checkout-svc`), которая хочет формировать бэклог **на основе реальных данных системы**, а не догадок: **14 внешних/универсальных read-only коннекторов** (**Prometheus / Grafana / Loki**, **OpenSearch / Elasticsearch / Kibana / PVS**, **Sentry / GlitchTip**, **ClickHouse**, **Alertmanager**, **Datadog**, **PostHog**, **Zabbix**, **Tempo / Jaeger**, **GitHub / GitLab / Jira / YouTrack**, декларативный `http_json`, shell-free `custom_pipe`), локальных выгрузок фидбэка/аналитики (`docs/signals/`), эксплуатационных сигналов из **AI-PSLC** (`ops_feedback_events`, хронические проблемы, SLO Error Budget) и `As-Is` спецификаций (`service_spec.md`).
 
-**Выбранный режим:** `pdlc-discovery` (`14` навыков по умолчанию / `19` с `include_admin_skills: true`) для аналитиков/PO, либо `e2e-standard` (`31` / `36`) / `e2e-strict` (`32` / `37`) для полного замкнутого цикла `Product Discovery <-> PDLC <-> AI-PSLC` (MCP 2.0 `off` по умолчанию / `resources` `5` URI / `bridge` `1` тул; `+2` навыка и `+1` inbox URI с `--events on`).
+**Выбранный режим:** `pdlc-discovery` (`15` навыков по умолчанию / `20` с `include_admin_skills: true`) для аналитиков/PO, либо `e2e-standard` (`31` / `36`) / `e2e-strict` (`32` / `37`) для полного замкнутого цикла `Product Discovery <-> PDLC <-> AI-PSLC` (MCP 2.0 `off` по умолчанию / `resources` `5` URI / `bridge` `1` тул; `+2` навыка и `+1` inbox URI с `--events on`).
 
 ---
 

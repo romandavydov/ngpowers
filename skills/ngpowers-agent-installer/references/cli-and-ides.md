@@ -27,9 +27,9 @@ Notes:
 
 | Preset | `lifecycle_scope` | `pdlc_depth` / `subscope` | `pslc_autonomy` | `org_mode` | Skills (default / `+admin`) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `pdlc-lite` | `pdlc` | `lite` / `all` | — | `solo` | `10` / `14` |
-| `pdlc-discovery` | `pdlc` | `standard` / `discovery` | — | `small_team` | `14` / `19` |
-| `pdlc-delivery` | `pdlc` | `standard` / `delivery` | — | `small_team` | `18` / `23` |
+| `pdlc-lite` | `pdlc` | `lite` / `all` | — | `solo` | `11` / `15` |
+| `pdlc-discovery` | `pdlc` | `standard` / `discovery` | — | `small_team` | `15` / `20` |
+| `pdlc-delivery` | `pdlc` | `standard` / `delivery` | — | `small_team` | `17` / `22` |
 | `pdlc-standard` | `pdlc` | `standard` / `all` | — | `small_team` | `24` / `29` |
 | `pdlc-strict` | `pdlc` | `strict` / `all` | — | `small_team` | `25` / `30` |
 | `pslc-advisory` | `pslc` | — | `R1` | `small_team` | `10` / `15` |

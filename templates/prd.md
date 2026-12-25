@@ -13,7 +13,7 @@
 
 ### 1.1. Delta Specs
 > *List strictly **one file per line** (functional package and key source changes via `file:///` or backtick paths; omit tests and mocks).*
-- **[ADDED]** `[relative/path/to/new_file.go](file:///path/to/file.go)` — Short description of the added module or function.
+- **[ADDED]** `relative/path/to/new_file.go` — Short description of the added module or function.
 - **[MODIFIED]** `[relative/path/to/changed_file.go](file:///path/to/file.go)` — Summary of behavioral changes.
 - **[REMOVED]** `[relative/path/to/removed_file.go](file:///path/to/file.go)` — Reason for removal or deprecation.
 

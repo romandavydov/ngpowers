@@ -46,6 +46,11 @@ FORBIDDEN_PLACEHOLDERS = [
     r"\[Specify role\]",
 ]
 
+MERMAID_REQUIRED_RE = re.compile(
+    r"```mermaid[\s\S]*?(graph|flowchart|C4Context|C4Container|C4Component|C4Dynamic)[\s\S]*?```",
+    re.IGNORECASE,
+)
+
 def check_file_link(link_str, project_root):
     # Standardize markdown file link parsing
     path_part = link_str.replace("file:///", "").replace("file://", "")
@@ -100,7 +105,7 @@ def validate_prd(file_path, project_root):
             missing_sections.append(sec_name)
 
     # Check Mermaid diagram
-    mermaid_found = bool(re.search(r"```mermaid[\s\S]*?(graph|flowchart|C4Context)[\s\S]*?```", content, re.IGNORECASE))
+    mermaid_found = bool(MERMAID_REQUIRED_RE.search(content))
     if not mermaid_found:
         missing_sections.append("Mermaid C4 Diagram (```mermaid ... ```)")
 

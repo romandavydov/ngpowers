@@ -588,7 +588,7 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         return row[0] if row and row[0] else None
 
     def get_task_track(self, task_id):
-        """Returns the process track for a task ('full', 'lite', 'fast_track', 'hotfix')."""
+        """Returns the process track for a task ('full', 'lite', 'epic_slice', 'fast_track', 'hotfix')."""
         row = self.run_query("SELECT track FROM tasks WHERE task_id = ? LIMIT 1;", (task_id,), fetch_all=False)
         return (row[0] if row and row[0] else "full")
 

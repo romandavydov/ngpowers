@@ -674,8 +674,10 @@ class TestAuditRegressions(unittest.TestCase):
         self.assertIn("total_tasks", task_cols)
 
     def test_triage_frontend_supports_typecheck_and_templates_match_validators(self):
+        from ngpowers.specs import validate_prd
+
         prd_txt = (ROOT / "templates" / "prd.md").read_text(encoding="utf-8")
-        self.assertRegex(prd_txt, r"(?is)```mermaid[\s\S]*?(graph|flowchart|C4Context)[\s\S]*?```")
+        self.assertRegex(prd_txt, validate_prd.MERMAID_REQUIRED_RE)
         for tmpl in ("service_spec.md", "frontend_spec.md", "intent_lite.md"):
             txt = (ROOT / "templates" / tmpl).read_text(encoding="utf-8")
             self.assertTrue(txt.startswith("---\n"), f"{tmpl} missing YAML frontmatter")

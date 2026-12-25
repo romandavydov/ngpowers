@@ -16,8 +16,8 @@ flowchart TD
     Q1 -->|"Closed-loop PDLC + AI-PSLC"| Q4{"Strict gates & Spec Store?"}
 
     Q2 -->|"1-3 devs / prototype / low ceremony"| PL["pdlc-lite (11 skills)"]
-    Q2 -->|"Discovery, PO & design only (PO/BA/SA)"| PD["pdlc-discovery (14 skills)"]
-    Q2 -->|"Specs ready, coding & verify only"| PV["pdlc-delivery (18 skills)"]
+    Q2 -->|"Discovery, PO & design only (PO/BA/SA)"| PD["pdlc-discovery (15 skills)"]
+    Q2 -->|"Specs ready, coding & verify only"| PV["pdlc-delivery (17 skills)"]
     Q2 -->|"Full feature & epic delivery"| PS["pdlc-standard (24 skills)"]
     Q2 -->|"High-load / fintech / regulated"| PST["pdlc-strict (25 skills)"]
 
@@ -36,8 +36,8 @@ flowchart TD
 | Preset | `lifecycle_scope` | `pdlc_depth` / `pdlc_subscope` | `pslc_autonomy` | Skills (of 57) | MCP 2.0 Mode | Case Link |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`pdlc-lite`** | `pdlc` | `lite` / `all` | — | **11** | `off` / `resources` / `bridge` | [Case 1: Solo / Lite](cases/01-solo-and-fast-pdlc-lite.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
-| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **14** | `off` / `resources` / `bridge` | [Case 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
-| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **18** | `off` / `resources` / `bridge` | [Case 4: Legacy](cases/04-legacy-onboarding-and-reverse-sdd.md) |
+| **`pdlc-discovery`** | `pdlc` | `standard` / `discovery` | — | **15** | `off` / `resources` / `bridge` | [Case 7: AI Product Owner](cases/07-ai-product-owner-continuous-discovery.md) |
+| **`pdlc-delivery`** | `pdlc` | `standard` / `delivery` | — | **17** | `off` / `resources` / `bridge` | [Case 4: Legacy](cases/04-legacy-onboarding-and-reverse-sdd.md) |
 | **`pdlc-standard`** | `pdlc` | `standard` / `all` | — | **24** | `off` / `resources` / `bridge` | [Case 2: Feature](cases/02-full-pdlc-feature-lifecycle.md), [Case 3: Epic](cases/03-epic-decomposition-and-parallel-agents.md) |
 | **`pdlc-strict`** | `pdlc` | `strict` / `all` | — | **25** | `off` / `resources` / `bridge` | [Case 2: Feature](cases/02-full-pdlc-feature-lifecycle.md), [Case 8: CISO v3](cases/08-ciso-adversarial-security-audit.md) |
 | **`pslc-advisory`** | `pslc` | — | `R1` | **10** | `off` / `resources` / `bridge` | [Case 5: PSLC Only](cases/05-pslc-only-ops-triage-and-runbooks.md) |
@@ -57,7 +57,7 @@ Four focused entry points work well without enabling the full suite:
 1. **Fast branches, linting, and review gates only (no PRD):**
    Install `pdlc-lite` and use `Intent-Lite`, `ngpowers fast-track`, `ngpowers hotfix`, `ngpowers fast-lint`, and `ngpowers code-review`. You get worktree isolation, automated hotfix postmortems, and secret/error-swallowing checks without changing team planning habits.
 2. **Discovery only (`pdlc-discovery`) for PO / Analysts / Architects:**
-   When implementation is owned by another team or vendor, `pdlc-discovery` installs `14` core skills (`ngpowers-agent-team`, `ngpowers-audit`, `ngpowers-business-alignment`, `ngpowers-decompose`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-prd-generator`, `ngpowers-product-discovery`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-sdlc-analytics`, `ngpowers-security-ciso`; `19` with `include_admin_skills: true`, including `ngpowers-bootstrap`).
+   When implementation is owned by another team or vendor, `pdlc-discovery` installs `15` core skills (`ngpowers-agent-team`, `ngpowers-audit`, `ngpowers-business-alignment`, `ngpowers-decompose`, `ngpowers-design`, `ngpowers-doc-craft`, `ngpowers-git`, `ngpowers-grill-me`, `ngpowers-learn`, `ngpowers-prd-generator`, `ngpowers-product-discovery`, `ngpowers-purpose`, `ngpowers-run`, `ngpowers-sdlc-analytics`, `ngpowers-security-ciso`; `20` with `include_admin_skills: true`, including `ngpowers-bootstrap`).
 3. **Delivery only (`pdlc-delivery`) for Engineers:**
    Teams with pre-written `service_spec.md` / `tasks/*.md` specs mount only implementation and verification (`worktree`, `context-slice`, `validate-coder`, `enforce-coverage`, `test-honesty`, `owasp-scan`, `validate-verify`).
 4. **Operations only (`pslc-advisory` / `pslc-supervised`):**
