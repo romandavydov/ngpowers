@@ -1164,7 +1164,7 @@ telemetry:
             self.assertEqual(codes, [200, 409, 409, 409, 409], codes)
 
             # Local zero-PII telemetry captures invalid workflow transition when enabled
-            with mock.patch.dict(os.environ, {"NGPOWERS_TELEMETRY_DISABLED": "0"}):
+            with mock.patch.dict(os.environ, {"NGPOWERS_TELEMETRY_DISABLED": "0", "NGPOWERS_LOCAL_TELEMETRY": "1"}):
                 c, _, raw = _http_req(
                     port,
                     "POST",

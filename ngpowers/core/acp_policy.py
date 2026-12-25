@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shlex
 from datetime import datetime, timezone
 from typing import Any, List, Optional, Tuple
@@ -40,7 +39,6 @@ _AGENT_APPROVER_NAMES = frozenset({
 })
 
 _SHELL_OPERATOR_TOKENS = frozenset({";", "&&", "||", "|", ">", ">>", "<", "&", "`"})
-_UNQUOTED_SHELL_META_RE = re.compile(r"[;&|`<>]|\$\(")
 
 
 def _utc_now() -> datetime:
@@ -189,6 +187,33 @@ def is_mutating_script_call(script_path: str, args=None) -> bool:
     return False
 
 
+def _find_unquoted_shell_meta(cmd: str, *, posix: bool) -> Optional[str]:
+    """Return the first unquoted shell metacharacter in `cmd`, respecting quote state."""
+    quote: Optional[str] = None
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if quote is None:
+            if ch in ("'", '"'):
+                quote = ch
+            elif posix and ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            elif cmd[i : i + 2] == "$(":
+                return "$("
+            elif ch in ";|&<>`":
+                return ch
+        else:
+            if quote == '"' and posix and ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        i += 1
+    return None
+
+
 def parse_safe_argv(cmd: Any, *, context: str = "command") -> Tuple[Optional[List[str]], str]:
     """Parse a command string or sequence into argv for strict shell=False execution."""
     out: List[str] = []
@@ -210,18 +235,25 @@ def parse_safe_argv(cmd: Any, *, context: str = "command") -> Tuple[Optional[Lis
         return None, f"Empty {context}."
     if "\n" in cmd or "\r" in cmd:
         return None, f"Newlines are forbidden in {context}."
+
+    stripped = cmd.strip()
+    posix = os.name != "nt"
+    bad_meta = _find_unquoted_shell_meta(stripped, posix=posix)
+    if bad_meta:
+        return None, f"Shell metacharacter is forbidden in {context}: {bad_meta}"
+
     try:
-        tokens = shlex.split(cmd.strip(), posix=(os.name != "nt"))
+        tokens = shlex.split(stripped, posix=posix)
     except ValueError as exc:
         return None, f"Invalid {context} syntax: {exc}"
 
     for raw_tok in tokens:
-        was_quoted = len(raw_tok) >= 2 and raw_tok[0] == raw_tok[-1] and raw_tok[0] in ("'", '"')
-        tok = raw_tok[1:-1] if was_quoted else raw_tok
+        if not posix and len(raw_tok) >= 2 and raw_tok[0] == raw_tok[-1] and raw_tok[0] in ("'", '"'):
+            tok = raw_tok[1:-1]
+        else:
+            tok = raw_tok
         if tok in _SHELL_OPERATOR_TOKENS:
             return None, f"Shell operator '{tok}' is forbidden in {context}."
-        if not was_quoted and _UNQUOTED_SHELL_META_RE.search(tok):
-            return None, f"Shell metacharacter is forbidden in {context}: {tok}"
         if tok:
             out.append(tok)
     if not out:

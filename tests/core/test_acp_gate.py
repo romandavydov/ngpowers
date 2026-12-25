@@ -272,6 +272,28 @@ class TestACPGate(unittest.TestCase):
             self.assertIsNone(parsed, f"Expected rejected cmd: {bad}")
             self.assertTrue(err, f"Expected error message for: {bad}")
 
+        from unittest import mock
+        for fake_os in ("posix", "nt"):
+            with mock.patch("ngpowers.core.acp_policy.os.name", fake_os):
+                argv_x, err_x = acp_gate.parse_safe_argv('"/usr/bin/python3" -c "import sys; print(1)"')
+                self.assertEqual(err_x, "", f"Unexpected error on os.name={fake_os}")
+                self.assertEqual(argv_x, ["/usr/bin/python3", "-c", "import sys; print(1)"])
+                argv_s, err_s = acp_gate.parse_safe_argv('"/usr/bin/python3" -c "print(\'Bearer mySuperSecretToken123456\')"')
+                self.assertEqual(err_s, "", f"Unexpected error on os.name={fake_os}")
+                self.assertEqual(len(argv_s), 3)
+                for bad in (
+                    "echo ok && whoami",
+                    "echo ok ; whoami",
+                    "echo ok | cat",
+                    "echo $(id)",
+                    "echo `id`",
+                    "echo ok;rm",
+                    "echo ok\nwhoami",
+                ):
+                    parsed, err = acp_gate.parse_safe_argv(bad)
+                    self.assertIsNone(parsed, f"Expected rejected cmd on {fake_os}: {bad}")
+                    self.assertTrue(err, f"Expected error message on {fake_os}: {bad}")
+
         # runbook_engine read-only actions are non-mutating
         self.assertFalse(acp_gate.is_mutating_script_call("ngpowers.ops.runbook_engine", ["list"]))
         self.assertFalse(acp_gate.is_mutating_script_call("ngpowers.ops.runbook_engine", ["exec", "--id", "base-service-restart", "--dry-run"]))

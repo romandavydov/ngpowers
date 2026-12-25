@@ -378,7 +378,7 @@ class TestFastTrackPolyrepo(unittest.TestCase):
         close_data = _extract_json(cp_close.stdout)
         self.assertEqual(close_data["commit_message"], "[FAST-202] fix greeting return value")
         log_out = subprocess.run(
-            ["git", "log", "--no-merges", "-1", "--format=%s"],
+            ["git", "log", "--no-merges", "--topo-order", "-1", "--format=%s"],
             cwd=str(single),
             check=True,
             capture_output=True,
@@ -474,7 +474,7 @@ class TestFastTrackPolyrepo(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(head_branch, "release")
         log_out = subprocess.run(
-            ["git", "log", "--no-merges", "-1", "--format=%s"],
+            ["git", "log", "--no-merges", "--topo-order", "-1", "--format=%s"],
             cwd=str(web),
             check=True,
             capture_output=True,

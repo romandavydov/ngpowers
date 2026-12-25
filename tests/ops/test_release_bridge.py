@@ -171,9 +171,13 @@ class TestReleaseBridgeEpic(unittest.TestCase):
             self.assertNotIn(secret, redacted)
 
     def test_s0_signal_sanitized_without_private_project_refs(self):
-        sig = (ROOT / "docs" / "signals" / "2026-12-20_agentic_cicd_release_bridge.md").read_text(encoding="utf-8")
-        self.assertNotRegex(sig, re.compile("card" + "mate", re.IGNORECASE))
-        self.assertNotIn("40e4b9cf-b051-4b81-8274-ce1c044da891", sig)
+        gitignore_text = (ROOT / "docs" / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("signals/", gitignore_text)
+        sig_path = ROOT / "docs" / "signals" / "2026-12-20_agentic_cicd_release_bridge.md"
+        if sig_path.is_file():
+            sig = sig_path.read_text(encoding="utf-8")
+            self.assertNotRegex(sig, re.compile("card" + "mate", re.IGNORECASE))
+            self.assertNotIn("40e4b9cf-b051-4b81-8274-ce1c044da891", sig)
 
     # ------------------------------------------------------------------
     # S1: ReleaseVerdict v1, Unified Deployments, EventDoctor, Per-Env Runtime
@@ -722,7 +726,8 @@ class TestReleaseBridgeEpic(unittest.TestCase):
 
     def test_s2_telemetry_roi_and_canonical_error_codes(self):
         big_log = "\n".join(f"INFO compiling module {i}" for i in range(400)) + "\nERROR: build failed\n"
-        triage = triage_ci_logs(big_log, service_id="orders-api", run_id="r-roi", project_root=str(self.tmp))
+        with mock.patch.dict(os.environ, {"NGPOWERS_LOCAL_TELEMETRY": "1"}):
+            triage = triage_ci_logs(big_log, service_id="orders-api", run_id="r-roi", project_root=str(self.tmp))
         self.assertTrue(triage["top_errors"])
         tel_path = self.tmp / ".ngpowers" / "telemetry.jsonl"
         self.assertTrue(tel_path.is_file())
@@ -1085,15 +1090,16 @@ class TestReleaseBridgeEpic(unittest.TestCase):
             str(self.tmp),
             http_fn=fake_gl_head,
         )
-        res = watch_release(
-            service="orders-api",
-            env="prod",
-            run_id="job:20001",
-            project_root=str(self.tmp),
-            db_path=self.db_path,
-            provider_factory=lambda *a, **kw: gl,
-            sleep_fn=lambda _dt: None,
-        )
+        with mock.patch.dict(os.environ, {"NGPOWERS_LOCAL_TELEMETRY": "1"}):
+            res = watch_release(
+                service="orders-api",
+                env="prod",
+                run_id="job:20001",
+                project_root=str(self.tmp),
+                db_path=self.db_path,
+                provider_factory=lambda *a, **kw: gl,
+                sleep_fn=lambda _dt: None,
+            )
         self.assertEqual(res["status"], "succeeded")
         self.assertEqual(res["verdict_source"], "artifact")
         self.assertEqual(res["raw_log_bytes_source"], "head_content_length")
@@ -1583,12 +1589,14 @@ class TestReleaseBridgeEpic(unittest.TestCase):
         self.assertEqual(doc_403["remote_check"]["capabilities"]["protected_environments"], "unknown")
         self.assertFalse(any("ALLOWED_PROD_APPROVERS" in w for w in doc_403["warnings"]))
 
-        # 4. Sanitized live findings signal file has no private project references
-        sig = (ROOT / "docs" / "signals" / "2026-12-21_release_bridge_live_findings.md").read_text(encoding="utf-8")
-        self.assertNotRegex(sig, re.compile("card" + "mate", re.IGNORECASE))
-        self.assertNotIn("15566", sig)
-        self.assertNotIn("87157", sig)
-        self.assertNotIn("HITL-25BE06D240CF", sig)
+        # 4. Sanitized live findings signal file has no private project references (when present locally)
+        sig_path = ROOT / "docs" / "signals" / "2026-12-21_release_bridge_live_findings.md"
+        if sig_path.is_file():
+            sig = sig_path.read_text(encoding="utf-8")
+            self.assertNotRegex(sig, re.compile("card" + "mate", re.IGNORECASE))
+            self.assertNotIn("15566", sig)
+            self.assertNotIn("87157", sig)
+            self.assertNotIn("HITL-25BE06D240CF", sig)
 
     def test_v11_batch_providers_log_size_hooks_cli_routing_and_gitlab_job_cache(self):
         import contextlib

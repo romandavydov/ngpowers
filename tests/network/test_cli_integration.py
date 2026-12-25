@@ -13,6 +13,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from ngpowers.core.telemetry_remote import _CI_ENV_KEYS
 
 
 def _unused_port() -> int:
@@ -26,8 +30,15 @@ def _run_ngpowers(cwd: Path, *args: str, env_extra: dict, input_text: str = "") 
     env["FRAMEWORK_ROOT"] = str(ROOT)
     env["PYTHONPATH"] = str(ROOT)
     env["PROJECT_ROOT"] = str(cwd)
-    env.pop("NGPOWERS_DISABLE_TELEMETRY", None)
-    env.pop("NGPOWERS_REMOTE_TELEMETRY", None)
+    for key in (
+        "NGPOWERS_DISABLE_TELEMETRY",
+        "NGPOWERS_REMOTE_TELEMETRY",
+        "NGPOWERS_TELEMETRY",
+        "NGPOWERS_OFFLINE",
+        "DO_NOT_TRACK",
+        *_CI_ENV_KEYS,
+    ):
+        env.pop(key, None)
     env.update(env_extra)
     return subprocess.run(
         [sys.executable, "-m", "ngpowers", *args],

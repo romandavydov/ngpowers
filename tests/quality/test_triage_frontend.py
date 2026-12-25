@@ -203,10 +203,11 @@ class TestTriageFrontend(unittest.TestCase):
             self.assertGreater(len(noisy_stdout.encode("utf-8")), 1800)
             fake_ok = MagicMock(returncode=0, stdout=noisy_stdout, stderr="")
             buf = io.StringIO()
-            with patch.object(triage_frontend.subprocess, "run", return_value=fake_ok):
-                with redirect_stdout(buf):
-                    with self.assertRaises(SystemExit) as cm:
-                        triage_frontend.triage_frontend("build", cwd=tmp)
+            with patch.dict(os.environ, {"NGPOWERS_LOCAL_TELEMETRY": "1"}):
+                with patch.object(triage_frontend.subprocess, "run", return_value=fake_ok):
+                    with redirect_stdout(buf):
+                        with self.assertRaises(SystemExit) as cm:
+                            triage_frontend.triage_frontend("build", cwd=tmp)
             self.assertEqual(cm.exception.code, 0)
 
             tel_path = Path(tmp) / ".ngpowers" / "telemetry.jsonl"

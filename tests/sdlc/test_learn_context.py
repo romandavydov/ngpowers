@@ -200,13 +200,14 @@ class TestLearnContext(unittest.TestCase):
         )
         (Path(self.project_root) / "AGENTS.md").write_text("line\n" * 40, encoding="utf-8")
 
-        learn_context.record_lesson(
-            title=secret_title,
-            content=secret_body,
-            scope="skill",
-            project_root=self.project_root,
-        )
-        res = learn_context.collect_learn_context(task_id=secret_task, project_root=self.project_root)
+        with mock.patch.dict(os.environ, {"NGPOWERS_LOCAL_TELEMETRY": "1"}):
+            learn_context.record_lesson(
+                title=secret_title,
+                content=secret_body,
+                scope="skill",
+                project_root=self.project_root,
+            )
+            res = learn_context.collect_learn_context(task_id=secret_task, project_root=self.project_root)
         self.assertEqual(res["status"], "ok")
 
         tel_path = Path(self.project_root) / ".ngpowers" / "telemetry.jsonl"

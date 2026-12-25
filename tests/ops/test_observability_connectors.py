@@ -271,7 +271,7 @@ class TestObservabilityConnectors(unittest.TestCase):
                 db_path=db_path,
             )
 
-            with mock.patch.dict(os.environ, {"TEST_GRAFANA_TOKEN_OBS": _MockObsHandler.expected_token, "NGPOWERS_REMOTE_TELEMETRY": "0"}):
+            with mock.patch.dict(os.environ, {"TEST_GRAFANA_TOKEN_OBS": _MockObsHandler.expected_token, "NGPOWERS_REMOTE_TELEMETRY": "0", "NGPOWERS_LOCAL_TELEMETRY": "1"}):
                 res = oc.collect_system_signals(service_id="checkout", project_root=tmp, db_path=db_path)
 
             self.assertEqual(res["connector_status"]["prometheus"]["status"], "ok")
@@ -363,6 +363,7 @@ class TestObservabilityConnectors(unittest.TestCase):
                 "TEST_ZBX_TOK": "zbx-tok",
                 "TEST_GH_TOK": "gh-tok",
                 "NGPOWERS_REMOTE_TELEMETRY": "0",
+                "NGPOWERS_LOCAL_TELEMETRY": "1",
             }
             with mock.patch.dict(os.environ, env_patch):
                 res = oc.collect_system_signals(service_id="checkout", sources=["external"], since="2h", project_root=tmp)
@@ -570,14 +571,14 @@ class TestObservabilityConnectors(unittest.TestCase):
             # Nested callers (ops-triage / backlog) keep emit_remote=False -> must NOT suppress caller telemetry
             captured_nested = []
             with mock.patch("ngpowers.core.telemetry_remote.emit_observe_run_event", side_effect=lambda *a, **kw: captured_nested.append((a, kw))), \
-                 mock.patch.dict(os.environ, {"NGPOWERS_REMOTE_TELEMETRY": "0"}):
+                 mock.patch.dict(os.environ, {"NGPOWERS_REMOTE_TELEMETRY": "0", "NGPOWERS_LOCAL_TELEMETRY": "1"}):
                 oc.collect_system_signals(sources=["prometheus"], project_root=tmp)
             self.assertEqual(captured_nested, [])
 
             # Direct CLI call passes emit_remote=True -> emits SSOT v1.1 observe_run with connector_type + error_code
             captured_remote = []
             with mock.patch("ngpowers.core.telemetry_remote.emit_observe_run_event", side_effect=lambda *a, **kw: captured_remote.append(kw)), \
-                 mock.patch.dict(os.environ, {"NGPOWERS_REMOTE_TELEMETRY": "0"}):
+                 mock.patch.dict(os.environ, {"NGPOWERS_REMOTE_TELEMETRY": "0", "NGPOWERS_LOCAL_TELEMETRY": "1"}):
                 oc.collect_system_signals(sources=["prometheus"], emit_remote=True, project_root=tmp)
 
             spans = AgentTelemetry(tmp).get_recent_spans(limit=5)

@@ -1024,7 +1024,8 @@ pub fn prod_after_types() -> &'static str {
         (proj / "package.json").write_text('{"name": "web-ui"}\n', encoding="utf-8")
         (proj / ".ngpowers").mkdir(exist_ok=True)
 
-        with mock.patch.object(triage_security, "_resolve_executable", return_value=["npm", "audit", "--json"]), \
+        with mock.patch.dict(os.environ, {"NGPOWERS_LOCAL_TELEMETRY": "1"}), \
+             mock.patch.object(triage_security, "_resolve_executable", return_value=["npm", "audit", "--json"]), \
              mock.patch.object(triage_security.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout=npm_stdout, stderr="")):
             res = triage_security.run_single_scanner("npm-audit", project_root=str(proj))
 

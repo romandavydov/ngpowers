@@ -21,6 +21,7 @@ from ngpowers.core.telemetry import AgentTelemetry
 from ngpowers.core.telemetry_remote import (
     ALLOWED_EVENT_KEYS,
     MAX_QUEUE_EVENTS,
+    _CI_ENV_KEYS,
     build_cli_event,
     enqueue_cli_event,
     flush_telemetry_queue,
@@ -67,25 +68,29 @@ class TestTelemetryRemote(unittest.TestCase):
         )
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._old_cache = os.environ.get("NGPOWERS_CACHE_DIR")
-        self._old_disable = os.environ.get("NGPOWERS_DISABLE_TELEMETRY")
-        self._old_remote = os.environ.get("NGPOWERS_REMOTE_TELEMETRY")
         os.environ["NGPOWERS_CACHE_DIR"] = str(self.cache_dir)
-        os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
-        os.environ.pop("NGPOWERS_REMOTE_TELEMETRY", None)
+        self._cleared_env_keys = (
+            "NGPOWERS_DISABLE_TELEMETRY",
+            "NGPOWERS_REMOTE_TELEMETRY",
+            "NGPOWERS_TELEMETRY",
+            "NGPOWERS_OFFLINE",
+            "DO_NOT_TRACK",
+            *_CI_ENV_KEYS,
+        )
+        self._saved_env = {k: os.environ.get(k) for k in self._cleared_env_keys}
+        for k in self._cleared_env_keys:
+            os.environ.pop(k, None)
 
     def tearDown(self):
         if self._old_cache is None:
             os.environ.pop("NGPOWERS_CACHE_DIR", None)
         else:
             os.environ["NGPOWERS_CACHE_DIR"] = self._old_cache
-        if self._old_disable is None:
-            os.environ.pop("NGPOWERS_DISABLE_TELEMETRY", None)
-        else:
-            os.environ["NGPOWERS_DISABLE_TELEMETRY"] = self._old_disable
-        if self._old_remote is None:
-            os.environ.pop("NGPOWERS_REMOTE_TELEMETRY", None)
-        else:
-            os.environ["NGPOWERS_REMOTE_TELEMETRY"] = self._old_remote
+        for k, val in self._saved_env.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_allowlist_strips_paths_args_and_secrets(self):
