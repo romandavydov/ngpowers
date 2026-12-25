@@ -4,7 +4,7 @@ Load this reference ONLY when targeting Redis or Valkey for hot-data caching, ra
 
 ## 1. Key Design, TTL & Stampede Protection
 
-- **Namespaced versioned keys:** Format keys consistently as `<service>:<domain>:<tenant_id>:<entity_id>:v1` (or omit `tenant_id` only for explicitly global public data). Bumping `:v1` -> `:v2` enables safe payload migrations without global flushes.
+- **Namespaced versioned keys:** Format keys consistently as `<service>:<tenant_id>:<domain>:<entity_id>:v1` (matching `templates/security/caching.md`; omit `tenant_id` only for explicitly global public data). Bumping `:v1` -> `:v2` enables safe payload migrations without global flushes.
 - **Mandatory TTL + jitter:** Every cache entry MUST set an explicit expiration (`EX` / `PX`) with randomized jitter (e.g., `+/-10-20%`) to prevent synchronized expiration waves.
 - **Cache stampede defense:** Protect hot keys against thundering-herd DB spikes using request coalescing (`singleflight`), soft-TTL background refresh, or probabilistic early expiration.
 - **Negative caching:** Cache "not found" results only with a short bounded TTL (e.g., `15-60s`) to shield databases from repeated miss storms while limiting staleness.

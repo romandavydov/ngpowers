@@ -71,7 +71,7 @@ If Step 2 exposes real business contradictions, undefined contracts, or critical
 Create `<epics_dir>/<EPIC-ID>_<short_desc>/` containing `epic_decomposition.md` and `tasks/<TASK-ID>_<slug>.md` (using reserved Step 4 IDs; replace any illustrative template IDs).
 1. **Master Epic Doc (`epic_decomposition.md`, `<= 24 KB`):** follow [templates/epic_decomposition.md](../../templates/epic_decomposition.md) (PO/BA context, Non-Goals, FSM & edge-case matrix, `As-Is vs To-Be` with `file:///` links, Mermaid architecture & wave DAG, subtasks matrix, Decision Log).
 2. **Subtask Specs (`tasks/<TASK-ID>_<slug>.md`, `<= 12 KB`):** follow [templates/subtask_spec.md](../../templates/subtask_spec.md). Include YAML frontmatter (`task_id`, `parent_id`, `item_type: task`, `wave`, optional `external_key`) **and** the passport line `Wave N | Depends On: ...` in the first 35 lines (keep referenced sibling waves out of the passport line). Each file MUST be self-contained for `ngpowers-backend-dev`, `ngpowers-frontend-dev`, and `ngpowers-qa` *(when enabled / via `define_subagent`)* and include:
-   - Contracts, algorithm, error/edge cases (and 4 UI states for frontend).
+   - Contracts, algorithm, error/edge cases (and `4 Core + 5 Conditional` UI states for frontend per `test-design-playbook.md`).
    - `Execution Streams` (`Stream A`, `Stream B`, `Stream C`).
    - `IN-SCOPE Delta Specs` (`[ADDED]`/`[MODIFIED]`/`[REMOVED]`, 1 path per bullet, each `[MODIFIED]` description `<= 500` chars) and `OUT-OF-SCOPE` bans.
    - Dev checklist, `SCN-ID` table (`Layer`, `Action: new | push_down`, `[SCN-SEC-*]` for `CRITICAL`/`HIGH` threats), lint/test commands, and `Rollback Strategy`.

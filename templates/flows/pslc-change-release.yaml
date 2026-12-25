@@ -25,4 +25,4 @@ nodes:
       target: "release_approval_gate"
       keep_changes: true
       max_retries: 1
-      rework_instruction: "Post-deploy verification DEGRADED: execute base-release-rollback and open an incident."
+      rework_instruction: "Post-deploy verification DEGRADED: execute <service>-rollback (or ngpowers release rollback; base-release-rollback is a dry-run stub only) and open an incident."

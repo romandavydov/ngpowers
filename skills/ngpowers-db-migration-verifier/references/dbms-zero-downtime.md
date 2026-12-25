@@ -70,7 +70,7 @@ Load this reference **ONLY** for the target DBMS before approving engine-specifi
 
 ## 4. SQLite (3.37–3.55+)
 
-- **Transactional DDL & 12-step table rebuild:** SQLite DDL is transactional, but column type changes, constraint additions, and unsupported drops require the 12-step rebuild:
+- **Transactional DDL & 12-step table rebuild:** SQLite DDL is transactional, but column type changes and unsupported drops require the 12-step rebuild (on **SQLite 3.53.1+**, adding `NOT NULL`/`CHECK` constraints without full rebuild may be supported — verify runtime version per `ngpowers-sql/references/sqlite.md`):
   1. `PRAGMA foreign_keys = OFF;`
   2. `BEGIN TRANSACTION;`
   3. Create `new_table` (with `STRICT` where established) and copy rows from `old_table`.

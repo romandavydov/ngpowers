@@ -249,6 +249,12 @@ class TestTriageDB(unittest.TestCase):
             mysql_issues = analyze_migration_file(str(mysql_bad), dialect="mysql")
             self.assertTrue(any(i["severity"] == "HIGH" and "ADD COLUMN IF NOT EXISTS" in i["statement"] for i in mysql_issues), mysql_issues)
 
+            # Unified --dir flag works identically to positional target_dir
+            proc_dir = self._run_cli("--dir", str(mig_dir), "--dialect", "mysql", "--json")
+            self.assertEqual(proc_dir.returncode, 1, proc_dir.stdout + proc_dir.stderr)
+            payload_dir = json.loads(proc_dir.stdout)
+            self.assertEqual(payload_dir["status"], "unsafe_migrations")
+
             sqlite_clean = mig_dir / "012_sqlite_clean.up.sql"
             sqlite_clean.write_text(
                 "PRAGMA foreign_keys = ON;\n"

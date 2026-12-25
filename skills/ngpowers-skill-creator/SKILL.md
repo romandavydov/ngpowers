@@ -27,9 +27,9 @@ Scaffold, author or edit, and validate NGPowers skills (`SKILL.md`, `references/
 
 2. **Scaffold (`SKILL.md` + `references/` + `assets/`):**
    ```bash
-   ngpowers init-skill <skill-name> --path skills
+   ngpowers init-skill <skill-name> --path skills [--author "Name <email>"]
    ```
-   Delete unused scaffolded placeholder files (`api_reference.md` under `references/`, `example_asset.txt` under `assets/`) before validation.
+   Replace placeholder `metadata.author` / add `license: MIT` (`SPEC-009`), and delete unused scaffolded placeholder files (`api_reference.md` under `references/`, `example_asset.txt` under `assets/`) before validation.
 
 3. **Author with Context Deduplication & Budgets:**
    - Write `SKILL.md` and `references/` in concise **English** (`MUST` / `MUST NOT`); add 2–4 compact Russian triggers in `description` when helpful for Russian prompts.

@@ -68,6 +68,16 @@ class TestACPGate(unittest.TestCase):
         allowed = acp_gate.evaluate_acp_action("ops", "read_logs", "svc", target_env="stage", project_root=self.proj)
         self.assertEqual(allowed["decision"], "ALLOW")
 
+        # restore_kill_switch rejects empty and automated agent identities
+        acp_gate.revoke_kill_switch(scope="stage", reason="Freeze2", revoked_by="lead", project_root=self.proj)
+        bad_empty = acp_gate.restore_kill_switch(scope="stage", restored_by="   ", project_root=self.proj)
+        self.assertEqual(bad_empty["status"], "error")
+        bad_agent = acp_gate.restore_kill_switch(scope="stage", restored_by="agent", project_root=self.proj)
+        self.assertEqual(bad_agent["status"], "error")
+        self.assertIsNotNone(acp_gate.is_kill_switch_active(scope="ops", target_env="stage", project_root=self.proj))
+        ok_human = acp_gate.restore_kill_switch(scope="stage", restored_by="lead", project_root=self.proj)
+        self.assertEqual(ok_human["status"], "restored")
+
     def test_autonomy_boundaries_hitl_rollback_and_prod_irreversible(self):
         self._write_pslc_config(
             "    dev_auto:\n"
@@ -323,6 +333,10 @@ class TestACPGate(unittest.TestCase):
             self.assertIn("Manual emergency revoke", out)
 
             code, out = _run_cli(["restore", "--scope", "global"])
+            self.assertEqual(code, 1)
+            self.assertIn('"status": "error"', out)
+
+            code, out = _run_cli(["restore", "--scope", "global", "--approver", "alice"])
             self.assertEqual(code, 0)
             self.assertIn('"status": "restored"', out)
 

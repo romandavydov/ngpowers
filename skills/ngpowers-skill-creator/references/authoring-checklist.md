@@ -31,6 +31,7 @@ Use this reference to structure new skills without duplicating global workspace 
 - Describe forbidden command patterns conceptually rather than writing literal shell-pipe or package-runner snippets in `MUST NOT` prose, because external scanners (`SkillSpector`, `cisco-skill-scanner`) flag literal matches regardless of negation context.
 - Avoid backticked placeholder paths starting with `references/` or `assets/` for files that do not exist inside the skill directory, because native `ERR-001` validates inline resource paths as real local references.
 - Avoid literal credential dotfile names (e.g., home/rc/env credential files) and static secret env-var names in `SKILL.md`/`references/` prose to prevent external scanner false positives (`SkillSpector EXT-SP-PE3`); refer generically to "project package-manager config" or "static publish tokens".
+- Avoid syntax in referenced Markdown files that triggers `SkillSpector` bounded shell-parser degradation (`EXT-SP-AE1` / `static_parse_limit`): nested triple-backtick meta-examples, JS/TS backtick template literals with dollar-brace interpolation (use `[...].join("")` in snippets), Rust lifetime apostrophes inside inline code (write `std::borrow::Cow` instead of a single-quoted lifetime parameter), and Unix command-wrapper names (such as the time-limit utility) inside flow-style YAML lists.
 
 ## 4. Pre-Save Self-Check
 
@@ -40,4 +41,6 @@ Use this reference to structure new skills without duplicating global workspace 
 - [ ] Zero duplication of global `AGENTS.md` / `rules/ngpowers/RULES.md` directives (language, generic SOLID/KISS, standard git rules).
 - [ ] Zero unresolved `TODO` placeholders; all relative Markdown links resolve (no orphan `references/` files); conditional cues attached to any profile-scoped role/skill references.
 - [ ] Failure modes, missing inputs, forbidden actions, output bounds, and 3 eval prompts (positive, negative, failure) are specified.
+- [ ] Explicit edge-case/guardrail prose (`SPEC-006`), standard subdirs only (`references/`, `assets/`; `SPEC-012`), no files `> 10 MB` (`SPEC-010`), no non-portable `.ngpowers/skills/<other>/...` paths (`ERR-006`), and no unsafe Go `http.ListenAndServe(..., nil)` examples (`SEC-008`).
+- [ ] `metadata.author` placeholder replaced and `license:` set (`SPEC-009`); custom frontmatter keys nested under `metadata:`.
 - [ ] Passes `ngpowers quick-validate <skill-dir> --strict` and `ngpowers skill-audit --root . --skill <name> --scanners auto` (plus `--update-lock` / `--verify-lock` for shipped NGPowers skills).

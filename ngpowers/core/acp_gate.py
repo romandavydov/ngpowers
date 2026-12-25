@@ -144,7 +144,7 @@ def main() -> None:
     parser.add_argument("--rollback-plan", default="", help="Documented rollback plan")
     parser.add_argument("--reasoning", default="", help="Short reasoning summary for ACP audit")
     parser.add_argument("--token", default="", help="HITL token for approve")
-    parser.add_argument("--approver", default="human", help="Approver identity")
+    parser.add_argument("--approver", default="", help="Approver identity (required for approve/restore)")
     parser.add_argument("--action-id", default="", help="Action ID for verify")
     parser.add_argument("--verify-cmd", default="", help="Command for post-action verification")
     parser.add_argument("--scope", default="global", help="Kill-switch scope")
@@ -167,7 +167,7 @@ def main() -> None:
     elif args.action == "verify":
         res = post_action_verify(args.action_id, verify_cmd=args.verify_cmd or None)
     elif args.action == "revoke":
-        res = revoke_kill_switch(args.scope, args.reason or "Manual emergency revoke", args.approver)
+        res = revoke_kill_switch(args.scope, args.reason or "Manual emergency revoke", args.approver or "human")
     elif args.action == "restore":
         res = restore_kill_switch(args.scope, restored_by=args.approver)
     else:

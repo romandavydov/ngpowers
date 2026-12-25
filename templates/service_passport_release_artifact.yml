@@ -37,4 +37,5 @@ disaster_recovery:
   rpo_minutes: null
   rto_minutes: null
 
-sunset_plan_ref: ""
+# Omit when unused — explicit empty string "" clears any existing sunset_plan_ref in state.db
+# sunset_plan_ref: "docs/sunset.md"

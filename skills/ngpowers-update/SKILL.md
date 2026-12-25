@@ -47,7 +47,7 @@ Keep every audit step read-only by default. **MUST** obtain explicit user confir
   ngpowers diagnose --json
   git worktree prune --dry-run --verbose
   ```
-- **MUST NOT** run `ngpowers diagnose --fix-all` or `git worktree prune` automatically: `--fix-all` invokes `worktree remove --force` / `shutil.rmtree` on `ARCHIVED_WORKTREE_DIRTY` and `ORPHAN_WORKTREE_DIR` and deletes `ORPHAN_DB_RECORD` rows from `state.db`.
+- **MUST NOT** run `ngpowers diagnose --fix-all` or `git worktree prune` automatically: without `--force`, `--fix-all` skips dirty/locked Git worktrees (and `ORPHAN_WORKTREE_DIR` when `db_exists: false`), but still deletes clean unlocked orphan worktrees, plain non-Git orphan dirs, and `ORPHAN_DB_RECORD` rows from `state.db` (passing `--force` removes dirty/locked ones).
 - Report detected anomalies (`BLOCKING_ERROR`, `ABANDONED_USER`, `DESYNC`) and delegate remediation to [ngpowers-diagnostics](../ngpowers-diagnostics/SKILL.md) or ask for explicit confirmation.
 
 ### 4. Security Tooling, Hooks & Skill Integrity Check

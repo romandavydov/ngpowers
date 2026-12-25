@@ -48,7 +48,7 @@ Inspect `pyproject.toml`, `uv.lock`, `pylock.toml`, `poetry.lock`, `requirements
 ## 3. Token-Efficient Verification Loop (Verify-Before-Claim)
 
 Run checks inside the project environment via NGPowers wrappers:
-1. **Large `.py` files (`> 300` lines):** Inspect via `ngpowers repo-skeletonizer <path>` before reading full source.
+1. **Large `.py` files (`> 300` lines):** Inspect via `ngpowers code-map <path>` *(alias: `repo-skeletonizer`)* before reading full source.
 2. **Fast syntax gate:** `ngpowers fast-lint <file.py>` *(in-process `ast.parse`, zero `.pyc` side effects)*.
 3. **Lint & format:** `ngpowers triage-python lint` and `ngpowers triage-python format` *(or `ruff check .` and `ruff format --check .`)*.
 4. **Typecheck:** `ngpowers triage-python check` *(auto-selects configured `ty` / `pyrefly` / `mypy` / `pyright`)*.

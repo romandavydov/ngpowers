@@ -17,6 +17,7 @@ nodes:
     streams_from: "task_streams"
     default_model_tier: "inherit"
     join_policy: "all_done"
+    on_contract_change: "intent_and_plan"
     on_success: "verify_parallel"
   verify_parallel:
     type: "parallel_fanout"

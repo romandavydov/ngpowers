@@ -1,6 +1,6 @@
 {
   "taskId": "TASK-101",
-  "verdict": "PASS",
+  "verdict": "PASSED",
   "executionTier": "L1_PR",
   "e2eHygiene": {
     "newE2E": 0,
@@ -13,8 +13,17 @@
     "coverageSource": "measured",
     "honestyViolations": 0,
     "diffMutationScorePct": 82.0,
-    "traceabilityPassed": true
+    "traceabilityPassed": true,
+    "contractDiffPassed": true
   },
+  "gates": {
+    "testHonesty": true,
+    "diffCoverage": true,
+    "traceability": true,
+    "contractDiff": true
+  },
+  "flakyCandidates": [],
+  "blockers": [],
   "serviceCoverage": {
     "directCovered": ["orders", "web"],
     "transitiveOnly": ["billing"]

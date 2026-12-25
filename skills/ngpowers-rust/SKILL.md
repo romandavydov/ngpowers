@@ -1,6 +1,6 @@
 ---
 name: ngpowers-rust
-description: 'Rust standard for services, crates, and CLI (Edition 2024, Tokio/Axum, ownership, triage-rust). Use for .rs or Cargo.toml edits. Triggers: rust, cargo, раст.'
+description: 'Rust standard for services, crates, and CLI (Edition 2024, Tokio/Axum, ownership, triage-rust). Use for .rs or Cargo.toml edits. Triggers: rust, cargo, язык rust.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -44,7 +44,7 @@ Organize multi-module projects as a **Cargo Workspace** (**Edition 2024**, `reso
 3. **`crates/<domain>-app` / `<domain>-services` (Application / Use Cases):**
    - Orchestrate workflows and FSMs using narrow ISP traits: static dispatch `<S: EventStore>` / `impl Trait` on hot paths, `Arc<dyn EventStore + Send + Sync>` at composition boundaries.
 4. **`crates/<app>-server` / `<app>-cli` (Transport & Composition):**
-   - Wire DI graph (`main.rs`), mount `axum` routers, spawn background tasks. MUST NOT contain domain formulas.
+   - Wire DI graph (`main.rs`), mount `axum` routers, start bounded Tokio workers. MUST NOT contain domain formulas.
 
 **Make Illegal States Unrepresentable:**
 - Wrap primitives (`String`, `f64`, `u64`) in `#[repr(transparent)]` **Newtypes** validated in `try_new`.
@@ -104,11 +104,11 @@ Every new module MUST include tests:
 Run checks through NGPowers wrappers to avoid raw `cargo` log bloat:
 1. **Fast syntax check after edit:** `ngpowers fast-lint <file.rs>` *(edition-aware `rustfmt` AST check)*
 2. **Fast typecheck:** `ngpowers triage-rust check` *(adds `--workspace` unless `-p`/`--package`/`--manifest-path` is passed)*
-3. **Strict Clippy:** `ngpowers triage-rust lint` *(runs `cargo clippy --all-targets -- -D warnings`; set `NGPOWERS_ISOLATED_TARGET=1` to use `target-clippy`)*
-4. **Tests:** `ngpowers triage-rust test [--with-coverage]` *(runs `cargo-nextest >= 0.9.150` by default unless `NGPOWERS_RUST_NO_NEXTEST=1` or `--doc`; `--with-coverage` writes `.ngpowers/cache/coverage/lcov.info` via `cargo-llvm-cov`)*
+3. **Strict Clippy:** `ngpowers triage-rust lint` *(adds `--workspace` by default and runs `cargo clippy --all-targets -- -D warnings`; set `NGPOWERS_ISOLATED_TARGET=1` to use `target-clippy`)*
+4. **Tests:** `ngpowers triage-rust test [--with-coverage]` *(uses `cargo-nextest` when installed — version not auto-checked by wrapper — unless `NGPOWERS_RUST_NO_NEXTEST=1` or `--doc`; `--with-coverage` writes `.ngpowers/cache/coverage/lcov.info` via `cargo-llvm-cov`)*
 5. **Build:** `ngpowers triage-rust build`
 6. **Dependency CVE audit:** `ngpowers triage-security cargo-audit` *(or `cargo-deny`)*
-7. **Large `.rs` files (> 300 lines):** Run `ngpowers repo-skeletonizer <path>` *(alias of `code-map`)* first, then targeted `read_file`.
+7. **Large `.rs` files (> 300 lines):** Run `ngpowers code-map <path>` *(alias: `repo-skeletonizer`)* first, then targeted `read_file`.
 
 **Lint suppression:**
 - MUST NOT use blanket `#[allow(clippy::all)]` or bare `#[allow(...)]`.

@@ -33,7 +33,7 @@ ngpowers triage-security auto --json
 # Optional explicit git-history secret scan (default gitleaks scans working tree via `gitleaks dir`):
 ngpowers triage-security gitleaks-git --json
 ```
-- Record `executed_scanners`, `missing_scanners`, `scanner_warnings`, and every raw finding to verify against real source code (never blindly copy scanner noise without verification).
+- Record `executed_scanners`, `missing_scanners`, `scanner_warnings`, and every raw finding to verify against real source code (never blindly copy scanner noise before checking real source code).
 - **Scanner supply-chain & network hygiene:** Inspect `scanner_warnings` from `check-tools` / `auto` (avoid compromised `trivy` `v0.69.4`–`v0.69.6` / `trivy-action < v0.35.0` under `CVE-2026-33634`, and upgrade `gitleaks < 8.30.1` under `CVE-2026-63728`). `semgrep --config auto` fetches rules over the network; pass `--semgrep-config <local-path>` or set `security.semgrep_config` in offline/private environments.
 
 ### Phase 1: Attack Surface Mapping, Differential Regressions & Coverage Ledger
@@ -42,10 +42,10 @@ ngpowers security-surface --diff --output-dir .ngpowers/security --json
 # For full-repository audits (not just PR diff):
 ngpowers security-surface --full --output-dir .ngpowers/security --json
 ```
-- **Risk-Adaptive CISO (`security.risk_adaptive: true`):** Inspect `summary.risk_profile` and `summary.recommended_strictness` in `coverage_ledger.json`. Diffs touching `security.high_risk_path_patterns` in `.ngpowers/config.yml` (26 default patterns including `auth`, `iam`, `rbac`, `oauth`, `jwt`, `crypto`, `secret`, `sql`, `k8s`, `terraform`, `.github/workflows`, `trading`, `payment`, `mcp`, `gateway`, `middleware`), `high_risk` attack surface units, or `removed_security_controls` require full **`maximum` (ASVS 5.0 L3 6-phase)**; routine UI/CSS/refactor/docs diffs may use `recommended_strictness` (`balanced`/`minimal`) with `--strictness adaptive` (fails closed back to `maximum` whenever high-risk paths or removed controls exist).
+- **Risk-Adaptive CISO (`security.risk_adaptive: true`):** Inspect `summary.risk_profile` and `summary.recommended_strictness` in `coverage_ledger.json`. Diffs touching `security.high_risk_path_patterns` in `.ngpowers/config.yml` (25 default patterns including `auth`, `iam`, `rbac`, `oauth`, `jwt`, `crypto`, `secret`, `sql`, `k8s`, `terraform`, `.github/workflows`, `trading`, `payment`, `mcp`, `gateway`, `middleware`), `high_risk` attack surface units, or `removed_security_controls` require full **`maximum` (ASVS 5.0 L3 6-phase)**; routine UI/CSS/refactor/docs diffs may pass `--strictness adaptive` to `ngpowers validate-security-audit` (not `triage-security auto`; fails closed back to `maximum` whenever high-risk paths or removed controls exist).
 - Inspect `.ngpowers/security/attack_surface.json` and `.ngpowers/security/coverage_ledger.json`.
 - **Mandatory Differential Check:** Review every entry in `removed_security_controls` (deleted auth, role, owner, tenant, validation, timeout, or `if err != nil` lines in `git diff`).
-- Load the matching stack invariant cards from [`templates/security/INDEX.md`](../../templates/security/INDEX.md) (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`).
+- Load the matching stack invariant cards from [`templates/security/INDEX.md`](../../templates/security/INDEX.md) (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`, plus `sql.md`, `messaging.md`, `caching.md` when SQL/brokers/cache apply).
 
 ### Phase 2: Coverage-Led Semantic Hunting (4 Adversarial Hunters)
 Audit **100% of `high_risk` and `medium_risk` units** in `coverage_ledger.json` (in `maximum`; `100% high_risk` in `balanced`) across all 4 attack classes — spawn parallel subagents when supported, or execute all 4 lenses sequentially in `org_mode=solo`. Read [`references/hunting_playbooks.md`](references/hunting_playbooks.md) before executing this phase.
@@ -71,7 +71,7 @@ Read [`references/fp_check_and_variants.md`](references/fp_check_and_variants.md
 - For **every** `confirmed` vulnerability, search the entire codebase for structurally similar patterns (sibling handlers, other services, similar SQL/HTTP/auth wrappers) and set `variant_search_done: true` only after checking all matches.
 
 ### Phase 5: Negative Security Tests (`[SCN-SEC-*]`)
-- For every `CRITICAL`/`HIGH` STRIDE threat or `confirmed` blocking finding, require a reproducible negative security test referenced in `negative_test_ref` (e.g., User B attempting to access User A's resource asserts `403`/`404`; SSRF to `169.254.169.254` asserts rejection).
+- For every `CRITICAL`/`HIGH` STRIDE threat or `confirmed` blocking finding, require a reproducible negative security test referenced in `negative_test_ref` (e.g., User B attempting to access User A's resource asserts `403`/`404`; SSRF to the cloud IMDS link-local endpoint (`RFC 3927`) asserts rejection).
 
 ### Phase 6: Anti-Rubber-Stamp Deterministic Gate & PO Backlog Sync
 Write `.ngpowers/security/security_audit.json` (schema in [`references/fp_check_and_variants.md`](references/fp_check_and_variants.md)) and validate:
@@ -111,7 +111,7 @@ ngpowers validate-security-audit \
 - **Routing boundaries (delegate when enabled by profile):**
   - 7-pillar codebase health (God-files, coverage, test honesty, architecture, load gaps) -> `ngpowers-audit` *(when enabled)*.
   - General PR quality, maintainability, and diff review -> `ngpowers-code-review` *(when enabled)*.
-  - Go resilience, retries, circuit breakers, and 5-phase graceful shutdown -> `ngpowers-architecture-resilience-audit` *(when enabled)*.
+  - Polyglot resilience (Go, Python, Rust, C#, Frontend/BFF: retries, circuit breakers, timeouts, graceful shutdown) -> `ngpowers-architecture-resilience-audit` *(when enabled)*.
   - Stack-deep scans and rules -> `ngpowers-go-security-scanner` *(when enabled)* and `ngpowers-js-security-scanner` *(when enabled)*.
 
 ---
@@ -120,4 +120,4 @@ ngpowers validate-security-audit \
 - 4-Hunter Playbooks (read before Phase 2): [`references/hunting_playbooks.md`](references/hunting_playbooks.md)
 - Skeptic FP-Check, Variant Analysis & `security_audit.json` Schema (read before Phases 3–6): [`references/fp_check_and_variants.md`](references/fp_check_and_variants.md)
 - OWASP ASVS 5.0 (L3 Default) & Agentic/MCP/Skill Security `ASI01–ASI10` / `AST01–AST10` (read when ASVS 5.0 mapping or LLM/RAG/MCP/`SKILL.md` assets apply): [`references/asvs_and_agentic_security.md`](references/asvs_and_agentic_security.md)
-- Stack-Specific Invariants (7 stacks): [`templates/security/INDEX.md`](../../templates/security/INDEX.md)
+- Stack-Specific Invariants (10 cards): [`templates/security/INDEX.md`](../../templates/security/INDEX.md)

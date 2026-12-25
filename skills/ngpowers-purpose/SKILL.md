@@ -72,4 +72,4 @@ Formulate business goals, out-of-scope boundaries, KPIs, and acceptance criteria
 
 ## Output Contract
 
-Return a bounded summary (`<= 15` lines): `feature_id`, `artifact_dir`, `purpose.md` path, gate results (`check-doc-slop` score, `validate-purpose` status, byte size `<= 8192 B`), any open `[NEEDS CLARIFICATION]` / `TODO(metric):` markers, and recommended next step (`/ngpowers-design` when enabled by profile, or `ngpowers flow advance`).
+Return a bounded summary (`<= 15` lines): `feature_id`, `artifact_dir`, `purpose.md` path, gate results (`check-doc-slop` score, `validate-purpose` status, byte size `<= 8192 B`), any open `[NEEDS CLARIFICATION]` / `TODO(metric):` markers, and recommended next step (`/ngpowers-plan` for `track=lite`; `/ngpowers-design` for `track=full` when enabled by profile, or `ngpowers flow advance`).

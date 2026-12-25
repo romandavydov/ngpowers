@@ -15,7 +15,7 @@ Audit and refine RU/EN documentation (`purpose.md`, `intent_lite.md`, `prd.md`, 
 - **`audit` (default on review/check requests):** Run the linter and rubric, report exact `line:category` findings and score, and **MUST NOT** modify any files.
 - **`rewrite` (when cleaning or polishing existing drafts):**
   1. **Pass 1 (De-slop & Sharpen):** Strip filler openers, calques, канцелярит, binary contrasts, and hollow wrap-ups; replace vague qualifiers with concrete facts/metrics; vary sentence cadence while keeping neutral technical register.
-  2. **Pass 2 (Fact-Safety & Diff Check):** Run `git diff` or `ngpowers check-doc-slop --fact-lock <before> <after> --json` to confirm zero dropped numbers, dates, links, `[SCN-*]` IDs, or modified fenced blocks, and zero hidden Unicode/homoglyphs. Re-run `check-doc-slop`.
+  2. **Pass 2 (Fact-Safety & Diff Check):** Run **both** `git diff` and `ngpowers check-doc-slop --fact-lock <before> <after> --json` to confirm zero dropped numbers, dates, URLs, `[SCN-*]` IDs, or modified fenced blocks, and zero hidden Unicode/homoglyphs (also verify YAML frontmatter, inline code, relative links, and `[DEPRECATED]` tags manually in `git diff`). Re-run `check-doc-slop`.
 
 ## Deterministic Procedure
 

@@ -22,7 +22,7 @@ Audit and shrink JS/CSS bundles in **React SPAs** (Vite 8+/Rolldown, legacy Vite
 Read [references/bundler-configs.md](references/bundler-configs.md) for config templates, legacy bundlers (Vite <=7, Webpack 5/CRA, Next.js Webpack), heavy-library watchlist, or lazy/preload adapters.
 
 - **Vite 8+ (Rolldown):** `@vitejs/devtools-rolldown` or `bundleAnalyzerPlugin` (`rolldown/experimental`, `format: 'md'|'json'`).
-- **Next.js 16.4+ (Turbopack):** `next build --analyze` or `next analyze` (16.1–16.3: `next experimental-analyze`).
+- **Next.js 16.5+ (Turbopack):** `next build --analyze` or `next analyze` (16.1–16.3: `next experimental-analyze`).
 - **Rspack 2.0+:** Rsdoctor 2.0 (`@rsdoctor/rspack-plugin`), Agent CLI (`rsdoctor-data.json`), `rsdoctor-action` CI diff. *(Dropped Webpack and Rspack 1.x.)*
 - **Audit targets:** heaviest initial JS/CSS chunks, accidental static imports, duplicate dependency versions, and circular deps (`npm exec --no -- madge --circular src`).
 - **Default Budgets** *(override via CI / `size-limit` / CWV)*: initial JS `<= 150 KB` gzip (`<= 125 KB` br / `<= 450 KB` raw); route JS `<= 50 KB` gzip. Keep exports, charts, 3D, editors, croppers, and hidden modals out of initial chunks.

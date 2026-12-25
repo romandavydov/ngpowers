@@ -30,9 +30,9 @@ protected_processes:
   - "redis-server"
 
 runbook_refs:
-  - "base-service-restart"
-  - "base-release-rollback"
-  - "base-post-deploy-verify"
+  - "example-service-restart"
+  - "example-service-rollback"
+  - "example-service-verify"
 
 rollback_plan_ref: "docs/runbooks/rollback.md"
 
@@ -47,4 +47,5 @@ disaster_recovery:
   rto_minutes: 30
   backup_verified_at: "2026-11-01"
 
-sunset_plan_ref: ""
+# Omit when unused — explicit empty string "" clears any existing sunset_plan_ref in state.db
+# sunset_plan_ref: "docs/sunset.md"

@@ -102,7 +102,9 @@ if len(items) == 0:
 - **UI:** Run AST mutations only in fast **component tests** (Vitest/Jest/Testing Library).
 
 ### Best
-- Verify UI E2E (Playwright) sensitivity via **network contract mutation** (`page.route`):
+- Verify UI E2E (Playwright) sensitivity via a **temporary local network contract mutation** (`page.route`):
+  > [!WARNING]
+  > **Local experiment only — MUST NOT commit to `*.spec.ts`.** Modifying a business API response via `route.fulfill({ response: resp, json: body })` violates `QA-SEC-09` and fails `ngpowers test-honesty` (`E2E_BUSINESS_API_MOCK_200`, even with `// @fault-injection`). Revert immediately after confirming the E2E test fails.
   ```ts
   // Verify the E2E test catches broken price/status from the API
   await page.route('**/api/v1/checkout/summary', async (route) => {

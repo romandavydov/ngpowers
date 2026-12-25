@@ -1,6 +1,6 @@
 ---
 name: ngpowers-caching
-description: 'Hot-data caching and KV standard for Redis/Valkey, NATS KV, TTL jitter, cache stampede, and distributed locks. Triggers: redis, valkey, nats kv, cache, кэш.'
+description: 'Hot-data caching & KV for Redis/Valkey, NATS JetStream KV (not pub/sub), TTL jitter, locks. Triggers: redis, valkey, nats kv, cache, кэш.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

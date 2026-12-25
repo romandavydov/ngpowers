@@ -336,7 +336,7 @@ def validate_spec_file(
                     rel_path,
                     1,
                     f"service_spec.md is {byte_size} bytes (> 30 KB limit).",
-                    "Split capability details into docs/specs/*.spec.md and generate symbol index via 'ngpowers code-map --component <name>'.",
+                    "Split capability details into specs/*.spec.md (or services/<svc>/specs/*.spec.md) and generate symbol index via 'ngpowers code-map --component <name>'.",
                 )
             )
 
@@ -377,7 +377,7 @@ def validate_all_specs(
             for dp, dns, fns in os.walk(t_abs):
                 dns[:] = [d for d in dns if d not in ignored_spec_dirs]
                 for fn in fns:
-                    if fn == "service_spec.md" or fn.endswith(".spec.md") or fn.endswith(".delta.md"):
+                    if fn in ("service_spec.md", "frontend_spec.md") or fn.endswith(".spec.md") or fn.endswith(".delta.md"):
                         files.append(os.path.join(dp, fn))
     else:
         seen_files = set()
@@ -392,7 +392,7 @@ def validate_all_specs(
             for dp, dns, fns in os.walk(base_dir):
                 dns[:] = [d for d in dns if d not in (ignored_spec_dirs | {"templates"})]
                 for fn in fns:
-                    if fn == "service_spec.md" or fn.endswith(".spec.md") or fn.endswith(".delta.md"):
+                    if fn in ("service_spec.md", "frontend_spec.md") or fn.endswith(".spec.md") or fn.endswith(".delta.md"):
                         _add_spec(os.path.join(dp, fn))
 
         _walk_specs(root)
@@ -405,7 +405,7 @@ def validate_all_specs(
                 cand = comp_spec if os.path.isabs(comp_spec) else os.path.join(comp_abs, comp_spec)
                 if os.path.isfile(cand):
                     base_cand = os.path.basename(cand)
-                    if base_cand == "service_spec.md" or base_cand.endswith((".spec.md", ".delta.md")):
+                    if base_cand in ("service_spec.md", "frontend_spec.md") or base_cand.endswith((".spec.md", ".delta.md")):
                         _add_spec(cand)
             _walk_specs(comp_abs)
 

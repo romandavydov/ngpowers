@@ -1,6 +1,6 @@
 ---
 name: ngpowers-playwright-e2e
-description: 'Playwright TS E2E standards: POM fixtures, ARIA locators, storageState, anti-flake, honest healing. Triggers: playwright e2e, page object, *.spec.ts, автотесты, е2е.'
+description: 'Playwright TS E2E standards (author/heal, not server run): POM, ARIA, storageState, anti-flake. Triggers: playwright, page object, *.spec.ts, тесты e2e.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

@@ -12,14 +12,14 @@ project:
 # --- Profile & Modular Pack Selection (managed by profile_manager.py) ---
 profile:
   install_scope: "project" # project (repo-local .ngpowers/.agents) | global (~/.ngpowers)
-  org_mode: "small_team" # solo | small_team | platform_enabling (controls subagent vs sequential lens & min_bus_factor)
+  org_mode: "small_team" # solo | small_team | platform_enabling (platform_enabling currently matches small_team runtime gates)
   lifecycle_scope: "pdlc" # pdlc (dev only) | pslc (ops only) | e2e (PDLC + PSLC + bridge)
   pdlc_subscope: "all" # discovery (Phases -1..1) | delivery (Phases 2..4) | all
   pdlc_depth: "standard" # lite (fast track) | standard | strict (enforces RFC-2119 & strict gates)
   pslc_autonomy: "R2" # R0 | R1 | R2 | R3 | R4 | R5 (default Ops autonomy ceiling)
   bridge_transport: "local_db" # local_db | file_exchange | spec_store (PDLC <-> PSLC handoff channel)
   mcp_mode: "off" # off (CLI-first default, 0 MCP tools) | resources (read-only MCP resources) | bridge (resources + dynamic CLI bridge)
-  agent_roster: "lean" # lean (<= 4 stack-relevant subagent profiles) | full (all 9 roles)
+  agent_roster: "lean" # lean (4-5 stack-relevant subagent profiles) | full (all 9 roles)
   include_admin_skills: false # true mounts 5 meta/admin skills (bootstrap, skill-creator, update, etc.)
   language: "en" # en (default) | ru | custom locale code — controls artifact language, CLI generators, and default template pack
   stacks: [] # Enabled stack skill packs, e.g. ["go", "rust", "csharp", "frontend", "python", "sql", "messaging", "cache"]
@@ -247,6 +247,7 @@ pslc:
 
 # --- Product Observability & Signal Connectors ---
 observability:
+  configured: false # Set to true automatically by `ngpowers backlog setup` (with connector or --skip-observability)
   timeout_seconds: 10 # HTTP/CLI timeout for observability queries
   default_window: "24h" # Default lookback window (15m, 2h, 24h, 7d, 30d)
   signals_dir: "docs/signals" # Directory for exported/cached signal snapshots

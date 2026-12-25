@@ -51,9 +51,13 @@ Pick a `tier0_critical` or `tier1_high` service and define:
    - Cluster/server runtimes (`kubernetes`, `docker_compose`, `docker_swarm`, `systemd`): native tools (`kubectl`, `docker`, `psql`, `curl`, raw logs/metrics, static runbooks).
    - `release_artifact` / `local_dev` runtimes: tabletop exercise, manual release rollback/checksum verification, and local log inspection.
 3. Capture **TTD**, **TTM** (and **MTTC** for kill-switch drills), plus missing docs or permission gaps.
-4. **Mandatory cleanup** (execute even if the drill aborts or fails):
+4. **Mandatory cleanup (human-only `acp restore`, execute even if the drill aborts or fails):**
+   Ask the accountable human operator to run:
    ```bash
-   ngpowers acp restore --scope stage --json
+   ngpowers acp restore --scope stage --approver <human_name> --json
+   ```
+   Then verify:
+   ```bash
    ngpowers acp status --json
    ```
    Verify `active_kill_switches` contains no leftover drill entry.
@@ -94,7 +98,7 @@ Report the drill result in Markdown with these fields only:
 - **Post-Drill Status:** `overdue_drill`, `manual_task_pct`, `has_task_data`
 
 ## 4. Edge Cases & Failure Handling (Fail-Closed)
-- **Abort condition breached:** stop fault injection immediately -> `ngpowers acp restore --scope stage --json` -> `ngpowers acp status --json` -> record `--outcome failed` (never `passed`) -> list gaps.
+- **Abort condition breached:** stop fault injection immediately -> ask the accountable human to run `ngpowers acp restore --scope stage --approver <human_name> --json` -> verify via `ngpowers acp status --json` -> record `--outcome failed` (never `passed`) -> list gaps.
 - **Non-zero CLI exit or missing `.ngpowers/state.db` / `service_catalog`:** stop and report the exact error; never fabricate compliance status.
 - **ORR visibility:** `ngpowers service orr` emits a non-blocking advisory warning for `tier0_critical`/`tier1_high` services when `overdue_drill: true`; treat `overdue_drill: true` or `quota_met: false` as an operational risk item in sprint planning and ORR reviews.
 
@@ -102,4 +106,5 @@ Report the drill result in Markdown with these fields only:
 - **MUST NOT** inject faults in `prod` without explicit human commander sign-off, change window, steady-state baseline, and abort condition.
 - **MUST NOT** target `protected_processes`, give troubleshooting hints during Phase 2, or record `no_ai_drill` without human confirmation.
 - **MUST NOT** put secrets, tokens, or PII into `--notes`.
-- **Delegate instead (profile-scoped, when enabled):** live `SEV1–SEV4` outages -> `ngpowers-pslc-incident` (when enabled); executable YAML runbooks and general ACP/HITL operations -> `ngpowers-pslc-runbooks` (when enabled); Knowledge Mesh SLA curation -> `ngpowers-pslc-knowledge` (when enabled); Day 0 ORR gate and Day N sunset -> `ngpowers-pslc-service-readiness` (when enabled); Go code resilience audits -> `ngpowers-architecture-resilience-audit` (profile-scoped, when enabled).
+- **MUST NOT** call `ngpowers acp restore` on the agent's own authority or pass agent identities as `--approver`.
+- **Delegate instead (profile-scoped, when enabled):** live `SEV1–SEV4` outages -> `ngpowers-pslc-incident` (when enabled); executable YAML runbooks and general ACP/HITL operations -> `ngpowers-pslc-runbooks` (when enabled); Knowledge Mesh SLA curation -> `ngpowers-pslc-knowledge` (when enabled); Day 0 ORR gate and Day N sunset -> `ngpowers-pslc-service-readiness` (when enabled); polyglot code resilience audits -> `ngpowers-architecture-resilience-audit` (profile-scoped, when enabled).

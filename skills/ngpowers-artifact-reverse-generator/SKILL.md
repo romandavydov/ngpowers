@@ -57,11 +57,11 @@ Follow repository templates so every validator gate passes:
     ngpowers reverse-spec --dir <service_path> --type service --json
     ```
     *(Use `--type frontend` for UI apps and `--lang en|ru` to override `profile.language`. Pass `--force` ONLY with explicit user confirmation. `reverse-spec` writes only `service_spec.md`/`frontend_spec.md` — never `purpose`/`prd`/`task`/`walkthrough` — and caps functions at 25; refine manually.)*
-  - To sync `[ADDED]`/`[MODIFIED]`/`[REMOVED]` Delta Specs from `prd.md` into Section 2 (`## 2. Codebase Topology...`) of an existing `service_spec.md`, run:
+  - To sync `[ADDED]`/`[MODIFIED]`/`[REMOVED]` Delta Specs from `prd.md` into Section 2 (`## 2. Codebase Topology...`) of an existing `service_spec.md` (including `centralized` `specs/<service>/service_spec.md`), run:
     ```bash
-    ngpowers sync-spec --task <feature_id> --service <service_path> --json
+    ngpowers sync-spec --task <feature_id> --service <service_path> --strict --json
     ```
-    *(Or pass `--prd <artifact_dir>/prd.md`; `sync-spec` fails closed if neither `--task` nor `--prd` is supplied.)*
+    *(Or pass `--prd <artifact_dir>/prd.md`. Always verify JSON `status == "success"`, `updated`, and absence of `warning`; `--strict` exits non-zero on warnings, and missing `--task`/`--prd` fails closed with exit `1`.)*
 
 ## Workflow B: Tracker Ticket to Draft SDLC Specs
 
@@ -76,10 +76,10 @@ Follow repository templates so every validator gate passes:
 ngpowers validate-purpose --file <artifact_dir>/purpose.md
 ngpowers validate-prd --file <artifact_dir>/prd.md
 ngpowers validate-plan --file <artifact_dir>/task.md
-ngpowers validate-spec <service_path>/service_spec.md --strict --json
+ngpowers validate-spec <service_path>/<service_spec.md|frontend_spec.md> --strict --json
 ngpowers check-doc-slop --dir <artifact_dir>
 ```
-- Skip `validate-spec` only when no `service_spec.md` was created or modified.
+- Pass `<service_path>/frontend_spec.md` when `--type frontend` was used. Skip `validate-spec` only when no `service_spec.md` or `frontend_spec.md` was created or modified.
 - **MUST NOT** run `ngpowers validate-verify` on uncommitted or retrospective drafts (it requires clean committed+pushed repos and completed QA/CISO handoffs).
 - Keep within size budgets: `purpose.md`, `task.md`, `walkthrough.md` `<= 8 KB`; `prd.md` `<= 18 KB`.
 

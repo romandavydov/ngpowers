@@ -78,7 +78,7 @@ DEVILS_ADVOCATE_RULES = [
     },
     {
         "name": "Skipped Test Marker",
-        "pattern": r"(?i)(t\.Skip|describe\.skip|it\.skip|@unittest\.skip|#\[\s*ignore\b|\[\s*(?:Fact|Theory)\s*\([^\]]*\bSkip\s*=|\[\s*Ignore\s*\()",
+        "pattern": r"(?i)(t\.Skip|describe\.skip|it\.skip|test\.skip|test\.fixme|@unittest\.skip|#\[\s*ignore\b|\[\s*(?:Fact|Theory)\s*\([^\]]*\bSkip\s*=|\[\s*Ignore\s*\()",
         "severity": "medium",
         "desc": "Skipped test marker detected in test files."
     },
@@ -506,6 +506,10 @@ class CodeReviewer:
                         continue
                     if is_test_file and skip_scanner_rules:
                         continue
+                    if is_test_file and rule["name"] == "Skipped Test Marker":
+                        ctx_window = "\n".join(recent_context_lines + [code_line])
+                        if re.search(r"@allow-skip\b", ctx_window, re.IGNORECASE) and re.search(r"[A-Z][A-Z0-9]+-\d+", ctx_window):
+                            continue
                     if re.search(rule["pattern"], code_line):
                         findings.append({
                             "file": current_file,

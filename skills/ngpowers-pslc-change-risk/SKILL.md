@@ -55,14 +55,14 @@ The engine computes a `0–100` score across 6 deterministic factors:
 | :---: | :--- |
 | `0` | Allowed, `--dry-run`, `HEALTHY`, or CI run `triggered` |
 | `1` | `change assess` `RELEASE_FREEZE`, `post-deploy`/`verify-deploy` `DEGRADED`/failed, `release` `DENY`/failed/`timed_out`, or validation/config error |
-| `2` | `HITL` approval required (`WAITING_HITL`) or invalid/expired/replayed `HITL-*` token |
+| `2` | `HITL` approval required (`WAITING_HITL`) or invalid/expired/replayed `HITL-*` token (`runbook`/`incident` use exit `0`/`1` respectively) |
 | `3` | Hard `RELEASE_FREEZE` on `change pre-deploy` or `release promote` (`release rollback` remains allowed) |
 
 ## 3. CI-Agnostic Release Bridge (`ngpowers release`)
 
 Prefer triggering, watching (0 LLM tokens while polling), verifying, and rolling back releases via CI/CD instead of direct prod `kubectl`/SSH or local builds.
 
-**Two-step HITL flow:** (1) invoke `promote`/`rollback` without `--hitl-token` -> if exit `2`, inspect `WAITING_HITL` and `approval_token`; (2) **STOP** for human approval (`ngpowers acp approve --token HITL-... --approver <human_name> --rollback-plan "<plan>" --json`); (3) replay with identical `--service`/`--env`/`--digest`/`--sha` (or `--to`) plus `--hitl-token HITL-...`.
+**Two-step HITL flow:** Note that `change pre-deploy` returns `recommended_mode: "HITL"` (no `approval_token` issued; token scope `(service, env)`), while `release promote`/`rollback` return `WAITING_HITL` with an `approval_token` bound to `(service, env, action, ref)`. (1) Invoke `promote`/`rollback` without `--hitl-token` -> if exit `2`, inspect `WAITING_HITL` and `approval_token`; (2) **STOP** for human approval (`ngpowers acp approve --token HITL-... --approver <human_name> --rollback-plan "<plan>" --json`); (3) replay with identical `--service`/`--env`/`--digest`/`--sha` (or `--to`) plus `--hitl-token HITL-...`.
 
 ```bash
 ngpowers release promote (--service <service_id> | --services <svc1> <svc2>) --env prod --base <target_branch> \

@@ -47,20 +47,20 @@ Execute first. Clean formatting MUST NOT mask missing requirements.
 2. Audit across 4 axes:
    - **A. Correctness, Cleanliness & Stack Hygiene:**
      - Flag logic/concurrency bugs, swallowed errors (`except: pass`, empty `catch`, ignored error returns), dead/commented-out code, unrequested compatibility shims, and God-file growth.
-     - MUST audit every newly added suppression directive (`ngpowers: skip-scanner-rules`, `ngpowers-ignore`, `nolint`, `nosec`): inspect `suppressions` in CLI output and require explicit justification (`has_reason: true`).
+     - MUST audit every newly added suppression directive (`ngpowers: skip-scanner-rules`, `ngpowers-ignore`, `nolint`, `nosec`): inspect `suppressions` in CLI output **and** scan standalone comment lines in `git diff` manually, requiring explicit justification (`has_reason: true`).
      - Apply stack conventions when enabled by profile (`ngpowers-go`, `ngpowers-python`, `ngpowers-rust`, `ngpowers-csharp`, `ngpowers-frontend`, `ngpowers-sql`, `ngpowers-db-migration-verifier`, `ngpowers-playwright-e2e`).
    - **B. Security (Diff-Level CISO Check):**
      - Apply [ngpowers-security-ciso](../ngpowers-security-ciso/SKILL.md) (diff-level checks; escalate deep 4-Hunter audits to `ngpowers-security`) and load stack cards from [security index](../../templates/security/INDEX.md).
-     - Check removed auth/RBAC/tenant guards, hardcoded secrets, SQLi/LDAPi/XSS/SSRF/command injection, disabled TLS verification (`InsecureSkipVerify`, `rejectUnauthorized: false`, `verify=False`, `danger_accept_invalid_certs`), and fail-open exception handling (`OWASP A10:2025`).
+     - Check removed auth/RBAC/tenant guards, hardcoded secrets, SQLi/LDAPi/XSS/SSRF/command injection, disabled TLS verification (`InsecureSkipVerify`, `rejectUnauthorized: false`, Python requests TLS verification disabled, `danger_accept_invalid_certs`), and fail-open exception handling (`OWASP A10:2025`).
      - Check AI/MCP risks (`OWASP LLM Top 10:2026` / `ASI01-ASI10`) when AI/MCP code changes.
      - Invoke stack scanners (`ngpowers-go-security-scanner`, `ngpowers-js-security-scanner`) when enabled by profile.
    - **C. Resilience & Performance:**
      - Verify context/cancellation propagation, explicit network/DB timeouts, absence of resource/goroutine/file leaks, and ordered Graceful Shutdown.
      - Flag C# sync-over-async / `async void` and Rust `unsafe` without `// SAFETY:` or prod `todo!`/`dbg!`.
-     - Apply `ngpowers-architecture-resilience-audit` *(Go microservices, `min_depth: strict`, when enabled by profile)*.
+     - Apply `ngpowers-architecture-resilience-audit` *(polyglot resilience audit, `min_depth: strict`, when enabled by profile)*.
    - **D. Test Coverage & Honesty:**
      - Verify unit/integration tests cover modified logic.
-     - Prohibit skipped tests (`t.Skip`, `describe.skip`, `it.skip`, `@unittest.skip`, `#[ignore]`, `[Fact(Skip=...)]`) and assertionless or mocked-out tests.
+     - Prohibit unjustified skipped tests (`t.Skip`, `describe.skip`, `it.skip`, `test.skip`, `test.fixme`, `@unittest.skip`, `#[ignore]`, `[Fact(Skip=...)]` — allowed only with `// @allow-skip` + tracked defect ID after manual justification audit) and assertionless or mocked-out tests.
      - Defer deep mutation testing (`ngpowers-mutation-testing`, *when enabled by profile*) and coverage gates to `ngpowers-qa`.
 
 ## 4. Edge Cases & Failure Handling (Fail-Closed)

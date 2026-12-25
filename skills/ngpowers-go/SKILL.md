@@ -105,7 +105,7 @@ Run checks via NGPowers triage wrappers:
 - **Lint:** `ngpowers triage-go lint`
 - **Tests:** `ngpowers triage-go test`
 - **Tests with coverage:** `ngpowers triage-go test --with-coverage`
-- **Race & shuffle:** `ngpowers triage-go test -race -shuffle=on ./...` *(avoid passing `--` before Go flags)*
+- **Race & shuffle:** `ngpowers triage-go test -- -race -shuffle=on ./...` *(canonical form matching CLI help; wrapper also accepts flags without `--`)*
 
 **Actual `triage-go` output:**
 - Exit `0`: `{"status": "success"}`.

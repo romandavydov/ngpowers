@@ -42,7 +42,7 @@ MUST run suites/linters via wrappers instead of dumping raw logs:
 - **UI E2E:** `ngpowers triage-qa playwright [--tier pr|release] [--grep "<tags>"] [--workers N] [--path DIR]`
 - **API E2E:** `ngpowers triage-qa api-e2e [--tier pr|release] [--path DIR]`
 - **npm suite:** `ngpowers triage-qa npm [--path DIR]`
-- **Frontend:** `ngpowers triage-frontend build|typecheck|lint`
+- **Frontend:** `ngpowers triage-frontend build|typecheck|lint|test`
 - **Go backend *(when present)*:** `ngpowers triage-qa go-test`, `ngpowers triage-go build|lint|test [--with-coverage]`
 
 Exit `0` returns compact `{"status": "success", ...}`. Exit `1` returns compact JSON with `failed_count` (when parsed) and top 3 errors (`top_failures` / `errors` / `top_errors`). Outputs `> 4096 B` (`context_budget.max_cli_output_bytes`) auto-compact into `.ngpowers/logs/`.
@@ -57,10 +57,10 @@ Read [references/playwright-cli-cheatsheet.md](references/playwright-cli-cheatsh
 ## 4. Quality, Mobile & Security Gates
 
 - **Honesty & suppressions:** Run `ngpowers test-honesty`. MUST NOT delete, comment out, or add unjustified skips (`test.skip`, `test.fixme`, `describe.skip`, `it.skip`, `t.Skip` without defect ID + `// @allow-skip`) or unapproved `eslint-disable` / `nolint`.
-- **Mobile smoke (`<= 375px`):** Zero horizontal overflow; targets `>= 24x24px` (WCAG 2.2 AA SC 2.5.8; `>= 44x44px` recommended for primary mobile controls). Full audit: `ngpowers-ui-ux-brandbook-testing` *(when enabled by profile)*.
+- **Mobile smoke (`<= 375px`):** Zero horizontal overflow; targets `>= 24x24px` AA min (dense toolbars/tables/inline) and `>= 44x44px` standard for primary mobile controls. Full audit: `ngpowers-ui-ux-brandbook-testing` *(when enabled by profile)*.
 - **AppSec & traces:** Follow [QA security invariants](../../templates/security/qa.md). Use `trace: 'retain-on-failure'` (or `'on-first-retry'`), synthetic data only, and never paste unredacted tokens/cookies/`Authorization` from logs, `trace.zip`, or HAR (Playwright does not redact them).
 
 ## 5. Failure Handling & Output Contract
 
 - **Fail-Closed:** On `with-server` error (busy port, unsafe metacharacters, early exit, timeout) or `triage-qa` `status: "blocked"`/`"error"`, STOP, check the log tail, and report `BLOCKED`/`FAIL`. MUST NOT fake passes or bypass gates.
-- **Output Contract:** Summary `<= 200` words, zero raw logs (tiers/commands, pass/fail counts, top 3 failures, `test-honesty`). In Phase 4, run `ngpowers qa-verdict --task <ID> --write`; MUST NOT merge with failing/blocked QA gates (defer merge/archive to `ngpowers-verify`).
+- **Output Contract:** Summary `<= 200` words, zero raw logs (tiers/commands, pass/fail counts, top 3 failures, `test-honesty`). In Phase 4, run `ngpowers qa-verdict --task <ID> [--mutation-json .ngpowers/cache/mutation-diff.json] --write --strict` (inspect `verdict` even without `--strict`); MUST NOT merge with failing/blocked QA gates (defer merge/archive to `ngpowers-verify`).

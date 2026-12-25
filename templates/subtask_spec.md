@@ -52,11 +52,11 @@ external_key: ""
 
 ### 3.1. IN-SCOPE: Allowed Files (`Delta Specs`)
 > *Enforced by `ngpowers validate-delta` to prevent scope creep and merge conflicts.*
-- **[ADDED]** `[path/to/new_file.go](file:///path/to/new_file.go)` — [Module or component purpose]
+- **[ADDED]** `path/to/new_file.go` — [Module or component purpose] *(new files use backticks, not `file:///` links)*
 - **[MODIFIED]** `[path/to/existing_file.go](file:///path/to/existing_file.go)` — [Functions or structs updated]
 
 ### 3.2. Execution Streams (Phase 3)
-- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[backend/SQL files; N/A if unused]`
+- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[backend files; exclude .sql/migrations/ when Stream D is active; N/A if unused]`
 - **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; N/A if unused]`
 - **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[contract/E2E/[SCN-SEC-*] tests for M/L or cross-stack slices]`
 - **`Stream D [ngpowers-dba | --stream dba]`:** `[db/migration files; N/A if unused]`

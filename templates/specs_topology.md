@@ -28,8 +28,8 @@ Level 3: Task Delta Spec (docs/active/<task_id>/<capability>.delta.md)
 
 ## 2. Monorepo / Multi-Service Project
 
-### 2.1. Recommended: Co-located
-Capability specs live directly next to service code, keeping teams autonomous and avoiding Git merge conflicts.
+### 2.1. Recommended: Capability (co-located under each service)
+Capability specs live inside `<service>/specs/*.spec.md` next to service code (`specs.topology: "capability"`). For simple single-file services with no `specs/` subfolder, use `specs.topology: "co-located"` (one `<service>/service_spec.md` per service).
 
 ```text
 <PROJECT_ROOT>/

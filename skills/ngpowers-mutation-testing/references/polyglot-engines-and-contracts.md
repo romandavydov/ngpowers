@@ -8,7 +8,7 @@
 | :--- | :--- | :--- | :--- |
 | **Python (Windows/POSIX, zero-deps)** | `ngpowers mutate` (built-in) | `--diff`, `--staged`, `--since`, `--check-baseline`, `--no-cache` | Cross-platform (no `os.fork()`), AST test narrowing, built-in polyglot wrapper |
 | **Python (POSIX/WSL, pytest)** | `mutmut` (3.8–3.10+) / `cosmic-ray` | Incremental cache | Use `process_isolation = "forkserver"` and `on_dependency_change = "rerun"`; requires POSIX/WSL (no native Windows fork) |
-| **TypeScript / JavaScript** | `StrykerJS` (10.x) | Combine `--since <ref>` + `--incremental` (`stryker-incremental.json`) | Supports Vitest 5+, Jest, Playwright CT; wrapped by `ngpowers mutate --engine ts` via `npx --no-install` |
+| **TypeScript / JavaScript** | `StrykerJS` (10.x) | Combine `--since <ref>` + `--incremental` (`stryker-incremental.json`) | Supports Vitest 5+ (incl. Browser Mode), Jest (`@playwright/experimental-ct-*` removed in Playwright 1.62); wrapped by `ngpowers mutate --engine ts` via `npx --no-install` |
 | **C# / .NET** | `Stryker.NET` (5.x, `dotnet stryker`) | `--since:main`, `--baseline` | Supports Microsoft Testing Platform (MTP) and per-test coverage; wrapped by `ngpowers mutate --engine csharp` |
 | **Rust** | `cargo-mutants` (v27.x) | `--in-diff <patch>` | CLI filters (`--file`, `--exclude`) merge with config; supports `#[mutants::exclude_re("...")]`, `--sharding`, `--cargo-test-arg`, auto-skips `#[tokio::test]`/`#[sqlx::test]`; wrapped by `ngpowers mutate --engine rust` (auto-enables `nextest` and `--profile=mutants`) |
 | **Go** | `gremlins` (v0.10+) | `--diff <ref>` / `.gremlins.yaml` (`unleash.diff`) | `v0.10.0+` adds `--schemata` (build tests once per run instead of per mutant); opt-in in `ngpowers mutate --engine go` via `--go-schemata`, `go_schemata: true`, or `NGPOWERS_GO_SCHEMATA=1` |
@@ -35,7 +35,7 @@
 ### UI E2E Tests (Playwright / Cypress)
 - **Full-frontend AST mutation via UI E2E is an antipattern** (too slow; flaky failures falsely report `KILLED`).
 - **Two-layer approach:**
-  1. **Component Tests** (Vitest + Testing Library / Playwright Component Testing) -> attach `StrykerJS --incremental`.
+  1. **Component Tests** (Vitest + Testing Library / Vitest Browser Mode; `@playwright/experimental-ct-*` was removed in Playwright 1.62) -> attach `StrykerJS --incremental`.
   2. **UI E2E (Playwright)** -> validate via **network response mutation** (`page.route`) and periodic targeted fault seeding on critical paths (login, checkout, form persistence).
 
 ## 3. Verifying Contract Changes

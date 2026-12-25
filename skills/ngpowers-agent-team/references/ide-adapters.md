@@ -37,6 +37,7 @@ In `--scope global`, profiles sync to `$NGPOWERS_HOME/agents/` (and `~/.agents/a
 
 - **Write & Test Roles (`ngpowers-backend-dev`, `ngpowers-frontend-dev`, `ngpowers-dba`, `ngpowers-qa`):**
   `tools: [read_file, edit_file, write_file, run_command, manage_task, search_web]`
+  - *Phase-scoped note for `ngpowers-qa`:* write access is used in Phase 3 (`--stream tests`, Red-TDD). In Phase 4 (`--stream verify`), `ngpowers-qa` operates strictly read-only on source/test files (`--write` / `--report-json` CLI outputs run via `run_command`); dynamic Phase 4 spawns use `EnableWriteTools: false`.
 - **Read-Only / Audit / Review / Discovery Roles (`ngpowers-product-owner`, `ngpowers-analyst`, `ngpowers-architect`, `ngpowers-code-reviewer`, `ngpowers-security`):**
   `tools: [read_file, run_command, manage_task, search_web]` (NO `edit_file`, NO `write_file`).
 

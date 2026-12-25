@@ -127,7 +127,7 @@ To support both monorepos and multi-repo layouts, store component documentation 
 ## 11. TDD Coverage, OWASP Security & Self-Healing
 
 1. **TDD Coverage Gate:** In Phase 4 before merge, run `ngpowers enforce-coverage`. If below 80%, add missing unit tests.
-2. **OWASP & Secret Scan:** Before merge, run `ngpowers owasp-scan`.
+2. **OWASP, Secret Scan & CISO Gate:** Before merge, run `ngpowers security-scan --diff-only --strict` (`owasp-scan` / `PREFILTER_CLEAN` is only a pre-filter, never a full security audit!), `ngpowers security-surface --diff`, and `ngpowers triage-security auto` (`maximum` ASVS L3 on auth/crypto/iam/sql/k8s/trading/AI diffs). Require `[SCN-SEC-*]` negative tests for `CRITICAL`/`HIGH` STRIDE threats and validate CISO reports via `ngpowers validate-security-audit`.
 3. **Self-Healing Loop:** On build/test failures, run `ngpowers self-heal --cmd "<test_command>"`.
 
 ---

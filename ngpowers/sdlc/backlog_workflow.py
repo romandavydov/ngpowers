@@ -773,7 +773,11 @@ def promote_backlog_item(
         project_root=root,
     )
 
-    next_skill = "ngpowers-decompose" if row[6] in ("M", "L") else "ngpowers-purpose"
+    next_skill = (
+        "ngpowers-decompose"
+        if row[6] in ("M", "L")
+        else ("ngpowers-plan" if effective_track == "lite" else "ngpowers-purpose")
+    )
     return {
         "status": "promoted",
         "item_id": item_id,

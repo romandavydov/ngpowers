@@ -499,6 +499,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Target directory to scan for SQL migration files (default: .).",
     )
     parser.add_argument(
+        "--dir",
+        dest="target_dir_opt",
+        default=None,
+        help="Optional target directory flag (alias for positional target_dir).",
+    )
+    parser.add_argument(
         "--dialect",
         choices=VALID_DIALECTS,
         default="auto",
@@ -520,7 +526,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> None:
     parser = _build_parser()
     args = parser.parse_args(argv)
-    triage_db(args.target_dir, fail_on_empty=args.fail_on_empty, dialect=args.dialect)
+    target_dir = args.target_dir_opt if args.target_dir_opt is not None else args.target_dir
+    triage_db(target_dir, fail_on_empty=args.fail_on_empty, dialect=args.dialect)
 
 
 if __name__ == "__main__":

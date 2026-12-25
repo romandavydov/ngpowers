@@ -84,6 +84,6 @@ Prefer NGPowers wrappers over raw MSBuild/Roslyn logs to protect the context win
   - Phase 3 Git/worktree/checklist execution → `ngpowers-coder`
   - Full-repo 7-pillar read-only audit → `ngpowers-audit` *(when enabled)*
   - PR/diff adversarial review → `ngpowers-code-review` *(when enabled)*
-  - Deep ASVS/STRIDE security audit → `ngpowers-security-ciso`
+  - Deep ASVS/STRIDE security audit → `ngpowers-security-ciso` *(when enabled)*
   - SQL queries, indexes, and EF Core Zero-Downtime DDL migrations → `ngpowers-sql` / `ngpowers-db-migration-verifier` *(when enabled)*
   - Stryker.NET diff-first runs and baseline ratchets → `ngpowers-mutation-testing` *(when enabled)*

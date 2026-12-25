@@ -21,19 +21,19 @@ Practical workflow for isolating bugs, goroutine/memory leaks, and concurrency r
 
 ## 2. `pprof` Profiling (CPU, Heap, Goroutines, Leaks, Mutex)
 
-Expose `net/http/pprof` strictly on loopback or an internal admin port (never on public ingress):
+Expose `net/http/pprof` strictly on loopback or an internal admin port using a dedicated `http.NewServeMux()` with explicit timeouts per `GO-SEC-10` (never `http.DefaultServeMux` or public ingress):
 
 ```bash
-curl -s http://127.0.0.1:6060/debug/pprof/heap > heap.prof
+curl -fsS --max-time 15 http://127.0.0.1:6060/debug/pprof/heap > heap.prof
 go tool pprof -top heap.prof
-curl -s "http://127.0.0.1:6060/debug/pprof/profile?seconds=30" > cpu.prof
+curl -fsS --max-time 45 "http://127.0.0.1:6060/debug/pprof/profile?seconds=30" > cpu.prof
 go tool pprof -top cpu.prof
-curl -s "http://127.0.0.1:6060/debug/pprof/goroutine?debug=2" > goroutines.txt
+curl -fsS --max-time 15 "http://127.0.0.1:6060/debug/pprof/goroutine?debug=2" > goroutines.txt
 ```
 
 **Goroutine Leak Profile (Go 1.27+ GA):**
 ```bash
-curl -s http://127.0.0.1:6060/debug/pprof/goroutineleak > leak.prof
+curl -fsS --max-time 15 http://127.0.0.1:6060/debug/pprof/goroutineleak > leak.prof
 go tool pprof -top leak.prof
 ```
 - Detects goroutines permanently blocked on unreachable channels, `sync.Mutex`, or `sync.Cond` (not raw network/syscall I/O). Programmatically: `pprof.Lookup("goroutineleak")` (returns `nil` on Go < 1.27).

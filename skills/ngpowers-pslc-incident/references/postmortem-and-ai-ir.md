@@ -39,7 +39,7 @@ When an incident involves an LLM, autonomous agent, MCP tool, or poisoned operat
 
 1. **Contain First (Blast Radius Cut):**
    - Revoke compromised OAuth/API tokens and active agent sessions immediately.
-   - Activate scoped ACP kill-switch (`ngpowers acp revoke --scope <env|actor|all> --reason "..." --json` — confirm human approval before `--scope all`).
+   - Activate scoped ACP kill-switch (`ngpowers acp revoke --scope <all|local|stage|prod|<actor>> --reason "..." --json` — confirm human approval before `--scope all`).
 2. **Preserve Forensic Artifacts (Treat as Untrusted Evidence):**
    - Capture execution traces, tool-call audit logs (`acp_audit_log`, `audit.jsonl`), prompt/context snapshots, and affected `knowledge_mesh_nodes` IDs.
    - Remember: *the prompt is the cause; the tool call is the crime scene* — inspect executed tool actions first (`ASI01` Goal Hijack, `ASI02` Tool Misuse, `ASI03` Privilege Abuse, `ASI05` Unexpected Code Execution).

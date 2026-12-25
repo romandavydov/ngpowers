@@ -87,7 +87,7 @@ import { test, expect } from '../utils/fixtures';
 
 test('isolated user creation', async ({ page }) => {
   const workerId = process.env.TEST_WORKER_INDEX ?? '0';
-  const testUserEmail = `user_w${workerId}_${randomUUID().slice(0, 8)}@example.local`;
+  const testUserEmail = ['user_w', workerId, '_', randomUUID().slice(0, 8), '@example.local'].join('');
   await page.goto('/users');
   await page.getByRole('button', { name: /create user/i }).click();
   await page.getByLabel('Email').fill(testUserEmail);

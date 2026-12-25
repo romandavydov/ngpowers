@@ -28,7 +28,7 @@ Apply when `frontend` is present in `detected_stacks`.
 - **CISO (`templates/security/js-ts-react.md`):**
   - Zero `dangerouslySetInnerHTML` without strict sanitization, zero `eval()` / `new Function()`, zero secrets in `NEXT_PUBLIC_*` / `VITE_*` client bundles.
   - **BFF Proxies (`app/api/**/route.ts`):** Normalize paths, block `..`/`%2e` traversal, enforce upstream host allowlists (SSRF protection), and verify session/CSRF guards.
-  - Run `ngpowers triage-security npm-audit --dir "<target_path>"` (or `pnpm-audit` / `yarn-audit`, or `triage-security auto --dir "<target_path>" --json`).
+  - Run `ngpowers triage-security npm-audit --dir "<target_path>"` (or `pnpm-audit` / `yarn-audit`, or `triage-security auto --dir "<target_path>" --json`; inspect `missing_scanners` even on `exit 1`). For deep RSC/XSS/supply-chain checks, delegate to `ngpowers-js-security-scanner` *(when enabled by profile)*.
 - **Effect & Memory Hygiene:** `useEffect` subscribing to `WebSocket`, `EventSource`, `addEventListener`, or `setInterval` MUST return a cleanup function.
 - **State & Rendering Perf:** Avoid unnecessary top-level re-renders, unvirtualized huge lists, or un-debounced search fan-out; check `loading`/`empty`/`error`/`success` states and mobile viewport overflow (`<= 375px`).
 - **E2E Coverage:** Cross-check `app/api/**/route.ts` and core user journeys against Playwright `*.spec.ts`.

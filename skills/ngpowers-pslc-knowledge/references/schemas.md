@@ -15,7 +15,7 @@ nodes:
     title: "Redis pool exhaustion"      # required
     file_path: docs/ops/known_error.md  # optional alias: path
     summary: "Cap max_conns and tune idle timeout."
-    tags: [redis, timeout, pool]
+    tags: [redis, conn-pool, saturation]
     review_sla_days: 30                 # optional alias: sla_days (default: 30)
     lineage:
       incident_id: INC-42

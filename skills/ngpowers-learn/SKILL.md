@@ -1,6 +1,6 @@
 ---
 name: ngpowers-learn
-description: 'Retrospective learning: persist corrections, state.db signals, and stale memory via HITL proposals. Triggers: learn, retrospective, save rule, "урок", "ретро".'
+description: 'Retrospective learning: persist corrections, state.db signals, stale memory via HITL. Triggers: learn, retrospective, save rule, "урок", "сохрани правило".'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -43,7 +43,7 @@ Do not use `ngpowers memory-bank` to write lessons or ADRs (it only manages `act
 - Delegate brand-new NGPowers skill scaffolding to `ngpowers-skill-creator` (`when enabled`) / `ngpowers init-skill <name> --path skills`.
 - **Budget Guards:**
   - Rules & Memory Bank: if `learn-context --json` reports `near_budget: true` (`>= 160` lines) or `context-audit --json` warns on `doc_warn_bytes`/`doc_fail_bytes`, `MUST NOT` append blindly — propose condensing or extracting details into a scoped rule or `references/`.
-  - Skills: `SKILL.md` (`<= 180` lines, `description <= 200 B` target) is enforced by `ngpowers quick-validate skills/<name> --strict`.
+  - Skills: `SKILL.md` (`<= 180` lines; `description <= 200 B` target, validator enforces `<= 250 B`) is checked by `ngpowers quick-validate skills/<name> --strict`.
 
 ## Step 4. Mandatory Proposal-First (HITL) & Post-Apply Verification
 

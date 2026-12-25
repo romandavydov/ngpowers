@@ -111,7 +111,7 @@ Before spawning or merging a worktree, verify:
 
 ## Failure Handling & Guardrails
 
-- **Fail-closed on errors:** If `spawn` or `merge*` exits non-zero, **MUST** stop, inspect `ngpowers worktree list` and exact `stderr`, and report the blocker. **MUST NOT** fall back to editing source files directly in the main working tree when `worktrees.mandatory: true`.
+- **Fail-closed on errors:** If `spawn` or `merge*` exits non-zero, **MUST** stop, inspect `ngpowers worktree list` and exact `stderr`, and report the blocker. **MUST NOT** fall back to editing source files directly in the main working tree when `worktrees.mandatory: true` (exceptions: `git.strategy == single_branch` and `hooks.allow_non_worktree_prefixes` / `hooks.allow_non_worktree_exts`).
 - **Junction safety:** **MUST NOT** delete worktrees containing junctions/symlinks via raw `rm -rf` or raw `git worktree remove` (risk of deleting main `.venv`, shared Cargo cache, or root packages). Always use `ngpowers worktree remove` or `prune`.
 - **HITL gate on overrides:** **MUST NOT** pass `--force` to `merge`, `merge-wave`, `merge-streams`, `remove`, or `prune` without explicit human approval.
 - **Secrets & hooks:** **MUST NOT** commit `.env*` secrets or pass flags that bypass Git hooks.

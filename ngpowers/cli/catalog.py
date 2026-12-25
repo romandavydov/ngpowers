@@ -591,7 +591,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="specs",
         summary="Synchronize service living specifications with current repository state",
         module="ngpowers.specs.sync_service_spec",
-        usage="ngpowers sync-spec (--task TASK_ID | --prd PATH) [--service DIR] [--json]",
+        usage="ngpowers sync-spec (--task TASK_ID | --prd PATH) [--service DIR] [--strict] [--json]",
         examples=(
             "ngpowers sync-spec --task TASK-101 --service services/payments",
             "ngpowers sync-spec --prd docs/active/TASK-101_payments/prd.md --service services/payments",
@@ -820,7 +820,7 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="quality",
         summary="Run database migration, schema, and SQL hygiene triage",
         module="ngpowers.quality.triage_db",
-        usage="ngpowers triage-db [target_dir] [--dialect auto|postgres|mysql|sqlite|clickhouse] [--fail-on-empty] [--json]",
+        usage="ngpowers triage-db [target_dir] [--dir DIR] [--dialect auto|postgres|mysql|sqlite|clickhouse] [--fail-on-empty] [--json]",
         examples=(
             "ngpowers triage-db .",
             "ngpowers triage-db db/migrations --dialect postgres --fail-on-empty",

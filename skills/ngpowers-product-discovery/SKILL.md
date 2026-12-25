@@ -1,6 +1,6 @@
 ---
 name: ngpowers-product-discovery
-description: '[Phase -1 / PO] Signals, OST, RICE/WSJF backlog, HITL promote & outcome review. Use before Phase 0. Triggers: product discovery, backlog, дискавери, бэклог.'
+description: '[Phase -1 / PO] Signals, OST, RICE/WSJF backlog, HITL promote & outcome review. Triggers: product discovery, backlog, дискавери, продуктовый бэклог.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -97,7 +97,7 @@ Choose the mode matching the request (or chain Modes 1 -> 2 -> 3 for a full cycl
    ngpowers backlog approve --id <BL-ID> --approver <accountable_human> --json
    ngpowers backlog promote --id <BL-ID> --approver <accountable_human> --json
    ```
-   - `XS/S` -> `item_type=task`, `track=lite`, creates `docs/active/<ID>_<slug>/purpose.md`, sets `recommended_next_skill: ngpowers-purpose`.
+   - `XS/S` -> `item_type=task`, `track=lite`, creates optional `docs/active/<ID>_<slug>/purpose.md`, sets `recommended_next_skill: ngpowers-plan`.
    - `M/L` -> `item_type=epic`, hands off to `ngpowers-decompose` *(when enabled)* (`create-children` links subtasks via `parent_id`).
    - In `pdlc_depth: standard` / `strict`, promoting `unvalidated_hypothesis` blocks under `POL-PROD-001` unless `--allow-experiment` is explicitly confirmed by `accountable_human`.
 

@@ -97,5 +97,5 @@ Report results concisely (`<= 200` words) with:
 
 ## Scope Boundaries
 - Strictly covers Go compiler PGO (`default.pgo` / `-pgo`).
-- Delegate memory/goroutine leak triage and `heap`/`goroutine`/`mutex` profiling to `ngpowers-go` (its debugging and profiling reference).
+- Delegate memory/goroutine leak triage and `heap`/`goroutine`/`mutex` profiling to `ngpowers-go` *(when enabled by profile; debugging and profiling reference)*.
 - Delegate code-level Go performance patterns (`sync.Pool`, allocations, concurrency, I/O, networking) to `ngpowers-go-optimization` *(when enabled by profile)*.

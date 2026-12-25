@@ -369,8 +369,8 @@ def validate_verify(
             qa_verdict = str(latest_qa_payload.get("verdict") or "").strip().upper()
             if qa_verdict:
                 gate_meta["qa_verdict"] = qa_verdict
-                if qa_verdict == "BLOCKED":
-                    issues.append("QA Verdict Handoff blocked: latest QA verdict is BLOCKED.")
+                if qa_verdict in ("BLOCKED", "FAIL", "FAILED"):
+                    issues.append(f"QA Verdict Handoff blocked: latest QA verdict is {qa_verdict}.")
     except Exception as exc:
         print(f"Warning: QA handoff check error: {exc}", file=sys.stderr)
 

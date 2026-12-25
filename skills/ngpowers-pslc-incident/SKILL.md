@@ -1,6 +1,6 @@
 ---
 name: ngpowers-pslc-incident
-description: 'Day 2 incident FSM (SEV1-SEV4), mitigation-first recovery, postmortems, problem clustering, SCN-OPS-*. Triggers: incident, postmortem, outage, инцидент, авария, постмортем.'
+description: 'Day 2 incident FSM (SEV1-SEV4, not read-only log RCA), postmortems, problems, SCN-OPS-*. Triggers: incident, postmortem, outage, инцидент, авария, постмортем.'
 license: MIT
 compatibility: 'Requires ngpowers CLI (incident, problem, hotfix, acp), Python, and initialized .ngpowers/state.db.'
 metadata:
@@ -15,7 +15,7 @@ Read [postmortem-and-ai-ir.md](./references/postmortem-and-ai-ir.md) only when d
 
 ## 1. Preconditions & Autonomy Boundaries
 
-- Requires initialized `.ngpowers/state.db` (`ngpowers doctor`), `pack: pslc`, and a Git repo for emergency `hotfix`.
+- Requires initialized `.ngpowers/state.db` (`ngpowers doctor`), `lifecycle_scope: pslc | e2e`, and a Git repo for emergency `hotfix`.
 - **Autonomy posture:** At `R1` (`pslc-advisory`), run only `open`, `triage`, `--dry-run`, `postmortem` drafts, `list`/`show`, and `problem` queries; escalate `R2+` live mitigations to humans (or `ngpowers-pslc-runbooks` when enabled at `R2+`).
 - **Severity & Mitigation-First Rule:**
 

@@ -68,7 +68,7 @@ Read [`references/schemas.md`](./references/schemas.md) only when authoring `.ng
      --category reliability_risk --summary "Pool exhaustion" --root-cause "No max_conns cap" \
      --files services/orders/handler.py --sla-days 14
    ```
-   Side effects: writes `.ngpowers/docs/active/OPS-<INC>/ops_<inc>.delta.md` (under active docs path), upserts `KM-<INC>`, and emits a `pslc_ops` signal into Product Discovery. **MUST NOT** use `emit-feedback` as a substitute for closing an active incident (use `ngpowers incident close` via `ngpowers-pslc-incident`).
+   Side effects: writes `<docs_active>/OPS-<INC>/ops_<inc>.delta.md` (default `docs/active/OPS-<INC>/ops_<inc>.delta.md`), upserts `KM-<INC>`, and emits a `pslc_ops` signal into Product Discovery. **MUST NOT** use `emit-feedback` as a substitute for closing an active incident (use `ngpowers incident close` via `ngpowers-pslc-incident`).
 3. **Pre-Task Ops Warnings `[R0]`:**
    ```bash
    ngpowers bridge warnings --service orders-api
@@ -113,4 +113,4 @@ Read [`references/schemas.md`](./references/schemas.md) only when authoring `.ng
 - Log compression, connectors, and RCA -> `ngpowers-pslc-triage` (when enabled)
 - No-AI GameDays and manual quotas -> `ngpowers-pslc-drills` (when enabled)
 - Agent rules, skills, Memory Bank / Micro-ADRs -> `ngpowers-learn`
-- Opportunity backlog scoring and triage -> `ngpowers-product-discovery` (when enabled, `pdlc` pack)
+- Opportunity backlog scoring and triage -> `ngpowers-product-discovery` (when enabled, `lifecycle_scope: pdlc | e2e`)

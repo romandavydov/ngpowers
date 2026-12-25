@@ -1,6 +1,6 @@
 ---
 name: ngpowers-pslc-triage
-description: 'Day 2 read-only ops triage and RCA: compress logs, Golden Signals/RED/USE, deploy correlation, runbook match. Triggers: ops triage, RCA, триаж сбоя, разбор инцидента.'
+description: 'Day 2 read-only ops triage & RCA (not active SEV FSM/postmortem): logs, RED/USE, runbook match. Triggers: ops triage, RCA, триаж сбоя, разбор инцидента.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

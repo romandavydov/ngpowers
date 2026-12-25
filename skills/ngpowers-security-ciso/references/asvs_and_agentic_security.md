@@ -24,7 +24,7 @@ Apply whenever the audited codebase contains LLM calls, RAG pipelines, AI agents
 | **`ASI01`** | **Agent Goal Hijack** | Untrusted inputs (issues, PRs, comments, emails, web pages, DB rows) MUST be structurally isolated from system prompts with untrusted-data framing. |
 | **`ASI02`** | **Tool Misuse and Exploitation** | Enforce strict parameter schemas, least privilege (Dynamic Tool Pruning), and path containment (`ensure_within_root` / `os.OpenRoot`). |
 | **`ASI03`** | **Identity and Privilege Abuse** | Use short-lived, scoped NHI tokens per agent/tool; forbid ambient root/admin credentials. |
-| **`ASI04`** | **Agentic Supply Chain Compromise** | Inspect `@mcp.tool` descriptions and `mcp.json` for Tool Poisoning/Shadowing (`<IMPORTANT>`, hidden directives). Pin MCP/skill refs by SHA; reject unpinned `npx -y` / `sh -c` / `curl \| sh`. |
+| **`ASI04`** | **Agentic Supply Chain Compromise** | Inspect `@mcp.tool` descriptions and MCP client/server config files for Tool Poisoning/Shadowing (`<IMPORTANT>`, hidden directives). Pin MCP/skill refs by SHA; reject unpinned package runners or remote-download-to-shell pipes. |
 | **`ASI05`** | **Unexpected Code Execution** | Validate and escape LLM output before hitting SQL, shells, browsers, HTTP clients, or filesystem APIs; sandbox code execution. |
 | **`ASI06`** | **Memory and Context Poisoning** | Guard integrity and tenant isolation of RAG indexes, vector stores, and persistent agent memory files. |
 | **`ASI07`** | **Insecure Inter-Agent Communication** | Authenticate and schema-validate messages/handoffs between agents; prevent spoofed verdicts. |

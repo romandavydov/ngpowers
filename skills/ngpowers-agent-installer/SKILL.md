@@ -1,6 +1,6 @@
 ---
 name: ngpowers-agent-installer
-description: 'Install, reconfigure, update, or uninstall NGPowers (presets, 9 IDEs, hooks, MCP modes). Triggers: install ngpowers, uninstall ngpowers, "установи ngpowers", "настрой ide".'
+description: 'Install, reconfigure, or uninstall NGPowers (presets, 9 IDEs, hooks, MCP; not drift sync). Triggers: init ngpowers, install ngpowers, "инициализируй ngpowers", "установи ngpowers".'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -85,6 +85,6 @@ Return a concise summary (`<= 15` lines) covering:
 - **MUST NOT** overwrite or delete user-owned `.git/hooks/*` or custom IDE skills/plugins.
 - Delegate when enabled:
   - Codebase scan, `CODESTYLE.md`, and living SDD 2.0 specs -> `ngpowers-bootstrap` (when enabled).
-  - Config drift audit, stale worktree pruning, and spec drift checks -> `ngpowers-update` (when enabled).
-  - Broken worktrees or `state.db` desyncs -> `ngpowers-diagnostics` (when enabled).
+  - Config drift audit, read-only worktree/DB health check, and spec drift checks -> `ngpowers-update` (when enabled).
+  - Broken worktrees, stale worktree pruning, or `state.db` desyncs -> `ngpowers-diagnostics` / `ngpowers-worktrees` (when enabled).
   - Day-0 AI-PSLC readiness and runtime onboarding -> `ngpowers pslc onboard --apply` / `ngpowers-pslc-service-readiness` (when enabled).

@@ -1,6 +1,6 @@
 ---
 name: ngpowers-go-security-scanner
-description: 'Go SAST/SCA scanner: gosec, govulncheck, -race triage, and OWASP checks for Go services (no general CISO). Triggers: gosec, govulncheck, безопасность go, аудит go.'
+description: 'Go SAST/SCA scanner: gosec, govulncheck, -race triage, and OWASP checks for Go services (no general CISO). Triggers: gosec, govulncheck, безопасность go, sast go.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -28,7 +28,7 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, mounte
 
 - **Go agent security invariants (`GO-SEC-01`..`GO-SEC-14`):** [`templates/security/go.md`](../../templates/security/go.md) *(MUST load before auditing Go source)*
 - **Go scanner rules (`G701–G707`), `govulncheck` reachability & Go 1.25–1.27 CVE baselines:** [`references/go-scanners-and-triage.md`](references/go-scanners-and-triage.md) *(load when triaging `gosec`/`govulncheck` findings, checking `os.Root` patch floors, or reviewing `#nosec`/`GODEBUG` TLS settings)*
-- **6-Phase Adversarial CISO Pipeline & `security_audit.json` schema:** [`skills/ngpowers-security-ciso/SKILL.md`](../ngpowers-security-ciso/SKILL.md) *(load for full 4-Hunter, Skeptic FP-Check, Variant Analysis, and Anti-Rubber-Stamp gate schema)*
+- **6-Phase Adversarial CISO Pipeline & `security_audit.json` schema:** [ngpowers-security-ciso](../ngpowers-security-ciso/SKILL.md) *(load for full 4-Hunter, Skeptic FP-Check, Variant Analysis, and Anti-Rubber-Stamp gate schema)*
 
 ---
 
@@ -77,7 +77,8 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, mounte
 ## 2. Failure Handling (Fail-Closed)
 
 - **`triage-security auto` exit `0` (`VERIFIED_PREFILTER_CLEAN`):** `semantic_audit_required: true` — semantic review of the coverage ledger is still mandatory.
-- **Exit `1` (`VULNERABILITIES_FOUND` or `error`):** Verify each finding against source/reachability. On Go build/module errors or unparseable output, report `INCOMPLETE_COVERAGE` — NEVER treat as clean.
+- **Exit `1` (`VULNERABILITIES_FOUND` or `error`):** **MUST still inspect `missing_scanners`** (`exit 1` masks `exit 2`). Verify each finding against source/reachability. On Go build/module errors or unparseable output, report `INCOMPLETE_COVERAGE` — NEVER treat as clean.
+- **Anti-rubber-stamp schema:** populate `hunters_executed`, `reviewed_units[].hunters_applied`, and `checked_controls` per `ngpowers-security-ciso/references/fp_check_and_variants.md` when running `validate-security-audit`.
 - **Exit `2` (`INCOMPLETE_COVERAGE`, `scanner_missing`, or `timeout`):** Report `missing_scanners` and blind spots. Under `maximum`, verdict MUST be `INCOMPLETE_COVERAGE` unless an active `POL-SEC-001` risk acceptance exists.
 
 ---

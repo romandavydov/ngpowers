@@ -1,6 +1,6 @@
 ---
 name: ngpowers-messaging
-description: 'Event-driven messaging standard for Kafka, NATS JetStream, Transactional Outbox, DLQ, and idempotent consumers. Triggers: kafka, nats, jetstream, outbox, брокер.'
+description: 'Event-driven messaging for Kafka, NATS JetStream (not KV), Outbox, DLQ, idempotent consumers. Triggers: kafka, nats, jetstream, outbox, брокер.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

@@ -99,6 +99,7 @@ Execute approved work packages in isolated Git Worktrees (`ngpowers-worktrees` *
 - **Delegation Boundaries:**
   - PR / `git diff` review -> `ngpowers-code-review` *(when enabled by profile)*
   - Deep 4-Hunter semantic CISO audit + `ngpowers validate-security-audit` gate -> `ngpowers-security-ciso` *(when enabled by profile)*
-  - Deep Go microservice resilience audit -> `ngpowers-architecture-resilience-audit` *(when enabled by profile)*
+  - Stack-deep security scans -> `ngpowers-go-security-scanner` / `ngpowers-js-security-scanner` *(when enabled by profile)*
+  - Deep polyglot microservice resilience audit (Go, Python, Rust, C#, Frontend/BFF) -> `ngpowers-architecture-resilience-audit` *(when enabled by profile)*
   - Deep SQL Zero-Downtime DDL & `EXPLAIN` review -> `ngpowers-db-migration-verifier` *(when enabled by profile)*
   - Repairing NGPowers worktrees / `state.db` -> `ngpowers-diagnostics` *(when enabled by profile)*

@@ -15,7 +15,7 @@ Always declare explicit bounds when creating or managing buckets:
 - **`TTL`:** Set explicit key-expiration TTL for ephemeral state/leases.
 - **`MaxValueSize` & `MaxBytes`:** Cap per-value size and total bucket storage to prevent unbounded disk growth.
 - **`Replicas` & `Storage`:** Use `Replicas: 3` and `Storage: File` for durable production config/state; use `Memory` only for strictly ephemeral state.
-- **Key naming:** Use dot-separated, tenant-scoped hierarchical keys (e.g., `<service>.<tenant_id>.<key>`) so wildcard `Watch()` filters and NATS subject ACLs map cleanly.
+- **Key naming:** Use dot-separated, tenant-scoped hierarchical keys matching the Redis convention (`<service>.<tenant_id>.<domain>.<entity_id>.v1`; version suffix may be omitted for runtime config flags) so wildcard `Watch()` filters and NATS subject ACLs map cleanly.
 
 ## 3. Concurrency Control (CAS)
 

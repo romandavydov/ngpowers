@@ -1,6 +1,6 @@
 ---
 name: ngpowers-design
-description: '[Phase 1] Design technical prd.md (Delta Specs, C4/flow diagram, API/DB, FSM, STRIDE, QA) and *.delta.md. Triggers: tech design, architecture, спроектируй, архитектура.'
+description: '[Phase 1] Architect-led tech design, ADRs, resilience, *.delta.md (PRD draft via prd-generator). Triggers: tech design, architecture, спроектируй, архитектура.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>

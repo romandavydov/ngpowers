@@ -30,7 +30,7 @@ Trace untrusted data across **all intermediate variables, DTOs, helpers, and sto
    - Check LDAP filters (`ldap.EscapeFilter` + `SizeLimit` / `TimeLimit`).
 2. **SSRF (`CWE-918`):**
    - Any outbound HTTP/webhook/image-fetch/PDF-render call accepting a user-influenced URL, host, or path segment?
-   - String checks like `!strings.Contains(url, "127.0.0.1")` are **BYPASSABLE** (DNS rebinding, IPv6 `[::ffff:127.0.0.1]`, octal/decimal IP, `302` redirect to `169.254.169.254`).
+   - String checks like `!strings.Contains(url, "127.0.0.1")` are **BYPASSABLE** (DNS rebinding, IPv6 `[::ffff:127.0.0.1]`, octal/decimal IP, `302` redirect to the cloud IMDS link-local endpoint (`RFC 3927`)).
    - Require IP validation **post-DNS resolution** (`net.Dialer.Control` / custom transport) + redirect validation + scheme allowlist (`https`/`http`).
 3. **Command Injection & Path Traversal (`CWE-78`, `CWE-22`):**
    - No `shell=True` / `sh -c`; pass argument arrays and `--` before user values (argument injection).

@@ -260,6 +260,20 @@ class TestPhase5QualityGates(unittest.TestCase):
         self.assertEqual(ok["traceability"]["covered"], 1)
         self.assertEqual(ok["qa_verdict"], "PASSED")
 
+        # Manual FAIL verdict must also block validate_verify
+        db = state_db.StateDB(db_p)
+        db.write_handoff(
+            "TASK-500",
+            "ngpowers-qa",
+            "coordinator",
+            "qa_verdict",
+            {"verdict": "FAIL"},
+        )
+        db.close()
+        fail_res = validate_verify.validate_verify("TASK-500", str(repo), db_p)
+        self.assertFalse(fail_res["passed"], fail_res)
+        self.assertIn("FAIL", " ".join(fail_res["issues"]))
+
     def test_policy_engine_emits_pol_qual_001_on_dishonest_test(self):
         repo = self.tmp / "pol_honesty"
         _init_repo(repo, {"tests/test_ok.py": "import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        x = 1\n        self.assertEqual(x, 1)\n"})

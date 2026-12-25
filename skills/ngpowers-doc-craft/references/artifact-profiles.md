@@ -26,7 +26,7 @@ Use the matching profile when auditing or polishing each NGPowers document. Lead
 ## 3. Global Protect-List (Never Rewrite)
 
 1. YAML frontmatter (`--- ... ---`).
-2. Fenced code blocks (```` ```...``` ````) and inline code spans (`` `...` ``).
+2. Fenced code blocks and inline code spans.
 3. Mermaid diagrams and Markdown table alignment rows (`| :--- |`).
 4. Clickable `file:///` and `https://` URLs (relative links in `SKILL.md`), `[ADDED]`/`[MODIFIED]`/`[REMOVED]` prefixes, `[SCN-*]` tags, and RFC-2119 keywords (`MUST`, `MUST NOT`, `SHALL`).
 5. Verified numbers, percentages, latency/coverage metrics, dates, and error codes.

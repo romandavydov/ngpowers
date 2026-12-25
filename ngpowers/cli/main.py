@@ -344,42 +344,67 @@ def run_doctor(
 
     # 8. Product Owner & Observability Readiness (Phase -1)
     try:
-        from ngpowers.sdlc.backlog_engine import setup_product_and_observability
-        po_det = setup_product_and_observability(detect_only=True, project_root=project_root)
-        po_needs = bool(po_det.get("needs_setup"))
-        ctx_exists = bool(po_det.get("product_context_exists"))
-        obs_cfg = bool(po_det.get("observability_configured"))
-        if not po_needs:
-            po_hint = "Product context and observability setup completed."
-            po_action = None
-        elif not ctx_exists:
-            po_hint = (
-                "Run 'ngpowers backlog setup' (or 'ngpowers backlog setup --skip-observability') "
-                "to create docs/product/product_context.md and optional observability."
-            )
-            po_action = (
-                "Product Discovery onboarding pending (docs/product/product_context.md missing). "
-                "Ask user via grill-me and run 'ngpowers backlog setup' (or '--skip-observability')."
-            )
+        profile_yml = os.path.join(project_root, ".ngpowers", "profile.yml")
+        discovery_enabled = True
+        if os.path.isfile(profile_yml):
+            try:
+                import yaml as _yaml
+                with open(profile_yml, "r", encoding="utf-8") as _pf:
+                    prof_data = _yaml.safe_load(_pf) or {}
+                if isinstance(prof_data, dict):
+                    prof_section = prof_data.get("profile") if isinstance(prof_data.get("profile"), dict) else prof_data
+                    lc_scope = str(prof_section.get("lifecycle_scope") or "pdlc").strip().lower()
+                    subscope = str(prof_section.get("pdlc_subscope") or "all").strip().lower()
+                    depth_val = str(prof_section.get("pdlc_depth") or "standard").strip().lower()
+                    if lc_scope == "pslc" or subscope == "delivery" or depth_val == "lite":
+                        discovery_enabled = False
+            except Exception:
+                discovery_enabled = True
+        if not discovery_enabled:
+            checks.append({
+                "check": "product_discovery_readiness",
+                "status": "ok",
+                "skipped": True,
+                "needs_setup": False,
+                "action_hint": "Product discovery not enabled in active profile.",
+            })
         else:
-            po_hint = (
-                "docs/product/product_context.md exists, but observability onboarding is not finalized. "
-                "Configure a connector or run 'ngpowers backlog setup --skip-observability'."
-            )
-            po_action = (
-                "Product Discovery observability onboarding pending (docs/product/product_context.md exists). "
-                "Configure an observability connector or run 'ngpowers backlog setup --skip-observability'."
-            )
-        checks.append({
-            "check": "product_discovery_readiness",
-            "status": "warning" if po_needs else "ok",
-            "product_context_exists": ctx_exists,
-            "observability_configured": obs_cfg,
-            "needs_setup": po_needs,
-            "action_hint": po_hint,
-        })
-        if po_action:
-            agent_actions_required.append(po_action)
+            from ngpowers.sdlc.backlog_engine import setup_product_and_observability
+            po_det = setup_product_and_observability(detect_only=True, project_root=project_root)
+            po_needs = bool(po_det.get("needs_setup"))
+            ctx_exists = bool(po_det.get("product_context_exists"))
+            obs_cfg = bool(po_det.get("observability_configured"))
+            if not po_needs:
+                po_hint = "Product context and observability setup completed."
+                po_action = None
+            elif not ctx_exists:
+                po_hint = (
+                    "Run 'ngpowers backlog setup' (or 'ngpowers backlog setup --skip-observability') "
+                    "to create docs/product/product_context.md and optional observability."
+                )
+                po_action = (
+                    "Product Discovery onboarding pending (docs/product/product_context.md missing). "
+                    "Ask user via grill-me and run 'ngpowers backlog setup' (or '--skip-observability')."
+                )
+            else:
+                po_hint = (
+                    "docs/product/product_context.md exists, but observability onboarding is not finalized. "
+                    "Configure a connector or run 'ngpowers backlog setup --skip-observability'."
+                )
+                po_action = (
+                    "Product Discovery observability onboarding pending (docs/product/product_context.md exists). "
+                    "Configure an observability connector or run 'ngpowers backlog setup --skip-observability'."
+                )
+            checks.append({
+                "check": "product_discovery_readiness",
+                "status": "warning" if po_needs else "ok",
+                "product_context_exists": ctx_exists,
+                "observability_configured": obs_cfg,
+                "needs_setup": po_needs,
+                "action_hint": po_hint,
+            })
+            if po_action:
+                agent_actions_required.append(po_action)
     except Exception:
         pass
 

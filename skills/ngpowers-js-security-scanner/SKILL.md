@@ -1,6 +1,6 @@
 ---
 name: ngpowers-js-security-scanner
-description: 'Audits JS/TS, React, Next.js code and deps (RSC/Server Actions, XSS, auth, SSRF, supply chain) via CISO triage. Triggers: npm audit, xss, безопасность js, аудит фронтенда.'
+description: 'Audits JS/TS, React, Next.js code and deps (XSS, RSC, auth, SSRF, supply chain; no general CISO). Triggers: npm audit, xss, безопасность js, sast js.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -28,7 +28,7 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, mounte
 
 - **JS/TS & React security invariants:** [`templates/security/js-ts-react.md`](../../templates/security/js-ts-react.md) *(MUST load before auditing JS/TS/React/Next.js source)*
 - **Next.js RSC/Cache, CSP/Trusted Types, BFF/DPoP & supply-chain checklist:** [`references/js-nextjs-checks.md`](./references/js-nextjs-checks.md) *(load when auditing Next.js App Router/RSC/Cache, CSP, OAuth BFF/DPoP, or CI/package supply chain)*
-- **6-Phase Adversarial CISO Pipeline & `security_audit.json` schema:** [`skills/ngpowers-security-ciso/SKILL.md`](../ngpowers-security-ciso/SKILL.md) *(load for full 4-Hunter, Skeptic FP-Check, Variant Analysis, and Anti-Rubber-Stamp gate schema)*
+- **6-Phase Adversarial CISO Pipeline & `security_audit.json` schema:** [ngpowers-security-ciso](../ngpowers-security-ciso/SKILL.md) *(load for full 4-Hunter, Skeptic FP-Check, Variant Analysis, and Anti-Rubber-Stamp gate schema)*
 
 ---
 
@@ -74,7 +74,8 @@ Coordinates `ngpowers-security` (`.ngpowers/agents/ngpowers-security.md`, mounte
 ## 2. Failure Handling (Fail-Closed)
 
 - **`triage-security auto` exit `0` (`VERIFIED_PREFILTER_CLEAN`):** `semantic_audit_required: true` — semantic review of the coverage ledger is still mandatory.
-- **Exit `1` (`VULNERABILITIES_FOUND` or `error`):** Verify each advisory against source/reachability. On `ENOLOCK`, offline registry failures, or unparseable audit errors, report `INCOMPLETE_COVERAGE` — NEVER treat as clean.
+- **Exit `1` (`VULNERABILITIES_FOUND` or `error`):** **MUST still inspect `missing_scanners`** (`exit 1` masks `exit 2`). Verify each advisory against source/reachability. On `ENOLOCK`, offline registry failures, or unparseable audit errors, report `INCOMPLETE_COVERAGE` — NEVER treat as clean.
+- **Anti-rubber-stamp schema:** populate `hunters_executed`, `reviewed_units[].hunters_applied`, and `checked_controls` per `ngpowers-security-ciso/references/fp_check_and_variants.md` when running `validate-security-audit`.
 - **Exit `2` (`INCOMPLETE_COVERAGE`, `scanner_missing`, or `timeout`):** Report `missing_scanners` and blind spots. Under `maximum`, verdict MUST be `INCOMPLETE_COVERAGE` unless an active `POL-SEC-001` risk acceptance exists.
 - **`bun.lock`/`bun.lockb` & monorepos:** Rely on `osv-scanner` (and `pnpm-audit`/`yarn-audit` where applicable); if absent, explicitly log the SCA blind spot.
 

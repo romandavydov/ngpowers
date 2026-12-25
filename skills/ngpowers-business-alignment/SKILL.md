@@ -32,7 +32,7 @@ Read-only pre-coding review protocol for `ngpowers-product-owner` or `ngpowers-a
 ## Review Procedure & Evaluation Criteria
 
 ### 1. Load Ground Truth
-1. Read `product.context_file` (North Star Metric, quarterly bets when present, `Anti-Goals`), `purpose.md`, and `prd.md` (or `source_spec`/`task.md` for `epic_slice`/`lite`).
+1. Read `product.context_file` (North Star Metric, quarterly bets when present, `Anti-Goals`), relevant `service_spec.md` / `specs/*.spec.md` (in `capability` topology), `purpose.md`, and `prd.md` (or `source_spec`/`task.md` for `epic_slice`/`lite`).
 2. Check open `ops_feedback_events` and SLO risks only when AI-PSLC / bridge data is enabled or present.
 
 ### 2. Evaluate 4 Pillars
@@ -41,7 +41,7 @@ Read-only pre-coding review protocol for `ngpowers-product-owner` or `ngpowers-a
   - Every requirement and `SCN-*` scenario maps to a concrete user benefit, reliability gain, or measurable KPI (reject vague goals such as "fast" or "better UX").
 - **B. Cross-Artifact Traceability & Scope:**
   - `product.context_file` ↔ `purpose.md`: goals and `Out-of-Scope` align with `Anti-Goals`.
-  - `purpose.md` ↔ `prd.md` / Delta Spec: no orphan gold-plating or untraced scope creep.
+  - `purpose.md` ↔ `prd.md` / Delta Spec ↔ `service_spec.md` / `specs/*.spec.md`: no orphan gold-plating or untraced scope creep.
   - Technical design fits agreed Shape Up Appetite (`XS/S/M/L`) without hidden cross-service coupling.
   - User flows define explicit happy, empty, and error states plus concrete accessibility constraints.
 - **C. Silent-Assumption & Compliance Check:**

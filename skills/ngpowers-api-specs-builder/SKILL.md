@@ -54,7 +54,7 @@ Design, evolve, and validate machine-readable API contracts across any service s
    ```bash
    ngpowers validate-api --diff --base <target_branch> --strict --json
    ```
-   Checks changed OpenAPI/Protobuf/GraphQL contracts for test coverage, `oasdiff breaking` (OpenAPI), and `buf lint` + `buf breaking` (Protobuf when `buf` and `buf.yaml` are present).
+   Checks changed OpenAPI/Protobuf/GraphQL contracts for test coverage, `oasdiff breaking` (OpenAPI), and `buf lint` + `buf breaking` (Protobuf when `buf` and `buf.yaml` are present). *(GraphQL `.graphql`/`.gql` breaking-change diff is not built in — report `NOT_RUN` unless an external GraphQL linter is run.)*
 2. **Optional Heuristic Route Check** (OpenAPI paths vs code handlers; always exits `0`; does not validate `.proto` or full OpenAPI schema syntax):
    ```bash
    ngpowers validate-api --json
@@ -63,7 +63,7 @@ Design, evolve, and validate machine-readable API contracts across any service s
 
 ## 5. Failure Handling (Fail-Closed)
 
-- If `breaking_tool_status` reports `not_installed` or `installed_no_config` for `oasdiff` or `buf`, **MUST** report `NOT_RUN` explicitly — **MUST NOT** claim breaking-change checks passed.
+- If `breaking_tool_status` reports `not_installed` or `installed_no_config` for `oasdiff` or `buf` (or when checking `.graphql`/`.gql` contracts without an external breaking-change linter), **MUST** report `NOT_RUN` explicitly — **MUST NOT** claim breaking-change checks passed.
 - If `validate-api --diff --strict`, `oasdiff`, `buf lint`, or `buf breaking` exits non-zero, **STOP**, report the exact file, symbol, and rule violation, and resolve or version before proceeding.
 - If requirements are missing, ambiguous, or conflict with a frozen contract, **STOP** and ask clarifying questions or escalate `NEEDS_CONTRACT_CHANGE`.
 

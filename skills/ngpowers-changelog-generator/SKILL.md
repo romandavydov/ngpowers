@@ -37,7 +37,7 @@ Transform verified Git commit history into concise, customer-facing changelogs a
    - Surface breaking changes first with concrete migration actions. Rewrite internal jargon into verifiable user impact.
 5. **De-Slop & Verify:**
    - Follow [ngpowers-doc-craft](../ngpowers-doc-craft/SKILL.md) to eliminate filler phrasing and hype adjectives.
-   - When writing to a file, run `ngpowers check-doc-slop --file <path>` (and `--parity` for bilingual EN/RU release docs) and fix prose until `slop_score <= 15` (`<= 25` max).
+   - When writing to a file, run `ngpowers check-doc-slop --file <path> --mode strict --max-score 25` (target `slop_score <= 15`). For bilingual EN/RU `README*`/`docs/` release docs, run `ngpowers check-doc-slop --parity` (enforces `<= 15` strictly; `--parity` does not scan `CHANGELOG*.md`).
 
 ## Security, Privacy & Anti-Injection Guardrails
 

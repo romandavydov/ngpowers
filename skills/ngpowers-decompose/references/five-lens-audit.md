@@ -31,7 +31,7 @@ Defer language-specific idioms to the matching stack skill (`ngpowers-<stack>` *
   - Prevent God-files (> 300–500 LOC): split cohesive handlers/services by sub-domain within the module/package.
 - **Frontend (React / Next.js / Vue / TypeScript):**
   - FSD / Clean UI layering: `pages/app` (routing, SSR/CSR boundary) -> `widgets` -> `features` (actions, forms) -> `entities` (models, cards) -> `shared` (UI kit, API client, hooks).
-  - MUST cover all **4 UI states**: `Loading (Skeleton/Spinner)`, `Empty State`, `Error State (Toast/Inline/Retry)`, `Success/Data State`.
+  - MUST cover **4 Core + 5 Conditional UI states** (`Loading`, `Empty`, `Error`, `Success` + conditional `Submitting`, `Partial/Degraded`, `Forbidden/401`, `Validation/Dirty`, `Offline/Reconnecting` per `test-design-playbook.md`).
   - Keep HTTP calls and state management (Query/Store/Composables/Hooks) out of presentation templates.
 
 ## Lens 5: Team Lead — Delivery Readiness

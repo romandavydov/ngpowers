@@ -55,9 +55,9 @@ Read **ONLY** the reference file matching the target engine before writing engin
 ## 4. Verification, Boundaries & Failure Handling (Fail-Closed)
 
 - **Scope Boundaries:**
-  - For live migration audits, Zero-Downtime DDL, `Down` rollback verification, lock analysis, and `EXPLAIN ANALYZE` gates, delegate to `ngpowers-db-migration-verifier` *(when enabled by profile)*.
+  - For live migration audits, Zero-Downtime DDL, `Down` rollback verification, lock analysis, and `EXPLAIN ANALYZE` gates on SQL engines (PostgreSQL/TimescaleDB, MySQL, SQLite, ClickHouse), delegate to `ngpowers-db-migration-verifier` *(when enabled by profile; ScyllaDB CQL and Typesense alias swaps require manual checks per their references)*.
   - For conceptual domain models, FSMs, and system architecture, follow `ngpowers-design` *(when enabled by profile)*.
-- **Verification:** Run `ngpowers triage-db <dir>` on SQL migration files *(checks destructive DDL, `TRUNCATE`, `VACUUM FULL`, non-concurrent `CREATE INDEX`, `NOT NULL` without `DEFAULT`/`NOT VALID`, and unindexed foreign keys; also run any project-configured linter such as `squawk`, `atlas migrate lint`, or `sqlfluff`)*.
+- **Verification:** Run `ngpowers triage-db --dir <dir> --fail-on-empty --json` (positional `<dir>` also accepted) on SQL migration files *(checks destructive DDL, `TRUNCATE`, `VACUUM FULL`, non-concurrent `CREATE INDEX`, `NOT NULL` without `DEFAULT`/`NOT VALID`, and unindexed foreign keys; without `--fail-on-empty`, empty directories exit `0`; run project-configured linters such as `squawk`, `atlas migrate lint`, or `sqlfluff`)*.
 - **Failure Handling (Fail-Closed):**
   - If target engine or major version cannot be determined from the repository, **STOP** and ask before emitting engine-specific DDL.
   - If no live database engine is available, **MUST NOT** fabricate `EXPLAIN` plans, timings, or row counts - explicitly report the verification gap.

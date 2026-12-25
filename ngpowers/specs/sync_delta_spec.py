@@ -67,11 +67,16 @@ class DeltaSpecSyncer:
             candidates = [
                 os.path.join(self.project_root, "services", service, "service_spec.md"),
                 os.path.join(self.project_root, "apps", service, "service_spec.md"),
+                os.path.join(self.project_root, "specs", service, "service_spec.md"),
                 os.path.join(self.project_root, service, "service_spec.md"),
             ]
             for c in candidates:
                 if os.path.isfile(c):
                     return c
+        elif capability:
+            cand = os.path.join(self.project_root, "specs", f"{capability}.spec.md")
+            if os.path.isfile(cand):
+                return cand
 
         # 3. Standard baseline spec names in project root
         for name in ("service_spec.md", "spec.md", "templates/service_spec.md"):

@@ -52,11 +52,11 @@ external_key: ""
 
 ### 3.1. IN-SCOPE: Разрешенные к созданию и изменению файлы (`Delta Specs`)
 > *Используется гейтом `ngpowers validate-delta` для защиты от Scope Creep и merge-конфликтов.*
-- **[ADDED]** `[путь/к/новому_файлу.go](file:///path/to/new_file.go)` — [Назначение создаваемого модуля/компонента]
+- **[ADDED]** `путь/к/новому_файлу.go` — [Назначение создаваемого модуля/компонента] *(для новых файлов используйте backticks, а не `file:///`)*
 - **[MODIFIED]** `[путь/к/существующему_файлу.go](file:///path/to/existing_file.go)` — [Какие конкретно функции/структуры модифицируются]
 
 ### 3.2. Потоки исполнения (Execution Streams — Фаза 3)
-- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[файлы backend/SQL; N/A если не применимо]`
+- **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[файлы backend; исключите .sql/migrations/ при активном Stream D; N/A если не применимо]`
 - **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[файлы frontend; N/A если не применимо]`
 - **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[файлы контрактных/E2E/[SCN-SEC-*] тестов для M/L или кросс-стек срезов]`
 - **`Stream D [ngpowers-dba | --stream dba]`:** `[файлы миграций БД; N/A если не применимо]`

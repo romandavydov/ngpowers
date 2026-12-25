@@ -9,7 +9,7 @@ Reference for [`ngpowers-rust`](../SKILL.md). Covers allocation control, struct 
 | Scenario | Anti-Pattern (Extra Allocations) | Idiomatic Rust | Why |
 | :--- | :--- | :--- | :--- |
 | Reading string / slice parameter | `fn parse(s: &String, v: &Vec<u8>)` | `fn parse(s: &str, v: &[u8])` | Deref coercion accepts `String`, `&str`, `Box<str>`, arrays, and slices without cloning. |
-| Rarely mutated string (e.g., key normalization) | Always `to_uppercase()` / `String::from` | `Cow<'a, str>` | Zero allocations in 99% of calls when already normalized. |
+| Rarely mutated string (e.g., key normalization) | Always `to_uppercase()` / `String::from` | `std::borrow::Cow` (borrowed `&str` / owned `String`) | Zero allocations in 99% of calls when already normalized. |
 | Immutable ID stored in thousands of structs (`TenantId`, `Topic`) | `String` (24B + heap/copy) or `Arc<String>` (double indirection) | `Arc<str>` or `Box<str>` (or stack-allocated `CompactString` / `[u8; 16]`) | `Arc<str>` stores length and data inline in one heap block; clone is 1 atomic increment. |
 | Immutable buffer after build | `Vec<EventRecord>` (retains excess `capacity`) | `Box<[EventRecord]>` / `Arc<[EventRecord]>` (`vec.into_boxed_slice()`) | Releases trailing capacity and saves 8 bytes per slice. |
 | Hot-path local buffer (<= 8–16 items) | `Vec::new()` per call | `SmallVec<[Entry; 8]>` or stack array | Stays on stack, bypassing the global allocator. |

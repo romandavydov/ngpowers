@@ -1,6 +1,6 @@
 ---
 name: ngpowers-git
-description: 'Config-driven Git workflow: branches, commits, hotfix, fast-track, PR/merge, archival gate. Triggers: git commit, branch, merge, hotfix, fast-track, коммит, ветка, слияние.'
+description: 'Config-driven Git workflow: branches, commits, hotfix, fast-track, PR/merge, archival gate. Triggers: git commit, branch, git merge, hotfix, fast-track, коммит, ветка, слияние.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -54,7 +54,7 @@ Multi-commit branches MUST NOT rely on GitHub or GitLab to auto-populate PR/MR d
 
 ## 3. Git Hooks & Deterministic Gates
 
-Managed hooks run only after installing them via `ngpowers hooks` (`pre-commit` -> `ngpowers pre-commit-gate`, `post-checkout` / `post-merge` -> `ngpowers hydrate-state`). Pass `ngpowers hooks --with-pre-push` to also install `.githooks/pre-push` (`skill-audit` + diff `mutate`).
+Managed hooks run only after installing them via `ngpowers hooks` (`pre-commit` -> `ngpowers pre-commit-gate`, `post-checkout` / `post-merge` -> `ngpowers hydrate-state`). Pass `ngpowers hooks --with-pre-push` to also install `.git/hooks/pre-push` (from framework `.githooks/pre-push` template: `skill-audit` + diff `mutate`).
 
 `ngpowers pre-commit-gate` enforces 6 checks on staged changes:
 1. Open QA defects and security vulnerabilities in `state.db` (plus DB task-phase override of `max_phase`).
@@ -68,7 +68,7 @@ Managed hooks run only after installing them via `ngpowers hooks` (`pre-commit` 
 
 ## 4. Hotfix & Fast-Track Protocols
 
-Both protocols spawn an isolated worktree (honoring `worktrees.workspace_dir` and `--repo-dir`), format the final commit via `git.commit_template` and `tracker.commit_id_policy`, recover the persisted task title from `.ngpowers_task.json` when `--desc` is omitted on close, and merge into the component `target_branch`:
+Both protocols spawn an isolated worktree (honoring `worktrees.workspace_dir` and `--repo-dir`), format the final commit via `git.commit_template` and `tracker.commit_id_policy`, recover the persisted task title from `.ngpowers_task.json` when `--desc` is omitted on close, and integrate with the component `target_branch` (when `git.use_pull_requests: true` and `origin` exists, close pushes the branch in PR mode instead of merging locally):
 
 1. **Hotfix (two-phase emergency fix + auto-postmortem):**
    ```bash

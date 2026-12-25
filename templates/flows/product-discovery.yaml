@@ -1,11 +1,12 @@
 name: "product-discovery"
-version: "2.0"
+version: "3.0"
 description: "Phase -1 Continuous Product Discovery flow: signal ingestion -> OST synthesis -> deterministic scoring -> HITL approval -> PDLC promotion"
 initial_node: "signal_ingestion"
 nodes:
   signal_ingestion:
     type: "deterministic_gate"
     phase: -1
+    board_status: "backlog"
     on_success: "ost_synthesis"
     on_rework:
       target: "signal_ingestion"
@@ -16,6 +17,7 @@ nodes:
     type: "ai_executor"
     skill: "ngpowers-product-discovery"
     phase: -1
+    board_status: "backlog"
     on_success: "backlog_scoring"
     on_rework:
       target: "ost_synthesis"
@@ -25,6 +27,7 @@ nodes:
   backlog_scoring:
     type: "deterministic_gate"
     phase: -1
+    board_status: "proposed"
     on_success: "po_human_approval"
     on_rework:
       target: "ost_synthesis"
@@ -34,6 +37,7 @@ nodes:
   po_human_approval:
     type: "human_gate"
     phase: -1
+    board_status: "waiting_human"
     on_success: "promote_to_pdlc"
     on_rework:
       target: "ost_synthesis"
@@ -43,4 +47,5 @@ nodes:
   promote_to_pdlc:
     type: "deterministic_gate"
     phase: 0
+    board_status: "active"
     on_success: null

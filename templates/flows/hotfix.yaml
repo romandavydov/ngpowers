@@ -1,20 +1,23 @@
 name: "hotfix"
-version: "2.0"
+version: "3.0"
 description: "Emergency production bugfix flow with verification, postmortem, and ops feedback emission"
 initial_node: "spawn_hotfix"
 nodes:
   spawn_hotfix:
     type: "deterministic_gate"
     phase: 3
+    board_status: "in_progress"
     on_success: "patch_and_test"
   patch_and_test:
     type: "ai_executor"
     skill: "ngpowers-coder"
     phase: 3
+    board_status: "in_progress"
     on_success: "hotfix_verify"
   hotfix_verify:
     type: "deterministic_gate"
     phase: 4
+    board_status: "in_review"
     on_success: "merge_and_postmortem"
     on_rework:
       target: "patch_and_test"
@@ -24,4 +27,5 @@ nodes:
   merge_and_postmortem:
     type: "deterministic_gate"
     phase: 4
+    board_status: "completed"
     on_success: null

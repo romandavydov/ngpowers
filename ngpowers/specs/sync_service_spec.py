@@ -76,10 +76,20 @@ def parse_delta_specs_from_prd(prd_path):
         })
     return deltas
 
-def find_service_spec(service_dir):
+def find_service_spec(service_dir, project_root=None):
     spec_path = os.path.join(service_dir, "service_spec.md")
     if os.path.exists(spec_path):
         return spec_path
+    svc_name = os.path.basename(os.path.normpath(service_dir))
+    if svc_name:
+        roots = []
+        if project_root:
+            roots.append(project_root)
+        roots.append(service_dir)
+        for base in roots:
+            cand = os.path.join(base, "specs", svc_name, "service_spec.md")
+            if os.path.exists(cand):
+                return cand
     return None
 
 def _match_topology_line(line: str, file_ref: str) -> bool:
@@ -104,8 +114,8 @@ def _match_topology_line(line: str, file_ref: str) -> bool:
     return False
 
 
-def sync_service_spec(service_dir, deltas):
-    spec_path = find_service_spec(service_dir)
+def sync_service_spec(service_dir, deltas, project_root=None):
+    spec_path = find_service_spec(service_dir, project_root=project_root)
     if not spec_path:
         return {
             "status": "warning",
@@ -201,6 +211,7 @@ def main():
     parser.add_argument("--prd", help="Path to prd.md file")
     parser.add_argument("--service", help="Target service directory")
     parser.add_argument("--db", default=None, help="Path to SQLite database file")
+    parser.add_argument("--strict", action="store_true", help="Exit non-zero if sync returns a warning instead of success")
     parser.add_argument("--json", action="store_true", help="Output JSON (always enabled)")
 
     args = parser.parse_args()
@@ -228,27 +239,47 @@ def main():
     if args.task:
         db = StateDB(resolved_db)
         res = db.get_artifact_dir(args.task)
-        if res.get("status") == "success":
-            task_artifact_dir = os.path.join(project_root, res["artifact_dir"])
-            if not prd_file:
-                cand_prd = os.path.join(task_artifact_dir, "prd.md")
-                if os.path.isfile(cand_prd):
-                    prd_file = cand_prd
+        if res.get("status") != "success":
+            err = {
+                "status": "error",
+                "passed": False,
+                "updated": False,
+                "message": f"Task '{args.task}' not found or has no artifact_dir registered in state.db.",
+            }
+            print(json.dumps(err, indent=2, ensure_ascii=False))
+            sys.exit(1)
+        task_artifact_dir = os.path.join(project_root, res["artifact_dir"])
+        if not prd_file:
+            cand_prd = os.path.join(task_artifact_dir, "prd.md")
+            if os.path.isfile(cand_prd):
+                prd_file = cand_prd
+            else:
+                src_spec = resolve_task_source_spec(task_artifact_dir, project_root=project_root, task_id=args.task, db=db)
+                if src_spec:
+                    prd_file = src_spec if os.path.isabs(src_spec) else os.path.join(project_root, src_spec)
                 else:
-                    src_spec = resolve_task_source_spec(task_artifact_dir, project_root=project_root, task_id=args.task, db=db)
-                    if src_spec:
-                        prd_file = src_spec if os.path.isabs(src_spec) else os.path.join(project_root, src_spec)
-                    else:
-                        prd_file = cand_prd
-            if not service_dir:
-                service_dir = project_root
+                    prd_file = cand_prd
+        if not service_dir:
+            service_dir = project_root
 
     if not service_dir:
         service_dir = project_root
 
+    if args.prd and not os.path.isfile(prd_file):
+        err = {
+            "status": "error",
+            "passed": False,
+            "updated": False,
+            "message": f"PRD file not found: {prd_file}",
+        }
+        print(json.dumps(err, indent=2, ensure_ascii=False))
+        sys.exit(1)
+
     deltas = parse_delta_specs_from_prd(prd_file) if prd_file else []
-    result = sync_service_spec(service_dir, deltas)
+    result = sync_service_spec(service_dir, deltas, project_root=project_root)
     print(json.dumps(result, indent=2, ensure_ascii=False))
+    if args.strict and result.get("status") != "success":
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

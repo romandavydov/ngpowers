@@ -13,7 +13,7 @@
 * **Rollback Strategy:** [Brief rollback steps for code and database changes]
 
 ## Execution Streams (Phase 3)
-* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[backend/migration files; empty if N/A]`
+* **`Stream A [ngpowers-backend-dev | --stream backend]`:** `[backend files; exclude .sql/migrations/ when Stream D is active; empty if N/A]`
 * **`Stream B [ngpowers-frontend-dev | --stream frontend]`:** `[frontend files; empty if N/A]`
 * **`Stream C [ngpowers-qa | --stream tests | Red-TDD]`:** `[contract, integration, E2E, and [SCN-SEC-*] tests against frozen contracts]`
 * **`Stream D [ngpowers-dba | --stream dba]`:** `[db/migration files; empty if N/A]`

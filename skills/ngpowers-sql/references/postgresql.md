@@ -31,5 +31,5 @@ Load this reference ONLY when targeting PostgreSQL. Verify the server major vers
 ## 4. Security, Pooling & Timeouts
 
 - **Multi-tenant RLS:** Enable `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` on tenant-scoped tables. Wrap session/auth lookups in a scalar subquery (`USING (tenant_id = (SELECT current_setting('app.tenant_id', true)::uuid))`) so Postgres evaluates it once per statement instead of per row. Index policy columns.
-- **Timeouts:** Set explicit `SET LOCAL lock_timeout = '3s';` and `SET LOCAL statement_timeout = '30s';` on migrations and bounded workloads.
+- **Timeouts:** Set explicit `SET LOCAL lock_timeout = '3s';` and `SET LOCAL statement_timeout = '30s';` inside transactional migrations (for non-transactional statements like `CREATE INDEX CONCURRENTLY`, use session-scoped `SET` and `RESET` afterwards).
 - **Pooling:** Always run application traffic behind a connection pool (e.g., PgBouncer in transaction mode or bounded app pool). Avoid idle-in-transaction sessions; keep transactions short with zero external HTTP calls inside them.

@@ -1,6 +1,6 @@
 ---
 name: ngpowers-sdlc-analytics
-description: 'Export SDLC feature reports, HTML dashboard, and DORA/SDD/SPOF metrics (JSON/HTML/OTLP). Triggers: sdlc analytics, dora metrics, feature report, аналитика, дашборд.'
+description: 'Export SDLC feature reports, HTML dashboard, and DORA/SDD/SPOF metrics (JSON/HTML/OTLP). Triggers: sdlc analytics, dora metrics, feature report, аналитика, sdlc дашборд.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -76,7 +76,7 @@ Return a concise summary (`<= 200 words`) with clickable `file:///` links (forwa
 ## 4. Edge Cases & Failure Handling
 
 - **Non-zero exit or error JSON:** If any `ngpowers db` or `ngpowers metrics` command exits non-zero or returns `"status": "error"`, **MUST** stop immediately and report the exact error without fabricating a summary.
-- **Empty or partial data:** Check `has_task_data`, `has_deployment_data`, `has_incident_data`, and `has_failed_deploy_recovery_data` (and `completion_rate_percent: null`). When `false` or `null`, **MUST** report `N/A (insufficient data)` rather than `100%` completion or `0%` failures.
+- **Empty or partial data:** Check `has_task_data`, `has_lead_time_data`, `has_deployment_data`, `has_incident_data`, and `has_failed_deploy_recovery_data` (and `completion_rate_percent: null`). When `false` or `null`, **MUST** report `N/A (insufficient data)` rather than `100%` completion or `0%` failures.
 - **False-green gate warning:** `gate_verdict: PASSED` from `ngpowers db report` evaluates open defects and open vulnerabilities in `state.db` only (`gate_scope: defects_and_vulns_only`). When `lifecycle_readiness == "INCOMPLETE_PHASE"`, **MUST** warn that the task has not completed Phase 4 and **MUST NOT** present it as release-ready or a substitute for `ngpowers validate-verify`.
 
 ## 5. Scope Boundaries

@@ -31,9 +31,9 @@ Executes `task.md` items in compliance with project coding standards, parallel s
      ngpowers db get-artifact-dir --task <feature_id>
      ```
    - Verify required artifacts matching `ngpowers validate-coder`:
-     - `track=full`: `purpose.md`, `prd.md`, and `task.md`.
+     - `track=full|feature`: `purpose.md`, `prd.md`, and `task.md`.
      - `track=epic_slice`: `task.md` and `source_spec` (in `task.md` frontmatter / `state.db`); if missing, run `ngpowers activate-subtask --task <feature_id>`.
-     - `track=lite`: `task.md` (`purpose.md` and `prd.md` are skipped).
+     - `track=lite`: `task.md` (`prd.md` is skipped; `purpose.md` is optional if created via `backlog promote`).
      - `track=fast_track|hotfix`: `task.md` optional.
    - Load rules from `.ngpowers/config.yml` and optional `CODESTYLE.md` / `CONVENTIONS.md`.
    - **Shift-Left Security Invariants:** Before writing code, open [templates/security/INDEX.md](../../templates/security/INDEX.md) and load only the matching stack card (`go.md`, `js-ts-react.md`, `python.md`, `rust.md`, `csharp.md`, `devops.md`, `qa.md`, `sql.md`, `messaging.md`, `caching.md`) to enforce parameterized SQL, tenant/owner filtering, fail-closed errors, timeouts, SSRF IP checks, and `[SCN-SEC-*]` negative tests.
@@ -101,7 +101,7 @@ Executes `task.md` items in compliance with project coding standards, parallel s
 - **`db get-artifact-dir` failure / missing `task.md` or `source_spec`:** **STOP** before editing; route to prior phases or `ngpowers activate-subtask --task <feature_id>`.
 - **`worktree spawn` / `dispatch prepare` / `merge-streams` / `validate-delta` / `validate-coder` non-zero exit:** **STOP**, surface exact stderr, inspect `ngpowers worktree list`; **MUST NOT** fall back to editing the main working tree when `worktrees.mandatory: true`.
 - **Missing optional `CODESTYLE.md` / `CONVENTIONS.md` / stack security card:** Note the gap explicitly and apply repository conventions plus the universal gate in `templates/security/INDEX.md`.
-- **`NEEDS_CONTRACT_CHANGE`:** Pause sibling streams, run `ngpowers dispatch prepare --task <feature_id> --role ngpowers-architect --mode contract-sync --json` *(spawn via `define_subagent` if unmounted)*, get explicit spec/user approval, then re-dispatch impacted streams.
+- **`NEEDS_CONTRACT_CHANGE`:** Pause sibling streams, run `ngpowers flow advance --run <RUN-ID> --status needs_contract_change --summary "..."` (when running inside a flow so `on_contract_change` triggers `human_gate`) and `ngpowers dispatch prepare --task <feature_id> --role ngpowers-architect --mode contract-sync --json` *(spawn via `define_subagent` if unmounted)*, get explicit spec/user approval, then re-dispatch impacted streams.
 - **Routing Boundaries *(profile-scoped)*:** end-to-end multi-phase or epic DAG execution -> `ngpowers-run` *(when enabled)*; Phase 2 planning -> `ngpowers-plan` *(when enabled)*; Phase 4 verification/review/archival -> `ngpowers-verify` *(when enabled)*; standalone diff/PR review -> `ngpowers-code-review` *(when enabled)*.
 - **Output Contract:** Return active worktree/stream branch, modified files, targeted build/lint/test results, `service_spec.md` sync status, logged defects (if any), `dispatch complete` handoff summary (`<= 200` words, `--commit`, `--changed-files`, `--checks-json`), and `ngpowers validate-coder` verdict.
 

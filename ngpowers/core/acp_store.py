@@ -91,6 +91,14 @@ def restore_kill_switch(
     project_root: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
+    if not str(restored_by or "").strip():
+        return {"status": "error", "message": "Non-empty approver is required to restore kill-switch."}
+    if is_disallowed_approver(restored_by):
+        return {
+            "status": "error",
+            "message": f"Restorer '{restored_by.strip()}' cannot be an automated agent identity; specify an accountable human.",
+        }
+    clean_restorer = restored_by.strip()
     root = os.path.abspath(project_root or get_project_root())
     norm_scope = _normalize_kill_scope(scope)
     with StateDB(resolve_db_path(db_path, project_root=root)) as db:
@@ -99,8 +107,8 @@ def restore_kill_switch(
             (norm_scope, norm_scope, norm_scope),
             commit=True,
         )
-    append_audit_event("acp_kill_switch_restored", {"scope": norm_scope, "restored_by": restored_by}, project_root=root)
-    return {"status": "restored", "scope": norm_scope}
+    append_audit_event("acp_kill_switch_restored", {"scope": norm_scope, "restored_by": clean_restorer}, project_root=root)
+    return {"status": "restored", "scope": norm_scope, "restored_by": clean_restorer}
 
 
 def _log_acp(

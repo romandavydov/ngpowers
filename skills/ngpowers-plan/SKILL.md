@@ -1,6 +1,6 @@
 ---
 name: ngpowers-plan
-description: '[Phase 2] Build task.md plan with file+symbol steps, streams, and rollback. Triggers: task.md, plan, составь план, чек-лист задач.'
+description: '[Phase 2] Build task.md plan with file+symbol steps, streams, and rollback. Triggers: task.md, task plan, составь план, чек-лист задач.'
 license: MIT
 metadata:
   author: Roman Davydov <roman@ngpowers.dev>
@@ -19,8 +19,8 @@ Produces a bounded, step-by-step implementation checklist in `task.md` (`<= 8 KB
      ```
    - Apply track rules matching `ngpowers validate-plan`:
      - `track=epic_slice`: activate via `ngpowers activate-subtask --task <feature_id>` (creates slim `task.md` referencing `source_spec` without `purpose.md`/`prd.md`).
-     - `track=lite|fast_track|hotfix`: both `purpose.md` and `prd.md` are skipped; include YAML frontmatter (`task_id`, `track`) in `task.md`.
-     - `track=full`: verify `purpose.md` and `prd.md` exist in `<project_root>/<artifact_dir>/`.
+     - `track=lite|fast_track|hotfix`: `prd.md` is skipped (`purpose.md` is optional — may exist if promoted via `backlog promote`); include YAML frontmatter (`task_id`, `track`) in `task.md`.
+     - `track=full|feature`: verify `purpose.md` and `prd.md` exist in `<project_root>/<artifact_dir>/`.
 
 2. **Update State & Memory Bank:**
    - Move task into Phase 2:

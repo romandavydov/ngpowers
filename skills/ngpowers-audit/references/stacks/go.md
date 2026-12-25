@@ -28,7 +28,7 @@ Apply when `go` is present in `detected_stacks`.
 
 ## 2. Pillar 2: Clean Architecture, 5-Stage Shutdown & Contract Parity
 
-### 2.1 Dependency Rule
+### 2.1 Dependency Rule (`->` means "depends on / imports")
 `cmd/<app>` -> `internal/transport|handlers|delivery` -> `internal/usecase|service` -> `internal/repository|storage` -> `internal/domain|model` (pure entities & interfaces, zero ORM/HTTP imports).
 
 ### 2.2 Honest 5-Stage Graceful Shutdown
@@ -50,7 +50,7 @@ Apply when `go` is present in `detected_stacks`.
 
 - **God-file ceiling:** `.go` prod files `<= 400` LOC optimal, `> 600` LOC blocker; `_test.go` `<= 600` optimal, `> 900` blocker. Split monolithic handlers/repositories by domain aggregate (`handlers_orders.go`, `repo_users.go`).
 - **CISO (`templates/security/go.md`):**
-  - Run `ngpowers triage-security gosec --dir "<target_path>"` (taint engine `v2.23+`: `G124` cookies, `G708` SSTI, `G709` deser, `G101` AWS temp keys, `G404` `math/rand`) and `ngpowers triage-security govulncheck --dir "<target_path>"`.
+  - Run `ngpowers triage-security gosec --dir "<target_path>"` and `ngpowers triage-security govulncheck --dir "<target_path>"` (see `ngpowers-go-security-scanner` *(when enabled by profile)* for canonical `gosec v2.30+` / `G701–G707` taint rules). Inspect `missing_scanners` even on `exit 1`.
   - Check compiled Go toolchain version (`go version -m`) because newly patched stdlib CVEs can lag briefly in `vulndb`.
   - Strict JWT `alg` allowlist (no `HS256` fallback on asymmetric keys); fail-closed RBAC; `slices.Clone()` on cached permission slices; explicit dev allowlist (`APP_ENV == "development" || APP_ENV == "test"`, never `!= "production"`).
   - `http.MaxBytesReader` on request bodies; SQL `LIMIT` caps; parameterized SQL; `crypto/rand` for tokens; structured `slog`/`zap` logging. *(Conditional: `\x00` sanitization before PostgreSQL batch inserts; `gormlogger.Warn`, never `Silent`, when using GORM.)*

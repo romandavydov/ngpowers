@@ -60,14 +60,14 @@ Read [runbook-schema-and-acp.md](./references/runbook-schema-and-acp.md) only wh
    ```bash
    ngpowers runbook approve --id dyn-<name> --approver <human_name> --json
    ```
-   Then index the promoted runbook in Knowledge Mesh (`ngpowers knowledge add` or `ngpowers pslc seed-knowledge --apply --json`).
+   Then index the promoted runbook in Knowledge Mesh (`ngpowers knowledge add` or `ngpowers pslc seed-knowledge --json`).
 4. **Canary auto-demotion:** 2 consecutive `verified_failed` or `DENY` rows in `acp_audit_log` dynamically return `DEMOTED_HITL` (not persisted in YAML) with a fresh HITL token scoped to the actual `target_env`.
 5. **Emergency kill-switch:**
    ```bash
    ngpowers acp status --json
-   ngpowers acp revoke --scope <all|env|actor> --reason "Anomaly detected" --json
+   ngpowers acp revoke --scope <all|local|stage|prod|<actor>> --reason "Anomaly detected" --json
    # Human-only restore:
-   ngpowers acp restore --scope <all|env|actor> --approver <human_name> --json
+   ngpowers acp restore --scope <all|local|stage|prod|<actor>> --approver <human_name> --json
    ```
    `runbook list` and `runbook exec --dry-run` remain allowed during an active kill-switch, while live `acp_action` returns `DENY`.
 
