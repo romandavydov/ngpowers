@@ -326,8 +326,8 @@ def _audit_single_pair(
     if en_uris != ru_uris:
         errors.append(f"{en_rel} <-> {ru_rel}: MCP URI mismatch ({sorted(en_uris ^ ru_uris)})")
 
-    en_mcp_tools = set(_MCP_TOOL_RE.findall(en_text))
-    ru_mcp_tools = set(_MCP_TOOL_RE.findall(ru_text))
+    en_mcp_tools = set(_MCP_TOOL_RE.findall(_EXT_URL_RE.sub("", en_text)))
+    ru_mcp_tools = set(_MCP_TOOL_RE.findall(_EXT_URL_RE.sub("", ru_text)))
     if en_mcp_tools != ru_mcp_tools:
         errors.append(f"{en_rel} <-> {ru_rel}: MCP tool name mismatch ({sorted(en_mcp_tools ^ ru_mcp_tools)})")
 

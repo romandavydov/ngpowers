@@ -10,12 +10,15 @@
 [![Docs](https://img.shields.io/badge/Docs-ngpowers.dev%2Fdocs-0EA5E9)](https://ngpowers.dev/docs)
 [![Changelog](https://img.shields.io/badge/Changelog-releases-6366F1)](https://ngpowers.dev/changelog)
 [![llms.txt](https://img.shields.io/badge/Agents-llms.txt-10B981)](https://ngpowers.dev/llms.txt)
+[![Telegram EN](https://img.shields.io/badge/Telegram-EN-26A5E4?logo=telegram&logoColor=white)](https://t.me/ngpowers)
+[![Telegram RU](https://img.shields.io/badge/Telegram-RU-26A5E4?logo=telegram&logoColor=white)](https://t.me/ngpowers_ru)
+[![MAX](https://img.shields.io/badge/MAX-NGPowers-7C3AED)](https://max.ru/channel_ngpowers)
 
 **CLI-first, zero-MCP-by-default engineering harness for spec-driven AI PDLC and AI-PSLC.**
 
 NGPowers turns AI coding agents into deterministic delivery and operations pipelines using isolated Git Worktrees, living delta specs, SQLite (`WAL`) task state, risk-adaptive CISO checks, and executable SRE runbooks. It works across **Cursor**, **Claude Code**, **Google Antigravity (Gemini)**, **Windsurf**, **OpenCode / Codex CLI**, **Qwen**, **VS Code**, and **GigaCode** — scaling from solo repositories (`pdlc-lite`) to multi-repo platforms (`e2e-strict`).
 
-> **Portal:** [ngpowers.dev](https://ngpowers.dev) ([ngpowers.ru](https://ngpowers.ru) mirror) · **Docs:** [ngpowers.dev/docs](https://ngpowers.dev/docs) ([ngpowers.ru/docs](https://ngpowers.ru/docs)) · **Changelog:** [ngpowers.dev/changelog](https://ngpowers.dev/changelog) · **For AI agents:** [ngpowers.dev/llms.txt](https://ngpowers.dev/llms.txt)
+> **Portal:** [ngpowers.dev](https://ngpowers.dev) ([ngpowers.ru](https://ngpowers.ru) mirror) · **Docs:** [ngpowers.dev/docs](https://ngpowers.dev/docs) ([ngpowers.ru/docs](https://ngpowers.ru/docs)) · **Changelog:** [ngpowers.dev/changelog](https://ngpowers.dev/changelog) · **For AI agents:** [ngpowers.dev/llms.txt](https://ngpowers.dev/llms.txt) · **Community:** [Telegram (EN)](https://t.me/ngpowers) · [Telegram (RU)](https://t.me/ngpowers_ru) · [MAX](https://max.ru/channel_ngpowers)
 
 ---
 

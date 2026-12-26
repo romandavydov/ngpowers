@@ -10,12 +10,15 @@
 [![Docs](https://img.shields.io/badge/Docs-ngpowers.dev%2Fdocs-0EA5E9)](https://ngpowers.dev/docs)
 [![Changelog](https://img.shields.io/badge/Changelog-releases-6366F1)](https://ngpowers.dev/changelog)
 [![llms.txt](https://img.shields.io/badge/Agents-llms.txt-10B981)](https://ngpowers.dev/llms.txt)
+[![Telegram EN](https://img.shields.io/badge/Telegram-EN-26A5E4?logo=telegram&logoColor=white)](https://t.me/ngpowers)
+[![Telegram RU](https://img.shields.io/badge/Telegram-RU-26A5E4?logo=telegram&logoColor=white)](https://t.me/ngpowers_ru)
+[![MAX](https://img.shields.io/badge/MAX-NGPowers-7C3AED)](https://max.ru/channel_ngpowers)
 
 **CLI-first, zero-MCP-by-default инженерный харнес для spec-driven AI PDLC и AI-PSLC.**
 
 NGPowers превращает ИИ-агентов разработки в детерминированный конвейер доставки и эксплуатации с изолированными Git Worktrees, живыми delta-спецификациями, состоянием задач в SQLite (`WAL`), риск-адаптивными проверками CISO и исполняемыми SRE-ранбуками. Работает в **Cursor**, **Claude Code**, **Google Antigravity (Gemini)**, **Windsurf**, **OpenCode / Codex CLI**, **Qwen**, **VS Code** и **GigaCode** — масштабируется от solo-репозиториев (`pdlc-lite`) до мультирепо-платформ (`e2e-strict`).
 
-> **Портал:** [ngpowers.dev](https://ngpowers.dev) (зеркало [ngpowers.ru](https://ngpowers.ru)) · **Документация:** [ngpowers.dev/docs](https://ngpowers.dev/docs) ([ngpowers.ru/docs](https://ngpowers.ru/docs)) · **Изменения:** [ngpowers.dev/changelog](https://ngpowers.dev/changelog) · **Для ИИ-агентов:** [ngpowers.dev/llms.txt](https://ngpowers.dev/llms.txt)
+> **Портал:** [ngpowers.dev](https://ngpowers.dev) (зеркало [ngpowers.ru](https://ngpowers.ru)) · **Документация:** [ngpowers.dev/docs](https://ngpowers.dev/docs) ([ngpowers.ru/docs](https://ngpowers.ru/docs)) · **Изменения:** [ngpowers.dev/changelog](https://ngpowers.dev/changelog) · **Для ИИ-агентов:** [ngpowers.dev/llms.txt](https://ngpowers.dev/llms.txt) · **Сообщество:** [Telegram (EN)](https://t.me/ngpowers) · [Telegram (RU)](https://t.me/ngpowers_ru) · [MAX](https://max.ru/channel_ngpowers)
 
 ---
 
