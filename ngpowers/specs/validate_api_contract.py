@@ -16,6 +16,10 @@ import tempfile
 from typing import Any
 
 from ngpowers.core.config import get_project_root
+from ngpowers.specs.api_contract_diff import (
+    _skipped_diff_result,
+    aggregate_contract_diff_targets,
+)
 from ngpowers.specs.api_contract_mock import (
     _extract_openapi_mock,
     _resolve_openapi_ref,
@@ -51,6 +55,7 @@ __all__ = [
     "scan_actual_code_routes",
     "validate_api_contracts",
     "validate_contract_diff",
+    "validate_contract_diff_for_targets",
     "main",
 ]
 
@@ -154,19 +159,6 @@ def _collect_test_corpus(project_root: str) -> str:
                     except OSError:
                         pass
     return "\n".join(chunks)
-
-
-def _skipped_diff_result() -> dict[str, Any]:
-    return {
-        "status": "skipped",
-        "passed": True,
-        "changed_contracts": [],
-        "added_endpoints": [],
-        "untested_endpoints": [],
-        "breaking_changes": [],
-        "lint_errors": [],
-        "breaking_tool_status": {},
-    }
 
 
 def _collect_changed_contract_lines(root: str, eff_base: str) -> dict[str, list[str]]:
@@ -346,7 +338,11 @@ def _run_buf_checks(
     return lint_errors, breaking_changes
 
 
-def validate_contract_diff(project_root: str | None = None, base_ref: str = "") -> dict[str, Any]:
+def validate_contract_diff(
+    project_root: str | None = None,
+    base_ref: str = "",
+    config_root: str | None = None,
+) -> dict[str, Any]:
     """Validate newly added/modified OpenAPI/Proto/GraphQL contract symbols, lint, and breaking changes."""
     root = os.path.abspath(project_root or get_project_root())
     if not os.path.exists(os.path.join(root, ".git")):
@@ -357,7 +353,7 @@ def validate_contract_diff(project_root: str | None = None, base_ref: str = "") 
         try:
             from ngpowers.core.config import resolve_repo_target_branch
 
-            eff_base = resolve_repo_target_branch(root, root) or "main"
+            eff_base = resolve_repo_target_branch(root, config_root or root) or "main"
         except Exception:
             eff_base = "main"
     eff_base = _sanitize_git_ref(eff_base)
@@ -416,6 +412,20 @@ def validate_contract_diff(project_root: str | None = None, base_ref: str = "") 
         "lint_errors": lint_errors,
         "breaking_tool_status": breaking_tool_status,
     }
+
+
+def validate_contract_diff_for_targets(
+    project_root: str,
+    targets: list[dict[str, Any]] | None = None,
+    base_ref: str = "",
+) -> dict[str, Any]:
+    """Run contract diff validation across one or more worktrees/component repos."""
+    return aggregate_contract_diff_targets(
+        project_root,
+        targets,
+        validate_contract_diff,
+        base_ref=base_ref,
+    )
 
 
 def main() -> None:

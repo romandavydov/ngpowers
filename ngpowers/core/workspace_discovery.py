@@ -1491,3 +1491,134 @@ def resolve_task_components_and_repos(
         "repos": matched_repos,
         "branch_name": resolved_branch,
     }
+
+
+def resolve_task_verification_targets(
+    project_root=None,
+    task_id="",
+    active_worktrees=None,
+    task_scope=None,
+    target_branch="",
+    artifact_dir="",
+    db_path=None,
+):
+    """
+    Resolve active worktrees or polyrepo component repositories for verification gates.
+
+    Normalizes relative `worktree_path` / `repo_dir` against `project_root` and
+    resolves each target's effective `base_ref` via `resolve_repo_target_branch`.
+    Returns an empty list for single-repo workspaces with no active worktrees.
+    """
+    root_abs = os.path.abspath(project_root or _cfg().get_project_root())
+    default_target = target_branch or _cfg().get_target_branch(root_abs) or "main"
+
+    resolved_wts = active_worktrees
+    if resolved_wts is None and task_id:
+        db_file = db_path
+        if not db_file:
+            for folder in (".ngpowers", ".agents"):
+                cand = os.path.join(root_abs, folder, "state.db")
+                if os.path.isfile(cand):
+                    db_file = cand
+                    break
+        if db_file and os.path.isfile(db_file):
+            from ngpowers.core.state_db import StateDB
+
+            db = StateDB(db_file)
+            try:
+                resolved_wts = db.get_task_worktrees(task_id, active_only=True) or []
+            except Exception:
+                resolved_wts = []
+            finally:
+                db.close()
+        else:
+            resolved_wts = []
+
+    def _resolve_base(repo_or_wt_dir, comp_name):
+        try:
+            return (
+                resolve_repo_target_branch(
+                    repo_or_wt_dir,
+                    root_abs,
+                    component=comp_name or None,
+                )
+                or default_target
+            )
+        except Exception:
+            return default_target
+
+    targets = []
+    seen_paths = set()
+
+    for wt in resolved_wts or []:
+        wt_raw = str(wt.get("worktree_path") or "").strip()
+        if not wt_raw:
+            continue
+        wt_abs = os.path.abspath(wt_raw if os.path.isabs(wt_raw) else os.path.join(root_abs, wt_raw))
+        if not os.path.isdir(wt_abs):
+            continue
+        norm_wt = os.path.normcase(wt_abs)
+        if norm_wt in seen_paths:
+            continue
+        seen_paths.add(norm_wt)
+        r_raw = str(wt.get("repo_dir") or "").strip()
+        r_abs = (
+            os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root_abs, r_raw))
+            if r_raw
+            else ""
+        )
+        comp = str(wt.get("component") or "").strip()
+        label = comp or os.path.basename(r_abs or wt_abs)
+        base_ref = _resolve_base(r_abs if (r_abs and os.path.isdir(r_abs)) else wt_abs, comp)
+        targets.append({
+            "path": wt_abs,
+            "worktree_path": wt_abs,
+            "repo_dir": r_abs,
+            "component": comp,
+            "label": label,
+            "base_ref": base_ref,
+            "is_worktree": True,
+            "require_report": True,
+        })
+
+    if targets:
+        return targets
+
+    if not os.path.exists(os.path.join(root_abs, ".git")):
+        resolved_scope = task_scope
+        if resolved_scope is None and task_id:
+            try:
+                resolved_scope = resolve_task_components_and_repos(
+                    project_root=root_abs,
+                    task_id=task_id,
+                    artifact_dir=artifact_dir,
+                    db_path=db_path,
+                ) or {}
+            except Exception:
+                resolved_scope = {}
+        for repo in (resolved_scope or {}).get("repos") or []:
+            r_raw = str(repo.get("path") or "").strip()
+            if not r_raw:
+                continue
+            r_abs = os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(root_abs, r_raw))
+            if not os.path.isdir(r_abs):
+                continue
+            norm_r = os.path.normcase(r_abs)
+            if norm_r in seen_paths:
+                continue
+            seen_paths.add(norm_r)
+            comp = str(repo.get("component") or "").strip()
+            label = comp or os.path.basename(r_abs)
+            base_ref = _resolve_base(r_abs, comp)
+            targets.append({
+                "path": r_abs,
+                "worktree_path": "",
+                "repo_dir": r_abs,
+                "component": comp,
+                "label": label,
+                "base_ref": base_ref,
+                "is_worktree": False,
+                "require_report": True,
+            })
+
+    return targets

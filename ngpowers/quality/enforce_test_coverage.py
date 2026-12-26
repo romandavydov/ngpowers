@@ -27,9 +27,10 @@ def _cache_cov_dir(project_root):
     return os.path.join(project_root, ".ngpowers", "cache", "coverage")
 
 
-def _candidate_xml_files(project_root):
+def _select_xml_files(project_root) -> List[str]:
+    """Return all cache XML reports if present, otherwise the first root XML report."""
     cache_dir = _cache_cov_dir(project_root)
-    candidates = [
+    cache_candidates: List[str] = [
         os.path.join(cache_dir, "coverage.xml"),
         os.path.join(cache_dir, "cobertura.xml"),
     ]
@@ -37,12 +38,23 @@ def _candidate_xml_files(project_root):
         for root, _, files in os.walk(cache_dir):
             for fn in sorted(files):
                 if fn.lower() == "coverage.cobertura.xml":
-                    candidates.append(os.path.join(root, fn))
-    candidates.extend([
-        os.path.join(project_root, "coverage.xml"),
-        os.path.join(project_root, "cobertura.xml"),
-    ])
-    return candidates
+                    cache_candidates.append(os.path.join(root, fn))
+    seen: Set[str] = set()
+    existing_cache: List[str] = []
+    for cand in cache_candidates:
+        if os.path.isfile(cand):
+            norm = os.path.normcase(os.path.abspath(cand))
+            if norm not in seen:
+                seen.add(norm)
+                existing_cache.append(cand)
+    if existing_cache:
+        return existing_cache
+
+    for rel in ("coverage.xml", "cobertura.xml"):
+        cand = os.path.join(project_root, rel)
+        if os.path.isfile(cand):
+            return [cand]
+    return []
 
 
 def _parse_coverage_reports(project_root):
@@ -50,16 +62,39 @@ def _parse_coverage_reports(project_root):
     import xml.etree.ElementTree as ET
     reports = {}
 
-    for cov_xml in _candidate_xml_files(project_root):
-        if os.path.isfile(cov_xml):
-            try:
-                root = ET.parse(cov_xml).getroot()
-                line_rate = root.attrib.get("line-rate")
-                if line_rate is not None:
-                    reports["xml"] = round(float(line_rate) * 100.0, 1)
-                    break
-            except (OSError, ET.ParseError, ValueError) as exc:
-                print(f"Warning: Could not parse {cov_xml}: {exc}", file=sys.stderr)
+    xml_entries: List[Tuple[float, Optional[int], Optional[int]]] = []
+    for cov_xml in _select_xml_files(project_root):
+        try:
+            root = ET.parse(cov_xml).getroot()
+            line_rate_raw = root.attrib.get("line-rate")
+            if line_rate_raw is None:
+                continue
+            rate = float(line_rate_raw)
+            lc_raw = root.attrib.get("lines-covered")
+            lv_raw = root.attrib.get("lines-valid")
+            lc_val: Optional[int] = None
+            lv_val: Optional[int] = None
+            if lc_raw is not None and lv_raw is not None:
+                try:
+                    lc_val = int(float(lc_raw))
+                    lv_val = int(float(lv_raw))
+                except ValueError:
+                    lc_val = None
+                    lv_val = None
+            xml_entries.append((rate, lc_val, lv_val))
+        except (OSError, ET.ParseError, ValueError) as exc:
+            print(f"Warning: Could not parse {cov_xml}: {exc}", file=sys.stderr)
+
+    if xml_entries:
+        if all(lc is not None and lv is not None for _, lc, lv in xml_entries):
+            total_valid = sum(lv for _, _, lv in xml_entries if lv is not None)
+            total_covered = sum(lc for _, lc, _ in xml_entries if lc is not None)
+            if total_valid > 0:
+                reports["xml"] = round((total_covered / total_valid) * 100.0, 1)
+            else:
+                reports["xml"] = round((sum(r for r, _, _ in xml_entries) / len(xml_entries)) * 100.0, 1)
+        else:
+            reports["xml"] = round((sum(r for r, _, _ in xml_entries) / len(xml_entries)) * 100.0, 1)
 
     go_candidates = (
         os.path.join(".ngpowers", "cache", "coverage", "coverage.out"),
@@ -170,10 +205,8 @@ def _parse_line_coverage(project_root: str) -> Dict[str, Dict[int, int]]:
     line_cov: Dict[str, Dict[int, int]] = {}
     go_module = _read_go_module_name(project_root)
 
-    # 1. XML coverage (cache + root coverage.xml / cobertura.xml)
-    for xml_path in _candidate_xml_files(project_root):
-        if not os.path.isfile(xml_path):
-            continue
+    # 1. XML coverage (merge all selected cache XMLs, or single root XML)
+    for xml_path in _select_xml_files(project_root):
         try:
             root = ET.parse(xml_path).getroot()
             for cls in root.findall(".//class"):
@@ -189,7 +222,6 @@ def _parse_line_coverage(project_root: str) -> Dict[str, Dict[int, int]]:
                         bucket[num] = max(bucket.get(num, 0), hits)
                     except (KeyError, ValueError):
                         continue
-            break
         except (OSError, ET.ParseError, ValueError):
             continue
 
@@ -276,7 +308,11 @@ def _is_test_or_ignored_path(rel_posix: str) -> bool:
     )
 
 
-def _collect_git_changed_lines(project_root: str, base_ref: str = "") -> Dict[str, Set[int]]:
+def _collect_git_changed_lines(
+    project_root: str,
+    base_ref: str = "",
+    config_root: Optional[str] = None,
+) -> Dict[str, Set[int]]:
     """Collect changed line numbers from git diff (<base>...HEAD, HEAD, --cached)."""
     root_abs = os.path.abspath(project_root)
     if not os.path.exists(os.path.join(root_abs, ".git")):
@@ -286,7 +322,7 @@ def _collect_git_changed_lines(project_root: str, base_ref: str = "") -> Dict[st
     if not eff_base:
         try:
             from ngpowers.core.config import resolve_repo_target_branch
-            eff_base = resolve_repo_target_branch(root_abs, root_abs) or "main"
+            eff_base = resolve_repo_target_branch(root_abs, config_root or root_abs) or "main"
         except Exception:
             eff_base = "main"
 
@@ -404,7 +440,9 @@ def measure_coverage(
     diff_min: Optional[float] = None,
     run_python_tests: bool = True,
     with_coverage: bool = False,
+    config_root: Optional[str] = None,
 ):
+    eff_cfg_root = config_root or project_root
     results = {
         "go_coverage": None,
         "python_coverage": None,
@@ -413,7 +451,7 @@ def measure_coverage(
         "overall_percentage": 100.0,
         "heuristic_file_test_ratio": 100.0,
         "measurement_type": "heuristic_file_ratio",
-        "threshold": _get_coverage_threshold(project_root),
+        "threshold": _get_coverage_threshold(eff_cfg_root),
         "passed": True,
     }
 
@@ -565,9 +603,9 @@ def measure_coverage(
             "fell back to file-to-test ratio heuristic."
         )
 
-    eff_diff_min = float(diff_min) if diff_min is not None else _get_diff_coverage_threshold(project_root)
+    eff_diff_min = float(diff_min) if diff_min is not None else _get_diff_coverage_threshold(eff_cfg_root)
     line_cov = _parse_line_coverage(project_root)
-    changed_lines = _collect_git_changed_lines(project_root, base_ref=base_ref)
+    changed_lines = _collect_git_changed_lines(project_root, base_ref=base_ref, config_root=eff_cfg_root)
     diff_cov = compute_diff_coverage(project_root, line_cov, changed_lines, threshold=eff_diff_min)
     results["diff_coverage"] = diff_cov
 
@@ -577,9 +615,185 @@ def measure_coverage(
         results["passed"] = results["passed"] and bool(diff_cov["passed"])
     return results
 
+
+def _has_real_coverage_report(cov_result: Dict) -> bool:
+    diff_cov = cov_result.get("diff_coverage") or {}
+    return cov_result.get("measurement_type") == "measured_report" or bool(diff_cov.get("available"))
+
+
+def _summarize_target_coverage(label: str, path: str, component: str, cov_result: Dict) -> Dict:
+    return {
+        "label": label,
+        "path": path,
+        "component": component,
+        "measurement_type": cov_result.get("measurement_type"),
+        "overall_percentage": cov_result.get("overall_percentage"),
+        "measured_reports": cov_result.get("measured_reports") or {},
+        "diff_coverage": cov_result.get("diff_coverage") or {},
+        "passed": bool(cov_result.get("passed", True)),
+    }
+
+
+def _avg_or_none(values: List[float]) -> Optional[float]:
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def measure_coverage_for_targets(
+    project_root: str,
+    targets: Optional[List[Dict[str, str]]] = None,
+    diff_min: Optional[float] = None,
+    run_python_tests: bool = False,
+    with_coverage: bool = False,
+) -> Dict:
+    """Measure and aggregate coverage across one or more worktrees/component repos."""
+    if not targets:
+        return measure_coverage(
+            project_root,
+            diff_min=diff_min,
+            run_python_tests=run_python_tests,
+            with_coverage=with_coverage,
+        )
+
+    per_target: List[Tuple[str, Dict, Dict]] = []
+    for target in targets:
+        t_path = os.path.abspath(str(target.get("path") or ""))
+        if not t_path or not os.path.isdir(t_path):
+            continue
+        t_comp = str(target.get("component") or "").strip()
+        t_label = str(target.get("label") or t_comp or os.path.basename(t_path)).strip()
+        t_base = str(target.get("base_ref") or "").strip()
+        t_res = measure_coverage(
+            t_path,
+            base_ref=t_base,
+            diff_min=diff_min,
+            run_python_tests=run_python_tests,
+            with_coverage=with_coverage,
+            config_root=project_root,
+        )
+        per_target.append((t_label, t_res, {**target, "path": t_path, "component": t_comp, "label": t_label}))
+
+    if not per_target:
+        return measure_coverage(
+            project_root,
+            diff_min=diff_min,
+            run_python_tests=run_python_tests,
+            with_coverage=with_coverage,
+        )
+
+    if len(per_target) == 1:
+        t_label, t_res, t_meta = per_target[0]
+        single = dict(t_res)
+        single["targets"] = [_summarize_target_coverage(t_label, t_meta["path"], t_meta["component"], t_res)]
+        single["missing_report_targets"] = (
+            []
+            if (_has_real_coverage_report(t_res) or not t_meta.get("require_report", True))
+            else [t_label]
+        )
+        return single
+
+    threshold = _get_coverage_threshold(project_root)
+    eff_diff_min = float(diff_min) if diff_min is not None else _get_diff_coverage_threshold(project_root)
+
+    target_summaries: List[Dict] = []
+    missing_report_targets: List[str] = []
+    report_buckets: Dict[str, List[float]] = {}
+    go_vals: List[float] = []
+    py_vals: List[float] = []
+    ts_vals: List[float] = []
+    heur_vals: List[float] = []
+    measured_overall_vals: List[float] = []
+    py_test_vals: List[bool] = []
+    untested_files: List[str] = []
+
+    total_diff_lines = 0
+    covered_diff_lines = 0
+    uncovered_diff_lines: Dict[str, List[int]] = {}
+    uncovered_changed_files: List[str] = []
+
+    for t_label, t_res, t_meta in per_target:
+        target_summaries.append(_summarize_target_coverage(t_label, t_meta["path"], t_meta["component"], t_res))
+        if t_meta.get("require_report", True) and not _has_real_coverage_report(t_res):
+            missing_report_targets.append(t_label)
+        if t_res.get("measurement_type") == "measured_report":
+            measured_overall_vals.append(float(t_res.get("overall_percentage", 0.0)))
+        for rk, rv in (t_res.get("measured_reports") or {}).items():
+            report_buckets.setdefault(rk, []).append(float(rv))
+        if t_res.get("go_coverage") is not None:
+            go_vals.append(float(t_res["go_coverage"]))
+        if t_res.get("python_coverage") is not None:
+            py_vals.append(float(t_res["python_coverage"]))
+        if t_res.get("ts_coverage") is not None:
+            ts_vals.append(float(t_res["ts_coverage"]))
+        heur_vals.append(float(t_res.get("heuristic_file_test_ratio", 100.0)))
+        if t_res.get("python_tests_passed") is not None:
+            py_test_vals.append(bool(t_res["python_tests_passed"]))
+        for uf in t_res.get("untested_files") or []:
+            untested_files.append(f"{t_label}/{uf}")
+
+        t_dc = t_res.get("diff_coverage") or {}
+        if t_dc.get("available"):
+            total_diff_lines += int(t_dc.get("total_lines", 0))
+            covered_diff_lines += int(t_dc.get("covered_lines", 0))
+            for rel, missed in (t_dc.get("uncovered_lines") or {}).items():
+                uncovered_diff_lines[f"{t_label}/{rel}"] = list(missed)
+        for rel in t_dc.get("uncovered_changed_files") or []:
+            uncovered_changed_files.append(f"{t_label}/{rel}")
+
+    merged_reports = {rk: round(sum(rvs) / len(rvs), 1) for rk, rvs in report_buckets.items()}
+    all_measured = not missing_report_targets and bool(measured_overall_vals or total_diff_lines > 0)
+    heur_pct = _avg_or_none(heur_vals)
+    heuristic_ratio = heur_pct if heur_pct is not None else 100.0
+    overall_pct = _avg_or_none(measured_overall_vals) if (all_measured and measured_overall_vals) else heuristic_ratio
+
+    diff_available = total_diff_lines > 0
+    diff_pct = round((covered_diff_lines / total_diff_lines) * 100.0, 1) if diff_available else None
+    diff_passed = (diff_pct >= eff_diff_min) if diff_pct is not None else None
+    diff_cov = {
+        "available": diff_available,
+        "percentage": diff_pct,
+        "covered_lines": covered_diff_lines,
+        "total_lines": total_diff_lines,
+        "threshold": float(eff_diff_min),
+        "passed": diff_passed,
+        "uncovered_lines": uncovered_diff_lines,
+        "uncovered_changed_files": uncovered_changed_files,
+    }
+
+    agg = {
+        "go_coverage": _avg_or_none(go_vals),
+        "python_coverage": _avg_or_none(py_vals),
+        "ts_coverage": _avg_or_none(ts_vals),
+        "python_tests_passed": None if not py_test_vals else all(py_test_vals),
+        "measured_reports": merged_reports,
+        "untested_files": untested_files,
+        "overall_percentage": overall_pct,
+        "heuristic_file_test_ratio": heuristic_ratio,
+        "measurement_type": "measured_report" if all_measured else "heuristic_file_ratio",
+        "threshold": threshold,
+        "diff_coverage": diff_cov,
+        "targets": target_summaries,
+        "missing_report_targets": missing_report_targets,
+    }
+    if not all_measured:
+        missing_str = ", ".join(missing_report_targets)
+        agg["coverage_report_missing_warning"] = (
+            f"No real coverage report found for target(s): {missing_str}; "
+            "fell back to file-to-test ratio heuristic."
+            if missing_str
+            else "No real coverage report (coverage.xml, coverage.out, lcov.info, coverage-summary.json) found; "
+            "fell back to file-to-test ratio heuristic."
+        )
+    passed = overall_pct >= threshold
+    if diff_available:
+        passed = passed and bool(diff_passed)
+    agg["passed"] = passed
+    return agg
+
 def main():
     parser = argparse.ArgumentParser(description="TDD & Code Coverage Enforcement Gate.")
     parser.add_argument("--project-root", "--root", "--dir", dest="project_root", default=None, help="Target project root directory")
+    parser.add_argument("--task", default=None, help="Task ID to resolve active worktrees/component repos from state.db")
+    parser.add_argument("--db", default=None, help="Path to SQLite state.db file")
     parser.add_argument("--base", default="", help="Git base ref for diff coverage comparison")
     parser.add_argument("--diff-min", type=float, default=None, help="Minimum diff coverage threshold (%%)")
     parser.add_argument("--no-run", action="store_true", help="Read existing coverage reports without running tests")
@@ -588,14 +802,36 @@ def main():
     parser.add_argument("--json", action="store_true", help="Output as JSON.")
     args = parser.parse_args()
 
-    project_root = os.path.abspath(args.project_root) if args.project_root else get_project_root()
-    res = measure_coverage(
-        project_root,
-        base_ref=args.base,
-        diff_min=args.diff_min,
-        run_python_tests=not args.no_run,
-        with_coverage=args.with_coverage,
-    )
+    if args.task:
+        from ngpowers.core.config import resolve_project_root_from_db, resolve_task_verification_targets
+        from ngpowers.core.state_db import resolve_db_path
+
+        resolved_db = resolve_db_path(args.db, project_root=args.project_root)
+        project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
+        targets = resolve_task_verification_targets(
+            project_root=project_root,
+            task_id=args.task,
+            db_path=resolved_db,
+        )
+        if args.base:
+            for t in targets:
+                t["base_ref"] = args.base
+        res = measure_coverage_for_targets(
+            project_root,
+            targets,
+            diff_min=args.diff_min,
+            run_python_tests=not args.no_run,
+            with_coverage=args.with_coverage,
+        )
+    else:
+        project_root = os.path.abspath(args.project_root) if args.project_root else get_project_root()
+        res = measure_coverage(
+            project_root,
+            base_ref=args.base,
+            diff_min=args.diff_min,
+            run_python_tests=not args.no_run,
+            with_coverage=args.with_coverage,
+        )
 
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))

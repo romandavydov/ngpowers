@@ -100,24 +100,6 @@ def validate_verify(
     if open_vulns:
         issues.append(f"CISO Security Gate blocked: {len(open_vulns)} open vulnerabilities remain in state.db for task {task_id}")
 
-    # Check Architectural Spec Drift (scoped to current task components when resolvable)
-    drift_info = None
-    try:
-        from ngpowers.specs.detect_spec_drift import detect_all_spec_drift
-        from ngpowers.core.config import resolve_task_components_and_repos
-        task_scope = resolve_task_components_and_repos(
-            project_root=project_root,
-            task_id=task_id,
-            artifact_dir=artifact_rel,
-            db_path=resolved_db,
-        )
-        scoped_components = task_scope.get("components") or None
-        drift_res = detect_all_spec_drift(project_root, components=scoped_components, diff_only="auto")
-        if drift_res.get("has_drift"):
-            drift_info = f"Spec Drift Warning: {drift_res.get('drifting_components_count')} component(s) have code modified after service_spec.md."
-    except Exception as e:
-        print(f"Warning: Spec drift check error: {e}", file=sys.stderr)
-
     # Load verification, profile, and git configuration once
     config = {}
     verify_cfg = {}
@@ -138,6 +120,62 @@ def validate_verify(
     except Exception:
         pass
 
+    active_worktrees: list = []
+    try:
+        active_worktrees = db.get_task_worktrees(task_id, active_only=True) or []
+    except Exception:
+        active_worktrees = []
+
+    task_scope: dict = {}
+    verification_targets: list = []
+    try:
+        from ngpowers.core.config import (
+            resolve_task_components_and_repos,
+            resolve_task_verification_targets,
+        )
+        task_scope = resolve_task_components_and_repos(
+            project_root=project_root,
+            task_id=task_id,
+            artifact_dir=artifact_rel,
+            db_path=resolved_db,
+        ) or {}
+        verification_targets = resolve_task_verification_targets(
+            project_root=project_root,
+            task_id=task_id,
+            active_worktrees=active_worktrees,
+            task_scope=task_scope,
+            target_branch=target_branch,
+            artifact_dir=artifact_rel,
+            db_path=resolved_db,
+        ) or []
+    except Exception as exc:
+        print(f"Warning: Verification target resolution error: {exc}", file=sys.stderr)
+
+    wt_targets = [t for t in verification_targets if t.get("is_worktree")]
+    worktree_overrides = [
+        {
+            "worktree_path": t["worktree_path"],
+            "repo_dir": t["repo_dir"],
+            "component": t["component"],
+            "base_ref": t["base_ref"],
+        }
+        for t in wt_targets
+    ]
+
+    # Check Architectural Spec Drift (scoped to current task components and active worktrees)
+    drift_info = None
+    try:
+        from ngpowers.specs.detect_spec_drift import detect_all_spec_drift
+        scoped_components = task_scope.get("components") or None
+        drift_kwargs: dict = {"components": scoped_components, "diff_only": "auto"}
+        if worktree_overrides:
+            drift_kwargs["worktree_overrides"] = worktree_overrides
+        drift_res = detect_all_spec_drift(project_root, **drift_kwargs)
+        if drift_res.get("has_drift"):
+            drift_info = f"Spec Drift Warning: {drift_res.get('drifting_components_count')} component(s) have code modified after service_spec.md."
+    except Exception as e:
+        print(f"Warning: Spec drift check error: {e}", file=sys.stderr)
+
     if drift_info and strict_spec_drift:
         issues.append(drift_info)
 
@@ -154,12 +192,6 @@ def validate_verify(
     all_warnings.extend(slop_warnings)
 
     gate_meta: dict = {}
-
-    active_worktrees: list = []
-    try:
-        active_worktrees = db.get_task_worktrees(task_id, active_only=True) or []
-    except Exception:
-        active_worktrees = []
 
     # 0. Base-Branch Drift Check (advisory, local refs only)
     if active_worktrees:
@@ -207,20 +239,11 @@ def validate_verify(
     if honesty_mode is not False and str(honesty_mode).lower() not in ("false", "off"):
         try:
             from ngpowers.quality.validate_test_honesty import run_audit as run_honesty_audit
-            wt_audit_paths: list = []
-            seen_wt_paths: set = set()
-            for wt in active_worktrees:
-                wt_path = str(wt.get("worktree_path") or "").strip()
-                if not wt_path or not os.path.isdir(wt_path):
-                    continue
-                abs_wt = os.path.abspath(wt_path)
-                norm_wt = os.path.normcase(abs_wt)
-                if norm_wt not in seen_wt_paths:
-                    seen_wt_paths.add(norm_wt)
-                    wt_audit_paths.append(abs_wt)
-
-            if wt_audit_paths:
-                results = [run_honesty_audit(p, [], diff_only="auto") for p in wt_audit_paths]
+            if wt_targets:
+                results = [
+                    run_honesty_audit(t["path"], [], diff_only="auto", base_ref=t["base_ref"])
+                    for t in wt_targets
+                ]
                 merged_by_rule: dict = {}
                 for r in results:
                     for rule, cnt in (r.get("by_rule") or {}).items():
@@ -265,22 +288,17 @@ def validate_verify(
     ):
         try:
             from ngpowers.specs.traceability_engine import TraceabilityEngine
-            worktree_overrides = []
-            for wt in active_worktrees:
-                wt_path = str(wt.get("worktree_path") or "").strip()
-                repo_dir = str(wt.get("repo_dir") or "").strip()
-                comp_name = str(wt.get("component") or "").strip()
-                if wt_path and os.path.isdir(wt_path):
-                    worktree_overrides.append({
-                        "worktree_path": os.path.abspath(wt_path),
-                        "repo_dir": os.path.abspath(repo_dir) if repo_dir else "",
-                        "component": comp_name,
-                    })
-
             engine = TraceabilityEngine(project_root)
             build_kwargs = {"custom_specs_dirs": [artifact_dir]}
             if worktree_overrides:
-                build_kwargs["worktree_overrides"] = worktree_overrides
+                build_kwargs["worktree_overrides"] = [
+                    {
+                        "worktree_path": ov["worktree_path"],
+                        "repo_dir": ov["repo_dir"],
+                        "component": ov["component"],
+                    }
+                    for ov in worktree_overrides
+                ]
             t_report = engine.build_matrix(**build_kwargs)
             t_sum = t_report.summary or {}
             t_tier_warnings = list(t_sum.get("tier_warnings") or [])
@@ -331,7 +349,13 @@ def validate_verify(
     if diff_cov_mode is not False and str(diff_cov_mode).lower() not in ("false", "off"):
         try:
             from ngpowers.quality import enforce_test_coverage
-            cov_res = enforce_test_coverage.measure_coverage(project_root, run_python_tests=False)
+            cov_res = enforce_test_coverage.measure_coverage_for_targets(
+                project_root,
+                verification_targets,
+                run_python_tests=False,
+            )
+            if verification_targets and cov_res.get("targets"):
+                gate_meta["coverage_targets"] = cov_res["targets"]
             diff_cov = cov_res.get("diff_coverage") or {}
             if diff_cov.get("available"):
                 gate_meta["diff_coverage"] = diff_cov
@@ -344,13 +368,19 @@ def validate_verify(
                         all_warnings.append(msg)
                     else:
                         issues.append(msg)
-            elif (
-                bool(verify_cfg.get("require_coverage_report", False))
-                and cov_res.get("measurement_type") != "measured_report"
+            missing_reports = list(cov_res.get("missing_report_targets") or [])
+            if bool(verify_cfg.get("require_coverage_report", False)) and (
+                cov_res.get("measurement_type") != "measured_report" or missing_reports
             ):
-                issues.append(
-                    "Coverage report required (verify.require_coverage_report=true) but none found."
-                )
+                if missing_reports and verification_targets:
+                    issues.append(
+                        "Coverage report required (verify.require_coverage_report=true) "
+                        f"but none found for: {', '.join(missing_reports)}."
+                    )
+                elif not diff_cov.get("available"):
+                    issues.append(
+                        "Coverage report required (verify.require_coverage_report=true) but none found."
+                    )
         except Exception as exc:
             print(f"Warning: Diff-coverage check error: {exc}", file=sys.stderr)
 
@@ -379,7 +409,10 @@ def validate_verify(
     if cd_mode is not False and str(cd_mode).lower() not in ("false", "off"):
         try:
             from ngpowers.specs import validate_api_contract
-            cd_res = validate_api_contract.validate_contract_diff(project_root)
+            cd_res = validate_api_contract.validate_contract_diff_for_targets(
+                project_root,
+                verification_targets,
+            )
             if cd_res.get("status") != "skipped":
                 untested_cnt = len(cd_res.get("untested_endpoints") or [])
                 breaking_cnt = len(cd_res.get("breaking_changes") or [])

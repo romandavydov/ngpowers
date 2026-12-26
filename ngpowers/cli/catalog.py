@@ -684,7 +684,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Enforce TDD and minimum test coverage gates",
         module="ngpowers.quality.enforce_test_coverage",
         aliases=("enforce-coverage", "enforce-test-coverage"),
-        examples=("ngpowers coverage --help",),
+        examples=(
+            "ngpowers coverage --task TASK-101 --no-run --json",
+            "ngpowers coverage --help",
+        ),
     ),
     CommandSpec(
         name="mutate",

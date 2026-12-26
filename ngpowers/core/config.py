@@ -964,6 +964,7 @@ from ngpowers.core.workspace_discovery import (
     resolve_component_paths,
     resolve_repo_target_branch,
     resolve_task_components_and_repos,
+    resolve_task_verification_targets,
     resolve_testing_tiers,
 )
 

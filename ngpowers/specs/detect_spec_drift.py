@@ -323,10 +323,26 @@ def _collect_git_changed_file_norms(git_root, base_ref="", project_root=None):
     return changed
 
 
-def check_spec_drift_for_component(spec_path, project_root, diff_only=False, base_ref=""):
+def check_spec_drift_for_component(
+    spec_path,
+    project_root,
+    diff_only=False,
+    base_ref="",
+    display_root="",
+    display_prefix="",
+):
     comp_dir = os.path.dirname(os.path.abspath(spec_path))
-    rel_spec_path = _safe_relpath(spec_path, project_root)
-    rel_comp_dir = _safe_relpath(comp_dir, project_root)
+
+    def _format_rel(path_abs):
+        if display_root:
+            rel = _safe_relpath(path_abs, display_root)
+            if display_prefix and rel != ".":
+                return f"{display_prefix}/{rel}"
+            return display_prefix or rel
+        return _safe_relpath(path_abs, project_root)
+
+    rel_spec_path = _format_rel(spec_path)
+    rel_comp_dir = _format_rel(comp_dir)
 
     if not os.path.exists(spec_path):
         return {"has_drift": False}
@@ -393,7 +409,7 @@ def check_spec_drift_for_component(spec_path, project_root, diff_only=False, bas
                 code_norm = os.path.normcase(os.path.abspath(code_abs))
                 if effective_diff and code_norm not in changed_norms:
                     continue
-                rel_code = _safe_relpath(code_abs, project_root)
+                rel_code = _format_rel(code_abs)
 
                 # 1. Batch Git commit timestamp check (or direct mtime outside git)
                 if spec_commit_time > 0:
@@ -444,6 +460,11 @@ def check_spec_drift_for_component(spec_path, project_root, diff_only=False, bas
         ]
         if comp_git_root:
             candidates.append(os.path.join(comp_git_root, norm_target))
+        if display_root:
+            if display_prefix and norm_target.startswith(f"{display_prefix}/"):
+                candidates.append(os.path.join(display_root, norm_target[len(display_prefix) + 1 :]))
+            else:
+                candidates.append(os.path.join(display_root, norm_target))
         if not any(os.path.exists(c) for c in candidates):
             broken_pointers.append(target)
 
@@ -461,19 +482,95 @@ def check_spec_drift_for_component(spec_path, project_root, diff_only=False, bas
         "broken_pointers": broken_pointers
     }
 
-def detect_all_spec_drift(project_root=None, components=None, diff_only=False, base_ref=""):
+def detect_all_spec_drift(project_root=None, components=None, diff_only=False, base_ref="", worktree_overrides=None):
     if not project_root:
         project_root = get_project_root()
+
+    norm_overrides = []
+    for ov in worktree_overrides or []:
+        wt_raw = str(ov.get("worktree_path") or "").strip()
+        if not wt_raw:
+            continue
+        wt_abs = os.path.abspath(wt_raw if os.path.isabs(wt_raw) else os.path.join(project_root, wt_raw))
+        if not os.path.isdir(wt_abs):
+            continue
+        r_raw = str(ov.get("repo_dir") or "").strip()
+        r_abs = (
+            os.path.abspath(r_raw if os.path.isabs(r_raw) else os.path.join(project_root, r_raw))
+            if r_raw
+            else ""
+        )
+        prefix = _safe_relpath(r_abs, project_root) if r_abs else str(ov.get("component") or "").strip()
+        if prefix == ".":
+            prefix = ""
+        norm_overrides.append({
+            "worktree_path": wt_abs,
+            "repo_dir": r_abs,
+            "repo_norm": os.path.normcase(r_abs) if r_abs else "",
+            "display_prefix": prefix.replace("\\", "/").strip("/"),
+            "base_ref": str(ov.get("base_ref") or "").strip(),
+            "matched": False,
+        })
 
     specs = find_component_specs(project_root, components=components)
     drift_results = []
     total_drifting_components = 0
+    seen_wt_specs = set()
 
     for spec_path in specs:
-        res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref)
+        matched_ov = None
+        spec_norm = os.path.normcase(os.path.abspath(spec_path))
+        for ov in norm_overrides:
+            if not ov["repo_norm"]:
+                continue
+            try:
+                if os.path.commonpath([ov["repo_norm"], spec_norm]) == ov["repo_norm"]:
+                    matched_ov = ov
+                    break
+            except ValueError:
+                continue
+
+        if matched_ov is not None:
+            rel_in_repo = os.path.relpath(os.path.abspath(spec_path), matched_ov["repo_dir"])
+            wt_spec_path = os.path.join(matched_ov["worktree_path"], rel_in_repo)
+            if os.path.isfile(wt_spec_path):
+                matched_ov["matched"] = True
+                seen_wt_specs.add(os.path.normcase(os.path.abspath(wt_spec_path)))
+                res = check_spec_drift_for_component(
+                    wt_spec_path,
+                    project_root,
+                    diff_only=diff_only,
+                    base_ref=matched_ov["base_ref"] or base_ref,
+                    display_root=matched_ov["worktree_path"],
+                    display_prefix=matched_ov["display_prefix"],
+                )
+            else:
+                res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref)
+        else:
+            res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref)
+
         if res.get("has_drift"):
             total_drifting_components += 1
         drift_results.append(res)
+
+    # Also check specs newly created inside unmatched active worktrees
+    for ov in norm_overrides:
+        if ov["matched"]:
+            continue
+        extra_specs = []
+        _collect_specs_from_dir(ov["worktree_path"], extra_specs, seen_wt_specs)
+        for wt_spec_path in extra_specs:
+            res = check_spec_drift_for_component(
+                wt_spec_path,
+                project_root,
+                diff_only=diff_only,
+                base_ref=ov["base_ref"] or base_ref,
+                display_root=ov["worktree_path"],
+                display_prefix=ov["display_prefix"],
+            )
+            if res.get("has_drift"):
+                total_drifting_components += 1
+            drift_results.append(res)
 
     has_any_drift = total_drifting_components > 0
     overall_mode = "diff" if (any(r.get("scan_mode") == "diff" for r in drift_results) or diff_only is True) else "full"
@@ -483,7 +580,7 @@ def detect_all_spec_drift(project_root=None, components=None, diff_only=False, b
         "scan_mode": overall_mode,
         "has_drift": has_any_drift,
         "drifting_components_count": total_drifting_components,
-        "total_specs_scanned": len(specs),
+        "total_specs_scanned": len(drift_results),
         "scoped_components": list(components) if components else [],
         "results": drift_results
     }
