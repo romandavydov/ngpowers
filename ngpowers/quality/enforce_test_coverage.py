@@ -23,6 +23,50 @@ def _has_coverage_module() -> bool:
 from ngpowers.core.config import AGENT_ENV_DIRS, get_project_root
 from ngpowers.core.utils import run_subprocess as run_cmd
 
+_NESTED_COVERAGE_SUBPKGS = ("app", "web", "frontend")
+
+
+def _lcov_candidates() -> List[Tuple[str, str]]:
+    """Return (relative_report_path, subpkg_rel) tuples for LCOV discovery."""
+    candidates: List[Tuple[str, str]] = [
+        (os.path.join(".ngpowers", "cache", "coverage", "lcov.info"), ""),
+        ("lcov.info", ""),
+        (os.path.join("coverage", "lcov.info"), ""),
+    ]
+    for subpkg in _NESTED_COVERAGE_SUBPKGS:
+        candidates.append((os.path.join(subpkg, "coverage", "lcov.info"), subpkg))
+    return candidates
+
+
+def _coverage_summary_candidates() -> List[str]:
+    """Return relative paths for coverage-summary.json discovery."""
+    candidates = [
+        os.path.join(".ngpowers", "cache", "coverage", "coverage-summary.json"),
+        "coverage-summary.json",
+        os.path.join("coverage", "coverage-summary.json"),
+    ]
+    for subpkg in _NESTED_COVERAGE_SUBPKGS:
+        candidates.append(os.path.join(subpkg, "coverage", "coverage-summary.json"))
+    return candidates
+
+
+def _rebase_subpkg_lcov_path(raw_path: str, project_root: str, subpkg_rel: str) -> str:
+    """Rebase relative LCOV SF: paths from a nested subpackage against project_root."""
+    if not subpkg_rel:
+        return raw_path
+    sf_norm = str(raw_path or "").strip().replace("\\", "/")
+    if not sf_norm or os.path.isabs(sf_norm):
+        return raw_path
+    while sf_norm.startswith("./"):
+        sf_norm = sf_norm[2:]
+    prefix = subpkg_rel.replace("\\", "/").strip("/")
+    if not prefix or sf_norm.startswith(prefix + "/"):
+        return sf_norm
+    if sf_norm.startswith("src/") or os.path.exists(os.path.join(project_root, prefix, sf_norm)):
+        return f"{prefix}/{sf_norm}"
+    return sf_norm
+
+
 def _cache_cov_dir(project_root):
     return os.path.join(project_root, ".ngpowers", "cache", "coverage")
 
@@ -123,12 +167,7 @@ def _parse_coverage_reports(project_root):
             except (OSError, ValueError) as exc:
                 print(f"Warning: Could not parse {go_cov_rel}: {exc}", file=sys.stderr)
 
-    lcov_candidates = (
-        os.path.join(".ngpowers", "cache", "coverage", "lcov.info"),
-        "lcov.info",
-        os.path.join("coverage", "lcov.info"),
-    )
-    for lcov_rel in lcov_candidates:
+    for lcov_rel, _subpkg in _lcov_candidates():
         lcov_path = os.path.join(project_root, lcov_rel)
         if os.path.isfile(lcov_path):
             try:
@@ -146,12 +185,7 @@ def _parse_coverage_reports(project_root):
                 print(f"Warning: Could not parse {lcov_rel}: {exc}", file=sys.stderr)
 
     if "lcov" not in reports:
-        sum_candidates = (
-            os.path.join(".ngpowers", "cache", "coverage", "coverage-summary.json"),
-            "coverage-summary.json",
-            os.path.join("coverage", "coverage-summary.json"),
-        )
-        for sum_rel in sum_candidates:
+        for sum_rel in _coverage_summary_candidates():
             sum_path = os.path.join(project_root, sum_rel)
             if os.path.isfile(sum_path):
                 try:
@@ -255,12 +289,8 @@ def _parse_line_coverage(project_root: str) -> Dict[str, Dict[int, int]]:
         except (OSError, ValueError):
             continue
 
-    # 3. LCOV (cache + root)
-    for lcov_rel in (
-        os.path.join(".ngpowers", "cache", "coverage", "lcov.info"),
-        "lcov.info",
-        os.path.join("coverage", "lcov.info"),
-    ):
+    # 3. LCOV (cache + root + nested subpackages)
+    for lcov_rel, subpkg_rel in _lcov_candidates():
         lcov_path = os.path.join(project_root, lcov_rel)
         if not os.path.isfile(lcov_path):
             continue
@@ -270,7 +300,8 @@ def _parse_line_coverage(project_root: str) -> Dict[str, Dict[int, int]]:
                 for raw in f:
                     s = raw.strip()
                     if s.startswith("SF:"):
-                        curr_file = _normalize_cov_path(s[3:], project_root)
+                        sf_rebased = _rebase_subpkg_lcov_path(s[3:], project_root, subpkg_rel)
+                        curr_file = _normalize_cov_path(sf_rebased, project_root)
                     elif s.startswith("DA:") and curr_file:
                         parts = s[3:].split(",")
                         if len(parts) >= 2:

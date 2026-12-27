@@ -704,6 +704,146 @@ class TestValidateVerifyPolyrepoCoverage(unittest.TestCase):
         self.assertEqual(payload["diff_coverage"]["threshold"], 70.0)
         self.assertEqual(payload["targets"][0]["label"], "orders-api")
 
+    def test_nested_app_subpackage_lcov_is_detected_and_rebased_for_diff_coverage(self) -> None:
+        poly = self.tmp / "demo-poly-nested-lcov"
+        _write_poly_config(poly, min_diff_coverage=80.0, target_branch="master")
+        web_repo = poly / "web-ui"
+        _init_repo(
+            web_repo,
+            {
+                "app/src/shared/store/useSoundStore.ts": (
+                    "export function toggleSound(on: boolean) {\n"
+                    "  return on;\n"
+                    "}\n"
+                ),
+                "service_spec.md": "# web-ui\n- [useSoundStore.ts](file:///web-ui/app/src/shared/store/useSoundStore.ts)\n",
+            },
+            branch="master",
+        )
+        wt_web = self._create_worktree(poly, web_repo, "TASK-310", "web-ui", "feat/TASK-310")
+        (wt_web / "app" / "src" / "shared" / "store" / "useSoundStore.ts").write_text(
+            "export function toggleSound(on: boolean) {\n"
+            "  const next = !on;\n"
+            "  return next;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _git(wt_web, "add", "app/src/shared/store/useSoundStore.ts")
+        _git(wt_web, "commit", "--no-verify", "-m", "update sound store")
+
+        def _write_nested_lcov(hits: dict[int, int]) -> None:
+            lcov_path = wt_web / "app" / "coverage" / "lcov.info"
+            lcov_path.parent.mkdir(parents=True, exist_ok=True)
+            lf = len(hits)
+            lh = sum(1 for v in hits.values() if v > 0)
+            lines = [r"SF:src\shared\store\useSoundStore.ts"]
+            for ln, h in sorted(hits.items()):
+                lines.append(f"DA:{ln},{h}")
+            lines.extend([f"LF:{lf}", f"LH:{lh}", "end_of_record", ""])
+            lcov_path.write_text("\n".join(lines), encoding="utf-8")
+
+        db_path = str(poly / ".ngpowers" / "state.db")
+        db = StateDB(db_path)
+        art_rel = _write_task_artifacts(poly, "TASK-310", "Updated nested app sound store.")
+        db.init_task("TASK-310", "feat/TASK-310", artifact_dir=art_rel)
+        db.register_task_worktree(
+            task_id="TASK-310",
+            repo_dir="web-ui",
+            component="web-ui",
+            branch_name="feat/TASK-310",
+            worktree_path=os.path.relpath(str(wt_web), str(poly)),
+        )
+        db.close()
+
+        # 1. Partial coverage (1/2 = 50% < 80%) -> detected as measured_report, blocked by diff coverage
+        _write_nested_lcov({2: 1, 3: 0})
+        line_cov = enforce_test_coverage._parse_line_coverage(str(wt_web))
+        self.assertIn("app/src/shared/store/useSoundStore.ts", line_cov)
+        cov_fail = enforce_test_coverage.measure_coverage_for_targets(
+            str(poly),
+            [{"path": str(wt_web), "component": "web-ui"}],
+            run_python_tests=False,
+        )
+        self.assertEqual(cov_fail["measurement_type"], "measured_report")
+        self.assertEqual(cov_fail["missing_report_targets"], [])
+        self.assertEqual(cov_fail["diff_coverage"]["percentage"], 50.0)
+        self.assertFalse(cov_fail["passed"])
+        self.assertEqual(
+            cov_fail["diff_coverage"]["uncovered_lines"],
+            {"app/src/shared/store/useSoundStore.ts": [3]},
+        )
+
+        vv_fail = validate_verify.validate_verify("TASK-310", str(poly), db_path)
+        self.assertFalse(vv_fail["passed"], vv_fail)
+        self.assertTrue(
+            any("Diff Coverage Gate blocked: 50.0% < 80.0%" in issue for issue in vv_fail["issues"]),
+            vv_fail,
+        )
+
+        # 2. Full coverage (2/2 = 100%) -> passes both coverage helper and validate_verify
+        _write_nested_lcov({2: 3, 3: 2})
+        cov_ok = enforce_test_coverage.measure_coverage_for_targets(
+            str(poly),
+            [{"path": str(wt_web), "component": "web-ui"}],
+            run_python_tests=False,
+        )
+        self.assertEqual(cov_ok["measurement_type"], "measured_report")
+        self.assertEqual(cov_ok["missing_report_targets"], [])
+        self.assertEqual(cov_ok["diff_coverage"]["percentage"], 100.0)
+        self.assertTrue(cov_ok["passed"])
+
+        vv_ok = validate_verify.validate_verify("TASK-310", str(poly), db_path)
+        self.assertTrue(vv_ok["passed"], vv_ok)
+        self.assertEqual(vv_ok["diff_coverage"]["percentage"], 100.0)
+
+    def test_nested_subpackage_summary_and_lcov_rebase_edge_cases(self) -> None:
+        # coverage-summary.json under web/coverage/
+        web_proj = self.tmp / "nested-web-summary"
+        sum_path = web_proj / "web" / "coverage" / "coverage-summary.json"
+        sum_path.parent.mkdir(parents=True, exist_ok=True)
+        sum_path.write_text(json.dumps({"total": {"lines": {"pct": 87.64}}}), encoding="utf-8")
+        reports = enforce_test_coverage._parse_coverage_reports(str(web_proj))
+        self.assertEqual(reports["lcov"], 87.6)
+
+        # frontend/coverage/lcov.info rebasing: non-src existing file, already prefixed, and absolute path
+        fe_proj = self.tmp / "nested-fe-lcov"
+        existing_lib = fe_proj / "frontend" / "lib" / "util.ts"
+        existing_lib.parent.mkdir(parents=True, exist_ok=True)
+        existing_lib.write_text("export const u = 1;\n", encoding="utf-8")
+        abs_file = fe_proj / "frontend" / "src" / "main.ts"
+        abs_file.parent.mkdir(parents=True, exist_ok=True)
+        abs_file.write_text("export const m = 1;\n", encoding="utf-8")
+
+        lcov_path = fe_proj / "frontend" / "coverage" / "lcov.info"
+        lcov_path.parent.mkdir(parents=True, exist_ok=True)
+        lcov_path.write_text(
+            "\n".join([
+                r"SF:lib\util.ts",
+                "DA:1,2",
+                "LF:1",
+                "LH:1",
+                "end_of_record",
+                r"SF:frontend\src\already.ts",
+                "DA:1,1",
+                "LF:1",
+                "LH:1",
+                "end_of_record",
+                f"SF:{abs_file}",
+                "DA:1,4",
+                "LF:1",
+                "LH:1",
+                "end_of_record",
+                "",
+            ]),
+            encoding="utf-8",
+        )
+        fe_reports = enforce_test_coverage._parse_coverage_reports(str(fe_proj))
+        self.assertEqual(fe_reports["lcov"], 100.0)
+        line_cov = enforce_test_coverage._parse_line_coverage(str(fe_proj))
+        self.assertEqual(line_cov["frontend/lib/util.ts"], {1: 2})
+        self.assertEqual(line_cov["frontend/src/already.ts"], {1: 1})
+        self.assertEqual(line_cov["frontend/src/main.ts"], {1: 4})
+
 
 if __name__ == "__main__":
     unittest.main()
