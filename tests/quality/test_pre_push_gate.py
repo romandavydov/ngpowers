@@ -119,6 +119,38 @@ class TestPrePushGate(unittest.TestCase):
         self.assertEqual(res_ok["status"], "passed")
         self.assertEqual(len(res_ok["steps"]), 3)
 
+    def test_cli_respects_project_root_env_over_enclosing_config(self):
+        hub = self.tmp / "hub"
+        outer = self.tmp / "outer"
+        svc = outer / "svc"
+        _init_git_repo(svc)
+        # Stale enclosing config with no matching component
+        self._write_cfg(outer, "version: '2.0'\ncomponents: {}\n")
+        py = sys.executable.replace("\\", "/")
+        self._write_cfg(
+            hub,
+            "version: '2.0'\n"
+            "components:\n"
+            "  svc:\n"
+            "    path: ../outer/svc\n"
+            f'    build_cmd: \'"{py}" -c "print(42)"\'\n',
+        )
+        env = os.environ.copy()
+        env["PROJECT_ROOT"] = str(hub)
+        env["FRAMEWORK_ROOT"] = str(ROOT)
+        proc = subprocess.run(
+            [sys.executable, "-m", "ngpowers.quality.pre_push_gate", "--dry-run", "--json"],
+            cwd=str(svc),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["component"], "svc")
+        self.assertEqual(data["status"], "passed")
+        self.assertEqual(len(data["steps"]), 1)
+
     def test_cli_skip_env_bypass(self):
         env = os.environ.copy()
         env["SKIP_PRE_PUSH_DOD"] = "1"

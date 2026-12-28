@@ -377,7 +377,13 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         sys.exit(0)
 
     repo_dir = os.path.abspath(args.repo_dir or os.getcwd())
-    project_root = os.path.abspath(args.project_root) if args.project_root else get_project_root(repo_dir)
+    env_project_root = str(os.environ.get("PROJECT_ROOT") or "").strip()
+    if args.project_root:
+        project_root = os.path.abspath(args.project_root)
+    elif env_project_root and os.path.isdir(env_project_root):
+        project_root = os.path.abspath(env_project_root)
+    else:
+        project_root = get_project_root(repo_dir)
 
     cfg = load_config(project_root) or {}
     hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
