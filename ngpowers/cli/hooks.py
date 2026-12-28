@@ -11,7 +11,7 @@ import shutil
 import sys
 import stat
 
-from ngpowers.core.config import AGENT_ENV_DIRS, get_project_root, get_framework_root, is_ephemeral_uvx_runtime
+from ngpowers.core.config import AGENT_ENV_DIRS, get_project_root, get_framework_root, is_ephemeral_uvx_runtime, load_config
 
 NGPOWERS_HOOK_MARKERS = ("# NGPowers Git Hook:", "# NGPowers Pre-Push Gate:")
 USER_HOOK_BACKUP_SUFFIX = ".ngpowers-user-backup"
@@ -37,7 +37,7 @@ if [ -f "$USER_HOOK" ]; then
         sh "$USER_HOOK" "$@" || exit $?
     fi
 fi
-
+{project_root_export}
 if command -v ngpowers >/dev/null 2>&1; then
     ngpowers {cli_cmd} "$@"
     exit $?
@@ -75,7 +75,7 @@ if [ -f "$USER_HOOK" ]; then
         sh "$USER_HOOK" "$@" || exit $?
     fi
 fi
-
+{project_root_export}
 if command -v ngpowers >/dev/null 2>&1; then
     ngpowers {cli_cmd} "$@"
     exit $?
@@ -120,13 +120,18 @@ def _inject_user_hook_chain(content: str, hook_name: str) -> str:
     return chain_block + "\n" + content
 
 
-def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_root=""):
+def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_root="", project_root=""):
     hook_path = os.path.join(hooks_dir, hook_name)
     fw_root = (framework_root or get_framework_root()).replace("\\", "/")
+    proj_export = ""
+    if project_root:
+        proj_posix = os.path.abspath(project_root).replace("\\", "/")
+        proj_export = f'\nexport PROJECT_ROOT="${{PROJECT_ROOT:-{proj_posix}}}"\n'
     if is_ephemeral_uvx_runtime(fw_root):
         content = EPHEMERAL_HOOK_TEMPLATE.format(
             hook_name=hook_name,
             cli_cmd=cli_cmd,
+            project_root_export=proj_export,
         )
     else:
         content = HOOK_TEMPLATE.format(
@@ -136,6 +141,7 @@ def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_ro
             cli_cmd=cli_cmd,
             target_module=target_module,
             framework_root=fw_root,
+            project_root_export=proj_export,
         )
 
     try:
@@ -153,7 +159,7 @@ def install_hook_file(hooks_dir, hook_name, target_module, cli_cmd, framework_ro
         return False
 
 
-def install_hooks_in_dir(git_dir, include_pre_push=False, quiet=False):
+def install_hooks_in_dir(git_dir, include_pre_push=False, quiet=False, project_root=None):
     git_dir = os.path.abspath(git_dir)
     if os.path.basename(os.path.normpath(git_dir)) != ".git":
         candidate_git = os.path.join(git_dir, ".git")
@@ -167,29 +173,16 @@ def install_hooks_in_dir(git_dir, include_pre_push=False, quiet=False):
 
     fw_root = get_framework_root()
     installed_names = []
-    if install_hook_file(hooks_dir, "pre-commit", "ngpowers.quality.pre_commit_gate", "pre-commit-gate", fw_root):
+    if install_hook_file(hooks_dir, "pre-commit", "ngpowers.quality.pre_commit_gate", "pre-commit-gate", fw_root, project_root=project_root or ""):
         installed_names.append("pre-commit")
-    if install_hook_file(hooks_dir, "post-checkout", "ngpowers.sdlc.hydrate_state", "hydrate-state", fw_root):
+    if install_hook_file(hooks_dir, "post-checkout", "ngpowers.sdlc.hydrate_state", "hydrate-state", fw_root, project_root=project_root or ""):
         installed_names.append("post-checkout")
-    if install_hook_file(hooks_dir, "post-merge", "ngpowers.sdlc.hydrate_state", "hydrate-state", fw_root):
+    if install_hook_file(hooks_dir, "post-merge", "ngpowers.sdlc.hydrate_state", "hydrate-state", fw_root, project_root=project_root or ""):
         installed_names.append("post-merge")
 
     if include_pre_push:
-        src_pre_push = os.path.join(fw_root, ".githooks", "pre-push")
-        if os.path.isfile(src_pre_push):
-            dst_pre_push = os.path.join(hooks_dir, "pre-push")
-            try:
-                _backup_user_hook_if_needed(dst_pre_push)
-                with open(src_pre_push, "r", encoding="utf-8") as sf:
-                    pp_content = _inject_user_hook_chain(sf.read(), "pre-push")
-                with open(dst_pre_push, "w", newline="\n", encoding="utf-8") as df:
-                    df.write(pp_content)
-                if os.name != "nt":
-                    st = os.stat(dst_pre_push)
-                    os.chmod(dst_pre_push, st.st_mode | stat.S_IEXEC)
-                installed_names.append("pre-push")
-            except Exception as e:
-                print(f"Failed to write hook pre-push in {dst_pre_push}: {e}", file=sys.stderr)
+        if install_hook_file(hooks_dir, "pre-push", "ngpowers.quality.pre_push_gate", "pre-push-gate", fw_root, project_root=project_root or ""):
+            installed_names.append("pre-push")
 
     if len(installed_names) >= 3:
         if not quiet:
@@ -223,16 +216,38 @@ def _collect_configured_git_repos(root_dir):
     return repos
 
 
-def install_git_hook(git_dir, quiet=False):
+def _should_install_pre_push(project_root, explicit_flag=False):
+    if explicit_flag:
+        return True
+    try:
+        cfg = load_config(project_root) or {}
+        hooks_cfg = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
+        return bool(hooks_cfg.get("install_pre_push", False))
+    except Exception:
+        return False
+
+
+def install_git_hook(git_dir, quiet=False, include_pre_push=False):
     git_dir = os.path.abspath(git_dir)
-    installed_any = install_hooks_in_dir(git_dir, quiet=quiet)
+    want_pre_push = _should_install_pre_push(git_dir, explicit_flag=include_pre_push)
+    installed_any = install_hooks_in_dir(
+        git_dir,
+        include_pre_push=want_pre_push,
+        quiet=quiet,
+        project_root=git_dir,
+    )
 
     seen = {os.path.normcase(git_dir)}
     for target_repo in _collect_configured_git_repos(git_dir):
         norm = os.path.normcase(target_repo)
         if norm not in seen:
             seen.add(norm)
-            if install_hooks_in_dir(target_repo, quiet=quiet):
+            if install_hooks_in_dir(
+                target_repo,
+                include_pre_push=want_pre_push,
+                quiet=quiet,
+                project_root=git_dir,
+            ):
                 installed_any = True
 
     return installed_any
@@ -306,12 +321,13 @@ def uninstall_git_hook(target_dir, quiet=False):
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="Install NGPowers Git hooks across project repositories.")
-    parser.add_argument("--with-pre-push", action="store_true", help="Also install skill security audit & diff-mutation pre-push hook.")
+    parser.add_argument("--with-pre-push", action="store_true", help="Also install deterministic component DoD pre-push hook.")
     args, _ = parser.parse_known_args()
 
     project_root = get_project_root()
+    want_pre_push = _should_install_pre_push(project_root, explicit_flag=args.with_pre_push)
 
-    print(f"Installing NGPowers Git hooks recursively under: {project_root}")
+    print(f"Installing NGPowers Git hooks recursively under: {project_root} (pre-push={'on' if want_pre_push else 'off'})")
     installed_count = 0
     seen_repos = set()
 
@@ -324,14 +340,14 @@ def main():
             git_dir = os.path.join(root, '.git')
             if os.path.isdir(git_dir):
                 seen_repos.add(os.path.normcase(os.path.abspath(root)))
-                if install_hooks_in_dir(git_dir, include_pre_push=args.with_pre_push):
+                if install_hooks_in_dir(git_dir, include_pre_push=want_pre_push, project_root=project_root):
                     installed_count += 1
 
     for target_repo in _collect_configured_git_repos(project_root):
         norm = os.path.normcase(target_repo)
         if norm not in seen_repos:
             seen_repos.add(norm)
-            if install_hooks_in_dir(os.path.join(target_repo, ".git"), include_pre_push=args.with_pre_push):
+            if install_hooks_in_dir(os.path.join(target_repo, ".git"), include_pre_push=want_pre_push, project_root=project_root):
                 installed_count += 1
 
     print(f"\nFinished. Git hooks installed in {installed_count} repository/repositories.")

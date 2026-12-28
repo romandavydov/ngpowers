@@ -160,6 +160,7 @@ verify:
   enforce_diff_coverage: true # true | advisory | off (enforces min_diff_coverage on changed files)
   enforce_contract_diff: "auto" # auto (strict on breaking changes/lint or strict depth) | strict | off (Contract Diff Gate)
   require_coverage_report: false # true fails verify if no machine coverage artifact is present
+  run_component_checks: false # true | advisory | false — run component build_cmd/lint_cmd/test_cmd deterministically in validate-verify
   require_verify_handoffs: "auto" # auto (blocking in standard/strict when flow/dispatch/config active) | blocking | advisory | off
   default_execution_tier: "pr_gate" # pr_gate | nightly | release (default E2E execution tier)
   testing_tiers:
@@ -379,6 +380,10 @@ worktrees:
 # --- Deterministic IDE Hooks (agy_hooks.py) ---
 hooks:
   enabled: true # Enable Antigravity SessionStart & PreToolUse lifecycle hooks
+  install_pre_push: false # true installs managed pre-push DoD hook across all configured repos
+  pre_push_enabled: true # Master switch for ngpowers pre-push-gate
+  pre_push_stages: ["build_cmd", "lint_cmd", "test_cmd"] # Component commands executed by pre-push-gate
+  pre_push_extra_cmds: [] # Optional extra commands run before component checks (supports {project_root}, {repo_root})
   protect_kubernetes_resources: false # Auto-enabled when pslc.runtime.mode == "kubernetes" (blocks kubectl delete pvc|secret)
   blocked_command_patterns: [] # Optional [{pattern: "<regex>", reason: "<msg>"}] custom command blockers
   allow_non_worktree_prefixes: [".ngpowers/", ".agents/", ".cursor/", ".claude/", ".vscode/", "docs/"] # Paths editable outside worktrees

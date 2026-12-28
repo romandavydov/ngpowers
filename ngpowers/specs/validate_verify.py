@@ -561,6 +561,59 @@ def validate_verify(
             except Exception as exc:
                 print(f"Warning: Verify handoffs gate error: {exc}", file=sys.stderr)
 
+    # 7. Deterministic Component DoD Checks Gate (verify.run_component_checks)
+    run_checks_raw = verify_cfg.get("run_component_checks", False)
+    run_checks_low = str(run_checks_raw).strip().lower() if run_checks_raw is not None else ""
+    if run_checks_raw is True or run_checks_low in ("true", "strict", "blocking", "advisory"):
+        is_advisory_checks = run_checks_low == "advisory"
+        try:
+            from ngpowers.core.config import resolve_component_paths
+            from ngpowers.quality.pre_push_gate import run_component_dod_checks
+
+            check_targets = []
+            if wt_targets:
+                for t in wt_targets:
+                    t_path = str(t.get("path") or "").strip()
+                    if t_path and os.path.isdir(t_path):
+                        check_targets.append((t.get("component") or None, t_path))
+            else:
+                scoped_names = {str(n) for n in (task_scope.get("components") or []) if n}
+                for comp in resolve_component_paths(project_root):
+                    cname = str(comp.get("name") or "")
+                    cpath = str(comp.get("abs_path") or "")
+                    if cpath and os.path.isdir(cpath) and (not scoped_names or cname in scoped_names):
+                        check_targets.append((cname or None, cpath))
+
+            dod_results = []
+            dod_failed = []
+            for cname, t_path in check_targets:
+                res_dod = run_component_dod_checks(
+                    project_root,
+                    t_path,
+                    component_name=cname,
+                )
+                dod_results.append({
+                    "component": res_dod.get("component"),
+                    "status": res_dod.get("status"),
+                    "passed": bool(res_dod.get("passed", True)),
+                    "failed_stage": res_dod.get("failed_stage"),
+                    "failed_command": res_dod.get("failed_command"),
+                })
+                if not res_dod.get("passed", True):
+                    label = res_dod.get("component") or os.path.basename(t_path)
+                    dod_failed.append(
+                        f"{label}:{res_dod.get('failed_stage')} ({res_dod.get('failed_command')})"
+                    )
+            gate_meta["component_dod_checks"] = dod_results
+            if dod_failed:
+                msg = f"Component DoD Checks Gate failed: {', '.join(dod_failed)}."
+                if is_advisory_checks:
+                    all_warnings.append(msg)
+                else:
+                    issues.append(msg)
+        except Exception as exc:
+            print(f"Warning: Component DoD checks gate error: {exc}", file=sys.stderr)
+
     if issues:
         payload = {
             "status": "blocked",

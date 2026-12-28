@@ -261,6 +261,7 @@ def _build_fallback_default_config() -> Dict[str, Any]:
             "enforce_diff_coverage": True,
             "enforce_contract_diff": "auto",
             "require_coverage_report": False,
+            "run_component_checks": False,
             "default_execution_tier": "pr_gate",
             "testing_tiers": {
                 "unit": {"enabled": True, "min_coverage": 80.0},
@@ -580,6 +581,10 @@ def _build_fallback_default_config() -> Dict[str, Any]:
         },
         "hooks": {
             "enabled": True,
+            "install_pre_push": False,
+            "pre_push_enabled": True,
+            "pre_push_stages": ["build_cmd", "lint_cmd", "test_cmd"],
+            "pre_push_extra_cmds": [],
             "protect_kubernetes_resources": False,
             "blocked_command_patterns": [],
             "allow_non_worktree_prefixes": [".ngpowers/", ".agents/", ".cursor/", ".claude/", ".vscode/", "docs/"],

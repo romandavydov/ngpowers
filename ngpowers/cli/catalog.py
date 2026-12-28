@@ -726,6 +726,19 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         examples=("ngpowers pre-commit-gate --help",),
     ),
     CommandSpec(
+        name="pre-push-gate",
+        group="quality",
+        summary="Run deterministic component DoD checks (build, lint, test) before git push",
+        module="ngpowers.quality.pre_push_gate",
+        aliases=("dod-gate",),
+        usage="ngpowers pre-push-gate [--dir DIR] [--project-root DIR] [--component NAME] [--stages LIST] [--dry-run] [--json]",
+        examples=(
+            "ngpowers pre-push-gate",
+            "ngpowers pre-push-gate --dir services/orders --dry-run",
+            "ngpowers dod-gate --json",
+        ),
+    ),
+    CommandSpec(
         name="impact-analyzer",
         group="quality",
         summary="Analyze monorepo blast radius and cross-service impact",
