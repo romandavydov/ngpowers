@@ -242,6 +242,7 @@ class TestPolyrepoPolyglotDefects(unittest.TestCase):
         self.assertTrue(self._spawn_in_ws("feat/task-web1", "task-web1", self.web_repo, service="web-app"))
         wt_dir = self.ws / ".ngpowers" / "workspaces" / "TASK-WEB1" / "web-app"
         self.assertTrue(wt_dir.is_dir())
+        self.assertIn("TASK-WEB1", os.listdir(self.ws / ".ngpowers" / "workspaces"))
 
         prep = handoff_dispatcher.prepare_dispatch(
             "TASK-WEB1",

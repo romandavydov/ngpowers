@@ -846,11 +846,43 @@ def prune_worktrees(repo_dir=None, force=False):
     print(f"Prune completed. Removed {pruned_count} worktree(s).")
     return True
 
+def _canonicalize_existing_task_id(db_path, task_id):
+    """Return canonical tasks.task_id casing from an existing state.db without creating the DB."""
+    if not task_id or not db_path or not os.path.isfile(db_path):
+        return task_id
+    conn = None
+    try:
+        conn = sqlite3.connect(db_path, timeout=10.0)
+        cur = conn.cursor()
+        row = cur.execute(
+            "SELECT task_id FROM tasks WHERE task_id = ? LIMIT 1;",
+            (task_id,),
+        ).fetchone()
+        if not row:
+            row = cur.execute(
+                "SELECT task_id FROM tasks WHERE LOWER(task_id) = LOWER(?) LIMIT 1;",
+                (task_id,),
+            ).fetchone()
+        if row and row[0]:
+            return row[0]
+    except sqlite3.Error:
+        pass
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    return task_id
+
+
 def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service=None, sparse=False, track=None, node_modules_mode=None, link_tasks=None, cargo_target_dir=None, python_venv_mode=None, stream=None, base_ref=None):
     """Programmatically setup a worktree workspace and initialize task state in SQLite."""
     stream_slug = _normalize_stream_slug(stream)
     branch_name = _apply_stream_to_branch(branch_name, stream_slug)
     print(f"Spawning isolated worktree workspace for branch: {branch_name} (service='{service or 'all'}', stream='{stream_slug or 'default'}')...")
+    db_path = resolve_db_path(repo_dir)
+    task_id = _canonicalize_existing_task_id(db_path, task_id)
     requested_task_id = task_id
     success = setup_worktree(
         branch_name,
@@ -868,7 +900,6 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
     if not success:
         return False
 
-    db_path = resolve_db_path(repo_dir)
     project_root = get_project_root(repo_dir)
     git_root = _get_git_repo_root(repo_dir)
     workspace_dir = _resolve_worktree_workspace_dir(project_root, git_root, branch_name, task_id=requested_task_id, stream=stream_slug)
