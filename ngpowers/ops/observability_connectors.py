@@ -50,19 +50,31 @@ __all__ = [
     "EXTERNAL_SOURCE_NAMES",
     "VALID_CATEGORIES",
     "VALID_SEVERITIES",
+    "VALID_SOURCE_NAMES",
     "collect_system_signals",
     "describe_connectors",
     "detect_observability_hints",
     "persist_signals",
 ]
 
+VALID_SOURCE_NAMES: tuple[str, ...] = ("all", "external", "local", *ALL_SOURCE_NAMES)
+
 
 def _resolve_selected_sources(sources: Optional[List[str]]) -> tuple[bool, set[str]]:
-    raw = {s.strip().lower() for s in (sources or ["all"]) if s and s.strip()}
-    if not raw or "all" in raw:
+    raw = [s.strip().lower() for s in (sources or ["all"]) if s and s.strip()]
+    if not raw:
+        return True, set(ALL_SOURCE_NAMES)
+    invalid = sorted({item for item in raw if item not in VALID_SOURCE_NAMES})
+    if invalid:
+        raise ValueError(
+            f"Unsupported signal source(s): {', '.join(invalid)}. "
+            f"Valid sources: {', '.join(VALID_SOURCE_NAMES)}"
+        )
+    raw_set = set(raw)
+    if "all" in raw_set:
         return True, set(ALL_SOURCE_NAMES)
     selected: set[str] = set()
-    for item in raw:
+    for item in raw_set:
         if item == "external":
             selected.update(EXTERNAL_SOURCE_NAMES)
         elif item == "local":
@@ -341,7 +353,7 @@ def main() -> None:
     parser.add_argument(
         "--source",
         action="append",
-        choices=["all", "external", "local", *ALL_SOURCE_NAMES],
+        choices=list(VALID_SOURCE_NAMES),
         help="Signal sources to query (repeatable, default: all)",
     )
     parser.add_argument("--since", default="", help="Time window for queries (e.g. 15m, 2h, 24h, 7d; default: 24h)")

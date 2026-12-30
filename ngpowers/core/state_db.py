@@ -704,6 +704,58 @@ class StateDB(StateDBEventsMixin, StateDBReportsMixin, StateDBBoardMixin):
         self.run_query(query, (defect_id,), commit=True)
         return {"status": "success", "message": f"Defect {defect_id} resolved."}
 
+    def reconcile_defects_by_prefixes(self, task_id, managed_prefixes, current_findings):
+        """Reconcile open defects for task_id whose descriptions start with a managed prefix.
+
+        - Resolves previously open managed defects missing from current_findings.
+        - Keeps matching defects open (collapsing pre-existing duplicates).
+        - Inserts newly observed managed defects not already open.
+        - Leaves unrelated defects (outside managed_prefixes) untouched.
+        """
+        task_id = self._require_initialized_task(task_id)
+        prefixes = tuple(str(p) for p in managed_prefixes if str(p))
+        if not prefixes:
+            return {"resolved": 0, "added": 0, "kept": 0}
+
+        open_rows = self.get_defects(task_id, status="open")
+        managed_open = {}
+        for row in open_rows:
+            desc = str(row.get("description") or "")
+            if not desc.startswith(prefixes):
+                continue
+            key = (row.get("file_path"), row.get("line_number"), desc)
+            managed_open.setdefault(key, []).append(row["id"])
+
+        current_by_key = {}
+        for item in current_findings:
+            desc = str(item.get("description") or "")
+            if not desc.startswith(prefixes):
+                continue
+            key = (item.get("file_path"), item.get("line_number"), desc)
+            current_by_key.setdefault(key, item)
+
+        resolved_count = 0
+        kept_count = 0
+        added_count = 0
+
+        for key, defect_ids in managed_open.items():
+            if key in current_by_key:
+                kept_count += 1
+                for dup_id in defect_ids[1:]:
+                    self.resolve_defect(dup_id)
+                    resolved_count += 1
+            else:
+                for stale_id in defect_ids:
+                    self.resolve_defect(stale_id)
+                    resolved_count += 1
+
+        for key in current_by_key:
+            if key not in managed_open:
+                self.add_defect(task_id, key[0], key[1], key[2])
+                added_count += 1
+
+        return {"resolved": resolved_count, "added": added_count, "kept": kept_count}
+
     def add_vulnerability(self, task_id, severity, file_path, line_number, description):
         task_id = self._require_initialized_task(task_id)
         query = """

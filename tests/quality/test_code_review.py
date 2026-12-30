@@ -325,6 +325,137 @@ diff --git a/dist/vendor.min.js b/dist/vendor.min.js
         self.assertEqual(payload["verdict"], "ERROR")
         self.assertTrue(payload["diff_empty"])
 
+    def test_documentation_files_excluded_from_devils_advocate_rules(self):
+        doc_diff = """diff --git a/service_spec.md b/service_spec.md
+--- a/service_spec.md
++++ b/service_spec.md
+@@ -1,1 +1,4 @@
++Documented Rust attribute example: #[ignore]
++const apiKey = "sk-live-1234567890abcdef"
+diff --git a/docs/guide.mdx b/docs/guide.mdx
+--- a/docs/guide.mdx
++++ b/docs/guide.mdx
+@@ -1,1 +1,2 @@
++Use #[ignore] for slow tests.
+diff --git a/docs/notes.rst b/docs/notes.rst
+--- a/docs/notes.rst
++++ b/docs/notes.rst
+@@ -1,1 +1,2 @@
++t.Skip("doc example")
+diff --git a/docs/changelog.txt b/docs/changelog.txt
+--- a/docs/changelog.txt
++++ b/docs/changelog.txt
+@@ -1,1 +1,2 @@
++#[ignore]
+diff --git a/docs/spec.adoc b/docs/spec.adoc
+--- a/docs/spec.adoc
++++ b/docs/spec.adoc
+@@ -1,1 +1,2 @@
++except ValueError: pass
+"""
+        res = self.reviewer.review_diff(doc_diff)
+        self.assertEqual(res["verdict"], "APPROVED")
+        self.assertEqual(res["total_findings"], 0)
+        self.assertEqual(res["medium_severity_count"], 0)
+        self.assertEqual(res["high_severity_count"], 0)
+
+        # Code files with the exact same marker must still be flagged.
+        code_diff = """diff --git a/tests/example_test.rs b/tests/example_test.rs
+--- a/tests/example_test.rs
++++ b/tests/example_test.rs
+@@ -1,1 +1,3 @@
++#[ignore]
++fn ignored_test() {}
+"""
+        res_code = self.reviewer.review_diff(code_diff)
+        self.assertEqual(res_code["medium_severity_count"], 1)
+        self.assertEqual(res_code["findings"][0]["rule"], "Skipped Test Marker")
+
+    def test_reconcile_defects_resolves_stale_dedupes_active_preserves_unrelated(self):
+        # Seed: (1) stale .md defect, (2) stale code defect, (3) duplicate active defect, (4) unrelated defect
+        self.db.add_defect(
+            "TASK-REV-1",
+            "service_spec.md",
+            12,
+            "[Skipped Test Marker] Skipped test marker detected in test files.",
+        )
+        self.db.add_defect(
+            "TASK-REV-1",
+            "tests/old_test.go",
+            9,
+            "[Skipped Test Marker] Skipped test marker detected in test files.",
+        )
+        for _ in range(2):
+            self.db.add_defect(
+                "TASK-REV-1",
+                "tests/user_test.go",
+                15,
+                "[Skipped Test Marker] Skipped test marker detected in test files.",
+            )
+        self.db.add_defect(
+            "TASK-REV-1",
+            "pkg/calc.go",
+            4,
+            "[Manual QA] Unrelated business logic defect.",
+        )
+
+        # Current diff only reproduces tests/user_test.go:15 and adds service_spec.md with #[ignore]
+        diff_text = """diff --git a/service_spec.md b/service_spec.md
+--- a/service_spec.md
++++ b/service_spec.md
+@@ -11,1 +11,2 @@
++Documented #[ignore] attribute
+diff --git a/tests/user_test.go b/tests/user_test.go
+--- a/tests/user_test.go
++++ b/tests/user_test.go
+@@ -15,1 +15,2 @@
++	t.Skip("Temporary skip broken test")
+"""
+        res1 = self.reviewer.review_diff(diff_text, task_id="TASK-REV-1", db_path=self.db_path)
+        self.assertEqual(res1["medium_severity_count"], 1)
+
+        # Re-running the exact same diff must not create duplicate open rows.
+        res2 = self.reviewer.review_diff(diff_text, task_id="TASK-REV-1", db_path=self.db_path)
+        self.assertEqual(res2["medium_severity_count"], 1)
+
+        open_defects = self.db.get_defects("TASK-REV-1", status="open")
+        resolved_defects = self.db.get_defects("TASK-REV-1", status="resolved")
+
+        open_keys = sorted((d["file_path"], d["line_number"], d["description"]) for d in open_defects)
+        self.assertEqual(
+            open_keys,
+            [
+                ("pkg/calc.go", 4, "[Manual QA] Unrelated business logic defect."),
+                ("tests/user_test.go", 15, "[Skipped Test Marker] Skipped test marker detected in test files."),
+            ],
+        )
+
+        resolved_files = sorted(d["file_path"] for d in resolved_defects)
+        self.assertEqual(resolved_files, ["service_spec.md", "tests/old_test.go", "tests/user_test.go"])
+
+        # Confirm resolved_at timestamp is set on all resolved rows.
+        rows = self.db.run_query(
+            "SELECT file_path, resolved_at FROM defects WHERE task_id = ? AND status = 'resolved';",
+            ("TASK-REV-1",),
+        )
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(row[1] is not None for row in rows))
+
+        # Running via run_code_review() on a clean repo reconciles the last code review defect too.
+        repo_dir = self._init_temp_git_repo()
+        res_clean = run_code_review(
+            diff_target="HEAD",
+            task_id="TASK-REV-1",
+            project_root=repo_dir,
+            db_path=self.db_path,
+        )
+        self.assertEqual(res_clean["status"], "success")
+        self.assertEqual(res_clean["total_findings"], 0)
+
+        remaining_open = self.db.get_defects("TASK-REV-1", status="open")
+        self.assertEqual(len(remaining_open), 1)
+        self.assertEqual(remaining_open[0]["description"], "[Manual QA] Unrelated business logic defect.")
+
 
 if __name__ == "__main__":
     unittest.main()

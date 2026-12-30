@@ -298,6 +298,8 @@ def run_js_audit_across_dirs(
     skip_dirs: Optional[Set[str]] = None,
     run_cmd: Callable[..., Any] = subprocess.run,
     emit_roi_span: Optional[Callable[[str, str, int, int, Dict[str, Any]], None]] = None,
+    timeout: int = 120,
+    deadline: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Execute JS audit scanner in root or discovered monorepo subdirs and aggregate fail-closed."""
     target_dirs = _find_js_audit_dirs(command, root, skip_dirs=skip_dirs)
@@ -312,6 +314,21 @@ def run_js_audit_across_dirs(
 
     for target_dir in target_dirs:
         rel_dir = os.path.relpath(target_dir, root).replace("\\", "/") if target_dir != root else "."
+        eff_timeout = max(1, int(timeout))
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                errors.append({"workspace": rel_dir, "error_code": "TIMEOUT", "message": f"Scanner '{command}' skipped: total timeout budget exhausted."})
+                if len(target_dirs) == 1:
+                    return {
+                        "status": "timeout",
+                        "command": command,
+                        "exit_code": 2,
+                        "message": f"Scanner '{command}' timed out (total budget exhausted).",
+                    }
+                break
+            eff_timeout = max(1, min(eff_timeout, int(remaining)))
         cmd = _resolve_js_audit_cmd(command, resolved_cmd, target_dir)
         try:
             res = run_cmd(
@@ -322,17 +339,17 @@ def run_js_audit_across_dirs(
                 encoding="utf-8",
                 errors="replace",
                 shell=False,
-                timeout=120,
+                timeout=eff_timeout,
             )
         except subprocess.TimeoutExpired:
             timed_out = True
-            errors.append({"workspace": rel_dir, "error_code": "TIMEOUT", "message": f"Scanner '{command}' timed out after 120s."})
+            errors.append({"workspace": rel_dir, "error_code": "TIMEOUT", "message": f"Scanner '{command}' timed out after {eff_timeout}s."})
             if len(target_dirs) == 1:
                 return {
                     "status": "timeout",
                     "command": command,
                     "exit_code": 2,
-                    "message": f"Scanner '{command}' timed out after 120s.",
+                    "message": f"Scanner '{command}' timed out after {eff_timeout}s.",
                 }
             continue
 

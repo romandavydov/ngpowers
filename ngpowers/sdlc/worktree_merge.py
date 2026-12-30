@@ -103,14 +103,20 @@ def _verify_single_repo_pre_archival_gate(
     workspace_root=None,
     component=None,
     skip_push: bool = False,
+    verbose: bool = True,
 ):
     """Run Pre-Archival Safety Gate checks against a concrete Git repository root."""
     cfg_root = workspace_root or repo_root
+
+    def _log(msg: str, *, err: bool = False) -> None:
+        if verbose:
+            print(msg, file=sys.stderr if err else sys.stdout)
 
     # 1. Check branch existence and dedicated worktree checkouts BEFORE touching repo_root working tree
     branch_exists, _, _ = run_cmd(
         ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"],
         cwd=repo_root,
+        quiet=True,
     )
     wt_checkout = _find_branch_worktree_dir(repo_root, branch_name)
     legacy_ws = os.path.join(_get_workspaces_root(cfg_root), branch_name)
@@ -118,7 +124,7 @@ def _verify_single_repo_pre_archival_gate(
     has_legacy_ws = os.path.exists(legacy_ws)
 
     if not branch_exists and not has_wt_checkout and not has_legacy_ws:
-        print(f"Branch '{branch_name}' does not exist in local Git repository '{repo_root}'. Skipping merge check.")
+        _log(f"Branch '{branch_name}' does not exist in local Git repository '{repo_root}'. Skipping merge check.")
         return True, "Branch does not exist"
 
     # 2. Determine target_branch dynamically from config.yml (component-aware in polyrepos)
@@ -133,11 +139,11 @@ def _verify_single_repo_pre_archival_gate(
     target_branch = _validate_branch_name(target_branch)
 
     # Auto-fallback if target_branch doesn't exist locally but develop/master/main does
-    has_target, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{target_branch}"], cwd=repo_root)
+    has_target, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{target_branch}"], cwd=repo_root, quiet=True)
     if not has_target:
         for alt_branch in ("develop", "master", "main", "trunk", "dev"):
             if alt_branch != target_branch:
-                has_alt, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{alt_branch}"], cwd=repo_root)
+                has_alt, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{alt_branch}"], cwd=repo_root, quiet=True)
                 if has_alt:
                     target_branch = alt_branch
                     break
@@ -148,6 +154,7 @@ def _verify_single_repo_pre_archival_gate(
         is_ancestor, _, _ = run_cmd(
             ["git", "merge-base", "--is-ancestor", f"refs/heads/{branch_name}", f"refs/heads/{target_branch}"],
             cwd=repo_root,
+            quiet=True,
         )
 
     # 4. Dirty check: always inspect dedicated worktrees; only require repo_root to be clean if
@@ -160,72 +167,73 @@ def _verify_single_repo_pre_archival_gate(
         must_dirty_check = True
     else:
         check_dir = repo_root
-        cur_ok, cur_out, _ = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_root)
+        cur_ok, cur_out, _ = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_root, quiet=True)
         current_branch = cur_out.strip() if cur_ok else ""
         must_dirty_check = (current_branch == branch_name) or (not is_ancestor)
 
     if must_dirty_check:
-        success, stdout, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=check_dir)
+        success, stdout, _ = run_cmd(["git", "status", "--porcelain", "-uall"], cwd=check_dir, quiet=True)
         if success and stdout.strip():
             dirty_lines = [
                 ln for ln in stdout.splitlines()
                 if len(ln) > 3 and not _is_ignorable_worktree_path(ln[3:].strip().strip('"'))
             ]
             if dirty_lines:
-                print(f"[ERROR] Pre-Archival Gate Failed: Worktree for branch '{branch_name}' in '{repo_root}' has uncommitted changes:", file=sys.stderr)
+                _log(f"[ERROR] Pre-Archival Gate Failed: Worktree for branch '{branch_name}' in '{repo_root}' has uncommitted changes:", err=True)
                 for line in dirty_lines[:10]:
-                    print(f"   {line}", file=sys.stderr)
+                    _log(f"   {line}", err=True)
                 if len(dirty_lines) > 10:
-                    print(f"   ... and {len(dirty_lines) - 10} more files", file=sys.stderr)
+                    _log(f"   ... and {len(dirty_lines) - 10} more files", err=True)
                 if not force:
-                    print("Please commit or stash your changes in the worktree before archiving/removing.", file=sys.stderr)
+                    _log("Please commit or stash your changes in the worktree before archiving/removing.", err=True)
                     return False, f"Uncommitted changes in worktree ({os.path.basename(repo_root)})"
                 else:
-                    print("Warning: Force flag set. Proceeding despite uncommitted changes.", file=sys.stderr)
+                    _log("Warning: Force flag set. Proceeding despite uncommitted changes.", err=True)
 
     if not branch_exists:
-        print(f"Branch '{branch_name}' does not exist in local Git repository '{repo_root}'. Skipping merge check.")
+        _log(f"Branch '{branch_name}' does not exist in local Git repository '{repo_root}'. Skipping merge check.")
         return True, "Branch does not exist"
 
     # 5. Merge branch_name into target_branch if not already merged
     if not is_ancestor:
-        print(f"Branch '{branch_name}' is not yet merged into target branch '{target_branch}' in '{repo_root}'. Merging locally now...")
-        co_ok, _, co_err = run_cmd(["git", "switch", target_branch], cwd=repo_root)
+        _log(f"Branch '{branch_name}' is not yet merged into target branch '{target_branch}' in '{repo_root}'. Merging locally now...")
+        co_ok, _, co_err = run_cmd(["git", "switch", target_branch], cwd=repo_root, quiet=not verbose)
         if co_ok:
             merged_ok, stdout, stderr = run_cmd(
                 ["git", "merge", branch_name, "--no-ff", "-m", f"Merge branch '{branch_name}' into {target_branch}"],
                 cwd=repo_root,
+                quiet=not verbose,
             )
         else:
             merged_ok, stderr = False, co_err
         if not merged_ok:
-            print(f"[ERROR] Pre-Archival Gate Failed: Cannot automatically merge branch '{branch_name}' into '{target_branch}': {stderr}", file=sys.stderr)
+            _log(f"[ERROR] Pre-Archival Gate Failed: Cannot automatically merge branch '{branch_name}' into '{target_branch}': {stderr}", err=True)
             if not force:
                 return False, f"Merge conflict when merging '{branch_name}' into '{target_branch}'"
         else:
-            print(f"[OK] Successfully merged '{branch_name}' into target branch '{target_branch}'.")
+            _log(f"[OK] Successfully merged '{branch_name}' into target branch '{target_branch}'.")
 
     # 6. Remote Sync Check
     if skip_push:
-        print(f"[OK] Local merge mode: skipping remote push for target branch '{target_branch}' in '{repo_root}'.")
+        _log(f"[OK] Local merge mode: skipping remote push for target branch '{target_branch}' in '{repo_root}'.")
     else:
-        has_remote, remote_out, _ = run_cmd(["git", "remote"], cwd=repo_root)
+        has_remote, remote_out, _ = run_cmd(["git", "remote"], cwd=repo_root, quiet=True)
         if has_remote and "origin" in remote_out.split():
-            print(f"Checking remote sync with origin for target branch '{target_branch}' in '{repo_root}'...")
-            push_ok, _, push_err = run_cmd(["git", "push", "origin", target_branch], cwd=repo_root)
+            _log(f"Checking remote sync with origin for target branch '{target_branch}' in '{repo_root}'...")
+            push_ok, _, push_err = run_cmd(["git", "push", "origin", target_branch], cwd=repo_root, quiet=not verbose)
             if push_ok:
-                print(f"[OK] Successfully pushed '{target_branch}' to origin.")
+                _log(f"[OK] Successfully pushed '{target_branch}' to origin.")
             else:
-                print(f"Warning: Failed to push '{target_branch}' to origin: {push_err}", file=sys.stderr)
+                _log(f"Warning: Failed to push '{target_branch}' to origin: {push_err}", err=True)
                 if not force:
-                    print("Tip: Use --force if you want to bypass remote push requirement.", file=sys.stderr)
+                    _log("Tip: Use --force if you want to bypass remote push requirement.", err=True)
                     return False, "Failed to push target_branch to remote origin"
         else:
-            print(f"[OK] Local repository: no origin remote configured. Local merge into '{target_branch}' complete.")
+            _log(f"[OK] Local repository: no origin remote configured. Local merge into '{target_branch}' complete.")
 
     return True, "Gate passed"
 
-def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_root=None, component=None, skip_push=False):
+def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_root=None, component=None, skip_push=False, verbose=True):
     """
     Pre-Archival Safety Gate (supports both single-repo and polyrepo workspaces):
     1. Checks for uncommitted changes in the worktree workspace (Dirty Check).
@@ -244,6 +252,7 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_
             workspace_root=workspace_root,
             component=component,
             skip_push=skip_push,
+            verbose=verbose,
         )
 
     project_root = get_project_root(repo_dir)
@@ -255,6 +264,7 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_
             workspace_root=workspace_root or project_root,
             component=component,
             skip_push=skip_push,
+            verbose=verbose,
         )
 
     # Polyrepo workspace: root has no .git, so resolve child Git repositories containing branch_name
@@ -271,7 +281,7 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_
     matched_repos = []
     for repo in child_repos:
         r_path = repo["path"]
-        has_br, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"], cwd=r_path)
+        has_br, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"], cwd=r_path, quiet=True)
         if has_br:
             matched_repos.append(repo)
 
@@ -287,6 +297,7 @@ def verify_pre_archival_gate(branch_name, force=False, repo_dir=None, workspace_
             workspace_root=ws_root,
             component=comp_name,
             skip_push=skip_push,
+            verbose=verbose,
         )
         if not ok:
             label = comp_name or os.path.basename(repo["path"])

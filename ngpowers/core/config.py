@@ -961,6 +961,8 @@ from ngpowers.core.workspace_discovery import (
     is_workspace_master_index,
     list_repo_worktrees,
     read_worktree_task_manifest,
+    detect_component_languages,
+    detect_directory_languages,
     resolve_component_paths,
     resolve_repo_target_branch,
     resolve_task_components_and_repos,

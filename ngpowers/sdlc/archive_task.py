@@ -120,7 +120,8 @@ def _collect_repo_changed_files(
                 m_out = _git_stdout(repo_path, ["diff", "--name-only", f"{merge_sha}^1", f"{merge_sha}^2"])
                 files = [ln.strip() for ln in m_out.splitlines() if ln.strip()]
 
-    if not files:
+    is_root_single_repo = os.path.normcase(os.path.abspath(repo_path)) == os.path.normcase(os.path.abspath(project_root))
+    if not files and (not branch_name or branch_name == target_branch or is_root_single_repo):
         head_out = _git_stdout(repo_path, ["diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "--first-parent", "HEAD"])
         if head_out:
             files = [ln.strip() for ln in head_out.splitlines() if ln.strip()]
@@ -309,8 +310,15 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
         if branch_name:
             if resolved_task_repos:
                 for repo_entry in resolved_task_repos:
+                    repo_abs = os.path.abspath(repo_entry["path"])
+                    # Skip synthetic tasks.branch_name placeholder when real worktree branches are registered
+                    # and tasks.branch_name does not actually exist as a local branch in this repo.
+                    if registered_wts and not _git_stdout(
+                        repo_abs, ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"]
+                    ):
+                        continue
                     _add_wt_target(
-                        repo_entry["path"],
+                        repo_abs,
                         repo_entry["path"],
                         branch_name,
                         comp_name=repo_entry.get("component"),
@@ -323,10 +331,11 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
         snapshot_pairs = [
             (wt["repo_abs"], wt["branch"], wt["component"]) for wt in worktree_targets
         ]
-        for repo_entry in resolved_task_repos:
-            pair = (os.path.abspath(repo_entry["path"]), branch_name, repo_entry.get("component"))
-            if branch_name and pair not in snapshot_pairs:
-                snapshot_pairs.append(pair)
+        if not registered_wts:
+            for repo_entry in resolved_task_repos:
+                pair = (os.path.abspath(repo_entry["path"]), branch_name, repo_entry.get("component"))
+                if branch_name and pair not in snapshot_pairs:
+                    snapshot_pairs.append(pair)
         for snap_repo, snap_br, snap_comp in snapshot_pairs:
             repo_files = _collect_repo_changed_files(
                 snap_repo,
@@ -351,6 +360,7 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
                 workspace_root=project_root,
                 component=wt["component"],
                 skip_push=skip_push,
+                verbose=False,
             )
             if not gate_ok:
                 _emit_close("incomplete", error_code="gate_blocked", error_category="gate_failed")
@@ -450,9 +460,10 @@ def archive_task(task_id, project_root, resolved_db, force=False, skip_push=Fals
         )
         resolved_changed = pre_merge_changed_files
         if not resolved_changed and primary_repo_dir:
+            snap_branch = worktree_targets[0]["branch"] if worktree_targets else branch_name
             resolved_changed = _collect_repo_changed_files(
                 primary_repo_dir,
-                branch_name=branch_name,
+                branch_name=snap_branch,
                 project_root=project_root,
                 component=resolved_svc,
             )
@@ -583,7 +594,11 @@ def main():
     resolved_db = resolve_db_path(args.db, project_root=args.project_root)
     project_root = os.path.abspath(args.project_root) if args.project_root else resolve_project_root_from_db(resolved_db)
 
-    res = archive_task(task_id, project_root, resolved_db, force=args.force, skip_push=args.skip_push)
+    import io
+    from contextlib import redirect_stdout
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        res = archive_task(task_id, project_root, resolved_db, force=args.force, skip_push=args.skip_push)
     print(json.dumps(res, indent=2, ensure_ascii=False))
     if res.get("status") != "success":
         sys.exit(1)

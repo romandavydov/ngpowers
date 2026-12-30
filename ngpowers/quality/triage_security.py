@@ -19,7 +19,12 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from ngpowers.core.config import get_project_root, get_security_config
+from ngpowers.core.config import (
+    find_git_root,
+    get_project_root,
+    get_security_config,
+    resolve_task_verification_targets,
+)
 from ngpowers.quality.triage_security_js import (
     JS_AUDIT_COMMANDS,
     JS_AUDIT_MAX_ITEMS,
@@ -312,12 +317,23 @@ def run_single_scanner(
     project_root: Optional[str] = None,
     semgrep_config: Optional[str] = None,
     offline: bool = False,
+    task_id: Optional[str] = None,
+    diff_only: bool = False,
+    db_path: Optional[str] = None,
+    timeout: int = 120,
+    deadline: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Executes one security scanner honestly; missing binaries return status='scanner_missing' & exit_code=2."""
     root = os.path.abspath(project_root or get_project_root())
     if command in ("owasp-scan", "ciso"):
         from ngpowers.security.owasp_scan import scan_owasp_security
-        res = scan_owasp_security(project_root=root)
+        res = scan_owasp_security(
+            project_root=root,
+            task_id=task_id,
+            db_path=db_path,
+            target_dir=root if (task_id and diff_only and find_git_root(root)) else None,
+            diff_only=diff_only,
+        )
         res["command"] = "owasp-scan"
         res["exit_code"] = 1 if res.get("verdict") == "BLOCKED" else 0
         return res
@@ -355,7 +371,16 @@ def run_single_scanner(
             skip_dirs=_SKIP_DIRS,
             run_cmd=subprocess.run,
             emit_roi_span=_emit_local_roi_span,
+            timeout=timeout,
+            deadline=deadline,
         )
+
+    eff_timeout = max(1, int(timeout))
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return {"status": "timeout", "command": command, "exit_code": 2, "message": f"Scanner '{command}' skipped: total timeout budget exhausted."}
+        eff_timeout = max(1, min(eff_timeout, int(remaining)))
 
     started = time.monotonic()
     try:
@@ -367,10 +392,10 @@ def run_single_scanner(
             encoding="utf-8",
             errors="replace",
             shell=False,
-            timeout=120,
+            timeout=eff_timeout,
         )
     except subprocess.TimeoutExpired:
-        return {"status": "timeout", "command": command, "exit_code": 2, "message": f"Scanner '{command}' timed out after 120s."}
+        return {"status": "timeout", "command": command, "exit_code": 2, "message": f"Scanner '{command}' timed out after {eff_timeout}s."}
 
     duration_ms = max(1, int((time.monotonic() - started) * 1000))
     raw_bytes = len((res.stdout or "").encode("utf-8")) + len((res.stderr or "").encode("utf-8"))
@@ -429,29 +454,58 @@ def run_auto_security_triage(
     strictness: Optional[str] = None,
     semgrep_config: Optional[str] = None,
     offline: bool = False,
+    task_id: Optional[str] = None,
+    diff_only: bool = False,
+    db_path: Optional[str] = None,
+    timeout: int = 120,
+    total_timeout: int = 180,
 ) -> Dict[str, Any]:
     """Runs owasp-scan + ALL applicable installed scanners and honestly flags any missing_scanners."""
     root = os.path.abspath(project_root or get_project_root())
     sec_cfg = get_security_config(root) or {}
     eff_strictness = (strictness or sec_cfg.get("strictness") or "maximum").strip().lower()
     req_all = bool(sec_cfg.get("require_all_applicable_scanners", True)) if eff_strictness == "maximum" else False
+    deadline = (time.monotonic() + float(total_timeout)) if total_timeout and total_timeout > 0 else None
 
     tools_info = check_installed_tools(root)
     results: List[Dict[str, Any]] = []
     executed: List[str] = []
     vuln_scanners: List[str] = []
+    timed_out_scanners: List[str] = []
 
     for tool in tools_info["installed_scanners"]:
-        r = run_single_scanner(tool, project_root=root, semgrep_config=semgrep_config, offline=offline)
+        if deadline is not None and time.monotonic() >= deadline:
+            r = {
+                "status": "timeout",
+                "command": tool,
+                "exit_code": 2,
+                "message": f"Scanner '{tool}' skipped: total timeout budget ({total_timeout}s) exhausted.",
+            }
+            results.append(r)
+            timed_out_scanners.append(tool)
+            continue
+        r = run_single_scanner(
+            tool,
+            project_root=root,
+            semgrep_config=semgrep_config,
+            offline=offline,
+            task_id=task_id,
+            diff_only=diff_only,
+            db_path=db_path,
+            timeout=timeout,
+            deadline=deadline,
+        )
         executed.append(tool)
         results.append(r)
+        if r.get("status") == "timeout":
+            timed_out_scanners.append(tool)
         if r.get("exit_code") == 1 or r.get("status") in ("vulnerabilities_found", "error") or r.get("verdict") == "BLOCKED":
             vuln_scanners.append(tool)
 
     missing = tools_info["missing_scanners"]
     if vuln_scanners:
         overall, exit_code = "VULNERABILITIES_FOUND", 1
-    elif missing and req_all:
+    elif timed_out_scanners or (missing and req_all):
         overall, exit_code = "INCOMPLETE_COVERAGE", 2
     elif missing:
         overall, exit_code = "INCOMPLETE_COVERAGE_WARNING", 0
@@ -465,10 +519,43 @@ def run_auto_security_triage(
         "semantic_audit_required": True,
         "executed_scanners": executed,
         "scanners_with_findings": vuln_scanners,
+        "timed_out_scanners": timed_out_scanners,
         "missing_scanners": missing,
         "scanner_warnings": tools_info.get("scanner_warnings", []),
         "results": results,
     }
+
+
+def _resolve_security_targets(
+    project_root: Optional[str],
+    task_id: Optional[str],
+    db_path: Optional[str],
+) -> Tuple[List[str], Optional[str]]:
+    if project_root:
+        abs_p = os.path.abspath(project_root)
+        return [abs_p], os.path.abspath(db_path) if db_path else None
+    cfg_root = os.path.abspath(get_project_root())
+    resolved_db = os.path.abspath(db_path) if db_path else None
+    if resolved_db is None:
+        try:
+            from ngpowers.core.state_db import resolve_db_path
+            cand_db = resolve_db_path(project_root=cfg_root)
+            if cand_db and os.path.isfile(cand_db):
+                resolved_db = cand_db
+        except Exception:
+            resolved_db = None
+    if task_id:
+        targets = resolve_task_verification_targets(
+            project_root=cfg_root,
+            task_id=task_id,
+            db_path=resolved_db,
+        ) or []
+        if targets:
+            return [t["path"] for t in targets], resolved_db
+    cwd_git = find_git_root(os.getcwd())
+    if cwd_git and os.path.normcase(os.path.abspath(cwd_git)) != os.path.normcase(cfg_root):
+        return [os.path.abspath(cwd_git)], resolved_db
+    return [cfg_root], resolved_db
 
 
 def triage_security(
@@ -477,42 +564,101 @@ def triage_security(
     semgrep_config: Optional[str] = None,
     offline: bool = False,
     project_root: Optional[str] = None,
+    task_id: Optional[str] = None,
+    diff_only: bool = False,
+    db_path: Optional[str] = None,
+    timeout: int = 120,
+    total_timeout: int = 180,
 ) -> None:
-    if command == "check-tools":
-        res = check_installed_tools(project_root=project_root)
-        print(json.dumps(res, indent=2, ensure_ascii=False))
-        sys.exit(0 if res["all_installed"] else 2)
-    if command == "auto":
-        res = run_auto_security_triage(
-            project_root=project_root,
-            strictness=strictness,
+    targets, resolved_db = _resolve_security_targets(project_root, task_id, db_path)
+    extra_kwargs: Dict[str, Any] = {}
+    if task_id:
+        extra_kwargs["task_id"] = task_id
+    if diff_only:
+        extra_kwargs["diff_only"] = diff_only
+    if db_path or (task_id and resolved_db):
+        extra_kwargs["db_path"] = resolved_db
+    if timeout != 120:
+        extra_kwargs["timeout"] = timeout
+    auto_kwargs = dict(extra_kwargs)
+    if total_timeout != 180:
+        auto_kwargs["total_timeout"] = total_timeout
+
+    if len(targets) == 1:
+        eff_root = targets[0]
+        if command == "check-tools":
+            res = check_installed_tools(project_root=eff_root)
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            sys.exit(0 if res["all_installed"] else 2)
+        if command == "auto":
+            res = run_auto_security_triage(
+                project_root=eff_root,
+                strictness=strictness,
+                semgrep_config=semgrep_config,
+                offline=offline,
+                **auto_kwargs,
+            )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            sys.exit(int(res["exit_code"]))
+
+        res = run_single_scanner(
+            command,
+            project_root=eff_root,
             semgrep_config=semgrep_config,
             offline=offline,
+            **extra_kwargs,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
-        sys.exit(int(res["exit_code"]))
+        sys.exit(int(res.get("exit_code", 1)))
 
-    res = run_single_scanner(
-        command,
-        project_root=project_root,
-        semgrep_config=semgrep_config,
-        offline=offline,
-    )
-    print(json.dumps(res, indent=2, ensure_ascii=False))
-    sys.exit(int(res.get("exit_code", 1)))
+    # Multi-worktree / multi-repo task scan
+    per_target: List[Dict[str, Any]] = []
+    worst_exit = 0
+    for t_root in targets:
+        if command == "check-tools":
+            t_res = check_installed_tools(project_root=t_root)
+            t_exit = 0 if t_res["all_installed"] else 2
+        elif command == "auto":
+            t_res = run_auto_security_triage(
+                project_root=t_root,
+                strictness=strictness,
+                semgrep_config=semgrep_config,
+                offline=offline,
+                **auto_kwargs,
+            )
+            t_exit = int(t_res["exit_code"])
+        else:
+            t_res = run_single_scanner(
+                command,
+                project_root=t_root,
+                semgrep_config=semgrep_config,
+                offline=offline,
+                **extra_kwargs,
+            )
+            t_exit = int(t_res.get("exit_code", 1))
+        per_target.append({"target": t_root, "exit_code": t_exit, "result": t_res})
+        if t_exit == 1 or (t_exit == 2 and worst_exit == 0):
+            worst_exit = t_exit
+    print(json.dumps({"command": command, "task_id": task_id, "exit_code": worst_exit, "targets": per_target}, indent=2, ensure_ascii=False))
+    sys.exit(worst_exit)
 
 
 def main() -> None:
     supported = list(COMMAND_MAP.keys()) + ["owasp-scan", "ciso", "auto", "check-tools"]
     parser = argparse.ArgumentParser(
         prog="ngpowers triage-security",
-        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--dir DIR] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--offline] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--dir DIR] [--task TASK_ID] [--diff-only] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--timeout SEC] [--total-timeout SEC] [--offline] [--db PATH] [--json]",
         description="NGPowers Zero-Theater Security Triage Orchestrator",
     )
     parser.add_argument("command", nargs="?", default="auto", choices=supported, help="Scanner or mode (auto | check-tools | ...)")
-    parser.add_argument("--dir", "--project-root", "--root", dest="project_root", default=None, help="Target project root directory (defaults to active project root)")
+    parser.add_argument("--dir", "--project-root", "--root", dest="project_root", default=None, help="Target project root directory (defaults to active repo/worktree or project root)")
+    parser.add_argument("--task", default=None, help="Optional Task ID to scope scan to registered worktree(s)/component repos")
+    parser.add_argument("--db", default=None, help="Optional custom path to SQLite state.db")
+    parser.add_argument("--diff-only", action="store_true", default=False, help="Pass diff-only scoping to owasp-scan")
     parser.add_argument("--strictness", default=None, choices=["maximum", "balanced", "minimal"])
     parser.add_argument("--semgrep-config", default=None, help="Semgrep rules config (e.g. 'auto' or local YAML path)")
+    parser.add_argument("--timeout", type=int, default=120, help="Per-scanner timeout in seconds (default: 120)")
+    parser.add_argument("--total-timeout", type=int, default=180, help="Total timeout budget for auto mode in seconds (default: 180)")
     parser.add_argument("--offline", action="store_true", help="Fail closed when a scanner requires network rules (e.g. semgrep --config auto); pass --offline to osv-scanner")
     parser.add_argument("--json", action="store_true", help="Output JSON (default)")
     args = parser.parse_args()
@@ -522,6 +668,11 @@ def main() -> None:
         semgrep_config=args.semgrep_config,
         offline=args.offline,
         project_root=args.project_root,
+        task_id=args.task,
+        diff_only=args.diff_only,
+        db_path=args.db,
+        timeout=args.timeout,
+        total_timeout=args.total_timeout,
     )
 
 

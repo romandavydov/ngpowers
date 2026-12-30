@@ -1509,9 +1509,11 @@ def run_audit(
     exclude_patterns: List[str],
     diff_only: Any = False,
     base_ref: str = "",
+    config_root: Optional[str] = None,
+    include_external_roots: bool = True,
 ) -> Dict:
     t0 = time.perf_counter()
-    cfg = load_test_honesty_config(root)
+    cfg = load_test_honesty_config(config_root or root)
 
     changed_lines_map: Optional[Dict[str, Optional[Tuple[Set[int], Set[int]]]]] = None
     changed_abs_filter: Optional[Set[str]] = None
@@ -1541,13 +1543,14 @@ def run_audit(
     ts_unit_exts = (".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.js", ".spec.tsx")
 
     scan_roots: List[str] = [os.path.abspath(root)]
-    try:
-        from ngpowers.core.config import get_external_test_roots
-        for ext_entry in get_external_test_roots(root):
-            if ext_entry.get("is_external") and ext_entry.get("abs_path"):
-                scan_roots.append(ext_entry["abs_path"])
-    except Exception:
-        pass
+    if include_external_roots:
+        try:
+            from ngpowers.core.config import get_external_test_roots
+            for ext_entry in get_external_test_roots(root):
+                if ext_entry.get("is_external") and ext_entry.get("abs_path"):
+                    scan_roots.append(ext_entry["abs_path"])
+        except Exception:
+            pass
 
     for scan_root in scan_roots:
         for dirpath, dirnames, filenames in os.walk(scan_root):
@@ -1686,18 +1689,69 @@ def run_audit(
     }
 
 
-def _default_project_root() -> str:
+def _resolve_default_roots() -> Tuple[str, str]:
+    """Return (scan_root, config_root), keeping CWD inside a polyrepo child repo or linked worktree."""
     try:
-        from ngpowers.core.config import get_project_root
-        return get_project_root()
+        from ngpowers.core.config import find_git_root, get_project_root
+        cfg_root = os.path.abspath(get_project_root())
+        cwd_git = find_git_root(os.getcwd())
+        if cwd_git:
+            cwd_git_abs = os.path.abspath(cwd_git)
+            if os.path.normcase(cwd_git_abs) != os.path.normcase(cfg_root):
+                return cwd_git_abs, cfg_root
+        return cfg_root, cfg_root
     except Exception:
-        return os.getcwd()
+        cwd = os.path.abspath(os.getcwd())
+        return cwd, cwd
+
+
+def _default_project_root() -> str:
+    return _resolve_default_roots()[0]
+
+
+def _aggregate_target_audits(target_results: List[Tuple[str, str, Dict]]) -> Dict:
+    """Aggregate multiple per-worktree/component honesty audits into a single report."""
+    total_elapsed = sum(float(r.get("elapsed_ms") or 0.0) for _, _, r in target_results)
+    counts = {
+        "scanned_go_test_files": 0,
+        "scanned_e2e_spec_files": 0,
+        "scanned_python_test_files": 0,
+        "scanned_ts_unit_test_files": 0,
+        "scanned_rust_test_files": 0,
+        "scanned_csharp_test_files": 0,
+    }
+    violations: List[Dict] = []
+    by_rule: Dict[str, int] = {}
+    modes: Set[str] = set()
+    multi = len(target_results) > 1
+    for label, _, res in target_results:
+        modes.add(str(res.get("scan_mode") or "full"))
+        for key in counts:
+            counts[key] += int(res.get(key) or 0)
+        for v in res.get("violations") or []:
+            item = dict(v)
+            if multi and label and not str(item.get("file", "")).startswith(f"{label}/"):
+                item["file"] = f"{label}/{item['file']}"
+            violations.append(item)
+            by_rule[item["rule"]] = by_rule.get(item["rule"], 0) + 1
+    return {
+        "passed": len(violations) == 0,
+        "scan_mode": "diff" if modes == {"diff"} else ("full" if modes == {"full"} else "mixed"),
+        "elapsed_ms": round(total_elapsed, 1),
+        **counts,
+        "total_violations": len(violations),
+        "by_rule": by_rule,
+        "violations": violations,
+        "targets": [path for _, path, _ in target_results],
+    }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Static Test Honesty Gate (<0.5s)")
     parser.add_argument("pos_root", nargs="?", default=None, help="Optional positional root directory")
-    parser.add_argument("--root", "--project-root", "--dir", dest="root", default=None, help="Root directory of target codebase (defaults to active NGPowers project root)")
+    parser.add_argument("--root", "--project-root", "--dir", dest="root", default=None, help="Root directory of target codebase (defaults to active repo/worktree or project root)")
+    parser.add_argument("--task", default="", help="Optional Task ID to scope audit to registered worktree(s)/component repos in state.db")
+    parser.add_argument("--db", default=None, help="Optional custom path to SQLite state.db")
     parser.add_argument("--diff", "--changed-only", dest="diff_only", action="store_true", default=None, help="Scan only git-changed test files (default when git changes exist)")
     parser.add_argument("--full", "--all", dest="diff_only", action="store_false", help="Scan all test files across the entire repository")
     parser.add_argument("--base", default="", help="Optional Git base ref for diff scope")
@@ -1706,9 +1760,70 @@ def main() -> None:
     parser.add_argument("--report-only", action="store_true", help="Exit 0 even when violations exist")
     args = parser.parse_args()
 
-    root = os.path.abspath(args.pos_root or args.root or _default_project_root())
+    explicit_root = args.pos_root or args.root
+    default_scan_root, cfg_root = _resolve_default_roots()
     diff_mode = "auto" if args.diff_only is None else args.diff_only
-    result = run_audit(root, args.exclude, diff_only=diff_mode, base_ref=args.base)
+
+    if args.task and not explicit_root:
+        try:
+            from ngpowers.core.config import resolve_task_verification_targets
+            targets = resolve_task_verification_targets(
+                project_root=cfg_root,
+                task_id=args.task,
+                db_path=args.db,
+            ) or []
+        except Exception:
+            targets = []
+        if targets:
+            target_results = []
+            for target in targets:
+                t_path = target["path"]
+                t_label = str(target.get("label") or os.path.basename(t_path)).strip()
+                t_res = run_audit(
+                    t_path,
+                    args.exclude,
+                    diff_only=diff_mode,
+                    base_ref=args.base or str(target.get("base_ref") or ""),
+                    config_root=cfg_root,
+                    include_external_roots=False,
+                )
+                target_results.append((t_label, t_path, t_res))
+            result = _aggregate_target_audits(target_results)
+        elif not os.path.exists(os.path.join(cfg_root, ".git")):
+            err_payload = {
+                "passed": False,
+                "status": "error",
+                "message": f"No active worktrees or component repositories resolved for task '{args.task}' (pass --root/--dir explicitly).",
+                "total_violations": 0,
+                "by_rule": {},
+                "violations": [],
+            }
+            if args.json:
+                print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+            else:
+                print(f"[TestHonestyGate] ERROR: {err_payload['message']}", file=sys.stderr)
+            sys.exit(1)
+        else:
+            result = run_audit(cfg_root, args.exclude, diff_only=diff_mode, base_ref=args.base, config_root=cfg_root)
+    else:
+        root = os.path.abspath(explicit_root) if explicit_root else default_scan_root
+        eff_cfg_root = cfg_root if (not explicit_root) else root
+        if explicit_root:
+            try:
+                common = os.path.commonpath([os.path.normcase(cfg_root), os.path.normcase(root)])
+                if common == os.path.normcase(cfg_root) and os.path.normcase(root) != os.path.normcase(cfg_root):
+                    eff_cfg_root = cfg_root
+            except ValueError:
+                pass
+        is_sub_scope = os.path.normcase(root) != os.path.normcase(eff_cfg_root)
+        result = run_audit(
+            root,
+            args.exclude,
+            diff_only=diff_mode,
+            base_ref=args.base,
+            config_root=eff_cfg_root,
+            include_external_roots=not is_sub_scope,
+        )
 
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))

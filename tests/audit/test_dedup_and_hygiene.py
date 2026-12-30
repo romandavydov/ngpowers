@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from ngpowers.sdlc import context_slice
 from ngpowers.sdlc import hygiene
 from ngpowers.sdlc import learn_context
+from ngpowers.sdlc import worktree_fs
 import ngpowers.cli.main as ngpowers_cli
 from ngpowers.core import policy_engine
 from ngpowers.sdlc import repo_skeletonizer
@@ -226,6 +227,59 @@ class TestAuditDedupAndHygiene(unittest.TestCase):
             self.assertIn("verbose line 0", buf_out2.getvalue())
             self.assertIn("verbose line 149", buf_out2.getvalue())
             self.assertNotIn("[NGPowers Auto-Compact]", buf_out2.getvalue())
+
+    def test_prune_empty_worktrees_unlinks_orphaned_junctions_safely(self):
+        orders_target = os.path.join(self.repo, "orders-api")
+        os.makedirs(orders_target, exist_ok=True)
+        target_file = Path(orders_target, "keep.txt")
+        target_file.write_text("keep target contents", encoding="utf-8")
+
+        billing_target = os.path.join(self.repo, "billing-api")
+        os.makedirs(billing_target, exist_ok=True)
+        billing_file = Path(billing_target, "keep_billing.txt")
+        billing_file.write_text("keep billing contents", encoding="utf-8")
+
+        # (a) Workspace directory containing only junctions/symlinks is pruned without touching targets
+        orphan_dir = os.path.join(self.repo, ".ngpowers", "workspaces", "task-orphan")
+        os.makedirs(orphan_dir, exist_ok=True)
+        orphan_link_orders = os.path.join(orphan_dir, "orders-api")
+        orphan_link_billing = os.path.join(orphan_dir, "billing-api")
+        self.assertTrue(worktree_fs.create_junction(orders_target, orphan_link_orders, quiet=True))
+        self.assertTrue(worktree_fs.create_junction(billing_target, orphan_link_billing, quiet=True))
+
+        # (b) Workspace directory containing a real subdir/file plus a junction stays intact
+        mixed_dir = os.path.join(self.repo, ".ngpowers", "workspaces", "task-mixed")
+        mixed_real_sub = os.path.join(mixed_dir, "checkout-svc")
+        os.makedirs(mixed_real_sub, exist_ok=True)
+        Path(mixed_real_sub, "service.py").write_text("print('active')\n", encoding="utf-8")
+        mixed_link = os.path.join(mixed_dir, "orders-api")
+        self.assertTrue(worktree_fs.create_junction(orders_target, mixed_link, quiet=True))
+
+        mixed_file_dir = os.path.join(self.repo, ".ngpowers", "workspaces", "task-mixed-file")
+        os.makedirs(mixed_file_dir, exist_ok=True)
+        Path(mixed_file_dir, "notes.txt").write_text("keep dir\n", encoding="utf-8")
+        mixed_file_link = os.path.join(mixed_file_dir, "orders-api")
+        self.assertTrue(worktree_fs.create_junction(orders_target, mixed_file_link, quiet=True))
+
+        # Register cleanup for remaining links before TemporaryDirectory deletes targets
+        self.addCleanup(worktree_fs.remove_junction_or_link, mixed_link)
+        self.addCleanup(worktree_fs.remove_junction_or_link, mixed_file_link)
+        self.addCleanup(worktree_fs.remove_junction_or_link, orphan_link_orders)
+        self.addCleanup(worktree_fs.remove_junction_or_link, orphan_link_billing)
+
+        prune_res = hygiene.prune_empty_worktrees(self.repo)
+        self.assertIn(".ngpowers/workspaces/task-orphan", prune_res["pruned_dirs"])
+        self.assertFalse(os.path.exists(orphan_dir))
+        self.assertTrue(os.path.isdir(orders_target))
+        self.assertEqual(target_file.read_text(encoding="utf-8"), "keep target contents")
+        self.assertTrue(os.path.isdir(billing_target))
+        self.assertEqual(billing_file.read_text(encoding="utf-8"), "keep billing contents")
+
+        self.assertTrue(os.path.isdir(mixed_dir))
+        self.assertTrue(hygiene.is_junction_or_symlink(mixed_link))
+        self.assertTrue(os.path.isdir(mixed_real_sub))
+        self.assertTrue(os.path.isdir(mixed_file_dir))
+        self.assertTrue(hygiene.is_junction_or_symlink(mixed_file_link))
 
     def test_context_slice_phase3_loads_epic_slice_source_spec(self):
         db_path = os.path.join(self.repo, ".ngpowers", "state.db")

@@ -21,7 +21,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ngpowers.core.config import (
     bootstrap_framework_paths,
+    detect_component_languages,
+    detect_directory_languages,
     find_epic_subtask_spec_by_task_id,
+    find_task_worktrees,
     get_framework_root,
     get_project_root,
     load_config,
@@ -242,16 +245,128 @@ def _is_plausible_bare_path(token: str) -> bool:
     return bool(ext and len(ext) <= 12 and _BARE_EXT_RE.match(ext))
 
 
+_NON_FILE_PREFIXES = (
+    "http://",
+    "https://",
+    "docs/",
+    "application/",
+    "text/",
+    "image/",
+    "audio/",
+    "video/",
+    "multipart/",
+    "font/",
+    "feat/",
+    "feature/",
+    "fix/",
+    "bugfix/",
+    "hotfix/",
+    "chore/",
+    "release/",
+    "refs/",
+    "origin/",
+    "remotes/",
+)
+_KNOWN_DOT_PREFIXES = (".agents/", ".ngpowers/", ".github/", ".gitlab/", ".vscode/", ".cursor/", ".claude/")
+_SPECIAL_SCOPE_BASENAMES = frozenset({
+    "Dockerfile", "Makefile", "Cargo.toml", "Cargo.lock", "package.json",
+    "go.mod", "go.sum", "pyproject.toml", "tsconfig.json", "Jenkinsfile",
+})
+
+
+def _path_exists_in_roots(rel_path: str, search_roots: Sequence[str]) -> bool:
+    clean = rel_path.rstrip("/")
+    if not clean:
+        return False
+    for base in search_roots:
+        if not base or not os.path.isdir(base):
+            continue
+        if os.path.exists(os.path.join(base, clean)):
+            return True
+    return False
+
+
+def _glob_root_exists(token: str, search_roots: Sequence[str]) -> bool:
+    if "*" not in token and "?" not in token:
+        return _path_exists_in_roots(token, search_roots)
+    parts = token.split("/")
+    static_parts: List[str] = []
+    for part in parts:
+        if "*" in part or "?" in part:
+            break
+        static_parts.append(part)
+    if not static_parts:
+        return False
+    return _path_exists_in_roots("/".join(static_parts), search_roots)
+
+
+def _is_valid_scope_path_token(
+    cleaned: str,
+    *,
+    is_backticked: bool,
+    has_delta_tag: bool,
+    project_root: Optional[str],
+    search_roots: Sequence[str],
+) -> bool:
+    """Validate extracted markdown tokens so imports, MIME types, branches, and bogus globs are excluded."""
+    if not cleaned or "/" not in cleaned:
+        return False
+    low = cleaned.lower()
+    if low.startswith(_NON_FILE_PREFIXES):
+        return False
+    first_seg = cleaned.split("/", 1)[0]
+    if "." in first_seg and not low.startswith(_KNOWN_DOT_PREFIXES) and first_seg != ".":
+        # Reject external import/module domains like github.com/org/repo, golang.org/x/sync
+        return False
+
+    has_wildcard = "*" in cleaned or "?" in cleaned
+    is_dir_token = cleaned.endswith("/")
+    base = os.path.basename(cleaned.rstrip("/"))
+    has_file_ext = bool(base and _is_plausible_bare_path(base) and not is_dir_token and not has_wildcard)
+    is_special_file = base in _SPECIAL_SCOPE_BASENAMES
+
+    root_exists = bool(project_root and os.path.isdir(project_root))
+
+    if has_wildcard:
+        if root_exists:
+            return _glob_root_exists(cleaned, search_roots)
+        return True
+
+    if is_dir_token:
+        if not is_backticked and not has_delta_tag and not _is_plausible_bare_path(cleaned):
+            return False
+        if root_exists and search_roots:
+            return _path_exists_in_roots(cleaned, search_roots) or has_delta_tag
+        return True
+
+    if has_file_ext or is_special_file:
+        return True
+
+    # Extensionless slash tokens (e.g. `pkg/subpath`, `guards/features`) are kept ONLY if real on disk.
+    if root_exists and _path_exists_in_roots(cleaned, search_roots):
+        return True
+    return False
+
+
 def _extract_delta_files(
     markdown: str,
     stream: str = "",
     project_root: Optional[str] = None,
+    extra_roots: Optional[Sequence[str]] = None,
 ) -> Tuple[List[str], List[str]]:
     """Extract IN-SCOPE and OUT-OF-SCOPE file paths from spec/prd/task markdown."""
     in_scope: List[str] = []
     out_scope: List[str] = []
     section_mode = "none"
     stream_low = str(stream or "").strip().lower()
+    search_roots: List[str] = []
+    if project_root:
+        search_roots.append(os.path.abspath(project_root))
+    for extra in extra_roots or ():
+        if extra:
+            abs_extra = os.path.abspath(extra)
+            if abs_extra not in search_roots:
+                search_roots.append(abs_extra)
 
     for line in (markdown or "").splitlines():
         low = line.strip().lower()
@@ -278,15 +393,19 @@ def _extract_delta_files(
             is_backticked = match.group(1) is not None
             if is_file_uri:
                 cleaned = _strip_file_uri_root(full_tok, project_root)
+                if not cleaned or "/" not in cleaned or cleaned.startswith(("http://", "https://", "docs/")):
+                    continue
             else:
                 raw = match.group(1) or match.group(2) or ""
-                cleaned = normalize_rel_path(raw.split("#", 1)[0])
-                if not is_backticked:
-                    cleaned = cleaned.rstrip(".,;:")
-                    if not _is_plausible_bare_path(cleaned):
-                        continue
-            if not cleaned or "/" not in cleaned or cleaned.startswith(("http://", "https://", "docs/")):
-                continue
+                cleaned = normalize_rel_path(raw.split("#", 1)[0]).rstrip(".,;:")
+                if not _is_valid_scope_path_token(
+                    cleaned,
+                    is_backticked=is_backticked,
+                    has_delta_tag=bool(parsed),
+                    project_root=project_root,
+                    search_roots=search_roots,
+                ):
+                    continue
             if cleaned not in target_bucket:
                 target_bucket.append(cleaned)
 
@@ -450,7 +569,7 @@ def _select_verify_commands(
     for cname in comp_names:
         cmeta = comps.get(cname) if isinstance(comps, dict) else None
         if isinstance(cmeta, dict):
-            for key in ("lint_cmd", "test_cmd"):
+            for key in ("lint_cmd", "test_cmd", "build_cmd"):
                 val = str(cmeta.get(key) or "").strip()
                 if val and val not in cmds:
                     cmds.append(val)
@@ -472,11 +591,54 @@ def _resolve_worktree_for_dispatch(
     stream: str = "",
     explicit_worktree: str = "",
     explicit_branch: str = "",
+    project_root: Optional[str] = None,
+    db_path: Optional[str] = None,
 ) -> Tuple[str, str]:
     if explicit_worktree:
         return explicit_worktree, explicit_branch
 
     wts = db.get_task_worktrees(task_id, active_only=True) if hasattr(db, "get_task_worktrees") else []
+    if not wts and task_id:
+        try:
+            ci_rows = db.run_query(
+                "SELECT worktree_path, branch_name, stream FROM task_worktrees "
+                "WHERE LOWER(task_id) = LOWER(?) AND status = 'active' ORDER BY id ASC;",
+                (task_id,),
+            ) or []
+            wts = [
+                {"worktree_path": r[0] or "", "branch_name": r[1] or "", "stream": r[2] or ""}
+                for r in ci_rows
+                if r and r[0]
+            ]
+        except Exception:
+            pass
+
+    if not wts and project_root:
+        try:
+            db_br = explicit_branch or (db.get_task_branch(task_id) if hasattr(db, "get_task_branch") else "") or ""
+            discovered = find_task_worktrees(project_root, task_id=task_id, branch_name=db_br, resolved_db=db_path) or []
+            for entry in discovered:
+                wt_p = str(entry.get("path") or "").strip()
+                if not wt_p:
+                    continue
+                wt_stream = ""
+                manifest_p = os.path.join(wt_p, ".ngpowers_task.json")
+                if os.path.isfile(manifest_p):
+                    try:
+                        with open(manifest_p, "r", encoding="utf-8", errors="ignore") as mf:
+                            m_obj = json.load(mf)
+                        if isinstance(m_obj, dict):
+                            wt_stream = str(m_obj.get("stream") or "").strip()
+                    except Exception:
+                        wt_stream = ""
+                wts.append({
+                    "worktree_path": wt_p,
+                    "branch_name": str(entry.get("branch") or db_br or "").strip(),
+                    "stream": wt_stream,
+                })
+        except Exception:
+            pass
+
     stream_low = str(stream or "").strip().lower()
     if stream_low:
         for wt in wts:
@@ -582,6 +744,29 @@ def prepare_dispatch(
         task_text = _read_text(task_md_abs)
         combined_spec = "\n\n".join(t for t in (spec_text, prd_text, task_text) if t)
 
+        resolved_wt, resolved_branch = _resolve_worktree_for_dispatch(
+            db,
+            task_id,
+            stream=norm_stream,
+            explicit_worktree=worktree_path,
+            explicit_branch=branch_name,
+            project_root=root,
+            db_path=resolved_db,
+        )
+        scope_info = resolve_task_components_and_repos(
+            project_root=root,
+            task_id=task_id,
+            artifact_dir=artifact_rel,
+            db_path=resolved_db,
+        )
+        comp_names = list(scope_info.get("components") or [])
+        comp_entries = resolve_component_paths(root)
+        scope_extra_roots: List[str] = [ce["abs_path"] for ce in comp_entries if ce.get("abs_path")]
+        if resolved_wt:
+            wt_abs_for_scope = resolved_wt if os.path.isabs(resolved_wt) else os.path.join(root, resolved_wt)
+            if os.path.isdir(wt_abs_for_scope):
+                scope_extra_roots.append(wt_abs_for_scope)
+
         mode_context_lines: List[str] = []
         if norm_mode == "conflict-resolver":
             explicit_conf = [str(f).strip().replace("\\", "/") for f in (conflict_files or files or []) if str(f).strip()]
@@ -623,9 +808,19 @@ def prepare_dispatch(
                 mode_context_lines.append(f"- Proposed contract delta: {esc_diff}")
         elif files:
             in_scope_files = [str(f).strip().replace("\\", "/") for f in files if str(f).strip()]
-            _, out_of_scope_files = _extract_delta_files(combined_spec, stream=norm_stream, project_root=root)
+            _, out_of_scope_files = _extract_delta_files(
+                combined_spec,
+                stream=norm_stream,
+                project_root=root,
+                extra_roots=scope_extra_roots,
+            )
         else:
-            raw_in, raw_out = _extract_delta_files(combined_spec, stream=norm_stream, project_root=root)
+            raw_in, raw_out = _extract_delta_files(
+                combined_spec,
+                stream=norm_stream,
+                project_root=root,
+                extra_roots=scope_extra_roots,
+            )
             declared_streams = parse_task_streams(task_text)
             active_wt_streams = [
                 str(w.get("stream") or "").strip().lower()
@@ -657,20 +852,27 @@ def prepare_dispatch(
         )
         bdd_scenarios = _extract_bdd_scenarios(combined_spec)
 
-        scope_info = resolve_task_components_and_repos(
-            project_root=root,
-            task_id=task_id,
-            artifact_dir=artifact_rel,
-            db_path=resolved_db,
-        )
-        comp_names = list(scope_info.get("components") or [])
-        comp_entries = resolve_component_paths(root)
         languages: List[str] = []
-        for ce in comp_entries:
-            if not comp_names or ce["name"] in comp_names:
-                lang = str(ce.get("language") or "").strip().lower()
+        matched_entries = [
+            ce for ce in comp_entries
+            if (comp_names and ce["name"] in comp_names)
+        ]
+        if not matched_entries and not comp_names and len(comp_entries) == 1:
+            matched_entries = list(comp_entries)
+        for ce in matched_entries:
+            for lang in detect_component_languages(ce):
                 if lang and lang not in languages:
                     languages.append(lang)
+        if not languages and resolved_wt:
+            wt_abs_lang = resolved_wt if os.path.isabs(resolved_wt) else os.path.join(root, resolved_wt)
+            for lang in detect_directory_languages(wt_abs_lang):
+                if lang and lang not in languages:
+                    languages.append(lang)
+        if not languages and not matched_entries and not comp_names:
+            for repo_entry in scope_info.get("repos") or []:
+                for lang in detect_directory_languages(str(repo_entry.get("path") or "")):
+                    if lang and lang not in languages:
+                        languages.append(lang)
         if not languages:
             primary_lang = str((cfg.get("project") or {}).get("primary_language") or "").strip().lower()
             if primary_lang:
@@ -703,13 +905,6 @@ def prepare_dispatch(
                     sec_card_rel = cand_rel
                     break
 
-        resolved_wt, resolved_branch = _resolve_worktree_for_dispatch(
-            db,
-            task_id,
-            stream=norm_stream,
-            explicit_worktree=worktree_path,
-            explicit_branch=branch_name,
-        )
         max_edits = int(((cfg.get("circuit_breaker") or {}).get("max_file_edits_without_check")) or 5)
 
         dispatch_payload = {
@@ -757,7 +952,14 @@ def prepare_dispatch(
         spawn_hint = ""
         if (not resolved_wt and norm_role in ("ngpowers-backend-dev", "ngpowers-frontend-dev", "ngpowers-dba")) or (norm_stream == "tests" and not resolved_wt):
             br_suffix = f"--{norm_stream}" if norm_stream else ""
-            spawn_hint = f"ngpowers worktree spawn feat/{task_id.lower()}{br_suffix} --task-id {task_id}" + (
+            repo_hint_flag = ""
+            if not os.path.exists(os.path.join(root, ".git")):
+                target_repos = scope_info.get("repos") or []
+                if len(target_repos) == 1 and target_repos[0].get("path"):
+                    rel_repo_hint = os.path.relpath(target_repos[0]["path"], root).replace("\\", "/")
+                    if rel_repo_hint and rel_repo_hint != ".":
+                        repo_hint_flag = f" --repo-dir {rel_repo_hint}"
+            spawn_hint = f"ngpowers worktree spawn feat/{task_id.lower()}{br_suffix} --task-id {task_id}{repo_hint_flag}" + (
                 f" --stream {norm_stream}" if norm_stream else ""
             )
 

@@ -576,7 +576,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Detect architectural drift between code changes and living specs",
         module="ngpowers.specs.detect_spec_drift",
         aliases=("detect-spec-drift",),
-        examples=("ngpowers detect-drift --dir . --json",),
+        usage="ngpowers detect-drift [--dir DIR] [--task TASK_ID] [--component NAME] [--diff|--full] [--base REF] [--timeout SEC] [--db PATH] [--json]",
+        examples=(
+            "ngpowers detect-drift --dir . --json",
+            "ngpowers detect-drift --task TASK-101 --diff --json",
+        ),
     ),
     CommandSpec(
         name="traceability",
@@ -671,9 +675,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         summary="Run adversarial pre-merge code review checks",
         module="ngpowers.quality.run_code_review",
         aliases=("run-code-review",),
-        usage="ngpowers code-review [--diff-target REF] [--staged] [--task TASK_ID] [--strict] [--fail-on-empty] [--json]",
+        usage="ngpowers code-review [--dir DIR | --repo-dir DIR] [--diff-target REF] [--staged] [--task TASK_ID] [--db PATH] [--strict] [--fail-on-empty] [--json]",
         examples=(
             "ngpowers code-review --diff-target main...HEAD --task TASK-101 --json",
+            "ngpowers code-review --dir services/orders --diff-target main...HEAD --json",
             "ngpowers code-review --staged --strict",
             "ngpowers code-review --diff-target main...HEAD --fail-on-empty",
         ),
@@ -702,7 +707,11 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="quality",
         summary="Detect fake assertions, mocked-out tests, and coverage theater",
         module="ngpowers.quality.validate_test_honesty",
-        examples=("ngpowers test-honesty --dir . --json",),
+        usage="ngpowers test-honesty [--dir DIR] [--task TASK_ID] [--diff|--full] [--base REF] [--db PATH] [--exclude PAT] [--report-only] [--json]",
+        examples=(
+            "ngpowers test-honesty --dir . --json",
+            "ngpowers test-honesty --task TASK-101 --json",
+        ),
     ),
     CommandSpec(
         name="qa-verdict",
@@ -882,9 +891,10 @@ COMMANDS: Tuple[CommandSpec, ...] = (
         group="security",
         summary="Orchestrate multi-scanner security triage and tool checks",
         module="ngpowers.quality.triage_security",
-        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--dir DIR] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--offline] [--json]",
+        usage="ngpowers triage-security [auto|check-tools|owasp-scan|semgrep|gitleaks|gitleaks-git|osv-scanner|trivy|gosec|govulncheck|npm-audit|pnpm-audit|yarn-audit|...] [--dir DIR] [--task TASK_ID] [--diff-only] [--strictness maximum|balanced|minimal] [--semgrep-config CONFIG] [--timeout SEC] [--total-timeout SEC] [--offline] [--db PATH] [--json]",
         examples=(
             "ngpowers triage-security auto --dir . --json",
+            "ngpowers triage-security auto --task TASK-101 --diff-only --json",
             "ngpowers triage-security check-tools --dir . --json",
             "ngpowers triage-security pnpm-audit --json",
             "ngpowers triage-security --help",

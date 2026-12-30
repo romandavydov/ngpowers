@@ -332,8 +332,95 @@ def resolve_component_paths(project_root=None):
             "raw_path": norm_raw,
             "abs_path": abs_path,
             "spec": str(comp_meta.get("spec") or "").strip(),
+            "language": str(comp_meta.get("language") or "").strip(),
+            "type": str(comp_meta.get("type") or "").strip(),
+            "role": str(comp_meta.get("role") or "").strip(),
         })
     return resolved
+
+
+def detect_directory_languages(dir_path: str) -> list[str]:
+    """Detect primary language/framework stack tokens from top-level manifests in dir_path."""
+    if not dir_path or not os.path.isdir(dir_path):
+        return []
+    try:
+        entries = set(os.listdir(dir_path))
+    except OSError:
+        return []
+
+    low_entries = {name.lower(): name for name in entries}
+    detected: list[str] = []
+
+    def _add(tok: str) -> None:
+        if tok and tok not in detected:
+            detected.append(tok)
+
+    if "go.mod" in low_entries or "go.work" in low_entries:
+        _add("go")
+    if "cargo.toml" in low_entries:
+        _add("rust")
+    if "package.json" in low_entries:
+        pkg_path = os.path.join(dir_path, low_entries["package.json"])
+        deps: set[str] = set()
+        try:
+            with open(pkg_path, "r", encoding="utf-8", errors="ignore") as pf:
+                pkg = json.load(pf)
+            if isinstance(pkg, dict):
+                for sec in ("dependencies", "devDependencies", "peerDependencies"):
+                    sec_val = pkg.get(sec)
+                    if isinstance(sec_val, dict):
+                        deps.update(str(k).strip().lower() for k in sec_val.keys())
+        except (OSError, json.JSONDecodeError, ValueError):
+            deps = set()
+
+        if "next" in deps or any(name.startswith("next.config.") for name in low_entries):
+            _add("nextjs")
+        if "react" in deps or "react-dom" in deps:
+            _add("react")
+        if "vue" in deps:
+            _add("vue")
+        if "svelte" in deps:
+            _add("svelte")
+        if "typescript" in deps or "tsconfig.json" in low_entries:
+            _add("typescript")
+        else:
+            _add("javascript")
+    if any(
+        fn in low_entries
+        for fn in ("pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "pipfile", "uv.lock", "poetry.lock")
+    ):
+        _add("python")
+    if any(fn.endswith((".csproj", ".sln", ".slnx")) for fn in low_entries):
+        _add("csharp")
+    return detected
+
+
+def detect_component_languages(comp_entry: Dict[str, Any]) -> list[str]:
+    """Resolve stack tokens for a component entry, preferring config language over repo manifests."""
+    langs: list[str] = []
+    raw_lang = comp_entry.get("language")
+    if isinstance(raw_lang, (list, tuple)):
+        candidates = [str(item).strip().lower() for item in raw_lang if str(item).strip()]
+    elif raw_lang:
+        candidates = [tok.strip().lower() for tok in re.split(r"[,;/|\s]+", str(raw_lang)) if tok.strip()]
+    else:
+        candidates = []
+
+    for tok in candidates:
+        if tok and tok not in langs:
+            langs.append(tok)
+
+    abs_path = str(comp_entry.get("abs_path") or "").strip()
+    if abs_path and os.path.isdir(abs_path):
+        manifest_langs = detect_directory_languages(abs_path)
+        for m_lang in manifest_langs:
+            if not langs or (
+                m_lang in ("nextjs", "react", "vue", "svelte")
+                and any(x in ("typescript", "javascript", "frontend") for x in langs)
+            ):
+                if m_lang not in langs:
+                    langs.append(m_lang)
+    return langs
 
 _TIER_SCAN_SKIP_DIRS = frozenset({
     ".git", "node_modules", ".next", "dist", "build", "vendor", "target", "target-linux",
@@ -1378,18 +1465,30 @@ def resolve_task_components_and_repos(
 
     # 1b. Registered task_worktrees rows
     for wt_repo_raw, wt_comp, _ in registered_wt_rows:
-        if wt_comp:
-            _add_component(wt_comp)
+        inferred_comp = str(wt_comp or "").strip()
+        wt_repo_abs = ""
         if wt_repo_raw:
             wt_repo_abs = os.path.abspath(wt_repo_raw if os.path.isabs(wt_repo_raw) else os.path.join(root_abs, wt_repo_raw))
+            if not inferred_comp:
+                norm_r = os.path.normcase(wt_repo_abs)
+                if norm_r in repo_by_norm and repo_by_norm[norm_r].get("component"):
+                    inferred_comp = str(repo_by_norm[norm_r]["component"]).strip()
+                else:
+                    for ce in comp_entries:
+                        if os.path.normcase(os.path.abspath(ce["abs_path"])) == norm_r:
+                            inferred_comp = ce["name"]
+                            break
+        if inferred_comp:
+            _add_component(inferred_comp)
+        if wt_repo_abs:
             norm_r = os.path.normcase(wt_repo_abs)
             if norm_r in repo_by_norm:
                 _add_repo(repo_by_norm[norm_r])
             elif os.path.exists(os.path.join(wt_repo_abs, ".git")):
-                _add_repo({"path": wt_repo_abs, "component": wt_comp or None})
+                _add_repo({"path": wt_repo_abs, "component": inferred_comp or None})
 
-    # 2. Repositories containing refs/heads/<branch_name>
-    if resolved_branch and resolved_branch.lower() not in _GENERIC_BASE_BRANCHES:
+    # 2. Repositories containing refs/heads/<branch_name> (only when no explicit task_worktrees matched)
+    if not registered_wt_rows and resolved_branch and resolved_branch.lower() not in _GENERIC_BASE_BRANCHES:
         for repo in all_repos:
             if _git_branch_exists(repo["path"], resolved_branch):
                 _add_repo(repo)
@@ -1443,7 +1542,7 @@ def resolve_task_components_and_repos(
                         pass
 
         # 3b. Component mentions in task.md / prd.md / purpose.md / walkthrough.md (only if nothing resolved yet)
-        if not matched_components and (comp_entries or all_repos):
+        if not matched_components and not matched_repos and (comp_entries or all_repos):
             doc_texts = []
             for doc_name in ("task.md", "prd.md", "purpose.md", "walkthrough.md"):
                 doc_p = os.path.join(art_abs, doc_name)

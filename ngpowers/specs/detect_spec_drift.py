@@ -10,6 +10,7 @@ import re
 import json
 import subprocess
 import argparse
+import time
 
 from ngpowers.core.config import (
     AGENT_ENV_DIRS,
@@ -18,6 +19,7 @@ from ngpowers.core.config import (
     is_workspace_master_index,
     resolve_component_paths,
     resolve_repo_target_branch,
+    resolve_task_verification_targets,
 )
 
 _IGNORED_DRIFT_DIRS = {
@@ -181,7 +183,16 @@ def get_git_commit_time(file_path, cwd=None, boundary_root=None):
     return 0
 
 
-def _get_spec_git_info(spec_path, git_root):
+def _remaining_timeout(deadline, default_timeout: float) -> float:
+    if deadline is None:
+        return default_timeout
+    rem = deadline - time.monotonic()
+    if rem <= 0:
+        raise TimeoutError("Spec drift scan exceeded timeout budget.")
+    return max(0.5, min(default_timeout, rem))
+
+
+def _get_spec_git_info(spec_path, git_root, deadline=None):
     """Return (commit_sha, commit_timestamp) for spec_path in a single git call."""
     abs_spec = os.path.abspath(spec_path)
     if git_root:
@@ -194,11 +205,13 @@ def _get_spec_git_info(spec_path, git_root):
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=5,
+                timeout=_remaining_timeout(deadline, 5.0),
             )
             parts = res.stdout.strip().split()
             if res.returncode == 0 and len(parts) == 2 and parts[1].isdigit():
                 return parts[0], int(parts[1])
+        except TimeoutError:
+            raise
         except Exception:
             pass
     if os.path.exists(abs_spec):
@@ -206,7 +219,7 @@ def _get_spec_git_info(spec_path, git_root):
     return "", 0
 
 
-def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time):
+def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time, deadline=None):
     """
     Batch-collect normalized absolute paths of files inside comp_dir whose latest
     commit (or untracked mtime) is strictly newer than spec_commit_time + 60.
@@ -239,7 +252,7 @@ def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=15,
+            timeout=_remaining_timeout(deadline, 15.0),
         )
         if res.returncode == 0 and res.stdout:
             current_ts = 0
@@ -258,6 +271,8 @@ def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time
                 if current_ts > spec_commit_time + 60:
                     abs_f = os.path.abspath(os.path.join(git_root, line))
                     newer_norms.add(os.path.normcase(abs_f))
+    except TimeoutError:
+        raise
     except Exception:
         pass
 
@@ -270,7 +285,7 @@ def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=10,
+            timeout=_remaining_timeout(deadline, 10.0),
         )
         if res_u.returncode == 0 and res_u.stdout:
             for raw_line in res_u.stdout.splitlines():
@@ -280,13 +295,15 @@ def _collect_git_newer_file_norms(git_root, comp_dir, spec_sha, spec_commit_time
                 abs_u = os.path.abspath(os.path.join(git_root, rel_u))
                 if os.path.isfile(abs_u) and int(os.path.getmtime(abs_u)) > spec_commit_time + 60:
                     newer_norms.add(os.path.normcase(abs_u))
+    except TimeoutError:
+        raise
     except Exception:
         pass
 
     return newer_norms
 
 
-def _collect_git_changed_file_norms(git_root, base_ref="", project_root=None):
+def _collect_git_changed_file_norms(git_root, base_ref="", project_root=None, deadline=None):
     """Collect normcase absolute paths changed in current branch/working tree inside `git_root`."""
     changed = set()
     if not git_root or not os.path.isdir(git_root):
@@ -307,7 +324,7 @@ def _collect_git_changed_file_norms(git_root, base_ref="", project_root=None):
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=10,
+                timeout=_remaining_timeout(deadline, 10.0),
             )
             if cp.returncode == 0 and cp.stdout:
                 for raw_ln in cp.stdout.splitlines():
@@ -318,6 +335,8 @@ def _collect_git_changed_file_norms(git_root, base_ref="", project_root=None):
                     if any(p in _IGNORED_DRIFT_DIRS for p in parts):
                         continue
                     changed.add(os.path.normcase(os.path.abspath(os.path.join(git_root, rel))))
+        except TimeoutError:
+            raise
         except Exception:
             continue
     return changed
@@ -330,6 +349,7 @@ def check_spec_drift_for_component(
     base_ref="",
     display_root="",
     display_prefix="",
+    deadline=None,
 ):
     comp_dir = os.path.dirname(os.path.abspath(spec_path))
 
@@ -357,17 +377,17 @@ def check_spec_drift_for_component(
     changed_norms = None
     effective_diff = False
     if diff_only and comp_git_root:
-        changed_norms = _collect_git_changed_file_norms(comp_git_root, base_ref=base_ref, project_root=project_root)
+        changed_norms = _collect_git_changed_file_norms(comp_git_root, base_ref=base_ref, project_root=project_root, deadline=deadline)
         if diff_only is True or (diff_only == "auto" and changed_norms):
             effective_diff = True
 
-    spec_sha, spec_commit_time = _get_spec_git_info(spec_path, comp_git_root)
+    spec_sha, spec_commit_time = _get_spec_git_info(spec_path, comp_git_root, deadline=deadline)
 
     # Batch-resolve all files newer than spec_commit_time + 60 in O(1) git calls
     git_newer_cache = {}
     if comp_git_root and spec_commit_time > 0:
         git_newer_cache[comp_git_root] = _collect_git_newer_file_norms(
-            comp_git_root, comp_dir, spec_sha, spec_commit_time
+            comp_git_root, comp_dir, spec_sha, spec_commit_time, deadline=deadline
         )
 
     newer_code_files = []
@@ -399,7 +419,7 @@ def check_spec_drift_for_component(
         nearest_git = dir_git_roots[root]
         if nearest_git and nearest_git not in git_newer_cache and spec_commit_time > 0:
             git_newer_cache[nearest_git] = _collect_git_newer_file_norms(
-                nearest_git, root, "", spec_commit_time
+                nearest_git, root, "", spec_commit_time, deadline=deadline
             )
 
         for file in files:
@@ -482,9 +502,22 @@ def check_spec_drift_for_component(
         "broken_pointers": broken_pointers
     }
 
-def detect_all_spec_drift(project_root=None, components=None, diff_only=False, base_ref="", worktree_overrides=None):
+def detect_all_spec_drift(
+    project_root=None,
+    components=None,
+    diff_only=False,
+    base_ref="",
+    worktree_overrides=None,
+    timeout_seconds=None,
+):
     if not project_root:
         project_root = get_project_root()
+    deadline = (
+        time.monotonic() + float(timeout_seconds)
+        if timeout_seconds is not None and float(timeout_seconds) > 0
+        else None
+    )
+    timed_out = False
 
     norm_overrides = []
     for ov in worktree_overrides or []:
@@ -518,6 +551,9 @@ def detect_all_spec_drift(project_root=None, components=None, diff_only=False, b
     seen_wt_specs = set()
 
     for spec_path in specs:
+        if deadline is not None and time.monotonic() >= deadline:
+            timed_out = True
+            break
         matched_ov = None
         spec_norm = os.path.normcase(os.path.abspath(spec_path))
         for ov in norm_overrides:
@@ -530,53 +566,69 @@ def detect_all_spec_drift(project_root=None, components=None, diff_only=False, b
             except ValueError:
                 continue
 
-        if matched_ov is not None:
-            rel_in_repo = os.path.relpath(os.path.abspath(spec_path), matched_ov["repo_dir"])
-            wt_spec_path = os.path.join(matched_ov["worktree_path"], rel_in_repo)
-            if os.path.isfile(wt_spec_path):
-                matched_ov["matched"] = True
-                seen_wt_specs.add(os.path.normcase(os.path.abspath(wt_spec_path)))
-                res = check_spec_drift_for_component(
-                    wt_spec_path,
-                    project_root,
-                    diff_only=diff_only,
-                    base_ref=matched_ov["base_ref"] or base_ref,
-                    display_root=matched_ov["worktree_path"],
-                    display_prefix=matched_ov["display_prefix"],
-                )
+        try:
+            if matched_ov is not None:
+                rel_in_repo = os.path.relpath(os.path.abspath(spec_path), matched_ov["repo_dir"])
+                wt_spec_path = os.path.join(matched_ov["worktree_path"], rel_in_repo)
+                if os.path.isfile(wt_spec_path):
+                    matched_ov["matched"] = True
+                    seen_wt_specs.add(os.path.normcase(os.path.abspath(wt_spec_path)))
+                    res = check_spec_drift_for_component(
+                        wt_spec_path,
+                        project_root,
+                        diff_only=diff_only,
+                        base_ref=matched_ov["base_ref"] or base_ref,
+                        display_root=matched_ov["worktree_path"],
+                        display_prefix=matched_ov["display_prefix"],
+                        deadline=deadline,
+                    )
+                else:
+                    res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref, deadline=deadline)
             else:
-                res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref)
-        else:
-            res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref)
+                res = check_spec_drift_for_component(spec_path, project_root, diff_only=diff_only, base_ref=base_ref, deadline=deadline)
+        except TimeoutError:
+            timed_out = True
+            break
 
         if res.get("has_drift"):
             total_drifting_components += 1
         drift_results.append(res)
 
     # Also check specs newly created inside unmatched active worktrees
-    for ov in norm_overrides:
-        if ov["matched"]:
-            continue
-        extra_specs = []
-        _collect_specs_from_dir(ov["worktree_path"], extra_specs, seen_wt_specs)
-        for wt_spec_path in extra_specs:
-            res = check_spec_drift_for_component(
-                wt_spec_path,
-                project_root,
-                diff_only=diff_only,
-                base_ref=ov["base_ref"] or base_ref,
-                display_root=ov["worktree_path"],
-                display_prefix=ov["display_prefix"],
-            )
-            if res.get("has_drift"):
-                total_drifting_components += 1
-            drift_results.append(res)
+    if not timed_out:
+        for ov in norm_overrides:
+            if deadline is not None and time.monotonic() >= deadline:
+                timed_out = True
+                break
+            if ov["matched"]:
+                continue
+            extra_specs = []
+            _collect_specs_from_dir(ov["worktree_path"], extra_specs, seen_wt_specs)
+            for wt_spec_path in extra_specs:
+                try:
+                    res = check_spec_drift_for_component(
+                        wt_spec_path,
+                        project_root,
+                        diff_only=diff_only,
+                        base_ref=ov["base_ref"] or base_ref,
+                        display_root=ov["worktree_path"],
+                        display_prefix=ov["display_prefix"],
+                        deadline=deadline,
+                    )
+                except TimeoutError:
+                    timed_out = True
+                    break
+                if res.get("has_drift"):
+                    total_drifting_components += 1
+                drift_results.append(res)
+            if timed_out:
+                break
 
     has_any_drift = total_drifting_components > 0
     overall_mode = "diff" if (any(r.get("scan_mode") == "diff" for r in drift_results) or diff_only is True) else "full"
 
-    return {
-        "status": "warning" if has_any_drift else "success",
+    out = {
+        "status": "timeout" if timed_out else ("warning" if has_any_drift else "success"),
         "scan_mode": overall_mode,
         "has_drift": has_any_drift,
         "drifting_components_count": total_drifting_components,
@@ -584,6 +636,9 @@ def detect_all_spec_drift(project_root=None, components=None, diff_only=False, b
         "scoped_components": list(components) if components else [],
         "results": drift_results
     }
+    if timed_out:
+        out["message"] = f"Spec drift scan timed out after {timeout_seconds}s (scanned {len(drift_results)} spec(s))."
+    return out
 
 def render_drift_report(res):
     lines = []
@@ -622,18 +677,59 @@ def main():
     parser = argparse.ArgumentParser(description="Architectural Spec Drift & Sync Detector (GRACE / MoAI-ADK standard).")
     parser.add_argument("--component", "--service", dest="components", action="append", default=None, help="Optional component/service name or path to scope drift detection (repeatable).")
     parser.add_argument("--dir", "--project-root", "--root", dest="dir", default=None, help="Optional project root directory.")
+    parser.add_argument("--task", default=None, help="Optional Task ID to scope drift detection to active task worktree(s)/component repos.")
+    parser.add_argument("--db", default=None, help="Optional custom path to SQLite state.db.")
     parser.add_argument("--diff", "--changed-only", dest="diff_only", action="store_true", default=None, help="Check drift only for git-changed code files (default when git changes exist).")
     parser.add_argument("--full", "--all", dest="diff_only", action="store_false", help="Scan all code files in component(s).")
     parser.add_argument("--base", default="", help="Optional Git base ref for diff scope.")
+    parser.add_argument("--timeout", type=float, default=60.0, help="Overall timeout budget in seconds (default: 60).")
     parser.add_argument("--json", action="store_true", help="Output result as JSON.")
     args = parser.parse_args()
 
     diff_mode = "auto" if args.diff_only is None else args.diff_only
-    res = detect_all_spec_drift(project_root=args.dir, components=args.components, diff_only=diff_mode, base_ref=args.base)
+    eff_root = os.path.abspath(args.dir) if args.dir else get_project_root()
+    eff_components = list(args.components) if args.components else None
+    wt_overrides = None
+
+    if args.task:
+        targets = resolve_task_verification_targets(
+            project_root=eff_root,
+            task_id=args.task,
+            db_path=args.db,
+        ) or []
+        if targets:
+            wt_overrides = [t for t in targets if t.get("is_worktree")]
+            if not eff_components:
+                scoped = [
+                    t.get("component") or t.get("repo_dir") or t.get("path")
+                    for t in targets
+                    if (t.get("component") or t.get("repo_dir") or t.get("path"))
+                ]
+                if scoped:
+                    eff_components = scoped
+        elif not eff_components and not os.path.exists(os.path.join(eff_root, ".git")):
+            cwd_git = find_git_root(os.getcwd())
+            if cwd_git:
+                eff_root = os.path.abspath(cwd_git)
+    elif not args.dir and not eff_components:
+        cwd_git = find_git_root(os.getcwd())
+        if cwd_git and os.path.normcase(os.path.abspath(cwd_git)) != os.path.normcase(os.path.abspath(eff_root)):
+            eff_root = os.path.abspath(cwd_git)
+
+    res = detect_all_spec_drift(
+        project_root=eff_root,
+        components=eff_components,
+        diff_only=diff_mode,
+        base_ref=args.base,
+        worktree_overrides=wt_overrides,
+        timeout_seconds=args.timeout,
+    )
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
         print(render_drift_report(res))
+    if res.get("status") == "timeout":
+        sys.exit(2)
 
 if __name__ == "__main__":
     main()

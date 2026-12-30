@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from ngpowers.core.config import bootstrap_framework_paths, get_project_root, is_junction_or_symlink, load_config
+from ngpowers.sdlc.worktree_fs import remove_junction_or_link
 
 bootstrap_framework_paths()
 
@@ -106,6 +107,13 @@ def prune_empty_worktrees(project_root: Optional[str] = None) -> Dict[str, Any]:
     candidates.sort(key=lambda p: (p.count(os.sep), len(p)), reverse=True)
     for dirpath in candidates:
         try:
+            entries = os.listdir(dirpath)
+            if entries:
+                entry_paths = [os.path.join(dirpath, name) for name in entries]
+                if not all(is_junction_or_symlink(p) for p in entry_paths):
+                    continue
+                if not all(remove_junction_or_link(p) for p in entry_paths):
+                    continue
             if not os.listdir(dirpath):
                 os.rmdir(dirpath)
                 rel = os.path.relpath(dirpath, root).replace("\\", "/")

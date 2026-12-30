@@ -131,12 +131,49 @@ def _matches_shared_lock(rel_path: str, patterns: Sequence[str]) -> bool:
     return False
 
 
-def _infer_dispatch_role(task_item: Dict[str, Any]) -> str:
+from ngpowers.core.workspace_discovery import detect_component_languages
+
+
+_FRONTEND_LANGS = frozenset({"frontend", "typescript", "javascript", "react", "nextjs", "vue", "svelte", "angular"})
+_BACKEND_TYPES = frozenset({"backend", "api", "service", "worker", "e2e", "tests", "qa", "db", "database"})
+_FRONTEND_TYPES = frozenset({"frontend", "web", "ui", "webapp", "client", "spa", "ssr"})
+
+
+def _infer_dispatch_role(
+    task_item: Dict[str, Any],
+    comp_entries: Optional[Sequence[Dict[str, Any]]] = None,
+) -> str:
+    comp_names = [str(c).strip() for c in (task_item.get("components") or []) if str(c).strip() and str(c).strip() != "."]
+    if comp_names and comp_entries:
+        comp_map = {str(ce.get("name") or "").lower(): ce for ce in comp_entries}
+        matched = [comp_map[cn.lower()] for cn in comp_names if cn.lower() in comp_map]
+        if matched:
+            explicit_roles = [str(ce.get("role") or "").strip() for ce in matched if str(ce.get("role") or "").strip()]
+            if len(explicit_roles) == 1:
+                return explicit_roles[0]
+            front_comps = 0
+            for ce in matched:
+                ctype = str(ce.get("type") or "").strip().lower()
+                cname = str(ce.get("name") or "").strip().lower()
+                langs = set(detect_component_languages(ce))
+                if ctype in _BACKEND_TYPES:
+                    continue
+                if ctype in _FRONTEND_TYPES:
+                    front_comps += 1
+                    continue
+                if langs & {"nextjs", "react", "vue", "svelte", "angular", "frontend"}:
+                    front_comps += 1
+                    continue
+                if (langs & {"typescript", "javascript"}) and any(tok in cname for tok in ("web", "ui", "front", "app", "portal", "client")):
+                    front_comps += 1
+            if front_comps == len(matched):
+                return "ngpowers-frontend-dev"
+
     files = list(task_item.get("referenced_files") or []) + list(task_item.get("new_files") or [])
     if files:
         front_hits = sum(
             1 for fp in files
-            if fp.lower().startswith(("web/", "apps/web", "frontend/", "ui/"))
+            if fp.lower().startswith(("web/", "web-app/", "apps/web", "frontend/", "ui/", "src/components/", "src/pages/", "src/app/"))
             or fp.lower().endswith((".tsx", ".jsx", ".css", ".scss"))
         )
         if front_hits == len(files):
@@ -1229,7 +1266,7 @@ def plan_epic_wave(
 
     ready_queue: List[Dict[str, Any]] = []
     for item in packed_dag:
-        role_hint = _infer_dispatch_role(item)
+        role_hint = _infer_dispatch_role(item, comp_entries=comp_entries)
         ready_queue.append({
             "task_id": item["task_id"],
             "wave": item["wave"],

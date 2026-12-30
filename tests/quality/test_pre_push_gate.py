@@ -64,6 +64,10 @@ class TestPrePushGate(unittest.TestCase):
         self.assertEqual(name_wt, "svc-a")
 
     def test_placeholder_expansion_and_and_chain_splitting(self):
+        proj = self.tmp / "proj"
+        repo = self.tmp / "repo"
+        proj_posix = os.path.abspath(str(proj)).replace("\\", "/")
+        repo_posix = os.path.abspath(str(repo)).replace("\\", "/")
         cmds = pre_push_gate.expand_dod_commands(
             {
                 "build_cmd": 'echo "{project_root} && {repo_root}"',
@@ -71,12 +75,13 @@ class TestPrePushGate(unittest.TestCase):
                 "test_cmd": "",
             },
             ["build_cmd", "lint_cmd", "test_cmd"],
-            "D:/proj",
-            "D:/repo",
+            str(proj),
+            str(repo),
         )
+        expected_build = f'echo "{proj_posix} && {repo_posix}"'
         self.assertEqual(len(cmds), 2)
-        self.assertEqual(cmds[0], ("build_cmd", 'echo "D:/proj && D:/repo"'))
-        self.assertEqual(pre_push_gate._split_and_chain(cmds[0][1]), ['echo "D:/proj && D:/repo"'])
+        self.assertEqual(cmds[0], ("build_cmd", expected_build))
+        self.assertEqual(pre_push_gate._split_and_chain(cmds[0][1]), [expected_build])
         self.assertEqual(pre_push_gate._split_and_chain(cmds[1][1]), ["echo lint1", "echo lint2"])
 
     def test_run_dod_pass_and_fail_fast(self):

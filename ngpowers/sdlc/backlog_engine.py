@@ -17,6 +17,7 @@ from ngpowers.core.config import bootstrap_framework_paths, get_project_root
 from ngpowers.observability.registry import EXTERNAL_CONNECTORS, EXTERNAL_SOURCE_NAMES
 from ngpowers.ops.observability_connectors import (
     VALID_CATEGORIES,
+    VALID_SOURCE_NAMES,
     collect_system_signals,
     detect_observability_hints,
     persist_signals,
@@ -110,7 +111,13 @@ def main() -> None:
 
     p_ing = sub.add_parser("ingest-signals", help="Collect & persist observability/PSLC/PDLC/file signals")
     p_ing.add_argument("--service", default="")
-    p_ing.add_argument("--source", action="append", default=[])
+    p_ing.add_argument(
+        "--source",
+        action="append",
+        default=[],
+        choices=list(VALID_SOURCE_NAMES),
+        help="Signal source(s) to collect (repeatable, default: all)",
+    )
     p_ing.add_argument("--log-file", default="")
     p_ing.add_argument("--since", default="", help="Time window for observability queries (e.g. 1h, 24h, 7d)")
     p_ing.add_argument("--json", action="store_true")

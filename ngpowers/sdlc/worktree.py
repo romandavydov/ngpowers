@@ -411,7 +411,7 @@ def setup_worktree(branch_name, repo_dir=None, service=None, sparse=False, task_
         return False
 
     # Check if branch exists accurately using rev-parse
-    branch_exists, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"], cwd=git_root)
+    branch_exists, _, _ = run_cmd(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"], cwd=git_root, quiet=True)
 
     # Prepare git worktree command
     if branch_exists:
@@ -552,8 +552,8 @@ def _cleanup_single_worktree_dir(repo_git_root, workspace_dir, force=False):
             print(f"Cleaned up directory: {workspace_dir}")
 
     if os.path.exists(os.path.join(repo_git_root, ".git")):
-        if force:
-            run_cmd(["git", "worktree", "unlock", workspace_dir], cwd=repo_git_root)
+        if force and os.path.lexists(workspace_dir):
+            run_cmd(["git", "worktree", "unlock", workspace_dir], cwd=repo_git_root, quiet=True)
         auto_prune_worktrees(repo_git_root)
     return True
 
@@ -892,12 +892,20 @@ def spawn_worktree(branch_name, task_id=None, title=None, repo_dir=None, service
         from ngpowers.core.state_db import StateDB
         with StateDB(db_path) as db:
             existing_row = db.run_query(
-                "SELECT branch_name, current_phase, status FROM tasks WHERE task_id = ?;",
+                "SELECT task_id, branch_name, current_phase, status FROM tasks WHERE task_id = ?;",
                 (task_id,),
                 fetch_all=False
             )
-            existing_branch = (existing_row[0] or "").strip() if existing_row else ""
-            existing_phase = existing_row[1] if existing_row and existing_row[1] is not None else 0
+            if not existing_row:
+                existing_row = db.run_query(
+                    "SELECT task_id, branch_name, current_phase, status FROM tasks WHERE LOWER(task_id) = LOWER(?) LIMIT 1;",
+                    (task_id,),
+                    fetch_all=False
+                )
+            if existing_row and existing_row[0]:
+                task_id = existing_row[0]
+            existing_branch = (existing_row[1] or "").strip() if existing_row else ""
+            existing_phase = existing_row[2] if existing_row and existing_row[2] is not None else 0
 
             cols_rows = db.run_query("PRAGMA table_info(tasks);")
             cols = [r[1] for r in (cols_rows or [])]
